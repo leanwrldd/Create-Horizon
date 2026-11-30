@@ -178,6 +178,41 @@ Create's `sounds.json` and `.ogg` files were already staged, but 51 of the 79 ev
   value board's hover and on scroll inputs (client screen hooks have no `&mut` host to play from), and the whole
   `train`, `train2`, `train3`, `whistle_train*` family (trains code was another agent's).
 
+## Play-test fixes 2026-11-30: items and world
+
+Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **not built or played**). What to re-check in game:
+- **Tree Fertilizer, Wand of Symmetry (first click):** both never ran on a plain right click on a vanilla block. `compat/items.rs
+  use_on` only forwarded a click to the old `use_item_on` hook when the player was sneaking, and a block of ours was the only other
+  way in, so a sapling, grass or stone never reached them. It now forwards every click on a block that is not `create:`
+  (`rules::click::item_use_reaches_old_hook`). Check: fertilizer on an oak sapling grows the tree and is used up; wand on a block sets
+  a plane (action bar), then placing and breaking copies across it. Other items that act on vanilla blocks (filters, Sand Paper on a
+  vanilla block, the wrench's sneak) reach their hooks the same way now.
+- **Honey and Chocolate buckets:** `tools/content/fluids.py` had `bucket: false` in the fluids' `world` object, so Horizon gave the
+  fluid no bucket id and an empty bucket could not scoop the source. It is `true` now, which makes `create:honey_bucket` and
+  `create:chocolate_bucket` itself (the explicit item entries are gone; only their item definitions stay). Check: scoop both sources,
+  pour them, and that neither bucket is listed twice or missing from the creative tab. The committed `content/` copies of the fluid and
+  item files are old-loader leftovers and were left alone (the build regenerates them).
+- **Copper shingles and tiles weather, wax and scrape** (`machines/copper_weathering.rs`, `rules/copper_weathering.rs`): a `random_tick`
+  Part hook (added to `parts.rs`) steps an unwaxed block one stage with vanilla's chance (0.0569 per tick that hits it, neighbours
+  within 4 count, vanilla copper included); the unwaxed non-oxidised blocks declare `random_ticks`. Honeycomb waxes, an axe scrapes
+  or takes the wax off. Check: `gamerule randomTickSpeed 3000` turns a lone shingle exposed within about a second or two, slabs and stairs
+  keep their `type`/`facing`; a waxed one stays; the axe works (not while sneaking, and takes no wear).
+- **Sand Paper with the paper in the off hand:** `take_items` can't take from the off hand and fails in the player's own turn, so
+  the item in the other hand was never taken. The take and the polished item are owed to `level_tick_post` now (also when the
+  take is refused in the hook). Check both hands, a stack of 2, and the floor item.
+- **Smart Fluid Pipe with a lava bucket:** a cancelled `right_click_block` answers PASS, which Horizon sends on to the bucket's own
+  use. `lib.rs` now answers Consume for every cancel of ours. Check: a bucket on the filter slot sets the filter and places nothing. The
+  slot is small (`SmartPipeFilterSlot`): a click beside it places the fluid, as Create does. If the filter still isn't set, the
+  value box's hit test is next.
+- **Display Link Speedometer to Nixie Tubes:** not found by reading. The text ("16 RPM", two characters to a tube) is right (new test);
+  "0 0" is the tube showing redstone, so the text never arrived. Check the link has its source (right-click it once), then watch
+  `/data get block` on a tube for `CustomText`.
+- **Schematicannon "0 / 0":** Create resets both counters in `resetPrinter` too (its screen shows a bar only). The chat summary now keeps
+  the totals of the last print (`LastPlaced`, `LastTotal`).
+- **Crushing recipes for other mods' metals** keep Create's `neoforge:not(tag_empty)` guard (`crushed_osmium.py`), which Horizon
+  honours, so the 27 recipes no longer log `invalid ingredient` on the first crushing lookup. Check the log is quiet and that a tag with
+  members brings the recipe back.
+
 ## Building and testing
 
 - **Build:** `powershell -File tools/native_build.ps1`. It stages the package (Create's art comes from the user's

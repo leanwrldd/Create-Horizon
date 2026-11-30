@@ -6,7 +6,7 @@ use mod_api::{
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockPart, BlockSignalEvent, BlockState, CanSurviveEvent,
     ClientHost, Compound, Flow, HasAnalogOutputEvent, Host, HostSide, InteractionResult, ItemPart, IsSignalSourceEvent, LevelHost,
     LevelSide, LevelTicksHost, LevelWriteHost, NeighborChangedEvent, ServerHost, StateForPlacementEvent,
-    TickBlockEvent, UpdateShapeEvent, UseItemOnEvent,
+    RandomTickEvent, TickBlockEvent, UpdateShapeEvent, UseItemOnEvent,
 };
 
 use crate::compat::{events, items, world};
@@ -47,6 +47,10 @@ impl BlockPart for CreateBlock {
     }
     fn tick_block(&self, level: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> Flow {
         events::tick_block(level, event)
+    }
+    /// Copper shingles and tiles weather (`machines/copper_weathering.rs`).
+    fn random_tick(&self, level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) -> Flow {
+        crate::machines::copper_weathering::random_tick(level, event)
     }
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
         events::block_signal(level, event)

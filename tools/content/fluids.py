@@ -23,7 +23,9 @@ FLUIDS = {
 def _fluid(name, viscosity):
     # The new loader's fluid file (launcher 0.2.70+): a client look and a `world` object that makes the fluid exist,
     # with its own liquid block `create:<name>`. Create's viscosity, density and explosion resistance have no field
-    # there (a gap: the fluid flows as water does). The bucket stays the explicit item below.
+    # there (a gap: the fluid flows as water does). `bucket: true` makes the fluid's own `create:<name>_bucket` item
+    # (a water bucket's template, leaving the empty bucket) and wires the empty bucket's pick-up of the source block:
+    # without it the fluid has no bucket id and an empty bucket can't scoop it (play-test 2026-11-30).
     return {
         "sprite": f"create:fluid/{name}_still",
         "world": {
@@ -31,7 +33,7 @@ def _fluid(name, viscosity):
             "drop_off": 2,
             "slope_find_distance": 3,
             "source_conversion": False,
-            "bucket": False,
+            "bucket": True,
         },
     }
 
@@ -44,7 +46,11 @@ BLOCKS = {}
 LOOT = {}
 MINEABLE = {}
 MODELS = [f"block/{name}" for name in FLUIDS]  # the particle model that names the still sprite
-ITEMS = {f"{name}_bucket": {"template": "minecraft:water_bucket"} for name in FLUIDS}
+# The buckets are declared by the fluids' `world` objects; only their item definitions (the model) are ours.
+for _name in FLUIDS:
+    FILES[f"assets/create/items/{_name}_bucket.json"] = {
+        "model": {"type": "minecraft:model", "model": f"create:item/{_name}_bucket"}}
+ITEMS = {}
 TAB = [f"{name}_bucket" for name in FLUIDS]
 NAMES = {
     "block.create.honey": "Honey",
