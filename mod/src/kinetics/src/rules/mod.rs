@@ -16,6 +16,7 @@ pub mod basin_output;
 pub mod bearing;
 pub mod bell;
 pub mod belt_carry;
+pub mod belt_input;
 pub mod belt_look;
 pub mod belt_shapes;
 pub mod belt_slope;
