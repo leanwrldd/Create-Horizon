@@ -277,7 +277,13 @@ def copper_set(name):
                         template = "waxed_copper_block"
                 else:
                     template = ("waxed_" if waxed else "") + cut_template + suffix
-                add(full, f"minecraft:{template}", tool_props(3.0, 6.0, True, S_COPPER, color))
+                props = tool_props(3.0, 6.0, True, S_COPPER, color)
+                if not waxed and prefix != "oxidized_":
+                    # `WeatheringCopper*Block.isRandomlyTicking`: an unwaxed block with a next stage ticks randomly. The
+                    # template's own weathering is by vanilla block name, so `machines/copper_weathering.rs` does it
+                    # from the random tick hook.
+                    props["random_ticks"] = True
+                add(full, f"minecraft:{template}", props)
                 tag("minecraft:block/needs_stone_tool", f"create:{full}")
                 base = ("waxed_" if waxed else "") + prefix + name  # the block variant of this state
                 if suffix == "_slab":

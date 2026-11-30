@@ -711,7 +711,16 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
-        compat::events::right_click_block(host, event)
+        let flow = compat::events::right_click_block(host, event);
+        if let mod_api::Flow::Cancel = flow
+            && matches!(*event.cancellation_result, mod_api::InteractionResult::Pass)
+        {
+            // A cancel that answers PASS goes on to the held item's own use (Horizon: "its PASS goes on to Item.use"):
+            // a lava bucket clicked on a value box's filter slot placed its lava. Create's modules took the click, so
+            // it is consumed.
+            *event.cancellation_result = mod_api::InteractionResult::Consume;
+        }
+        flow
     }
 
     fn right_click_item(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::RightClickItemEvent<'_>) -> mod_api::Flow {

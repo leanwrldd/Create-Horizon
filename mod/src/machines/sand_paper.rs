@@ -25,11 +25,13 @@
 //! - The crafting remainder of the polished item is not returned (`getCraftingRemainingItem`),
 //!   and an unbreaking enchantment on the paper is not read.
 
+use std::sync::{LazyLock, Mutex};
+
 use create_kinetics::rules::drill::is_air;
 use create_kinetics::rules::sandpaper::{self as rules, Wear};
 use crate::compat::{
     EquipmentSlot, Flow, Hand, Hooks, Host, ItemStack, LivingEntityUseItemFinishEvent,
-    LivingEntityUseItemTickEvent, NativeServerPlayer, RandomSource, UseAnimation,
+    LevelTickPostEvent, LivingEntityUseItemTickEvent, NativeInventoryKind, NativeServerPlayer, RandomSource, UseAnimation,
     UseAnimationEvent, UseDurationEvent, UseItemEvent,
 };
 
@@ -124,6 +126,13 @@ impl Hooks for SandPaper {
         }
     }
 
+    /// Settles the polishes whose hand slot couldn't be written inside the player's own turn.
+    fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
+        if !lock(&OWED).is_empty() {
+            settle_owed(host);
+        }
+    }
+
     /// `SandPaperItem.getUseAnimation`.
     fn use_animation(&self, _host: &dyn Host, event: &mut UseAnimationEvent<'_>) {
         if rules::is_sand_paper(&event.stack.item) {
@@ -191,7 +200,21 @@ impl Hooks for SandPaper {
         };
         // Take one of it.
         let taken = match &target {
-            Target::Hand(stack) => host.take_items(&stack.item, 1) == 1,
+            Target::Hand(stack) => {
+                if host.take_items(&stack.item, 1) == 1 {
+                    true
+                } else {
+                    // The hand's slot can't be written from inside the player's own turn (and `take_items` looks
+                    // in the main inventory only, never the off hand): owe the take and the polished item to
+                    // `level_tick_post`, where the slot is read again and written.
+                    let slot = rules::other_hand_slot(event.hand == Hand::Main, player.selected_slot);
+                    if let Some(made) = polished(&*host, stack) {
+                        lock(&OWED).push(Owed { uuid: player.uuid, slot, expected: stack.clone(), made, at: player.position });
+                    }
+                    wear_paper(host, &player, event);
+                    return;
+                }
+            }
             Target::Floor { id, stack } => {
                 let dimension = host.dimension();
                 let mut rest = stack.clone();
@@ -206,21 +229,58 @@ impl Hooks for SandPaper {
         if let Some(rest) = host.give_stack(player.uuid, made) {
             crate::util::spawn_item(host, player.position, &rest, [0.0; 3], 0);
         }
-        // `stack.hurtAndBreak(1, ..)`: no wear for a creative player.
-        if player.game_mode == crate::util::CREATIVE {
-            return;
+        wear_paper(host, &player, event);
+    }
+}
+
+/// `stack.hurtAndBreak(1, ..)` on the paper in use: no wear for a creative player.
+fn wear_paper(host: &mut dyn Host, player: &NativeServerPlayer, event: &mut LivingEntityUseItemFinishEvent<'_>) {
+    if player.game_mode == crate::util::CREATIVE {
+        return;
+    }
+    let paper = event.result.clone().unwrap_or_else(|| event.stack.clone());
+    match rules::wear(paper.damage) {
+        Wear::Damaged(damage) => {
+            let mut worn = paper;
+            worn.damage = damage;
+            *event.result = Some(worn);
         }
-        let paper = event.result.clone().unwrap_or_else(|| event.stack.clone());
-        match rules::wear(paper.damage) {
-            Wear::Damaged(damage) => {
-                let mut worn = paper;
-                worn.damage = damage;
-                *event.result = Some(worn);
-            }
-            Wear::Broken => {
-                *event.result = None;
-                host.play_sound("minecraft:entity.item.break", player.position, PLAYERS, 0.8, 1.0);
-            }
+        Wear::Broken => {
+            *event.result = None;
+            host.play_sound("minecraft:entity.item.break", player.position, PLAYERS, 0.8, 1.0);
+        }
+    }
+}
+
+/// One polish whose item is still to be taken from a hand: who, which inventory number, what the slot held when it was
+/// looked at, what the polish makes, and where to drop it if the inventory is full.
+struct Owed {
+    uuid: u128,
+    slot: u32,
+    expected: ItemStack,
+    made: ItemStack,
+    at: [f64; 3],
+}
+
+static OWED: LazyLock<Mutex<Vec<Owed>>> = LazyLock::new(Mutex::default);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Settles the polishes owed: takes one from the slot (only if it still holds what was seen), then gives the result.
+fn settle_owed(host: &mut dyn Host) {
+    let owed: Vec<Owed> = std::mem::take(&mut *lock(&OWED));
+    for Owed { uuid, slot, expected, made, at } in owed {
+        let left = rules::left_in_hand(expected.count).map(|count| expected.clone().with_count(count));
+        let done = host
+            .set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot as usize, Some(&expected), left)
+            .is_ok();
+        if !done {
+            continue;
+        }
+        if let Some(rest) = host.give_stack(uuid, made) {
+            crate::util::spawn_item(host, at, &rest, [0.0; 3], 0);
         }
     }
 }

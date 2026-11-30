@@ -149,6 +149,8 @@ fn read_cannon(nbt: &Compound, pos: Pos) -> Cannon {
     cannon.remaining_fuel = int(nbt, "RemainingFuel");
     cannon.blocks_placed = int(nbt, "AmountPlaced");
     cannon.blocks_to_place = int(nbt, "AmountToPlace");
+    cannon.last_placed = int(nbt, "LastPlaced");
+    cannon.last_total = int(nbt, "LastTotal");
     cannon.printer_cooldown = int(nbt, "Cooldown");
     cannon.position_not_loaded = util::boolean(nbt, "PositionNotLoaded");
     cannon.missing_item = match util::get(nbt, "MissingItem") {
@@ -181,6 +183,8 @@ fn write_cannon(cannon: &Cannon, target: Option<Pos>, previous: Option<Pos>) -> 
         ("RemainingFuel", Tag::Int(cannon.remaining_fuel)),
         ("AmountPlaced", Tag::Int(cannon.blocks_placed)),
         ("AmountToPlace", Tag::Int(cannon.blocks_to_place)),
+        ("LastPlaced", Tag::Int(cannon.last_placed)),
+        ("LastTotal", Tag::Int(cannon.last_total)),
         ("Cooldown", Tag::Int(cannon.printer_cooldown)),
         ("PositionNotLoaded", Tag::Byte(i8::from(cannon.position_not_loaded))),
         ("MissingItem", Tag::String(cannon.missing_item.as_deref().unwrap_or("").into())),
