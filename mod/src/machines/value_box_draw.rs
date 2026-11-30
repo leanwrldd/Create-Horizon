@@ -108,10 +108,14 @@ const TEXT: u32 = 0xFF_EDEDED;
 /// How far in front of the box (in its own units) the outline and the text float.
 const LIFT: f64 = 0.06;
 
-fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, corners: [Vec3; 4], width: f32) {
+/// The outline of a box the crosshair is not on (`ValueBox.passive`): Create draws every box of the block looked at,
+/// dimmer than the one under the crosshair.
+const PASSIVE: u32 = 0xB0_B8B8B8;
+
+fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, corners: [Vec3; 4], width: f32, argb: u32) {
     let at = |p: Vec3| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
     for i in 0..4 {
-        primitives.line(at(corners[i]), at(corners[(i + 1) % 4]), WHITE, width);
+        primitives.line(at(corners[i]), at(corners[(i + 1) % 4]), argb, width);
     }
 }
 
@@ -155,7 +159,9 @@ impl Hooks for Draw {
             }
             if item.hovered {
                 let wide = item.filter.is_some() || matches!(item.def.kind, Kind::Value { behaviour: Behaviour::Options { .. }, .. });
-                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), if wide { 3.0 } else { 2.0 });
+                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), if wide { 3.0 } else { 2.0 }, WHITE);
+            } else {
+                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), 1.5, PASSIVE);
             }
         }
     }

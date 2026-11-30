@@ -247,3 +247,13 @@ single files instead, and keep the script in step.
 3. Play-test the rider shift (`collision-disassembly-shift`), plus the gantry and moving stairs.
 4. The Depot under the Press and the Chain Conveyor, with the repro notes above.
 5. Trains, part by part.
+
+## Play-test fixes 2026-11-30: logistics
+
+From the play test on about `83aaba9`. Checked against Create 6.0.10 source; type-checked and unit-tested only, not played.
+
+- **Belt into a vanilla chest, tunnel beside a chest (not changed):** Create does neither. `BeltInventory.resolveEnding` and `BeltTunnelBlock.hasValidOutput` ask for a `DirectBeltInputBehaviour`, which only Create's own block entities have, so a belt ending at a chest ejects onto it and a tunnel stays `straight`. Put a funnel or chute between. Re-check only that the belt ejects (not deletes) the item.
+- **Plain extracting funnel on a chest (not changed):** `FunnelBlockEntity.activateExtractor` drops the item entity 0.25 in front and 0.45 down (`rules::output_of`), as seen. Only a funnel on top of a belt (a belt funnel, extracting) puts items on the belt.
+- **Package vanished after packager to funnel (fixed, unconfirmed cause):** `util::spawn_item` lost the stack when the summon refused its item compound (package components); it now falls back to a plain summon then `set_item_entity`. `funnel::extract` puts the stack back when the drop fails and `push_to_belt` no longer ignores a refused put-back. Re-check: packager (facing east) with a chest behind, redstone toggled, extracting funnel east, then a depot: the package must lie in front of the funnel or on the depot. If it still vanishes, read `latest.log` and `data get block` on the packager right after the toggle.
+- **Brass Funnel value box (fixed, partly):** the frame was drawn only under the crosshair; every box of the face looked at now gets a dim frame (`ValueBox.passive`). A test shows the filter box is under the crosshair for a ray at the open face. Re-check: look at the open face (the side `facing` points to), aim at the upper flap.
+- **Belts carrying players (changed, inconclusive):** `belt_carry::cells_touched` also looks at the blocks the 0.6 wide box reaches beside the feet (a slope's next block is one up or down). Re-check in survival: flat belt end to end, then a slope up and down at 16 and 64 RPM.

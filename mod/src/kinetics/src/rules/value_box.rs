@@ -930,4 +930,57 @@ mod tests {
         let down = view_vector(0.0, 90.0);
         assert!(down[1] < -0.999);
     }
+
+    /// `AllShapes.FUNNEL_WALL` facing north in blocks, as `tools/content/funnel.py` clamps it.
+    fn funnel_wall_north() -> Vec<[f64; 6]> {
+        let texels: [[f64; 6]; 7] = [
+            [2.0, 2.0, 14.0, 14.0, 14.0, 16.0],
+            [1.0, 8.0, 12.0, 15.0, 15.0, 14.0],
+            [0.0, 13.0, 7.0, 16.0, 15.0, 11.0],
+            [0.0, 9.0, 8.0, 16.0, 13.0, 12.0],
+            [0.0, 5.0, 9.0, 16.0, 9.0, 13.0],
+            [0.0, 1.0, 10.0, 16.0, 5.0, 14.0],
+            [0.0, 0.0, 11.0, 16.0, 1.0, 15.0],
+        ];
+        texels.iter().map(|b| b.map(|v| v / 16.0)).collect()
+    }
+
+    /// The same boxes turned clockwise (north to east) about the block's centre.
+    fn turn_east(boxes: &[[f64; 6]]) -> Vec<[f64; 6]> {
+        boxes
+            .iter()
+            .map(|b| {
+                let (ax, az, bx, bz) = (-(b[2] - 0.5), b[0] - 0.5, -(b[5] - 0.5), b[3] - 0.5);
+                [ax.min(bx) + 0.5, b[1], az.min(bz) + 0.5, ax.max(bx) + 0.5, b[4], az.max(bz) + 0.5]
+            })
+            .collect()
+    }
+
+    /// The Brass Funnel's filter box is under the crosshair for most aims at the open face, so the box
+    /// shows when the funnel is looked at (a play test saw none).
+    #[test]
+    fn a_brass_funnel_box_is_hit_by_a_ray_at_its_open_face() {
+        let get = |key: &str| match key {
+            "facing" => Some("east".to_owned()),
+            "extracting" => Some("true".to_owned()),
+            _ => None,
+        };
+        let p = props("create:brass_funnel", &get);
+        let boxes = turn_east(&funnel_wall_north());
+        let (mut seen, mut hovered) = (0, 0);
+        for iy in 1..20 {
+            for iz in 1..20 {
+                let (y, z) = (f64::from(iy) / 20.0, f64::from(iz) / 20.0);
+                let Some((local, side)) = ray_boxes(&boxes, [3.0, y, z], [-1.0, 0.0, 0.0], 6.0) else {
+                    continue;
+                };
+                seen += 1;
+                if side == Dir::East && Slot::Funnel.test_hit(&p, side, local) {
+                    hovered += 1;
+                }
+            }
+        }
+        assert!(seen > 100, "the funnel is hit by {seen} aims");
+        assert!(hovered > 20, "the box is hovered by {hovered} of {seen} aims");
+    }
 }
