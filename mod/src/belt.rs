@@ -514,18 +514,8 @@ fn eject(host: &mut dyn Host, chain: Chain, rpm: f32, item: &Item<ItemStack>) {
 }
 
 fn spawn_item(host: &mut dyn Host, at: [f64; 3], stack: &ItemStack, motion: [f64; 3]) {
-    let mut nbt = Compound::new();
-    nbt.insert("Item".into(), stack_tag(stack));
-    nbt.insert(
-        "Motion".into(),
-        Tag::List(motion.iter().map(|m| Tag::Double(m.to_bits())).collect()),
-    );
-    nbt.insert("PickupDelay".into(), Tag::Short(PICKUP_DELAY));
-    let dimension = host.dimension();
-    if let Some(id) = host.summon(dimension, "minecraft:item", at, nbt) {
-        // Components the summon's item compound can't carry are set whole.
-        host.set_item_entity(dimension, id, stack.clone());
-    }
+    // A refused summon (a package's components) falls back to a plain one, set whole after.
+    crate::util::spawn_item(host, at, stack, motion, PICKUP_DELAY);
 }
 
 /// Every item the belt carries goes off where it lies (`BeltInventory.ejectAll`).
