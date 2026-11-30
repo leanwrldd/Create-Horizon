@@ -18,6 +18,13 @@ pub fn is_backtank(id: &str) -> bool {
     id == COPPER || id == NETHERITE
 }
 
+/// The air a broken tank's drop carries (`BacktankBlock.getDrops`: the block entity's air). The loot hook may run
+/// after the game took the block entity out of the world, so the live entity is asked first and the air the tank
+/// last reported (kept by its tick) stands in. Zero air gives the component nothing to hold.
+pub fn drop_air(live: Option<i32>, remembered: Option<i32>) -> Option<i32> {
+    live.or(remembered).filter(|air| *air > 0)
+}
+
 /// `BacktankUtil.maxAir(int)`.
 pub fn max_air(enchant_level: i32) -> i32 {
     AIR_IN_BACKTANK + ENCHANTED_CAPACITY * enchant_level
@@ -148,6 +155,14 @@ mod tests {
     fn a_full_tank_stops_and_the_last_fill_stops_at_the_top() {
         assert_eq!(fill_tick(64.0, 900, 0, 900), Fill { air: 900, timer: 0 });
         assert_eq!(fill_tick(256.0, 898, 0, 900).air, 900);
+    }
+
+    #[test]
+    fn a_broken_tank_keeps_its_air_even_when_its_block_entity_is_already_gone() {
+        assert_eq!(drop_air(Some(450), Some(300)), Some(450));
+        assert_eq!(drop_air(None, Some(300)), Some(300));
+        assert_eq!(drop_air(None, None), None);
+        assert_eq!(drop_air(Some(0), Some(300)), None);
     }
 
     #[test]

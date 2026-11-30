@@ -239,6 +239,24 @@ Don't run `tools/gen_content.py` over all of `content/`. The script has moved on
 the committed files don't use yet, so a full run rewrites about 110 files that have never been tried in game. Edit
 single files instead, and keep the script in step.
 
+## Play-test fixes 2026-11-30: arm, seats, backtank
+
+Type-checked and unit-tested only; re-check in game:
+
+- **Mechanical Arm placement panic** (`compat: no host at registration time`): `events::block_entity` runs with `Adapter::None` (a client's
+  placement prediction has no host). `Adapter::level` and the other world reads now answer nothing when there is no host
+  (`host_opt`), and the arm leaves its `SyncTime` out of the first data when the time reads 0. Place an arm in survival and creative; `latest.log` has no "panicked".
+- **Seats never seated**: Horizon's `Game::seat` refuses a `minecraft:marker` as a vehicle (`Marker.couldAcceptPassenger`), so `/ride` failed.
+  The seat entity is now a `minecraft:armor_stand` with `Marker`, `Invisible`, `NoGravity`, `Silent`, `Invulnerable`
+  (`rules::seat::SEAT_ENTITY`). Re-check: empty-hand click sits, sneak gets off, mobs and structure seats (carriage, contraption set-down)
+  still work, the rider's height is unchanged, and no armor stand is visible or can be hit.
+- **Broken backtank dropped nothing**: the backtank blocks have `item: false`, so the content generator wrote no loot table. Added
+  `LOOT` in `tools/content/backtank.py` and the two tables. Air comes back through `loot_drops`, which now also uses the air the tank's
+  tick last remembered (the block entity may be gone by then). Re-check: survival break with a pickaxe returns the item with its air bar;
+  creative drops nothing (the game's loot hook doesn't hear creative breaks, as in Create); the wrench pickup and the sneak-click still equip it.
+- **Rider shifted 0.26 on a piston stop**: not a bug. Create disassembles a piston at once on speed 0 and
+  `moveCollidedEntitiesOnDisassembly` carries the rider by the distance the blocks snap (test added in `rules/solid.rs`).
+
 ## Next steps
 
 1. A native build of `main`, then a broad smoke test: launch, `latest.log` free of panics, frame time.
