@@ -31,6 +31,16 @@ use crate::compat::{
 use crate::{kinetic, util};
 
 const AIR: &str = "Air";
+
+/// The air of each placed tank as its tick and its placing last saw it, by dimension and position: the loot hook
+/// that gives the drop its air may find the block entity already gone.
+static REMEMBERED: std::sync::Mutex<std::collections::BTreeMap<(String, [i32; 3]), i32>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn remember(dimension: &str, pos: [i32; 3], air: i32) {
+    let mut table = REMEMBERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    table.insert((dimension.to_owned(), pos), air);
+}
 const TIMER: &str = "Timer";
 
 struct Backtanks;
@@ -123,6 +133,7 @@ impl Hooks for Backtanks {
         }
         let air = util::int(&event.entity.nbt, AIR);
         let timer = util::int(&event.entity.nbt, TIMER);
+        remember(host.dimension(), pos, air);
         let Fill { air: new_air, timer: new_timer } = rules::fill_tick(rpm, air, timer, rules::max_air(0));
         if new_air != air || new_timer != timer {
             event.entity.nbt.insert(AIR.into(), Tag::Int(new_air));
@@ -177,6 +188,7 @@ impl Hooks for Backtanks {
         host.change_mod_block_entity(event.pos, &mut |entity| {
             entity.nbt.insert(AIR.into(), Tag::Int(air));
         });
+        remember(host.dimension(), event.pos, air);
     }
 
     /// The loot table's `copy_components` of the air: the drop carries what the block held.
@@ -188,11 +200,14 @@ impl Hooks for Backtanks {
             if !rules::is_backtank(&drop.item) {
                 continue;
             }
-            if let Some(entity) = host.mod_block_entity(pos) {
-                let air = util::int(&entity.nbt, AIR);
-                if air > 0 {
-                    let _ = host.set_component(drop, rules::COMPONENT, Tag::Int(air));
-                }
+            let live = host.mod_block_entity(pos).map(|entity| util::int(&entity.nbt, AIR));
+            let remembered = REMEMBERED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&(event.context.dimension.to_owned(), pos))
+                .copied();
+            if let Some(air) = rules::drop_air(live, remembered) {
+                let _ = host.set_component(drop, rules::COMPONENT, Tag::Int(air));
             }
         }
     }

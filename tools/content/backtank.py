@@ -38,6 +38,15 @@ def _tank(base, colour):
 BLOCKS = {"copper_backtank": _tank(COPPER, ORANGE), "netherite_backtank": _tank(NETHERITE, BLACK)}
 PICKAXE_ONLY = {"copper_backtank", "netherite_backtank"}
 
+# `BuilderTransformers.backtank` drops its item (`lt.dropOther`, the air copied from the block entity by
+# `machines/backtank.rs loot_drops`). The blocks have no item of their own (`item: False`), so the generator
+# writes no table unless one is named here: without it a broken backtank dropped nothing and its air was lost.
+LOOT = {
+    name: [{"rolls": 1, "entries": [{"type": "minecraft:item", "name": f"create:{name}"}],
+            "condition": {"type": "minecraft:survives_explosion"}}]
+    for name in BLOCKS
+}
+
 
 def _armor(slot, amount):
     return {"type": "minecraft:armor", "id": f"minecraft:armor.{slot}", "amount": float(amount),
