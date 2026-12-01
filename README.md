@@ -581,7 +581,7 @@ show as a book icon in the grids and as a translucent gray block in a scene.
 What the player does not do yet. `python tools/ponder_storyboards.py` prints the Java operations it
 could not translate; the biggest groups are block entity data changes (water wheel planks, crafter
 and fluid contents), the breaking cracks of the drill and saw scenes, mechanical
-arm, deployer, bearing and pulley movement, train bogeys and stations, parrots and minecarts,
+arm, deployer, bearing and pulley movement, train stations (parrots, minecarts and mobs replay as entities since the Entities pass: see HANDOFF),
 particles, funnel flaps, and belt items that are removed again. A scene using those plays without
 that part. The hint boxes (`showControls`) draw only a small gold cross, not Create's mouse and
 item icons.

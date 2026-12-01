@@ -105,6 +105,14 @@ pub(crate) fn client_setup(host: &mut dyn mod_api::ClientHost) {
     }
 }
 
+/// Whether the entity drawn wears the hat: a carriage's conductor (the server's list) or a Ponder scene's conductor birb
+/// (`conductorBirb`), which has no id the list could name and is marked by its scale instead
+/// (`rules::ponder_entities::CONDUCTOR_SCALE`).
+fn wears(entity: &mod_api::EntityRenderState) -> bool {
+    lock(&WEARERS).contains(&entity.id)
+        || entity.living.is_some_and(|living| create_kinetics::rules::ponder_entities::is_conductor_scale(living.scale))
+}
+
 /// The layer of a type whose head is in the table: `CreateHatArmorLayer` with `TrainHatInfo`.
 struct ModelLayer {
     entity_type: String,
@@ -117,7 +125,7 @@ impl mod_api::EntityRenderLayer for ModelLayer {
         parts: Option<&mod_api::PosedParts>,
         draw: &mut dyn mod_api::BlockEntityDrawContext,
     ) -> Result<(), String> {
-        if !lock(&WEARERS).contains(&entity.id) {
+        if !wears(entity) {
             return Ok(());
         }
         let Some(model) = crate::compat::adapter::model(rules::MODEL) else { return Ok(()) };
@@ -167,7 +175,7 @@ impl mod_api::EntityRenderLayer for HatLayer {
         parts: Option<&mod_api::PosedParts>,
         draw: &mut dyn mod_api::BlockEntityDrawContext,
     ) -> Result<(), String> {
-        if !lock(&WEARERS).contains(&entity.id) {
+        if !wears(entity) {
             return Ok(());
         }
         let Some(model) = crate::compat::adapter::model(rules::MODEL) else { return Ok(()) };

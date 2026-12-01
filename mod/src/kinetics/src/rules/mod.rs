@@ -111,6 +111,7 @@ pub mod ponder_arm;
 pub mod ponder_belt;
 pub mod ponder_bogey;
 pub mod ponder_crafter;
+pub mod ponder_entities;
 pub mod ponder_fluid;
 pub mod ponder_particles;
 pub mod ponder_timeline;

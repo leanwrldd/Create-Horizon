@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::compat::{
-    BlockStateId, Host, HudBatch, ItemStack, ModBlockEntity, NativeSceneBlock, NativeSceneView, Tag,
+    BlockStateId, Host, HudBatch, ItemStack, ModBlockEntity, NativeSceneBlock, NativeSceneClock, NativeSceneEntity,
+    NativeSceneView, Tag,
     serde_json::{self, Value},
 };
 
@@ -15,6 +16,7 @@ use create_kinetics::rules::ponder_fluid::{self as tank_fluid, Kind as VesselKin
 use create_kinetics::rules::arm::Phase as ArmPhase;
 use create_kinetics::rules::arm_points::{Mode as ArmMode, Point as ArmPoint, PointType as ArmPointType};
 use create_kinetics::rules::ponder_anim::{self as anim, Instruction};
+use create_kinetics::rules::ponder_entities::{self as entities, Element, Kind as ElementKind, Pose, Sample, Thrown, V3};
 use create_kinetics::rules::ponder_arm::{Arm, Instruction as ArmInstruction};
 use create_kinetics::rules::ponder_particles::{
     Kind as ParticleKind, Particle, Rng, Spawn, destroy_burst, emission_runs, glue_burst, jittered, jittered_across, particle,
@@ -338,6 +340,30 @@ enum Event {
     Crafter(Vec<CrafterAction<ItemStack>>),
     /// `flashDisplayLink`: the bulb of the links here glows from now (`LinkWithBulbBlockEntity.pulse`).
     Pulse(Vec<Pos>),
+    /// `createBirb`: the link, where and the pose (`rules::ponder_entities`).
+    Birb(u32, V3, Pose),
+    /// `changeBirbPose`.
+    BirbPose(u32, Pose),
+    /// `conductorBirb`: the parrot wears the Train Hat.
+    BirbConductor(u32, bool),
+    /// `createCart`: the link, where, the angle and the cart's kind (`minecart`, `chest`, `furnace`).
+    Cart(u32, V3, f32, String),
+    /// `createEntity` of a mob: the link, its type, where, its yaw and its saved data.
+    Mob(u32, String, V3, f32, Vec<(String, Tag)>),
+    /// A change to a mob's saved data (`setSheared`).
+    MobData(u32, String, Tag),
+    /// `moveParrot` and `moveCart`: by this much over this many ticks.
+    EntityMove(u32, V3, f32),
+    /// `rotateParrot` and `rotateCart`: by this many degrees about each axis over this many ticks.
+    EntityTurn(u32, V3, f32),
+    /// `hideElement` (with the way it leaves) or a discarded mob (none).
+    EntityHide(u32, Option<V3>),
+    /// `movePointOfInterest`.
+    Poi(V3),
+    /// `modifyEntity(item, e -> e.setDeltaMovement(..))`.
+    ItemMotion(u32, V3),
+    /// `modifyEntities(ItemEntity.class, e -> e.setItem(..))`.
+    ItemSet(String),
     Marker,
 }
 
@@ -527,6 +553,24 @@ pub struct Frame<'a> {
     particles: Vec<([f32; 3], u32, f32)>,
     lines: Vec<([f32; 3], [f32; 3], u32)>,
     blocks: Vec<VisibleBlock>,
+    /// The parrots, carts and mobs in the scene at this tick.
+    creatures: Vec<Creature<'a>>,
+}
+
+/// An entity element as it stands in one frame.
+struct Creature<'a> {
+    kind: ElementKind,
+    /// A parrot's `minecraft:parrot`, a mob's type or a cart's kind.
+    label: &'a str,
+    data: Vec<(String, Tag)>,
+    sample: Sample,
+}
+
+/// An element and what the storyboard said it is.
+struct Placed<'a> {
+    element: Element,
+    label: &'a str,
+    data: Vec<(String, Tag)>,
 }
 
 struct VisibleBlock {
@@ -833,6 +877,9 @@ impl Scene {
         let mut cracks = BTreeMap::<Pos, i32>::new();
         let mut tanks = self.tanks.clone();
         let mut vessels = BTreeMap::<Pos, Vessel>::new();
+        let mut thrown = Vec::<Thrown<'_>>::new();
+        let mut placed = BTreeMap::<u32, Placed<'_>>::new();
+        let mut poi = Vec::<(f32, V3)>::new();
         let mut has_reveals = false;
         let mut frame = Frame::default();
         for (index, (at, event)) in self.events.iter().enumerate() {
@@ -908,15 +955,74 @@ impl Scene {
                         frame.point = Some(*point);
                     }
                 }
-                Event::Item(item, point, velocity, duration, _) => {
-                    let live = tick - at;
-                    if live <= *duration {
-                        frame.items.push((
-                            item,
-                            std::array::from_fn(|i| velocity[i].mul_add(live, point[i])),
-                        ));
+                Event::Item(item, point, velocity, duration, link) => thrown.push(Thrown {
+                    link: *link,
+                    id: item.as_str(),
+                    start: *at,
+                    origin: *point,
+                    velocity: *velocity,
+                    end: *duration,
+                }),
+                Event::ItemMotion(link, velocity) => {
+                    for item in thrown.iter_mut().filter(|item| item.link == *link && item.alive(*at)) {
+                        item.push(*at, *velocity);
                     }
                 }
+                Event::ItemSet(id) => {
+                    for item in thrown.iter_mut().filter(|item| item.alive(*at)) {
+                        item.id = id.as_str();
+                    }
+                }
+                Event::Birb(link, pos, pose) => {
+                    placed.insert(
+                        *link,
+                        Placed { element: Element::parrot(*pos, *at, *pose), label: "minecraft:parrot", data: Vec::new() },
+                    );
+                }
+                Event::BirbPose(link, pose) => {
+                    if let Some(parrot) = placed.get_mut(link) {
+                        parrot.element.poses.push((*at, *pose));
+                    }
+                }
+                Event::BirbConductor(link, on) => {
+                    if let Some(parrot) = placed.get_mut(link) {
+                        parrot.element.conductor.push((*at, *on));
+                    }
+                }
+                Event::Cart(link, pos, angle, kind) => {
+                    placed.insert(*link, Placed { element: Element::cart(*pos, *at, *angle), label: kind.as_str(), data: Vec::new() });
+                }
+                Event::Mob(link, kind, pos, yaw, data) => {
+                    placed.insert(
+                        *link,
+                        Placed { element: Element::mob(*pos, *at, *yaw), label: kind.as_str(), data: data.clone() },
+                    );
+                }
+                Event::MobData(link, key, tag) => {
+                    if let Some(mob) = placed.get_mut(link) {
+                        set_nbt(&mut mob.data, key, tag, *at as i64);
+                    }
+                }
+                Event::EntityMove(link, by, ticks) => {
+                    if let Some(entity) = placed.get_mut(link) {
+                        entity.element.offset.add(*by, *at, *ticks);
+                    }
+                }
+                Event::EntityTurn(link, by, ticks) => {
+                    if let Some(entity) = placed.get_mut(link) {
+                        entity.element.turn.add(*by, *at, *ticks);
+                    }
+                }
+                Event::EntityHide(link, direction) => {
+                    if let Some(entity) = placed.get_mut(link) {
+                        if direction.is_none() && entity.element.kind == ElementKind::Mob {
+                            entity.element.discard(*at);
+                        } else {
+                            entity.element.hide(*at, *direction);
+                        }
+                    }
+                }
+                Event::Poi(point) => poi.push((*at, *point)),
                 Event::Line(from, to, color, duration) => {
                     if tick <= at + duration {
                         frame.lines.push((*from, *to, *color));
@@ -1068,6 +1174,14 @@ impl Scene {
                 Event::Board(pos, line, edit) => boards.entry(*pos).or_default().push((*line, edit.clone())),
                 Event::Crafter(_) => {}
                 Event::Marker => {}
+            }
+        }
+        for item in thrown.iter().filter(|item| item.alive(tick)) {
+            frame.items.push((item.id, item.at(tick)));
+        }
+        for placed in placed.into_values() {
+            if let Some(sample) = placed.element.sample(tick, &poi) {
+                frame.creatures.push(Creature { kind: placed.element.kind, label: placed.label, data: placed.data, sample });
             }
         }
         // Each crafter shows what the replay of its chain left in it at this tick.
@@ -1270,6 +1384,13 @@ impl Scene {
             })
             .collect();
         if let Some(proxy) = self.proxy {
+            for creature in frame.creatures.iter().filter(|creature| creature.kind == ElementKind::Cart) {
+                let pos = creature.sample.pos.map(|axis| axis.floor() as i32);
+                let offset = std::array::from_fn(|axis| creature.sample.pos[axis] - pos[axis] as f32);
+                let mut entity = ModBlockEntity::default();
+                super::render::store_cart(&mut entity, offset, creature.sample.yaw, creature.label);
+                blocks.push((pos, proxy, Some(entity)));
+            }
             for &(id, point) in &frame.items {
                 let mut entity = ModBlockEntity::default();
                 let pos = point.map(|axis| axis.floor() as i32);
@@ -1287,6 +1408,13 @@ impl Scene {
             })
             .collect();
         let view = self.view(rect, showing, frame);
+        batch.scene_entities = frame
+            .creatures
+            .iter()
+            .filter(|creature| creature.kind != ElementKind::Cart)
+            .map(|creature| scene_entity(creature, view.yaw))
+            .collect();
+        batch.scene_clock = Some(NativeSceneClock { id: 1, tick: tick.max(0.0).floor() as u64, partial: tick.max(0.0).fract() });
         host.draw_scene(batch, rect, &blocks, view);
         for &(from, to, color) in &frame.lines {
             overlay_line(
@@ -1421,6 +1549,40 @@ impl Scene {
             })
             .min_by(|(a, _), (b, _)| a.total_cmp(b))
             .map(|(_, id)| id)
+    }
+}
+
+/// A parrot or mob as the scene draws it: the living entity of its type with the data that sets its pose (a parrot on its
+/// feet or in the air, the conductor's marker scale, a sheep's dye), at its feet and turned.
+fn scene_entity(creature: &Creature<'_>, view_yaw: f32) -> NativeSceneEntity {
+    let sample = creature.sample;
+    let mut data = crate::Compound::new();
+    for (key, tag) in &creature.data {
+        data.insert(key.as_str().into(), tag.clone());
+    }
+    let mut yaw = sample.yaw;
+    if creature.kind == ElementKind::Parrot {
+        if !sample.flying {
+            data.insert("OnGround".into(), Tag::Byte(1));
+        }
+        if sample.conductor {
+            let mut scale = crate::Compound::new();
+            scale.insert("id".into(), Tag::String("minecraft:scale".into()));
+            scale.insert("base".into(), Tag::Double(entities::CONDUCTOR_SCALE.to_bits()));
+            data.insert("attributes".into(), Tag::List(vec![Tag::Compound(scale)]));
+        }
+        if sample.faces_viewer {
+            // The parrot looks out of the picture: the view's turn, undone.
+            yaw += view_yaw - entities::START_YAW;
+        }
+    }
+    NativeSceneEntity {
+        kind: creature.label.to_owned(),
+        data,
+        pos: sample.pos.map(f64::from),
+        yaw,
+        head_yaw: sample.head_yaw,
+        head_pitch: sample.head_pitch,
     }
 }
 
@@ -1615,6 +1777,22 @@ fn decode(row: &[Value], palette: &mut Vec<State>) -> Option<(f32, Event)> {
             };
             Event::Board(*positions.first()?, read(row, 4)?, edit)
         }
+        "birb" => Event::Birb(read(row, 2)?, read(row, 3)?, Pose::parse(row.get(4)?.as_str()?)?),
+        "birb_pose" => Event::BirbPose(read(row, 2)?, Pose::parse(row.get(3)?.as_str()?)?),
+        "birb_conductor" => Event::BirbConductor(read(row, 2)?, read(row, 3)?),
+        "cart" => Event::Cart(read(row, 2)?, read(row, 3)?, read(row, 4)?, read(row, 5)?),
+        "mob" => Event::Mob(read(row, 2)?, read(row, 3)?, read(row, 4)?, read(row, 5)?, nbt_entries(row.get(6)?)?),
+        "mob_data" => {
+            let entry = Value::Object(std::iter::once((row.get(3)?.as_str()?.to_owned(), row.get(4)?.clone())).collect());
+            let (key, tag) = nbt_entries(&entry)?.into_iter().next()?;
+            Event::MobData(read(row, 2)?, key, tag)
+        }
+        "entity_move" => Event::EntityMove(read(row, 2)?, read(row, 3)?, read(row, 4)?),
+        "entity_turn" => Event::EntityTurn(read(row, 2)?, read(row, 3)?, read(row, 4)?),
+        "entity_hide" => Event::EntityHide(read(row, 2)?, read(row, 3)?),
+        "poi" => Event::Poi(read(row, 2)?),
+        "item_motion" => Event::ItemMotion(read(row, 2)?, read(row, 3)?),
+        "item_set" => Event::ItemSet(read(row, 2)?),
         "marker" => Event::Marker,
         _ => return None,
     };
@@ -1655,6 +1833,8 @@ fn nbt_entries(value: &Value) -> Option<Vec<(String, Tag)>> {
                 "i" => Tag::Int(i32::try_from(value.as_i64()?).ok()?),
                 "f" => Tag::Float((value.as_f64()? as f32).to_bits()),
                 "b" => Tag::Byte(i8::from(value.as_bool()?)),
+                // A byte given as a number (a sheep's `Color`).
+                "y" => Tag::Byte(i8::try_from(value.as_i64()?).ok()?),
                 "s" => Tag::String(value.as_str()?.into()),
                 "item" => match value.as_str()? {
                     "" => Tag::Compound(crate::Compound::new()),

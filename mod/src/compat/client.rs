@@ -71,6 +71,8 @@ impl Adapter<'_> {
         blocks: &[NativeSceneBlock<'_>],
         view: NativeSceneView,
     ) {
+        let entities = std::mem::take(&mut batch.scene_entities);
+        let clock = batch.scene_clock.take();
         let Some(draw) = batch.draw() else { return };
         let blocks = blocks
             .iter()
@@ -90,7 +92,21 @@ impl Adapter<'_> {
             })
             .collect();
         let view = mod_api::SceneView::new(view.center, view.yaw, view.pitch, view.scale);
-        let _ = draw.draw_scene(rect, &mod_api::Scene::new(blocks), view);
+        let mut scene = mod_api::Scene::new(blocks);
+        if let (Some(clock), false) = (clock, entities.is_empty()) {
+            // Entities need a clock; the blocks keep drawing as they did (no animate ticks of their own).
+            let entities = entities
+                .into_iter()
+                .map(|entity| {
+                    mod_api::SceneEntity::new(mod_api::GuiEntity::with_data(entity.kind, entity.data), entity.pos)
+                        .turned(entity.yaw, entity.yaw + entity.head_yaw, entity.head_pitch)
+                })
+                .collect();
+            scene = scene
+                .with_entities(entities)
+                .with_clock(mod_api::SceneClock::new(clock.id, clock.tick, clock.partial).animate_blocks(false));
+        }
+        let _ = draw.draw_scene(rect, &scene, view);
     }
 
     // --- modifiers and keys ----------------------------------------------------------------------------------
