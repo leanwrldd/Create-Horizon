@@ -6,6 +6,8 @@ local Create JAR. Nothing runs Java code or embeds Create's resource files.
 """
 
 import argparse
+import os
+import sys
 from collections import Counter
 from itertools import product
 import json
@@ -217,10 +219,17 @@ class Storyboard:
         self.flow = None
         self.returned = UNKNOWN
         self.breaking = {}
+        # The Millstones a scene put an item in: the tick and the item, until it takes it out again.
+        self.grinding = {}
+        # The items a scene laid out on each Table Cloth.
+        self.cloth_items = {}
         self.bounds = [0, 0, max(dimensions[0], dimensions[2])]
         self.scale = 1
         self.offset = 0
         self.execute(field(method, "body"))
+        # A millstone nobody emptied grinds to the end.
+        for key, (started, item) in self.grinding.items():
+            self.ops.append([started, "grind", [list(key)], max(1, self.tick - started), item])
 
     def emit(self, op, *values):
         self.ops.append([self.tick, op, *values])
@@ -282,6 +291,8 @@ class Storyboard:
                 self.env[name] = before
             else:
                 self.unhandled[node.type] += 1
+                if os.environ.get("PONDER_DEBUG"):
+                    print("UNHANDLED for", self.key, text(node)[:400], file=sys.stderr)
         elif node.type in {"break_statement", "continue_statement"}:
             self.flow = node.type.split("_")[0]
         elif node.type == "return_statement":
@@ -433,6 +444,9 @@ class Storyboard:
         target_text = text(target)
         value = self.value(target)
         values = [self.value(node) for node in args]
+        # `FluidPipeBlock.PROPERTY_BY_DIRECTION.values()`: the six side properties, named as the directions are.
+        if target_text.endswith("FluidPipeBlock.PROPERTY_BY_DIRECTION") and name == "values" and not args:
+            return list(DIRECTIONS)
         if target_text == "scene" or value == ("scene",):
             if name in {"world", "overlay", "special", "effects"}:
                 return ("service", name)
@@ -913,6 +927,62 @@ class Storyboard:
                 return {keys[left[len(param) + 1:]]: ["b", value]}
         return None
 
+    def scripted_entity(self, node, positions):
+        """Emits the rows for a `be -> ...` lambda on a block entity whose renderer reads a key Create saves.
+
+        - `applyMaterialIfValid(planks)` on a Water Wheel: `Material`, the plank block the wheel is drawn in.
+        - `inputInv.setStackInSlot(0, stack)` on a Millstone: it grinds (item particles) until the slot is emptied.
+        - `activateDeferred()` on an Ejector: its lid is thrown open from now.
+        - `ifh.fill(stack, EXECUTE)` through the capability of a Hose Pulley: its internal tank (`Tank`).
+        """
+        param, body = self.lambda_body(node)
+        source = re.sub(r"\s+", " ", text(node))
+        if (match := re.search(r"applyMaterialIfValid\( ?(\w+) ?\)", source)) and (
+                stack := self.env.get(match[1])) and isinstance(stack, tuple) and stack[:1] == ("id",):
+            self.emit("nbt", positions, {"Material": ["s", stack[1]]})
+            return True
+        if (match := re.search(r"inputInv\.setStackInSlot\( ?0, ?([\w.]+) ?\)", source)):
+            empty = match[1] == "ItemStack.EMPTY"
+            stack = self.env.get(match[1])
+            if empty or (isinstance(stack, tuple) and stack[:1] == ("id",)):
+                for pos in positions:
+                    key = tuple(int(v) for v in pos)
+                    started = self.grinding.pop(key, None)
+                    if started is not None:
+                        self.ops.append([started[0], "grind", [list(key)], self.tick - started[0], started[1]])
+                    if not empty:
+                        self.grinding[key] = (self.tick, stack[1])
+                return True
+        # A Table Cloth: `manuallyAddedItems.add(stack)` lays an item out (`Items`); a shop is `requestData` with an order of one
+        # stack, a price tag and the way it faces (`RequestData`, `PriceItem`, `PriceCount`, `Facing`: `get2DDataValue`).
+        if "manuallyAddedItems.add(" in source and (match := re.search(r"manuallyAddedItems\.add\( ?(\w+) ?\)", source)) \
+                and isinstance(stack := self.env.get(match[1]), tuple) and stack[:1] == ("id",):
+            for pos in positions:
+                key = tuple(int(v) for v in pos)
+                self.cloth_items.setdefault(key, []).append(stack[1])
+            shown = self.cloth_items[tuple(int(v) for v in positions[0])]
+            self.emit("nbt", positions, {"Items": ["items", list(shown)]})
+            return True
+        if "requestData = " in source and (match := re.search(r"new BigItemStack\( ?(\w+) ?\)", source)) \
+                and isinstance(stack := self.env.get(match[1]), tuple) and stack[:1] == ("id",):
+            entries = {"RequestData": ["request", stack[1]]}
+            if facing := re.search(r"\.facing = Direction\.(\w+)", source):
+                entries["Facing"] = ["i", {"south": 0, "west": 1, "north": 2, "east": 3}.get(facing[1].lower(), 0)]
+            if price := re.search(r"priceTag\.setFilter\(new ItemStack\(Items\.(\w+)\)\)", source):
+                entries["PriceItem"] = ["item", f"minecraft:{price[1].lower()}"]
+            if count := re.search(r"priceTag\.count = (\d+)", source):
+                entries["PriceCount"] = ["i", int(count[1])]
+            self.emit("nbt", positions, entries)
+            return True
+        if re.fullmatch(r"\w+ ?-> ?\w+\.activateDeferred\(\) ?", source.strip()):
+            self.emit("nbt", positions, {"Launch": ["b", True]})
+            return True
+        if "getCapability(Capabilities.FluidHandler.BLOCK" in source \
+                and all(self.blocks.get(tuple(int(v) for v in pos)) == "create:hose_pulley" for pos in positions) and (fluid := self.fluid_op(node)) and fluid[0] == "fill":
+            self.emit("nbt", positions, {"Tank": ["tank", [fluid[1], fluid[2]]]})
+            return True
+        return False
+
     def crafter_rows(self, node, positions):
         """Emits the `crafter` row for a `be -> ...` lambda that acts on the Mechanical Crafters at `positions`.
 
@@ -1037,6 +1107,24 @@ class Storyboard:
                 section = 0
             self.emit("show", section, selected, direction)
             return section
+        # `glueBlockOnto(pos, side, link)`: `DisplayWorldSectionInstruction(5, side, select.position(pos), link, pos)`, a block
+        # that fades in and merges onto the independent section `link` (as `showSectionAndMerge` does).
+        if name == "glueBlockOnto" and numbers(selected, 3) and len(values) == 3 and isinstance(values[2], int):
+            self.emit("show", values[2], [selected], DIRECTIONS.get(section) if isinstance(section, str) else None)
+            return UNKNOWN
+        # `configureStabilization(link, anchor)`: `WorldSectionElement.stabilizeRotation(anchor)`.
+        if name == "configureStabilization" and isinstance(selected, int) and numbers(section, 3):
+            self.emit("stabilize", selected, list(section))
+            return UNKNOWN
+        # `animateTrainStation(pos, present)` is `modifyBlockEntityNBT(.., c -> c.putBoolean("ForceFlag", present))`: a
+        # virtual station's `trainPresent`, which raises its flag.
+        if name == "animateTrainStation" and numbers(selected, 3) and isinstance(section, bool):
+            self.emit("nbt", [selected], {"ForceFlag": ["b", section]})
+            return UNKNOWN
+        # `conductorBlaze(pos, conductor)` puts `TrainHat`, which the burner draws.
+        if name == "conductorBlaze" and numbers(selected, 3) and isinstance(section, bool):
+            self.emit("nbt", [selected], {"TrainHat": ["b", section]})
+            return UNKNOWN
         if name == "makeSectionIndependent" and isinstance(selected, list):
             section = self.next_section
             self.next_section += 1
@@ -1260,6 +1348,13 @@ class Storyboard:
                 if entries:
                     self.emit("nbt", positions, entries)
                     return UNKNOWN
+                # A Factory Gauge's panel (item, bulb, power, count, links to other panels): the port's gauge draws the arrows
+                # between panels and nothing of the panel itself, and a scene has no panel positions to draw arrows from.
+                if text(args[1]) == "FactoryPanelBlockEntity.class":
+                    self.inert["world.modifyBlockEntity (factory panel)"] += 1
+                    return UNKNOWN
+                if self.scripted_entity(args[2], positions):
+                    return UNKNOWN
                 burst = self.press_burst(args[2])
                 if burst:
                     self.emit("particles", "item", *burst)
@@ -1323,6 +1418,8 @@ class Storyboard:
             self.emit("animate", ANIMATED[name], list(selected), values[1], max(0, int(values[2])))
             return UNKNOWN
         self.unhandled[f"world.{name}"] += 1
+        if os.environ.get("PONDER_DEBUG"):
+            print("UNHANDLED", name, self.key, self.tick, re.sub(r"\s+"," "," | ".join(text(a) for a in args))[:900], file=sys.stderr)
         return UNKNOWN
 
 

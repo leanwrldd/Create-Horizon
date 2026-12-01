@@ -208,13 +208,18 @@ impl Core {
             return;
         };
         let speed = float(&entity.nbt, SPEED).unwrap_or(0.0);
-        draw::block(host, draw, kind, pos, speed, float(&entity.nbt, ponder::ANGLE));
+        let material = match entity.nbt.get(&"Material".into()) {
+            Some(Tag::String(id)) => Some(id.to_string_lossy()),
+            _ => None,
+        };
+        draw::block(host, draw, kind, pos, speed, float(&entity.nbt, ponder::ANGLE), material.as_deref());
     }
 }
 
 impl Hooks for Core {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         event.models.extend(draw::MODELS.map(str::to_owned));
+        event.models.extend(create_kinetics::rules::wheel_material::models(draw::WHEEL));
         event.models.extend(press::MODELS.map(str::to_owned));
         event.models.extend(belt::models());
     }

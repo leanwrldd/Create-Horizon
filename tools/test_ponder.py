@@ -127,6 +127,19 @@ class Structures(unittest.TestCase):
             self.assertEqual(storyboards.selection_modes(Path(directory) / "nowhere"), storyboards.SELECTION_MODES)
 
 
+    def test_a_stations_target_is_read_from_the_structure(self):
+        saved = {"palette": [{"Name": "create:track_station"}, {"Name": "minecraft:stone"}],
+                 "blocks": [{"pos": [5, 1, 1], "state": 0, "nbt": {"TargetTrack": {"X": 0, "Y": 0, "Z": 3}, "TargetDirection": 1}},
+                            {"pos": [7, 1, 1], "state": 0, "nbt": {"TargetTrack": {"X": -2, "Y": 0, "Z": 3}}},
+                            {"pos": [0, 0, 0], "state": 1}]}
+        real = assets.read_nbt
+        assets.read_nbt = lambda raw: saved
+        try:
+            self.assertEqual(assets.station_data(b""), [[[5, 1, 1], [0, 0, 3], True], [[7, 1, 1], [-2, 0, 3], False]])
+        finally:
+            assets.read_nbt = real
+
+
 class OldStateReads(unittest.TestCase):
     """`modifyBlock(pos, s -> ...s.getValue(P)...)`, resolved against the structure by `expand_properties`."""
 
@@ -295,6 +308,71 @@ class Scripts(unittest.TestCase):
             " scene.world().modifyEntities(ItemEntity.class, ie -> ie.setItem(new ItemStack(Items.GOLD_INGOT)));")
         self.assertEqual(self.ops(script, "item_motion"), [[0, "item_motion", 1, [-0.2, 0.0, 0.0]]])
         self.assertEqual(self.ops(script, "item_set"), [[0, "item_set", "minecraft:gold_ingot"]])
+
+    def test_a_station_flag_and_a_burners_hat_are_forced_through_the_data(self):
+        script = self.run_scene("BlockPos station = util.grid().at(5, 1, 1);"
+                                " scene.world().animateTrainStation(station, true);"
+                                " scene.idle(40);"
+                                " scene.world().animateTrainStation(station, false);"
+                                " scene.world().conductorBlaze(util.grid().at(3, 3, 4), true);")
+        self.assertEqual(self.ops(script, "nbt"), [[0, "nbt", [(5, 1, 1)], {"ForceFlag": ["b", True]}],
+                                                    [40, "nbt", [(5, 1, 1)], {"ForceFlag": ["b", False]}],
+                                                    [40, "nbt", [(3, 3, 4)], {"TrainHat": ["b", True]}]])
+
+    def test_a_block_glued_onto_a_section_joins_it_and_a_stabilized_section_names_its_anchor(self):
+        script = self.run_scene("ElementLink<WorldSectionElement> contraption = scene.world().showIndependentSection(util.select().position(3, 3, 3), Direction.SOUTH);"
+                                " scene.world().glueBlockOnto(util.grid().at(2, 2, 3), Direction.EAST, contraption);"
+                                " scene.world().configureStabilization(contraption, util.vector().centerOf(util.grid().at(1, 2, 3)));")
+        self.assertEqual([op[2:] for op in self.ops(script, "show")],
+                         [[1, [(3, 3, 3)], (0, 0, 1)], [1, [(2, 2, 3)], (1, 0, 0)]])
+        self.assertEqual(self.ops(script, "stabilize"), [[0, "stabilize", 1, [1.5, 2.5, 3.5]]])
+
+    def test_a_wheel_takes_the_plank_it_is_given_as_its_material(self):
+        script = self.run_scene("ItemStack planks = new ItemStack(Items.CRIMSON_PLANKS);"
+                                " scene.world().modifyBlockEntity(util.grid().at(1, 1, 1), WaterWheelBlockEntity.class, be -> be.applyMaterialIfValid(planks));")
+        self.assertEqual(self.ops(script, "nbt"), [[0, "nbt", [(1, 1, 1)], {"Material": ["s", "minecraft:crimson_planks"]}]])
+
+    def test_a_millstone_grinds_from_the_item_going_in_to_it_coming_out(self):
+        script = self.run_scene("ItemStack wheat = new ItemStack(Items.WHEAT); BlockPos mill = util.grid().at(2, 2, 2);"
+                                " scene.idle(10);"
+                                " scene.world().modifyBlockEntity(mill, MillstoneBlockEntity.class, ms -> ms.inputInv.setStackInSlot(0, wheat));"
+                                " scene.idle(70);"
+                                " scene.world().modifyBlockEntity(mill, MillstoneBlockEntity.class, ms -> ms.inputInv.setStackInSlot(0, ItemStack.EMPTY));"
+                                " scene.idle(5);"
+                                " scene.world().modifyBlockEntity(mill, MillstoneBlockEntity.class, ms -> ms.inputInv.setStackInSlot(0, wheat));"
+                                " scene.idle(20);")
+        # The first spell is known when the slot is emptied; the second, never emptied, lasts until the scene ends.
+        self.assertEqual(self.ops(script, "grind"), [[10, "grind", [[2, 2, 2]], 70, "minecraft:wheat"],
+                                                     [85, "grind", [[2, 2, 2]], 20, "minecraft:wheat"]])
+
+    def test_an_ejector_launches_and_a_hose_pulley_fills_its_tank(self):
+        script = self.run_scene("scene.world().modifyBlockEntity(util.grid().at(1, 1, 1), EjectorBlockEntity.class, ejector -> ejector.activateDeferred());")
+        self.assertEqual(self.ops(script, "nbt"), [[0, "nbt", [(1, 1, 1)], {"Launch": ["b", True]}]])
+        script = self.run_scene("scene.world().modifyBlockEntity(util.grid().at(1, 5, 1), HosePulleyBlockEntity.class, be -> {"
+                                " IFluidHandler ifh = be.getLevel().getCapability(Capabilities.FluidHandler.BLOCK, be.getBlockPos(), null);"
+                                " if (ifh != null) ifh.fill(new FluidStack(Fluids.WATER, 100), FluidAction.EXECUTE); });",
+                                blocks={(1, 5, 1): "create:hose_pulley"})
+        self.assertEqual(self.ops(script, "nbt"), [[0, "nbt", [(1, 5, 1)], {"Tank": ["tank", ["minecraft:water", 100]]}]])
+
+    def test_a_loop_over_the_pipes_sides_closes_each_of_them(self):
+        script = self.run_scene("BlockState pipe = Blocks.STONE.defaultBlockState();"
+                                " for (BooleanProperty side : FluidPipeBlock.PROPERTY_BY_DIRECTION.values()) pipe = pipe.setValue(side, false);"
+                                " scene.world().setBlock(util.grid().at(3, 2, 1), pipe.setValue(FluidPipeBlock.EAST, true), false);")
+        blocks = self.ops(script, "block")
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0][4], {"up": "false", "down": "false", "north": "false", "south": "false", "east": "true", "west": "false"})
+        self.assertFalse(script.unhandled)
+
+
+class WheelModels(unittest.TestCase):
+    def test_the_python_and_the_rust_list_the_same_woods(self):
+        import re
+        rust = (Path(__file__).parents[1] / "mod/src/kinetics/src/rules/wheel_material.rs").read_text(encoding="utf-8")
+        listed = re.search(r"pub const WOODS: \[&str; (\d+)\] =\s*\[([^\]]*)\]", rust)
+        woods = re.findall(r'"(\w+)"', listed[2])
+        self.assertEqual(int(listed[1]), len(woods))
+        import wheel_woods
+        self.assertEqual(woods, [wood for wood, *_ in wheel_woods.WHEEL_WOODS])
 
 
 if __name__ == "__main__":

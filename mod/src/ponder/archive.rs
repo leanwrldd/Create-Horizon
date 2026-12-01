@@ -18,6 +18,10 @@ use create_kinetics::rules::arm_points::{Mode as ArmMode, Point as ArmPoint, Poi
 use create_kinetics::rules::ponder_anim::{self as anim, Instruction};
 use create_kinetics::rules::ponder_entities::{self as entities, Element, Kind as ElementKind, Pose, Sample, Thrown, V3};
 use create_kinetics::rules::ponder_arm::{Arm, Instruction as ArmInstruction};
+use create_kinetics::rules::redstone_requester::AutoRequestData;
+use create_kinetics::rules::ponder_grind;
+use create_kinetics::rules::ponder_stabilize;
+use create_kinetics::rules::ponder_station::{self as station_flag, Change as StationChange};
 use create_kinetics::rules::ponder_particles::{
     Kind as ParticleKind, Particle, Rng, Spawn, destroy_burst, emission_runs, glue_burst, jittered, jittered_across, particle,
     within_block,
@@ -237,6 +241,8 @@ struct SceneFile {
     tanks: Vec<SavedTank>,
     /// The scene's Display Boards: the controller block and the board's size.
     boards: Vec<(Pos, i32, i32)>,
+    /// The scene's Train Stations: the block, where its target track is from it and whether it points forward.
+    stations: Vec<(Pos, Pos, bool)>,
     duration: u32,
     scale: f32,
     offset: f32,
@@ -255,6 +261,7 @@ impl FromJson for SceneFile {
             arms: field_or(value, "arms"),
             tanks: field_or(value, "tanks"),
             boards: field_or(value, "boards"),
+            stations: field_or(value, "stations"),
             duration: field(value, "duration")?,
             scale: field(value, "scale")?,
             offset: field(value, "offset")?,
@@ -364,6 +371,10 @@ enum Event {
     ItemMotion(u32, V3),
     /// `modifyEntities(ItemEntity.class, e -> e.setItem(..))`.
     ItemSet(String),
+    /// `configureStabilization`: the section turns back about this point.
+    Stabilize(u32, [f32; 3]),
+    /// A Millstone grinds what a scene put in it: where, for how many ticks, and the item.
+    Grind(Vec<Pos>, f32, String),
     Marker,
 }
 
@@ -399,6 +410,8 @@ pub struct Scene {
     boards: BTreeMap<Pos, (i32, i32)>,
     /// The Item Drains, Spouts and Basins a scene can fill (`rules::ponder_fluid::Vessel`).
     vessels: BTreeMap<Pos, VesselKind>,
+    /// The Train Stations: their flags need the track they target, which a scene has of its own.
+    stations: BTreeMap<Pos, Station>,
     duration: f32,
     center: [f32; 3],
     dimension: f32,
@@ -423,6 +436,14 @@ impl FromJson for CaptionStyle {
             color: field_or(value, "color"),
         })
     }
+}
+
+/// A Train Station of a scene (`StationBlockEntity`): the track block it targets, the way along it, and when what its flag wants
+/// changed (`rules::ponder_station`).
+struct Station {
+    track: Pos,
+    positive: bool,
+    log: Vec<(i64, bool)>,
 }
 
 struct ResolvedBlock {
@@ -481,6 +502,8 @@ struct Section {
     offset: Motion,
     rotation: Motion,
     pivot: Option<[f32; 3]>,
+    /// `stabilizeRotation`: the point the section turns back about (its blocks keep their orientation).
+    stabilize: Option<[f32; 3]>,
     fades: BTreeMap<Pos, SectionFade>,
 }
 
@@ -789,6 +812,36 @@ impl Scene {
             }
             belt_actions.sort_by_key(|(at, _)| *at);
         }
+        let stations: BTreeMap<Pos, Station> = file
+            .stations
+            .iter()
+            .map(|&(pos, offset, positive)| {
+                let assembling = |state: usize| {
+                    file.palette.get(state).is_some_and(|(_, props)| props.get("assembling").is_some_and(|value| value == "true"))
+                };
+                let initial = file.blocks.iter().any(|&(at, state)| at == pos && assembling(state));
+                let mut changes = Vec::new();
+                for (at, event) in &events {
+                    match event {
+                        Event::Block(positions, state) if positions.contains(&pos) => {
+                            changes.push((*at as i64, StationChange::Assembling(assembling(*state))));
+                        }
+                        Event::Nbt(positions, entries) if positions.contains(&pos) => {
+                            for (key, tag) in entries {
+                                if key == "ForceFlag"
+                                    && let Tag::Byte(present) = tag
+                                {
+                                    changes.push((*at as i64, StationChange::Forced(*present != 0)));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let track = std::array::from_fn(|axis| pos[axis] + offset[axis]);
+                (pos, Station { track, positive, log: station_flag::wanted_log(initial, &changes) })
+            })
+            .collect();
         let tanks = {
             let creative = |pos: Pos| {
                 file.blocks
@@ -810,6 +863,7 @@ impl Scene {
                 .filter_map(|&(pos, state)| Some((pos, VesselKind::of(&file.palette.get(state)?.0)?)))
                 .collect(),
             tanks,
+            stations,
             belts,
             belt_actions,
             belt_stacks,
@@ -857,6 +911,14 @@ impl Scene {
 
     pub fn duration(&self) -> f32 {
         self.duration
+    }
+
+    /// What the block at `pos` turned at, in rpm, at `tick` (`setKineticSpeed` and its relatives).
+    fn speed_at(&self, pos: Pos, tick: f32) -> f32 {
+        self.speed_log
+            .get(&pos)
+            .and_then(|log| log.iter().rev().find(|&&(from, _)| from <= tick))
+            .map_or(0.0, |&(_, rpm)| rpm)
     }
 
     pub fn markers(&self) -> &[f32] {
@@ -934,6 +996,30 @@ impl Scene {
                     .rotation
                     .add(*movement, *at, *duration),
                 Event::Pivot(id, pivot) => sections.entry(*id).or_default().pivot = Some(*pivot),
+                Event::Stabilize(id, anchor) => sections.entry(*id).or_default().stabilize = Some(*anchor),
+                Event::Grind(positions, duration, _) => {
+                    // `MillstoneBlockEntity.spawnParticles`, one a tick while the block turns, each living as the game's item particle.
+                    let ticks = duration.min((tick - at).floor() + 1.0).max(0.0) as u32;
+                    for step in 0..ticks {
+                        let born = at + step as f32;
+                        let age = tick - born;
+                        if age >= EMITTED_LIFE {
+                            continue;
+                        }
+                        for &pos in positions {
+                            let speed = self.speed_at(pos, born);
+                            if speed == 0.0 {
+                                continue;
+                            }
+                            let mut rng = Rng::seeded(&[*at as u64, u64::from(step), pos[0] as u64, pos[1] as u64, pos[2] as u64, index as u64]);
+                            let (offset, motion) = ponder_grind::spawn(&mut rng, speed > 0.0);
+                            let centre = pos.map(|axis| f64::from(axis) + 0.5);
+                            let spawn = Spawn { pos: std::array::from_fn(|axis| centre[axis] + offset[axis]), motion };
+                            let particle = particle(ParticleKind::Item, spawn, &mut rng);
+                            frame.add_particle(&particle, age);
+                        }
+                    }
+                }
                 Event::Speed(positions, factor, base) => {
                     for &pos in positions {
                         let rotation = rotations.entry(pos).or_default();
@@ -1243,11 +1329,10 @@ impl Scene {
                 let Some(&state) = edited.get(&pos).or_else(|| self.blocks.get(&pos)) else {
                     continue;
                 };
-                let pose = moving.then(|| {
-                    (
-                        translation(pos, offset, angles.map(f32::to_radians), pivot),
-                        angles,
-                    )
+                let pose = moving.then(|| match section.stabilize {
+                    // Turned back about the anchor: the block keeps its orientation and goes where the anchor does.
+                    Some(anchor) => (ponder_stabilize::stabilized_shift(anchor, offset, angles.map(f32::to_radians), pivot), [0.0; 3]),
+                    None => (translation(pos, offset, angles.map(f32::to_radians), pivot), angles),
                 });
                 let rotation = rotations.get(&pos).copied().unwrap_or_default();
                 frame.blocks.push(VisibleBlock {
@@ -1287,6 +1372,30 @@ impl Scene {
             }
         }
         frame
+    }
+
+    /// What a Train Station's renderer reads in a scene (`super::render::STATION`): the track it targets as the structure file
+    /// saved it (`TargetTrack`, `TargetDirection`), that track block's shape, whether the block assembles, and its flag.
+    fn write_station(&self, nbt: &mut crate::Compound, pos: Pos, station: &Station, block: &ResolvedBlock, tick: f32) {
+        let relative: Vec<i32> = (0..3).map(|axis| station.track[axis] - pos[axis]).collect();
+        nbt.insert("TargetTrack".into(), Tag::IntArray(relative));
+        nbt.insert("TargetDirection".into(), Tag::Byte(i8::from(station.positive)));
+        let property = |block: &ResolvedBlock, name: &str| block.properties.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+        let shape = self
+            .blocks
+            .get(&station.track)
+            .and_then(|&state| self.palette.get(state))
+            .and_then(|track| property(track, "shape"))
+            .unwrap_or_default();
+        let assembling = property(block, "assembling").is_some_and(|value| value == "true");
+        let flag = station_flag::flag_at(&station.log, f64::from(tick));
+        let mut data = crate::Compound::new();
+        data.insert("Shape".into(), Tag::String(shape.as_str().into()));
+        data.insert("Assembling".into(), Tag::Byte(i8::from(assembling)));
+        crate::set_float(&mut data, "FlagFrom", flag.from);
+        crate::set_float(&mut data, "FlagTarget", flag.target);
+        crate::set_float(&mut data, "FlagSince", flag.since as f32);
+        nbt.insert(super::render::STATION.into(), Tag::Compound(data));
     }
 
     pub fn draw(
@@ -1338,6 +1447,9 @@ impl Scene {
                     }
                     for (key, tag) in &visible.nbt {
                         entity.nbt.insert(key.as_str().into(), tag.clone());
+                    }
+                    if let Some(station) = self.stations.get(&visible.pos) {
+                        self.write_station(&mut entity.nbt, visible.pos, station, block, tick);
                     }
                     if let Some(&(x, y)) = self.boards.get(&visible.pos) {
                         crate::machines::flap_display::write_board(&mut entity.nbt, &display_board(host, x, y, &visible.board));
@@ -1693,6 +1805,8 @@ fn decode(row: &[Value], palette: &mut Vec<State>) -> Option<(f32, Event)> {
         "move" => Event::Move(read(row, 2)?, read(row, 3)?, read(row, 4)?),
         "rotate" => Event::Rotate(read(row, 2)?, read(row, 3)?, read(row, 4)?),
         "pivot" => Event::Pivot(read(row, 2)?, read(row, 3)?),
+        "stabilize" => Event::Stabilize(read(row, 2)?, read(row, 3)?),
+        "grind" => Event::Grind(read(row, 2)?, read(row, 3)?, read(row, 4)?),
         "caption" => Event::Caption(
             read(row, 2)?,
             read(row, 3)?,
@@ -1856,6 +1970,21 @@ fn nbt_entries(value: &Value) -> Option<Vec<(String, Tag)>> {
                         })
                         .collect::<Option<_>>()?,
                 ),
+                // A tank's contents as the hose pulley saves them (`Tank`): the fluid and the amount.
+                "tank" => {
+                    let (fluid, amount): (String, i32) = FromJson::from_json(value)?;
+                    let mut tank = crate::Compound::new();
+                    tank.insert("id".into(), Tag::String(fluid.as_str().into()));
+                    tank.insert("amount".into(), Tag::Int(amount));
+                    Tag::Compound(tank)
+                }
+                // A shop's order (`TableClothBlockEntity.requestData`: `PackageOrderWithCrafts.simple` of one stack), valid.
+                "request" => {
+                    let mut data = AutoRequestData::<ItemStack>::default();
+                    data.encoded_request.stacks.push((crate::machines::package::key(&ItemStack::new(value.as_str()?, 1)), 1));
+                    data.is_valid = true;
+                    crate::machines::logistics::request_tag(&data)
+                }
                 "items" => Tag::List(
                     value.as_array()?.iter().map(|id| Some(crate::util::stack_tag(&ItemStack::new(id.as_str()?, 1)))).collect::<Option<_>>()?,
                 ),
@@ -1910,6 +2039,8 @@ fn set_nbt(stored: &mut Vec<(String, Tag)>, key: &str, tag: &Tag, at: i64) {
         stored.push((key.to_owned(), tag));
     };
     match (key, tag) {
+        // `EjectorBlockEntity.activateDeferred`: the lid is thrown open from this tick.
+        ("Launch", _) => put(stored, "LaunchedAt", Tag::Long(at)),
         ("VisualizedItems", _) => {
             put(stored, "VisualizedSince", Tag::Long(at));
             put(stored, key, tag.clone());

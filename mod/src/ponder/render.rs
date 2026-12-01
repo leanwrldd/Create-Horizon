@@ -23,6 +23,8 @@ pub(crate) const CRACK: &str = "CreatePonderCrack";
 /// The four angles of a Mechanical Arm a scene instructed (`rules::ponder_arm`).
 pub(crate) const ARM_ANGLES: &str = "CreatePonderArmAngles";
 pub(crate) const BASIN_ABOVE: &str = "CreatePonderBasinAbove";
+/// What a Train Station's renderer reads in a scene: the shape of its track, whether it assembles and its flag's chase.
+pub(crate) const STATION: &str = "CreatePonderStation";
 pub(super) const DRAW_STATE: &str = "CreatePonderDrawState";
 const ITEM: &str = "CreatePonderItem";
 const CART: &str = "CreatePonderCart";
