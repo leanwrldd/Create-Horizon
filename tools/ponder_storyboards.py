@@ -211,6 +211,8 @@ class Storyboard:
         self.depth = 0
         self.dimensions = dimensions
         self.next_link = 1
+        # The mobs `createEntity` made, by link.
+        self.mobs = {}
         # `break`, `continue` or `return` in flight, and what the last `return` carried.
         self.flow = None
         self.returned = UNKNOWN
@@ -392,6 +394,12 @@ class Storyboard:
             name = text(field(node, "type"))
             if name == "CreateSceneBuilder":
                 return ("scene",)
+            # The chain conveyor scene's own `ParrotElementImpl` (it hangs the parrot below the chain with a wrench): drawn as
+            # a plain parrot; `scene.addInstruction(new CreateParrotInstruction(.., element))` is what adds it.
+            if name == "ChainConveyorParrotElement" and len(args) == 2 and numbers(args[0], 3):
+                pose = re.search(r"(\w+Pose)::new", text(field(node, "arguments")))
+                if pose and pose[1] in POSES:
+                    return ("element", [float(v) for v in args[0]], POSES[pose[1]])
             if name.startswith(("ArrayList", "LinkedList")):
                 return Links()
             # `new FactoryPanelPosition(pos, slot)`: `.pos()` and `.slot()` read it back.
@@ -432,6 +440,19 @@ class Storyboard:
                 self.key = values[0]
             elif name == "idle" and numbers(values, 1):
                 self.tick += max(0, int(values[0]))
+            # `addInstruction(new CreateParrotInstruction(ticks, direction, element))` adds the element; the lambda
+            # `s -> s.linkElement(element, link)` names it (`ElementLinkImpl`, a variable the storyboard declared).
+            elif name == "addInstruction" and len(args) == 1 and (
+                    made := re.fullmatch(r"newCreateParrotInstruction\(\d+,Direction\.\w+,(\w+)\)", re.sub(r"\s+", "", text(args[0])))) \
+                    and isinstance(self.env.get(made[1]), tuple) and self.env[made[1]][:1] == ("element",):
+                new = self.next_link
+                self.next_link += 1
+                self.emit("birb", new, self.env[made[1]][1], self.env[made[1]][2])
+                self.env[made[1]] = ("link", new)
+            elif name == "addInstruction" and len(args) == 1 and (
+                    linked := re.fullmatch(r"\w+->\w+\.linkElement\((\w+),(\w+)\)", re.sub(r"\s+", "", text(args[0])))) \
+                    and isinstance(self.env.get(linked[1]), tuple) and self.env[linked[1]][:1] == ("link",):
+                self.env[linked[2]] = self.env[linked[1]]
             elif name in {"addKeyframe", "addLazyKeyframe"}:
                 self.emit("marker")
             elif name == "configureBasePlate" and numbers(values, 3):
@@ -621,7 +642,7 @@ class Storyboard:
                             return UNKNOWN
                     self.unhandled[f"effects.{name}"] += 1
                 case "special":
-                    self.unhandled[f"{owner}.{name}"] += 1
+                    return self.special(name, values, args)
             return UNKNOWN
 
         if isinstance(value, tuple) and value:
@@ -704,6 +725,82 @@ class Storyboard:
             if name == "intersect":
                 return [p for p in value if p in values[0]]
         return UNKNOWN
+
+    def special(self, name, values, args):
+        """`CreateSceneBuilder.SpecialInstructions`: parrots (the Ponder library's `ParrotElement`) and minecarts.
+
+        Each is a timeline for the player (`rules::ponder_entities`): `birb`/`cart`/`mob` create an element and its link,
+        `entity_move` and `entity_turn` are the linear `AnimateParrotInstruction`/`AnimateMinecartInstruction`, `poi` is
+        `movePointOfInterest`, `entity_hide` is `FadeOutOfSceneInstruction`."""
+        link = values[0] if values and isinstance(values[0], tuple) and values[0][:1] == ("link",) else None
+        if name == "createBirb" and len(values) == 2 and numbers(values[0], 3) and len(args) == 2:
+            pose = POSES.get((re.search(r"(\w+Pose)::new", text(args[1])) or [None, None])[1])
+            if pose:
+                new = self.next_link
+                self.next_link += 1
+                self.emit("birb", new, [float(v) for v in values[0]], pose)
+                return ("link", new)
+        if name == "changeBirbPose" and link and len(args) == 2:
+            pose = POSES.get((re.search(r"(\w+Pose)::new", text(args[1])) or [None, None])[1])
+            if pose:
+                self.emit("birb_pose", link[1], pose)
+                return UNKNOWN
+        if name in {"moveParrot", "moveCart"} and link and len(values) == 3 and numbers(values[1], 3) \
+                and isinstance(values[2], (int, float)):
+            self.emit("entity_move", link[1], [float(v) for v in values[1]], int(values[2]))
+            return UNKNOWN
+        if name == "rotateParrot" and link and numbers(values[1:], 4):
+            self.emit("entity_turn", link[1], [float(v) for v in values[1:4]], int(values[4]))
+            return UNKNOWN
+        # `MinecartElement.setRotation` takes the yaw alone.
+        if name == "rotateCart" and link and numbers(values[1:], 2):
+            self.emit("entity_turn", link[1], [0.0, float(values[1]), 0.0], int(values[2]))
+            return UNKNOWN
+        # `movePointOfInterest(BlockPos)` aims at the block's centre; the `Vec3` overload at the point.
+        if name == "movePointOfInterest" and len(values) == 1 and numbers(values[0], 3):
+            point = [v + 0.5 for v in values[0]] if all(isinstance(v, int) for v in values[0]) else list(values[0])
+            self.emit("poi", [float(v) for v in point])
+            return UNKNOWN
+        if name == "conductorBirb" and link and len(values) == 2 and isinstance(values[1], bool):
+            self.emit("birb_conductor", link[1], values[1])
+            return UNKNOWN
+        if name == "hideElement" and link and len(values) == 2 and (values[1] is None or isinstance(values[1], str)):
+            self.emit("entity_hide", link[1], list(DIRECTIONS[values[1]]) if values[1] in DIRECTIONS else None)
+            return UNKNOWN
+        if name == "createCart" and len(values) == 3 and numbers(values[0], 3) and isinstance(values[1], (int, float)) \
+                and len(args) == 3:
+            kind = CARTS.get((re.search(r"(\w+)::new", text(args[2])) or [None, None])[1])
+            if kind:
+                new = self.next_link
+                self.next_link += 1
+                self.emit("cart", new, [float(v) for v in values[0]], float(values[1]), kind)
+                return ("link", new)
+        self.unhandled[f"special.{name}"] += 1
+        return UNKNOWN
+
+    def create_mob(self, node):
+        """`createEntity(w -> { Sheep entity = EntityType.SHEEP.create(w); ... return entity; })`: the type, where it
+        stands (`setPos`/`setPosRaw` of a `Vec3` the lambda made), the yaw it is turned to and the dye of a sheep."""
+        _, body = self.lambda_body(node)
+        source = text(body)
+        kind = re.search(r"EntityType\.([A-Z_]+)\.create", source)
+        pos = re.search(r"setPos(?:Raw)?\(\s*(\w+)\.x\s*,", source)
+        if body is None or not kind or not pos or kind[1].lower() not in MOBS:
+            return None
+        point = UNKNOWN
+        for declaration in walk(body):
+            if declaration.type == "local_variable_declaration":
+                for child in declaration.named_children:
+                    if child.type == "variable_declarator" and text(field(child, "name")) == pos[1]:
+                        point = self.value(field(child, "value"))
+        if not numbers(point, 3):
+            return None
+        yaws = re.findall(r"setYRot\((?:\w+\.yRotO\s*=\s*)?(-?[\d.]+)\)", source)
+        data = {}
+        color = re.search(r"setColor\(DyeColor\.([A-Z_]+)\)", source)
+        if color:
+            data["Color"] = ["y", COLORS.index(color[1].lower())]
+        return f"minecraft:{kind[1].lower()}", [float(v) for v in point], float(yaws[-1]) if yaws else 0.0, data
 
     def lambda_body(self, node):
         """The lambda's first parameter name and its body."""
@@ -1045,8 +1142,59 @@ class Storyboard:
                 return ("link", link)
         if name == "modifyEntity" and len(args) == 2 and text(args[1]) == "Entity::discard":
             if isinstance(selected, tuple) and selected[0] == "link":
-                self.emit("item_end", selected[1])
+                if selected[1] in self.mobs:
+                    self.emit("entity_hide", selected[1], None)
+                else:
+                    self.emit("item_end", selected[1])
                 return UNKNOWN
+        # `createEntity(w -> ...)` of a mob: drawn as the living entity it is (`rules::ponder_entities`).
+        if name == "createEntity" and len(args) == 1 and args[0].type == "lambda_expression":
+            made = self.create_mob(args[0])
+            if made:
+                new = self.next_link
+                self.next_link += 1
+                self.mobs[new] = made[0]
+                self.emit("mob", new, *made)
+                return ("link", new)
+        # `modifyEntity(item, e -> e.setDeltaMovement(...))`: the item entity's velocity from now on.
+        if name == "modifyEntity" and len(args) == 2 and isinstance(selected, tuple) and selected[0] == "link" \
+                and args[1].type == "lambda_expression":
+            body = field(args[1], "body")
+            param = text(field(args[1], "parameters"))
+            if body is not None and body.type == "method_invocation":
+                called, target_node, call_args = invocation(body)
+                if called == "setDeltaMovement" and text(target_node) == param:
+                    motion = [self.value(arg) for arg in call_args]
+                    if len(motion) == 1 and numbers(motion[0], 3):
+                        motion = list(motion[0])
+                    if numbers(motion, 3):
+                        self.emit("item_motion", selected[1], [float(v) for v in motion])
+                        return UNKNOWN
+            # `((Sheep) e).setSheared(true)`: a sheep drops its wool.
+            if re.fullmatch(r"\(\(Sheep\)\w+\)\.setSheared\(true\)", re.sub(r"\s+", "", text(body))) \
+                    and selected[1] in self.mobs:
+                self.emit("mob_data", selected[1], "Sheared", ["b", True])
+                return UNKNOWN
+        if name == "modifyEntities" and len(args) == 2 and text(args[0]) == "Blaze.class" and text(args[1]) == "Entity::discard":
+            for link, kind in self.mobs.items():
+                if kind == "minecraft:blaze":
+                    self.emit("entity_hide", link, None)
+            return UNKNOWN
+        # `SuperGlueEntity`: the glue is drawn from the `glue` rows, which are particles; there is no entity to remove.
+        if name == "modifyEntities" and len(args) == 2 and text(args[0]) == "SuperGlueEntity.class" and text(args[1]) == "Entity::discard":
+            self.inert["world.modifyEntities (glue)"] += 1
+            return UNKNOWN
+        # `modifyEntities(ItemEntity.class, ie -> ie.setItem(stack))`: every item entity becomes the stack.
+        if name == "modifyEntities" and len(args) == 2 and text(args[0]) == "ItemEntity.class" \
+                and args[1].type == "lambda_expression":
+            body = field(args[1], "body")
+            if body is not None and body.type == "method_invocation":
+                called, target_node, call_args = invocation(body)
+                if called == "setItem" and len(call_args) == 1:
+                    stack = self.value(call_args[0])
+                    if isinstance(stack, tuple) and stack[:1] == ("id",):
+                        self.emit("item_set", stack[1])
+                        return UNKNOWN
         if name == "modifyEntities" and len(args) == 2 and text(args[0]) == "ItemEntity.class" and text(args[1]) == "Entity::discard":
             self.emit("item_end", 0)
             return UNKNOWN
@@ -1188,6 +1336,11 @@ def method_calls_all(node):
 
 ANIMATED = {"rotateBearing": "bearing", "movePulley": "pulley", "moveDeployer": "deployer"}
 SIGNAL_STATES = {"RED", "YELLOW", "GREEN", "INVALID"}
+
+# `ParrotPose` classes by name, as the player knows them (`rules::ponder_entities::Pose`).
+POSES = {"FacePointOfInterestPose": "poi", "FaceCursorPose": "cursor", "DancePose": "dance", "FlappyPose": "flap"}
+CARTS = {"Minecart": "minecart", "MinecartChest": "chest", "MinecartFurnace": "furnace"}
+MOBS = {"sheep", "blaze"}
 
 DIRECTIONS = {"up": (0, 1, 0), "down": (0, -1, 0), "north": (0, 0, -1),
               "south": (0, 0, 1), "east": (1, 0, 0), "west": (-1, 0, 0)}

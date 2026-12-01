@@ -135,12 +135,35 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
   `startProcessingBasin`, redstone wires set to power 15; counted as having nothing to draw: the Fluid Valve's
   `onSpeedChanged(0)`, `removeShadow`, `debug`, and `modifyEntities(ItemEntity.class, e -> { if (e.getY() < 1) ... })`
   (items the scene's own machines drop; the player makes none). Left (`ponder_storyboards.py` prints what it skips):
-  parrots and birbs (`createBirb`, `moveParrot`, `movePointOfInterest`, ...: no entity drawing), carts, `hideElement`
-  (only ever of those), `animateTrainStation` (the station flag is drawn from the real world's track: `draw_station`
+  `animateTrainStation` (the station flag is drawn from the real world's track: `draw_station`
   needs the scene's track, and the structure's `TargetTrack` isn't read), `conductorBlaze` (the burner draws no hat),
   `glueBlockOnto`, hose pulley `fill` (`modifyBlockEntity`), water wheel materials, millstone input, frogport, chain
-  conveyor, packager, table cloth and factory panel `modifyBlockEntity` calls, `modifyEntity` of a link
-  (`setDeltaMovement`, `setItem`, `setSheared`), `createEntity`;
+  conveyor, packager, table cloth and factory panel `modifyBlockEntity` calls, `configureStabilization`, and one
+  `enhanced_for_statement`. **Entities (skips 268 to 61, unplayed):** parrots, minecarts, `hideElement` and the
+  `createEntity`/`modifyEntity` leftovers all replay now. The generator (`special()`, `create_mob()`) emits `birb`,
+  `birb_pose`, `birb_conductor`, `cart`, `mob`, `mob_data`, `entity_move`, `entity_turn`, `entity_hide`, `poi`, `item_motion`
+  and `item_set` rows (the chain conveyor scene's own `ChainConveyorParrotElement` becomes a plain `birb`);
+  `rules/ponder_entities.rs` holds the timelines (a linear `Track` for `moveParrot`/`moveCart`/`rotateParrot`, the 10 and
+  15 tick `Fade`, a parrot's head easing toward the point of interest, `Thrown` items whose velocity or stack a scene
+  changes, the minecart's boxes) with tests, and `archive.rs`'s `frame()` replays the rows into `Frame::creatures`.
+  **How they draw:** the new API's `Scene` takes `entities` and a clock (`SceneEntity`, `GuiEntity::Kind { kind, data }`,
+  `SceneClock`), but the old `Host::draw_scene` takes blocks only, so `HudBatch::scene_entities` / `scene_clock` carry them
+  and `compat/client.rs hud_scene` takes them into the next scene. Parrots, the sheep and the blaze draw as the real
+  living entities of their type (vanilla renderer and layers); a parrot's pose is its saved data (`OnGround` unless
+  `FlappyPose`) and its yaw/pitch; `DancePose` needs a jukebox a scene entity can't have, so the head sways instead;
+  `FaceCursorPose` has no cursor and faces the camera. **A minecart is not a living entity**, so `SceneEntity` can't
+  draw it: it draws as boxes (`cart_boxes`, from the vanilla model's floor and walls, plus a chest or furnace body) by
+  the scene's proxy block entity (`render.rs store_cart`/`draw_cart`), as item entities already do. **The conductor
+  birb's Train Hat:** the hat layer (`machines/train_hat.rs`) looks entities up by id, and a scene entity has none, so a
+  conductor is made with `minecraft:scale` 1.003 (`ponder_entities::CONDUCTOR_SCALE`) and `wears()` accepts that scale.
+  To check in game: the Belt, Fan, Roller, Cart Assembler, Train, Track and Deployer scenes (a parrot's eyes follow the
+  point of interest; the head easing rate `CHASE`, the camera-facing yaw sign, and whether a made-for-drawing parrot
+  stands (`OnGround`) or flaps are guesses; the scale-attribute data and the conductor hat showing on the scene parrot;
+  whether the scene entity animates with the clock I pass (tick of the scene, id 1); the cart's box sizes and
+  orientation (long side along x at yaw 0, `rotateCart`'s sign), and the vertical position of a parrot made with
+  `topOf`). A parrot (or cart) parked far below the scene (`moveCart(.., (0, -100, 4), 0)`) is out of sight. Not ported:
+  the chain conveyor parrot hanging under the chain with a wrench, `rotateParrot`'s x and z, `FaceCursorPose` following
+  the real cursor, the sheep's walking animation;
 - minecart contraptions (blocked: nothing can draw a structure on a vanilla minecart);
 - merged 2026-11-23, unplayed: clicking levers, doors, trapdoors, gates, seats, Deployers and Controls on a moving
   structure (`006778e`); items carrying frequencies and orders, the gauge click picking the panel, arrows, `/gauge move`

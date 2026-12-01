@@ -248,5 +248,54 @@ class Scripts(unittest.TestCase):
         self.assertEqual(self.ops(script, "press"), [[0, "press", [(1, 3, 1)], "basin"]])
 
 
+    def test_a_parrot_is_made_moved_turned_and_hidden(self):
+        script = self.run_scene(
+            "ElementLink<ParrotElement> birb = scene.special().createBirb(util.vector().topOf(1, 0, 3), ParrotPose.FlappyPose::new);"
+            " scene.idle(5);"
+            " scene.special().moveParrot(birb, util.vector().of(0, 0, -2.5), 30);"
+            " scene.special().rotateParrot(birb, 0, 360, 0, 20);"
+            " scene.special().changeBirbPose(birb, ParrotPose.FaceCursorPose::new);"
+            " scene.special().movePointOfInterest(util.grid().at(2, 3, 4));"
+            " scene.special().conductorBirb(birb, true);"
+            " scene.special().hideElement(birb, Direction.UP);")
+        self.assertEqual(self.ops(script, "birb"), [[0, "birb", 1, [1.5, 1.0, 3.5], "flap"]])
+        self.assertEqual(self.ops(script, "entity_move"), [[5, "entity_move", 1, [0.0, 0.0, -2.5], 30]])
+        self.assertEqual(self.ops(script, "entity_turn"), [[5, "entity_turn", 1, [0.0, 360.0, 0.0], 20]])
+        self.assertEqual(self.ops(script, "birb_pose"), [[5, "birb_pose", 1, "cursor"]])
+        # A `BlockPos` aims at the block's middle.
+        self.assertEqual(self.ops(script, "poi"), [[5, "poi", [2.5, 3.5, 4.5]]])
+        self.assertEqual(self.ops(script, "birb_conductor"), [[5, "birb_conductor", 1, True]])
+        self.assertEqual(self.ops(script, "entity_hide"), [[5, "entity_hide", 1, [0, 1, 0]]])
+        self.assertFalse(script.unhandled)
+
+    def test_a_cart_is_made_with_its_angle_and_kind_and_turned_by_the_yaw_alone(self):
+        script = self.run_scene(
+            "ElementLink<MinecartElement> cart = scene.special().createCart(util.vector().topOf(2, 0, 4), 90, MinecartChest::new);"
+            " scene.special().moveCart(cart, util.vector().of(-1, 0, 0), 10);"
+            " scene.special().rotateCart(cart, -45, 2);")
+        self.assertEqual(self.ops(script, "cart"), [[0, "cart", 1, [2.5, 1.0, 4.5], 90.0, "chest"]])
+        self.assertEqual(self.ops(script, "entity_move"), [[0, "entity_move", 1, [-1.0, 0.0, 0.0], 10]])
+        self.assertEqual(self.ops(script, "entity_turn"), [[0, "entity_turn", 1, [0.0, -45.0, 0.0], 2]])
+
+    def test_a_mob_a_scene_creates_is_drawn_and_discarded_by_its_link(self):
+        script = self.run_scene(
+            "ElementLink<EntityElement> sheep = scene.world().createEntity(w -> {"
+            " Sheep entity = EntityType.SHEEP.create(w); entity.setColor(DyeColor.PINK);"
+            " Vec3 p = util.vector().topOf(util.grid().at(1, 0, 2)); entity.setPos(p.x, p.y, p.z); entity.setYRot(210); return entity; });"
+            " scene.world().modifyEntity(sheep, e -> ((Sheep) e).setSheared(true));"
+            " scene.world().modifyEntity(sheep, Entity::discard);")
+        self.assertEqual(self.ops(script, "mob"), [[0, "mob", 1, "minecraft:sheep", [1.5, 1.0, 2.5], 210.0, {"Color": ["y", 6]}]])
+        self.assertEqual(self.ops(script, "mob_data"), [[0, "mob_data", 1, "Sheared", ["b", True]]])
+        self.assertEqual(self.ops(script, "entity_hide"), [[0, "entity_hide", 1, None]])
+
+    def test_an_item_entity_gets_a_new_motion_and_a_new_stack(self):
+        script = self.run_scene(
+            "ElementLink<EntityElement> item = scene.world().createItemEntity(util.vector().of(1, 2, 3), util.vector().of(0, 0.2, 0), new ItemStack(Items.IRON_INGOT));"
+            " scene.world().modifyEntity(item, e -> e.setDeltaMovement(-0.2f, 0, 0));"
+            " scene.world().modifyEntities(ItemEntity.class, ie -> ie.setItem(new ItemStack(Items.GOLD_INGOT)));")
+        self.assertEqual(self.ops(script, "item_motion"), [[0, "item_motion", 1, [-0.2, 0.0, 0.0]]])
+        self.assertEqual(self.ops(script, "item_set"), [[0, "item_set", "minecraft:gold_ingot"]])
+
+
 if __name__ == "__main__":
     unittest.main()

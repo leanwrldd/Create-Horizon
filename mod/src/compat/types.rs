@@ -397,6 +397,27 @@ pub struct NativeSceneView {
     pub scale: f32,
 }
 
+/// A living entity standing in a scene (the new API's `SceneEntity`): its type, saved data, feet in the scene's
+/// blocks and turns in degrees. The old `Host::draw_scene` takes only blocks, so a scene's entities and clock travel on
+/// the batch (`HudBatch::scene_entities`, `scene_clock`) and the next `draw_scene` on it takes them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeSceneEntity {
+    pub kind: String,
+    pub data: Compound,
+    pub pos: [f64; 3],
+    pub yaw: f32,
+    pub head_yaw: f32,
+    pub head_pitch: f32,
+}
+
+/// The clock a scene with entities runs on: which scene (per mod), the tick and how far into the next one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NativeSceneClock {
+    pub id: u32,
+    pub tick: u64,
+    pub partial: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NativeModelMaterial {
     Model,
@@ -642,6 +663,9 @@ pub struct HudBatch {
     /// Unused: the old batch collected vertices, this one draws at once. `len()` of it is still a mark for
     /// `scale_since`.
     pub vertices: Vec<[f32; 8]>,
+    /// The entities and clock the next `draw_scene` on this batch draws (and takes: they are cleared by it).
+    pub scene_entities: Vec<NativeSceneEntity>,
+    pub scene_clock: Option<NativeSceneClock>,
     // As `BlockEntityDraw`: the old handle had no lifetime, so the borrowed context is held as a pointer. A batch is
     // made by `compat::client` for one hook call and dropped before it returns.
     draw: Option<std::ptr::NonNull<dyn DrawContext>>,
@@ -667,7 +691,15 @@ impl HudBatch {
         set_gui_size([width, height]);
         // SAFETY: only the trait object's lifetime bound is erased; the caller keeps the borrow alive.
         let draw: &mut (dyn DrawContext + 'static) = unsafe { std::mem::transmute(draw) };
-        Self { scale: 1.0, width, height, vertices: Vec::new(), draw: Some(std::ptr::NonNull::from(draw)) }
+        Self {
+            scale: 1.0,
+            width,
+            height,
+            vertices: Vec::new(),
+            scene_entities: Vec::new(),
+            scene_clock: None,
+            draw: Some(std::ptr::NonNull::from(draw)),
+        }
     }
     /// The context behind this batch; None for a default (empty) batch, which draws nothing.
     pub(crate) fn draw(&mut self) -> Option<&mut dyn DrawContext> {
