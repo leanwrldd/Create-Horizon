@@ -185,6 +185,16 @@ static ARM: [BoxDef; 1] = [BoxDef {
     },
     active: always,
 }];
+// `CartAssemblerBlockEntity.movementMode`: a `ScrollOptionBehaviour<CartMovementMode>`.
+static CART_ASSEMBLER: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::CartAssembler,
+    kind: Kind::Value {
+        label: super::cart_assembler::MODE_LABEL,
+        behaviour: Behaviour::Options { options: &super::cart_assembler::MODE_KEYS },
+    },
+    active: always,
+}];
 static DEPLOYER: [BoxDef; 1] = [filter(Slot::Deployer, FilterKind::Items, never, always)];
 static OBSERVER: [BoxDef; 1] = [filter(Slot::FilteredDetector { bottom: false }, FilterKind::Items, never, always)];
 static STOCKPILE_SWITCH: [BoxDef; 1] =
@@ -218,6 +228,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:creative_motor" => &MOTOR,
         "create:rotation_speed_controller" => &SPEED_CONTROLLER,
         "create:mechanical_arm" => &ARM,
+        "create:cart_assembler" => &CART_ASSEMBLER,
         "create:deployer" => &DEPLOYER,
         "create:content_observer" => &OBSERVER,
         "create:stockpile_switch" => &STOCKPILE_SWITCH,
@@ -281,6 +292,7 @@ mod tests {
             "create:creative_motor",
             "create:rotation_speed_controller",
             "create:mechanical_arm",
+            "create:cart_assembler",
             "create:deployer",
             "create:content_observer",
             "create:stockpile_switch",
@@ -292,6 +304,28 @@ mod tests {
         }
         assert!(!has_boxes("create:andesite_funnel"));
         assert!(!has_boxes("create:shaft"));
+    }
+
+    #[test]
+    fn the_cart_assembler_has_a_mode_box_across_its_rail() {
+        let defs = boxes("create:cart_assembler");
+        assert_eq!(defs.len(), 1);
+        assert_eq!(defs[0].label(), "create.contraptions.cart_movement_mode");
+        let Kind::Value { behaviour: Behaviour::Options { options }, .. } = defs[0].kind else {
+            panic!("an option box")
+        };
+        assert_eq!(options.len(), 3);
+        assert_eq!(options[2], "create.contraptions.cart_movement_mode.rotation_locked");
+        let get = |key: &str| (key == "shape").then(|| "east_west".to_owned());
+        let p = props("create:cart_assembler", &get);
+        let slot = defs[0].slot;
+        assert!(slot.side_active(&p, Dir::North));
+        assert!(!slot.side_active(&p, Dir::East));
+        assert!(!slot.side_active(&p, Dir::Up));
+        // Half a block out of the face, 7 pixels up.
+        let at = slot.offset(&p, Dir::North).unwrap();
+        assert!((at[1] - 7.0 / 16.0).abs() < 1e-9);
+        assert!(at[2] < 0.0, "outside the block");
     }
 
     #[test]

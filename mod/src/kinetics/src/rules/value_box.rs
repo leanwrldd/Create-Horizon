@@ -183,6 +183,8 @@ pub enum Slot {
     TrackObserver,
     /// `CenteredSideValueBoxTransform(allowed)`, with the plain default of (8, 8, 15.5).
     Centered(Sides),
+    /// `CartAssemblerBlockEntity.CartAssemblerValueBoxTransform`: the two sides across the rail, at (8, 7, 17.5).
+    CartAssembler,
 }
 
 /// `Sided.getSouthLocation` and `Sided.getLocalOffset`: the slot's place on the south face, turned to `side`.
@@ -254,6 +256,10 @@ impl Slot {
             // `BrassTunnelBlockEntity.isValidFaceForFilter`: the sides the tunnel has an opening on.
             Slot::BrassTunnelFilter => p.flag(&format!("fact:side_{}", side.name())),
             Slot::BrassTunnelMode => side == Dir::Up,
+            Slot::CartAssembler => {
+                let shape = p.text("shape").unwrap_or_default();
+                super::cart_assembler::mode_box_on_side(&shape, side)
+            }
             Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver => true,
             Slot::Deployer => {
                 let Some(facing) = p.dir("facing") else {
@@ -346,6 +352,8 @@ impl Slot {
                 Some([at[0] - n[0] / 16.0, at[1] - n[1] / 16.0, at[2] - n[2] / 16.0])
             }
             Slot::SpeedController => Some(sided_offset(voxel_space(8.0, 11.0, 15.5), side)),
+            // `getSouthLocation`: `voxelSpace(8, 7, 17.5)`, half a block out of the face.
+            Slot::CartAssembler => Some(sided_offset(voxel_space(8.0, 7.0, 17.5), side)),
             Slot::Arm => {
                 let y = if p.flag("ceiling") { 16.0 - 3.0 } else { 3.0 };
                 Some(rotate_centered(voxel_space(8.0, y, 15.5), horizontal_angle(side), Axis::Y))

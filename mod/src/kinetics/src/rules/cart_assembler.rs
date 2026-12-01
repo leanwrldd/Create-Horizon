@@ -7,13 +7,13 @@
 //!
 //! Known differences from Create:
 //! - A structure is not an entity: it is kept in an attachment on a chicken that rides the cart (an
-//!   entity a mod can ride and draw on), drawn by `render_living_pre`, and has no collision.
-//! - The structure's heading is worked out by the client from the cart's movement (`updateOrientation`'s
-//!   approach to the target yaw); the server never needs it, because a structure is set down at the
-//!   assembler's own direction (`disassemble` forces `yaw`), so a reload restarts the turn from the
-//!   initial orientation.
-//! - Actors (drills, harvesters...) don't run on a cart, so `ROTATE_PAUSED` behaves as `ROTATE`.
-//! - Two carts coupled through a contraption (`connectedCart`, `OnCoupling`) are not assembled.
+//!   entity a mod can ride and draw on) and drawn by `render_living_pre`. Its collision, its actors and
+//!   its stalling run from that carrier's server tick ([`Heading`], [`Stall`], [`FurnaceFuel`] below).
+//! - The structure's heading is worked out by each side from the cart's movement (`updateOrientation`'s
+//!   approach to the target yaw, [`Heading`]); a structure is set down at the assembler's own direction
+//!   (`disassemble` forces `yaw`), so a reload restarts the turn from the initial orientation.
+//! - A furnace cart's fuel can't be written (Horizon reloads no minecart from NBT), so the structure
+//!   keeps its own fuel count ([`FurnaceFuel`]) and pushes the cart by its velocity.
 
 use crate::{Axis, Dir};
 
@@ -311,6 +311,201 @@ pub fn cart_height(ascending: bool) -> f64 {
     if ascending { 0.5625 } else { 0.0625 }
 }
 
+/// `CartMovementMode`'s translation keys, in ordinal order (`INamedIconOptions.getTranslationKey`).
+pub const MODE_KEYS: [&str; 3] = [
+    "create.contraptions.cart_movement_mode.rotate",
+    "create.contraptions.cart_movement_mode.rotate_paused",
+    "create.contraptions.cart_movement_mode.rotation_locked",
+];
+
+/// The label of the assembler's mode box (`CreateLang.translateDirect("contraptions.cart_movement_mode")`).
+pub const MODE_LABEL: &str = "create.contraptions.cart_movement_mode";
+
+/// `CartAssemblerValueBoxTransform`'s predicate: the mode box sits on the two sides across the rail
+/// (`(d.getAxis() == Axis.X) == (railShape == NORTH_SOUTH)`), never above or below.
+pub fn mode_box_on_side(shape: &str, side: Dir) -> bool {
+    if side.axis() == Axis::Y {
+        return false;
+    }
+    (side.axis() == Axis::X) == (shape == "north_south")
+}
+
+/// `VecHelper.onSameAxis(anchor, pos, axis)`: the two cells line up along `axis`.
+pub fn on_same_axis(a: [i32; 3], b: [i32; 3], axis: Axis) -> bool {
+    if a == b {
+        return false;
+    }
+    let (i, j) = match axis {
+        Axis::X => (1, 2),
+        Axis::Y => (0, 2),
+        Axis::Z => (0, 1),
+    };
+    a[i] == b[i] && a[j] == b[j]
+}
+
+/// `MountedContraption.testSecondaryCartAssembler` and `capture`: whether a second Cart Assembler at `pos`
+/// in a structure anchored at `anchor` has a usable cart in its cell: it must line up with the anchor on a
+/// horizontal axis, and a cart (`has_cart`) must be there.
+pub fn secondary_assembler_has_cart(anchor: [i32; 3], pos: [i32; 3], has_cart: bool) -> bool {
+    [Axis::X, Axis::Z].into_iter().any(|axis| on_same_axis(anchor, pos, axis)) && has_cart
+}
+
+/// `OrientedContraptionEntity.updateOrientation` for a structure on a pair of coupled carts
+/// (`isOnCoupling`): the heading and pitch come from the line between them. `first` is the cart the
+/// structure rides (the coupling id), `second` its partner. Returns `(yaw, pitch)` in degrees.
+pub fn coupled_orientation(first: [f64; 3], second: [f64; 3], riding_is_first: bool) -> (f32, f32) {
+    let dx = first[0] - second[0];
+    let dy = first[1] - second[1];
+    let dz = first[2] - second[2];
+    let mut yaw = (dz.atan2(dx) * 180.0 / std::f64::consts::PI) as f32;
+    let mut pitch = (dy.atan2((dx * dx + dz * dz).sqrt()) * 180.0 / std::f64::consts::PI) as f32;
+    if riding_is_first {
+        pitch *= -1.0;
+        yaw += 180.0;
+    }
+    (yaw, pitch)
+}
+
+/// A structure's heading on one side (`OrientedContraptionEntity.yaw`, `prevYaw`, `targetYaw`), moved
+/// each tick by [`Heading::step`]. The server and the client each keep one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heading {
+    pub yaw: f32,
+    pub prev_yaw: f32,
+    pub target: f32,
+    pub pitch: f32,
+    pub prev_pitch: f32,
+    /// Where the cart was last tick.
+    pub last: Option<[f64; 3]>,
+}
+
+impl Heading {
+    pub fn new(start: f32) -> Heading {
+        Heading { yaw: start, prev_yaw: start, target: start, pitch: 0.0, prev_pitch: 0.0, last: None }
+    }
+
+    /// One tick on a single cart at `at`: `updateOrientation`. `width` is the structure's extent along x,
+    /// `locked` is `ROTATION_LOCKED`, `was_stalled` skips the turn (`if (wasStalled) return false`). Returns
+    /// whether the structure is still turning (`rotating`).
+    pub fn step(&mut self, at: [f64; 3], width: f32, locked: bool, was_stalled: bool) -> bool {
+        let moved = self.last.map_or([0.0, 0.0], |last| [at[0] - last[0], at[2] - last[2]]);
+        self.last = Some(at);
+        self.prev_yaw = self.yaw;
+        self.prev_pitch = self.pitch;
+        if was_stalled || locked {
+            return false;
+        }
+        let (yaw, target) = orient(self.yaw, self.target, moved, moved, width, false);
+        self.yaw = yaw;
+        self.target = target;
+        shortest_angle_diff(yaw, target).abs() >= 1.0
+    }
+
+    /// One tick on a coupled pair (`isOnCoupling`): the heading follows the line between the carts; the
+    /// structure never counts as rotating.
+    pub fn step_coupled(&mut self, first: [f64; 3], second: [f64; 3], riding_is_first: bool) {
+        self.prev_yaw = self.yaw;
+        self.prev_pitch = self.pitch;
+        let (yaw, pitch) = coupled_orientation(first, second, riding_is_first);
+        self.yaw = yaw;
+        self.pitch = pitch;
+        self.last = Some(first);
+    }
+
+    /// `getViewYRot`'s input: the yaw between ticks (`angleLerp`, the short way round).
+    pub fn view_yaw(&self, partial: f32) -> f32 {
+        self.prev_yaw + shortest_angle_diff(self.prev_yaw, self.yaw) * partial
+    }
+}
+
+/// `OrientedContraptionEntity.tickContraption`: the actors tick unless `ROTATE_PAUSED` and the
+/// structure is turning (`!rotating || !pauseWhileRotating`).
+pub fn actors_tick(mode: Mode, rotating: bool) -> bool {
+    !(rotating && mode == Mode::RotatePaused)
+}
+
+/// What a stalled structure does to its cart (`tickContraption` without a `MinecartController`): the
+/// cart's motion is held at zero while stalled and given back when the stall ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stall {
+    pub stalled: bool,
+    /// `motionBeforeStall`.
+    pub before: [f64; 3],
+}
+
+/// What [`Stall::step`] asks of the cart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hold {
+    /// Nothing: not stalled.
+    Free,
+    /// Set the cart's motion to zero.
+    Stop,
+    /// The stall ended: give the cart this motion back.
+    Restore([f64; 3]),
+}
+
+impl Stall {
+    /// One tick with the actors' answer `now_stalled` and the cart's `motion`.
+    pub fn step(&mut self, now_stalled: bool, motion: [f64; 3]) -> Hold {
+        let was = self.stalled;
+        self.stalled = now_stalled;
+        if now_stalled {
+            if !was {
+                self.before = motion;
+            }
+            return Hold::Stop;
+        }
+        if was {
+            let back = self.before;
+            self.before = [0.0; 3];
+            return Hold::Restore(back);
+        }
+        Hold::Free
+    }
+}
+
+/// `OrientedContraptionEntity.FUEL_ITEMS`.
+pub const FUEL_ITEMS: [&str; 2] = ["minecraft:coal", "minecraft:charcoal"];
+
+/// A furnace cart's burn time from one coal (`fuel += 3600`).
+pub const FUEL_PER_ITEM: i32 = 3600;
+
+/// `powerFurnaceCartWithFuelFromStorage`, with the cart's fuel kept here (a minecart's NBT can't be written).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FurnaceFuel {
+    pub ticks: i32,
+}
+
+impl FurnaceFuel {
+    /// One tick. `own_fuel` is the cart's own burn time (its `Fuel`). The cart is pushed while the total is
+    /// above 1; below 5 one coal is asked for (`take_coal` answers whether the storage had one). The fuel
+    /// burns one a tick, as `MinecartFurnace.tick` does. Returns whether the cart is pushed.
+    pub fn step(&mut self, own_fuel: i32, take_coal: &mut dyn FnMut() -> bool) -> bool {
+        let total = self.ticks + own_fuel;
+        let push = total > 1;
+        if total < 5 && take_coal() {
+            self.ticks += FUEL_PER_ITEM;
+        }
+        if self.ticks > 0 {
+            self.ticks -= 1;
+        }
+        push
+    }
+}
+
+/// The speed a pushed furnace cart is held at: vanilla's furnace cart runs at half the cart's top speed.
+pub const FURNACE_PUSH_SPEED: f64 = 0.2;
+
+/// `riding.setDeltaMovement(riding.getDeltaMovement().normalize().scale(1))`, held at the furnace cart's own
+/// top speed (the game's rail movement clamps it): the pushed motion, or none when the cart is at rest.
+pub fn furnace_push(motion: [f64; 3]) -> Option<[f64; 3]> {
+    let length = (motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2]).sqrt();
+    if length < 1.0e-4 {
+        return None;
+    }
+    Some(motion.map(|c| c / length * FURNACE_PUSH_SPEED))
+}
+
 /// The saved size above which a structure can't be picked up (`ContraptionPickupLimiting`), in bytes.
 pub const PICKUP_LIMIT: usize = 2_000_000;
 
@@ -462,5 +657,125 @@ mod tests {
         assert_eq!(item_for_cart("minecraft:hopper_minecart"), None);
         assert_eq!(cart_height(true), 0.5625);
         assert_eq!(cart_height(false), 0.0625);
+    }
+
+    #[test]
+    fn the_mode_box_is_on_the_sides_across_the_rail() {
+        assert!(mode_box_on_side("north_south", Dir::East));
+        assert!(mode_box_on_side("north_south", Dir::West));
+        assert!(!mode_box_on_side("north_south", Dir::North));
+        assert!(mode_box_on_side("east_west", Dir::North));
+        assert!(!mode_box_on_side("east_west", Dir::East));
+        assert!(!mode_box_on_side("east_west", Dir::Up));
+        assert_eq!(MODE_KEYS[Mode::RotatePaused.index() as usize], "create.contraptions.cart_movement_mode.rotate_paused");
+    }
+
+    #[test]
+    fn a_second_assembler_needs_the_anchors_line_and_a_cart() {
+        assert!(secondary_assembler_has_cart([0, 5, 0], [4, 5, 0], true));
+        assert!(secondary_assembler_has_cart([0, 5, 0], [0, 5, -3], true));
+        assert!(!secondary_assembler_has_cart([0, 5, 0], [4, 5, 0], false));
+        assert!(!secondary_assembler_has_cart([0, 5, 0], [4, 5, 1], true));
+        assert!(!secondary_assembler_has_cart([0, 5, 0], [0, 7, 0], true), "vertical is not horizontal");
+        assert!(!secondary_assembler_has_cart([0, 5, 0], [0, 5, 0], true));
+    }
+
+    #[test]
+    fn a_coupled_structure_looks_along_the_pair() {
+        let (yaw, pitch) = coupled_orientation([4.0, 0.0, 0.0], [0.0, 0.0, 0.0], true);
+        assert!((yaw - 180.0).abs() < 1e-4 && pitch.abs() < 1e-4);
+        let (yaw, pitch) = coupled_orientation([4.0, 0.0, 0.0], [0.0, 0.0, 0.0], false);
+        assert!(yaw.abs() < 1e-4 && pitch.abs() < 1e-4);
+        let (_, up) = coupled_orientation([3.0, 3.0, 0.0], [0.0, 0.0, 0.0], false);
+        assert!((up - 45.0).abs() < 1e-4);
+        let (_, down) = coupled_orientation([3.0, 3.0, 0.0], [0.0, 0.0, 0.0], true);
+        assert!((down + 45.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_heading_turns_towards_the_motion_and_says_when_it_is_done() {
+        let mut h = Heading::new(0.0);
+        assert!(!h.step([0.0, 0.0, 0.0], 1.0, false, false), "first tick: no motion");
+        let mut rotating = true;
+        for i in 1..=60 {
+            rotating = h.step([0.4 * f64::from(i), 0.0, 0.0], 1.0, false, false);
+        }
+        assert!(!rotating);
+        assert!((h.yaw - 270.0).abs() < 1e-3, "east is 270 in toYRot terms");
+    }
+
+    #[test]
+    fn a_heading_that_has_not_arrived_is_rotating_and_a_locked_one_never() {
+        let mut h = Heading::new(0.0);
+        h.step([0.0; 3], 1.0, false, false);
+        assert!(h.step([0.1, 0.0, 0.0], 1.0, false, false), "slow cart, far to turn");
+        let mut locked = Heading::new(90.0);
+        locked.step([0.0; 3], 1.0, true, false);
+        assert!(!locked.step([5.0, 0.0, 0.0], 1.0, true, false));
+        assert_eq!(locked.yaw, 90.0);
+        let mut stalled = Heading::new(90.0);
+        stalled.step([0.0; 3], 1.0, false, true);
+        assert!(!stalled.step([5.0, 0.0, 0.0], 1.0, false, true));
+        assert_eq!(stalled.yaw, 90.0);
+    }
+
+    #[test]
+    fn a_coupled_heading_follows_the_carts() {
+        let mut h = Heading::new(0.0);
+        h.step_coupled([4.0, 0.0, 0.0], [0.0, 0.0, 0.0], true);
+        assert!((h.yaw - 180.0).abs() < 1e-4);
+        assert_eq!(h.prev_yaw, 0.0);
+        assert!((h.view_yaw(1.0) - 180.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn rotate_paused_holds_the_actors_only_while_turning() {
+        assert!(!actors_tick(Mode::RotatePaused, true));
+        assert!(actors_tick(Mode::RotatePaused, false));
+        assert!(actors_tick(Mode::Rotate, true));
+        assert!(actors_tick(Mode::RotationLocked, true));
+    }
+
+    #[test]
+    fn a_stall_holds_the_cart_and_gives_its_motion_back() {
+        let mut stall = Stall::default();
+        assert_eq!(stall.step(false, [0.3, 0.0, 0.0]), Hold::Free);
+        assert_eq!(stall.step(true, [0.3, 0.0, 0.0]), Hold::Stop);
+        assert_eq!(stall.step(true, [0.0; 3]), Hold::Stop);
+        assert_eq!(stall.step(false, [0.0; 3]), Hold::Restore([0.3, 0.0, 0.0]));
+        assert_eq!(stall.step(false, [0.1, 0.0, 0.0]), Hold::Free);
+        assert_eq!(stall.before, [0.0; 3]);
+    }
+
+    #[test]
+    fn a_furnace_cart_takes_coal_when_low_and_pushes_while_it_has_fuel() {
+        let mut fuel = FurnaceFuel::default();
+        let mut coal = 1;
+        let mut take = || {
+            if coal > 0 {
+                coal -= 1;
+                true
+            } else {
+                false
+            }
+        };
+        assert!(!fuel.step(0, &mut take), "no fuel yet: no push this tick, the coal is taken");
+        assert_eq!(fuel.ticks, FUEL_PER_ITEM - 1);
+        assert!(fuel.step(0, &mut take));
+        let mut other = FurnaceFuel::default();
+        let mut asked = false;
+        assert!(other.step(100, &mut || {
+            asked = true;
+            true
+        }));
+        assert!(!asked, "the cart's own fuel is enough");
+        assert_eq!(other.ticks, 0);
+    }
+
+    #[test]
+    fn a_pushed_furnace_cart_keeps_its_heading_at_its_own_speed() {
+        let v = furnace_push([0.0, 0.0, -0.05]).unwrap();
+        assert!((v[2] + FURNACE_PUSH_SPEED).abs() < 1e-12);
+        assert_eq!(furnace_push([0.0; 3]), None);
     }
 }

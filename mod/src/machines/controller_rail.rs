@@ -8,10 +8,12 @@
 //!   the power is worked out every fourth tick (Create does it on neighbour updates).
 //! - The block copies `minecraft:powered_rail` as a template, so the vanilla `powered` property exists and
 //!   changes on it too; it has no effect on a cart because only the vanilla powered rail block boosts one.
-//! - A furnace cart's push (`xPush`, `zPush`) is not set; the cart is driven by its velocity alone.
+//! - A furnace cart's push (`xPush`, `zPush`) is not set (Horizon reloads no minecart from NBT, so the fields can't
+//!   be written); the cart is driven by its velocity alone.
+//! - A comparator reads the rail's `power` (`getAnalogOutputSignal`), from the state alone.
 //! - The rail doesn't snap to neighbouring rails' direction when curving (`updateDir`) and the item doesn't
 //!   copy `backwards` from a neighbour: it faces the placing player's direction.
-//! - A comparator reads nothing from it (`getAnalogOutputSignal`).
+
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -20,7 +22,7 @@ use create_kinetics::rules::cart_assembler::dir_of_yaw;
 use create_kinetics::rules::controller_rail::{self as rules, Pass, Shape, World};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow, Hooks, Host,
+    AnalogOutputEvent, HasAnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow, Hooks, Host,
     LevelHost, ServerTickEvent, ServerTickPhase, StateForPlacementEvent, UseItemOnEvent,
 };
 
@@ -61,6 +63,14 @@ impl World for Level<'_> {
 
 fn shape_at(host: &dyn Host, pos: Pos) -> Option<Shape> {
     host.block_property(pos, "shape").as_deref().and_then(Shape::from_name)
+}
+
+/// The `power` of a state of the Controller Rail (it alone has both `backwards` and `power`); none for any
+/// other block's state.
+fn power_of(level: &dyn LevelHost, state: BlockStateId) -> Option<i32> {
+    let is_rail = ["true", "false"].iter().any(|b| level.state_with_property(state, "backwards", b) == Some(state))
+        && level.state_with_property(state, "power", "0").is_some();
+    rules::analog_output(is_rail, &|p| level.state_with_property(state, "power", &p.to_string()) == Some(state))
 }
 
 fn is_minecart(kind: &str) -> bool {
@@ -142,6 +152,20 @@ impl Hooks for Rails {
             if next != motion {
                 host.entity_set_velocity(entity, next);
             }
+        }
+    }
+
+    /// `hasAnalogOutputSignal`: always, for a Controller Rail's state.
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut HasAnalogOutputEvent) {
+        if power_of(level, event.state).is_some() {
+            event.output = true;
+        }
+    }
+
+    /// `getAnalogOutputSignal`: the rail's `power`.
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut AnalogOutputEvent) {
+        if let Some(power) = power_of(level, event.state) {
+            event.output = power;
         }
     }
 

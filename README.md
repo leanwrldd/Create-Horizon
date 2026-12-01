@@ -285,8 +285,8 @@ A structure is saved in the controller's block entity in Create's layout (`Ancho
 `Blocks.BlockList`), is out of the world while it moves, and is drawn by the controller's block entity;
 a reload resumes it. Known differences from Create: nothing collides with a moving structure (no one rides,
 stands on or is pushed by it), blocks in it are drawn as their block model only, no seats with riders or
-movement interactions (actors: see below), only the "move and place" mode, the Cart Assembler is not
-here (see below), belts and the Creative Fluid Tank can't be moved (a Fluid Tank can, with its content, if the whole tank is in the structure; its multi-block `Controller` is kept relative to the structure), and a controller destroyed by an explosion loses its structure. A structure can be held still (the `Stalled` flag of the controller, which every controller honours; the Portable Interfaces and the actors use it). Tested in
+movement interactions (actors: see below), only the "move and place" mode, the Cart Assembler is
+in (see below), belts and the Creative Fluid Tank can't be moved (a Fluid Tank can, with its content, if the whole tank is in the structure; its multi-block `Controller` is kept relative to the structure), and a controller destroyed by an explosion loses its structure. A structure can be held still (the `Stalled` flag of the controller, which every controller honours; the Portable Interfaces and the actors use it). Tested in
 game (build `8d883ba`): extend and retract, sticky pistons and the slime ball, stopping at an obstacle, slime
 structures, the bearing turning and setting down every way, save and reload mid-stroke, and breaking a
 controller while it runs. The chassis, Super Glue, windmill and sails, gantry, Rope Pulley and Elevator Pulley
@@ -375,21 +375,49 @@ Known differences from Create:
 | Sticker | Each rise of the redstone signal toggles it; extended, it glues the block in front of it to a structure that moves (the structure takes that block along, and the block takes the Sticker if it is the one gathered: Contraption.moveBlock, BlockMovementChecksImpl); retracted, nothing is supported on its face. The head slides out and in. The Wrench turns it. Unplayed. Differences: the signal is polled by the block entity, no hit sound or glue particles, no slime bounce on an upright Sticker |
 | Clockwork Bearing | An empty hand assembles it: the block in front of it and what holds to it is the hour hand, and past that hand's line (the first cell in line with no block of it) a second, unglued structure is the minute hand. Turning, they show the day time (the hour hand a 12-hour dial, 24-hour or minute-hand-first with a sneaking empty-hand click that steps the setting), each chasing the time at no more than the bearing's speed; an empty hand again, the Wrench, a broken bearing or no rotation sets both down unturned. 4 su per RPM. Unplayed. Differences: no actors on a hand, the day time on a client is the game time plus an offset renewed every 5 seconds, a dimension other than the Overworld runs its dial 24 times faster |
 | Redstone Contact | Two facing each other power each other (15 on every side but the one they face through, polled each tick); on a moving structure a contact powers the contact it faces as it passes (held until it moves on, ContactMovementBehaviour). The cabin of an Elevator Pulley uses one; the Wrench turns it and makes one that faces a column of floors an Elevator Contact. Unplayed. Differences: polled rather than on block updates, the item doesn't turn into an Elevator Contact when placed |
-#### Cart Assembler and minecart contraptions: what Horizon lacks
+#### Cart Assembler and minecart contraptions
 
-Not declared: Cart Assembler, Minecart Contraption items (minecart_contraption, urnace_minecart_contraption,
-chest_minecart_contraption), Controller Rail, Minecart Anchor. Only the Cart Assembler's rules are written and
-tested (ules/cart_assembler.rs: getActionForCart, canAssembleTo). What the API offers, found in
-	arget/apigen: entity_velocity / entity_set_velocity steer a vanilla minecart (coupling.rs), ehicle_move
-and entity_tick_post hear it, a level attachment can keep the structure per cart (as super_glue.rs keeps glue),
-and Pose::Translating already gives the actors a position from the cart's. What is missing is the drawing:
-mob_submit and mob_layer are asked for mobs and players only, world_submit draws sprite quads, not block
-models, and a block entity draws only where it stands, so nothing can draw a structure on a vanilla minecart
-(which is not a mob) and keep it there as the cart runs. The nearest thing is block display entities riding the
-cart (summon plus /ride): one entity per block, mod blocks drawn by a block entity would not show, and the
-structure could not turn to face the motion. That route was not tried (no game was run) and is not in the tree.
-Also missing: no modded entity type for OrientedContraptionEntity, no moving collider for the cart's structure,
-and the Minecart Anchor is a block the structure needs as its anchor.
+Ported (type-checked and unit-tested only, **never played**): `CartAssemblerBlock` / `CartAssemblerBlockEntity` /
+`CartAssemblerBlockItem` / `CartAssembleRailType` (`machines/cart_assembler.rs`), `ControllerRailBlock`
+(`machines/controller_rail.rs`), `MinecartAnchorBlock`, `MountedContraption`, the three Minecart Contraption items and the
+`OrientedContraptionEntity` behaviour (`machines/minecart_contraption.rs`, `minecart_run.rs`, `minecart_view.rs`).
+Rules in `rules/cart_assembler.rs`, `rules/controller_rail.rs`.
+
+How it works: Horizon has no entity type for a mod, so the structure rides an inert chicken (the *carrier*) that is a
+passenger of the vanilla minecart, kept in two attachments (`create:cart_contraption`, server; `create:cart_contraption_view`,
+synced, with the collision shapes in its palette). The client draws it from the carrier's `render_living_pre` (the chicken itself
+is cancelled) and works out the heading from the cart's movement; the server works out the same heading and runs the rest.
+
+| Create | Here |
+|---|---|
+| `ContraptionCollider` on the `OrientedContraptionEntity` | The cart's pose (`Sample::Oriented`, the same as a train carriage's) goes to `solid::registry` every tick on both sides: mobs and items are pushed and carried by the level-tick collider, the local player by the mixin on the local player's tick. The cart and its carrier are left out of the pass. |
+| Actors on a cart (`tickActors`, `Carrier.Minecart`) | Drills, saws, harvesters, ploughs, deployers, rollers, funnels and the rest run through the same hook as on a piston or a bearing (`actor::tick`, `Pose::Oriented`), as do seats carrying riders. |
+| `MountedStorageManager` | Chests, barrels, shulker boxes and vaults in the structure share storage as on the other controllers; actors drop into it first. |
+| `ROTATE_PAUSED`, `ROTATION_LOCKED` | The actors pause while the structure turns (`rules::actors_tick`); a locked structure keeps its heading. |
+| Stalling (`isStalled`, `motionBeforeStall`) | An actor that stalls holds the cart's velocity at zero and gives it back (`rules::Stall`). |
+| Coupling through a contraption (`connectedCart`, `OnCoupling`, `CouplingHandler`) | A second Cart Assembler of the structure with a cart on it makes the structure span the pair: they are coupled with no player (`coupling::couple`), the heading and pitch follow the line between them, and the structure is set down only when the other cart is on a disassembling assembler too. A cart that is one end of such a structure assembles nothing. The Minecart Coupling item itself was already in (`machines/coupling.rs`). |
+| The mode `ScrollOptionBehaviour` | A scroll option value box on the two sides across the rail (`Slot::CartAssembler`, shown, outlined and set like the other boxes). |
+| Controller Rail `getAnalogOutputSignal` | A comparator reads the rail's `power` from its state. |
+| Furnace cart fuel from storage and push (`powerFurnaceCartWithFuelFromStorage`) | Coal and charcoal are taken from the structure's storage when the fuel is low and the cart is pushed along its motion (below). |
+
+Engine limits, exactly what Horizon lacks:
+
+- **A minecart's NBT can't be written** (`entity_merge_nbt` refuses every kind but mobs, dropped items, armor stands and item frames),
+  so a furnace cart's `Fuel`, `PushX` and `PushZ` can't be set: the Controller Rail does not set the push, and the structure's fuel is
+  counted here (`FurnaceFuel`; the cart's own `Fuel` is read from its data every second) and the push is a velocity set each tick, held
+  at the furnace cart's own speed. No other cart "controller" data exists (`MinecartController`): couplings stay the list saved with the level.
+- **No handle on a cart's inventory**: a chest cart's chest is not joined to the structure's storage (`addExtraInventories`).
+- **No entity with a hitbox of its own**: the carrier's box is a chicken's, so a click on the structure's blocks away from the cart misses
+  it (the Wrench works on the cart and the chicken), and clicks on the structure's blocks (`MovingInteractionBehaviour`: Controls, seats by
+  click, the Deployer's filter) are not routed.
+- **A coupling does not survive a restart** (entity ids change), so a reloaded coupled structure keeps its last heading until the carts
+  are coupled again.
+- LAN guests standing on a structure in the air are kicked after 80 ticks ("floating too long"), as on the other controllers.
+- Not ported: Portable Storage Interfaces holding a cart's structure, the dispenser and the Deployer picking a cart up or placing the
+  item, and the structure's own block animations.
+- Unverified: that the pose starts where the anchor should be (`CARRIER_LIFT`, in `machines/minecart_view.rs`, also what the collider uses),
+  that `render_living_pre` is heard for a mob that rides, that the game's rail movement keeps a cart whose velocity is set on its track.
+
 ### Curiosities (equipment)
 
 Each module's header (`native/api/src/machines/<name>.rs`) lists its differences from Create in full.
@@ -588,7 +616,7 @@ item icons.
 
 ### Not done, and known differences from Create
 
-- Open pipe ends, the Clockwork Bearing, the Cart Assembler, trains and the rest of
+- Open pipe ends, the Clockwork Bearing, trains and the rest of
   logistics. Schematics are in, with the differences listed in their section (the Schematicannon's
   Material List, entities and belts are missing).
 - The Deployer, the storage blocks, the Mechanical Arm, the Mechanical Crafter, tunnels, the Display Link,

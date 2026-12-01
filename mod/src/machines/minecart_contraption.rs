@@ -20,13 +20,13 @@
 //! - **Set down** at the assembler by [`disassemble`], at the carrier's cell if the cart is destroyed
 //!   (`entity_tick_post`: the carrier has no vehicle for a few ticks), or on a picked-up cart never.
 //!
+//! - **Run** by `minecart_run.rs` from the carrier's tick: heading, actors, stalling, furnace fuel, and the pose the
+//!   solid collider uses (`mod/src/solid`, `Sample::Oriented`).
+//!
 //! # Known differences from Create
 //!
-//! - The structure is not solid: nothing rides on it, stands on it or is pushed by it (the solid collider
-//!   of `mod/src/solid` serves controllers that are block entities).
-//! - Actors don't act on a cart's structure, and its storage isn't shared with the cart (a chest cart's
-//!   chest holds what it did, and `addExtraInventories` and the furnace cart's fuel from storage are not
-//!   ported). Seats don't carry riders; its blocks' own animations don't run.
+//! - A chest cart's own chest isn't joined to the structure's storage (`addExtraInventories`), and its blocks' own
+//!   animations don't run. See `minecart_run.rs` for the furnace cart and the rest.
 //! - A structure whose carrier is hit by an `/kill @e` or a command is lost, as Create's if its entity is.
 //! - A cart is picked up only by the Wrench, not by a Deployer or a dispenser, and a dispenser doesn't place
 //!   the item. The data stays in the item whatever the config's pickup limit says: a structure over
@@ -49,6 +49,7 @@ use crate::compat::{
 };
 
 use super::contraption::{self as engine, HostWorld, Moving};
+use super::{coupling, minecart_run};
 use crate::util;
 
 /// The entity that rides the cart and holds the structure.
@@ -58,6 +59,14 @@ pub const CARRIER_TAG: &str = "create:cart_contraption";
 /// `AllDataComponents.MINECRAFT_CONTRAPTION_DATA`.
 pub const COMPONENT: &str = "create:minecart_contraption_data";
 const ANCHOR: &str = "create:minecart_anchor";
+/// The y of the position that keys a carrier's structure in the engine's tables (no controller block is there).
+const KEY_Y: i32 = -536_870_912;
+
+/// The position a carrier's structure is known by in the engine's tables (`contraption::live`, the actors, the solid
+/// registry): its entity id and a y no block has.
+pub fn key_of(carrier: u32) -> Pos {
+    [carrier as i32, KEY_Y, 0]
+}
 
 macro_rules! carried_type {
     ($name:ident, $key:literal, $sync:literal) => {
@@ -109,6 +118,10 @@ pub struct Carried {
     pub mode: Mode,
     /// The facing it starts at when it was put on a cart by its item (`createAtYaw`), none for `initial_yaw`.
     pub start_yaw: Option<i32>,
+    /// `OrientedContraptionEntity.getCouplingId`: the structure spans two coupled carts.
+    pub coupled: bool,
+    /// The second cart's entity id, set by the server for the clients (not saved meaningfully across a reload).
+    pub partner: Option<i32>,
 }
 
 fn int(nbt: &Compound, key: &str) -> Option<i32> {
@@ -127,6 +140,12 @@ pub fn write(carried: &Carried, for_client: bool) -> Compound {
     if let Some(start) = carried.start_yaw {
         nbt.insert("StartYaw".into(), Tag::Int(start));
     }
+    if carried.coupled {
+        nbt.insert("Coupled".into(), Tag::Byte(1));
+    }
+    if let Some(partner) = carried.partner {
+        nbt.insert("PartnerId".into(), Tag::Int(partner));
+    }
     nbt
 }
 
@@ -139,20 +158,39 @@ pub fn read(nbt: &Compound) -> Option<Carried> {
         initial_yaw: int(nbt, "InitialYaw").unwrap_or(0),
         mode: Mode::from_index(int(nbt, "Mode").unwrap_or(0)),
         start_yaw: int(nbt, "StartYaw"),
+        coupled: util::boolean(nbt, "Coupled"),
+        partner: int(nbt, "PartnerId"),
     })
 }
 
-fn carried_by(host: &mut dyn Host, carrier: u32) -> Option<Carried> {
+pub(super) fn carried_by(host: &mut dyn Host, carrier: u32) -> Option<Carried> {
     let nbt = DATA.get_existing(host.new_server(), Holder::Entity(carrier)).ok().flatten()?;
     read(&nbt)
 }
 
 fn store(host: &mut dyn Host, carrier: u32, carried: &Carried) -> bool {
+    // The game's collision shapes ride in the synced half, for the client's own collider.
+    let at = position_of(host, carrier).unwrap_or([0.0; 3]);
+    minecart_run::fill_shapes(host, [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32], &carried.moving);
     let data = write(carried, false);
     let view = write(carried, true);
     let server = host.new_server();
     DATA.set(&mut *server, Holder::Entity(carrier), data).is_ok()
         && VIEW.set(&mut *server, Holder::Entity(carrier), view).is_ok()
+}
+
+/// The entities that make up the structure keyed by `key` in the solid tables, when it is a cart's: the carrier and the
+/// cart it rides (`pos` of any other controller gives none). The collider leaves them alone.
+pub fn own_entities(host: &dyn mod_api::Host, key: Pos) -> Vec<u32> {
+    if key[1] != KEY_Y {
+        return Vec::new();
+    }
+    let carrier = key[0] as u32;
+    let mut out = vec![carrier];
+    if let Some(cart) = host.entity(carrier).and_then(|e| e.vehicle(host)) {
+        out.push(cart.id());
+    }
+    out
 }
 
 // --- finding things ---------------------------------------------------------------------------------
@@ -161,12 +199,12 @@ fn is_minecart(kind: &str) -> bool {
     kind.starts_with("minecraft:") && kind.ends_with("minecart")
 }
 
-fn kind_of(host: &mut dyn Host, id: u32) -> Option<String> {
+pub(super) fn kind_of(host: &mut dyn Host, id: u32) -> Option<String> {
     let entity = host.entity(id)?;
     host.entity_kind(entity)
 }
 
-fn position_of(host: &mut dyn Host, id: u32) -> Option<[f64; 3]> {
+pub(super) fn position_of(host: &mut dyn Host, id: u32) -> Option<[f64; 3]> {
     let entity = host.entity(id)?;
     host.entity_position(entity)
 }
@@ -221,6 +259,10 @@ pub fn assemble(
     mode: Mode,
 ) -> Result<bool, Fail> {
     engine::prepare(host);
+    // `controller.isCoupledThroughContraption()`: a cart that is one end of a structure assembles nothing.
+    if minecart_run::is_coupled_through_contraption(cart) {
+        return Ok(false);
+    }
     let found = {
         let Some(world) = HostWorld::new(&*host) else { return Ok(false) };
         let config = Config {
@@ -236,29 +278,86 @@ pub fn assemble(
     if found.blocks.is_empty() {
         return Ok(false);
     }
-    // `capture`: the assembler itself becomes a Minecart Anchor on the rail's axis.
+    // `capture`: the assembler itself becomes a Minecart Anchor on the rail's axis; so does a second assembler of the
+    // structure (`movementAllowed`/`testSecondaryCartAssembler`: it must line up with the anchor and have a cart).
     let anchor_state = State::new(ANCHOR).with("axis", rules::anchor_axis(shape).name());
+    let mut extra = vec![(anchor, anchor_state)];
+    let mut blocks = Vec::with_capacity(found.blocks.len());
+    let mut connected: Option<u32> = None;
+    for (pos, state) in found.blocks {
+        if !state.is(super::cart_assembler::ID) {
+            blocks.push((pos, state));
+            continue;
+        }
+        let there = assemblable_cart_at(host, pos, cart);
+        if !rules::secondary_assembler_has_cart(anchor, pos, there.is_some()) {
+            return Err(Fail::UnmovableBlock(pos, state.name.clone()));
+        }
+        if connected.is_none() {
+            connected = there;
+        }
+        let axis = rules::anchor_axis(state.get("shape").unwrap_or("east_west"));
+        extra.push((pos, State::new(ANCHOR).with("axis", axis.name())));
+    }
     let local_of = |p: Pos| [p[0] - anchor[0], p[1] - anchor[1], p[2] - anchor[2]];
-    let moving = engine::capture(host, anchor, &found.blocks, &[(anchor, anchor_state)], &local_of);
+    let moving = engine::capture(host, anchor, &blocks, &extra, &local_of);
 
     let dimension = host.dimension();
-    let initial = rules::horizontal_direction(shape, backwards);
-    let carried = Carried { moving, initial_yaw: rules::yaw_of(initial) as i32, mode, start_yaw: None };
+    let mut initial = rules::horizontal_direction(shape, backwards);
+    let Some(cart_uuid) = host.entity(cart).and_then(|e| host.entity_uuid(e)) else { return Ok(false) };
+    if let Some(partner) = connected {
+        // `cart.setPos(assembler)` and `tryToCoupleCarts(null, ..)`: the two carts are coupled before the structure leaves.
+        let centre = [f64::from(anchor[0]) + 0.5, f64::from(anchor[1]), f64::from(anchor[2]) + 0.5];
+        if let Some(entity) = host.entity(cart) {
+            host.entity_teleport_to(entity, centre, None);
+        }
+        if !coupling::couple(host, cart, partner) {
+            return Ok(false);
+        }
+        // `Direction.fromYRot(atan2(diff.z, diff.x))` towards the second cart.
+        if let Some((at, other)) = position_of(host, cart).zip(position_of(host, partner)) {
+            let degrees = (other[2] - at[2]).atan2(other[0] - at[0]) * 180.0 / std::f64::consts::PI;
+            initial = rules::dir_of_yaw(degrees as f32);
+        }
+    }
+    let carried = Carried {
+        moving,
+        initial_yaw: rules::yaw_of(initial) as i32,
+        mode,
+        start_yaw: None,
+        coupled: connected.is_some(),
+        partner: None,
+    };
 
     // The carrier first: if it can't ride, nothing has left the world.
-    let Some(cart_uuid) = host.entity(cart).and_then(|e| host.entity_uuid(e)) else { return Ok(false) };
     let at = position_of(host, cart).unwrap_or(util::centre(anchor));
     let Some(carrier) = summon_carrier(host, at, cart_uuid) else { return Ok(false) };
     if !store(host, carrier, &carried) {
         host.remove_entity(dimension, carrier);
         return Ok(false);
     }
-    // `removeBlocksFromWorld`: the anchor's cell stays (it is the assembler).
-    engine::remove_from_world(host, &carried.moving, &|local| util::add(local, anchor), &mut |_, at, _| at == anchor);
+    // `removeBlocksFromWorld`: an anchor's cell stays (it is an assembler).
+    engine::remove_from_world(host, &carried.moving, &|local| util::add(local, anchor), &mut |_, _, state| state.is(ANCHOR));
     ACTIVE.store(true, Ordering::Relaxed);
     // `AllSoundEvents.CONTRAPTION_ASSEMBLE`.
     util::create_sound_at(host, "contraption_assemble", anchor, 1.0, 1.0);
     Ok(true)
+}
+
+/// A cart in the cell of `pos` that a structure can be put on (`CartAssemblerBlock.canAssembleTo`), other than `not`.
+fn assemblable_cart_at(host: &mut dyn Host, pos: Pos, not: u32) -> Option<u32> {
+    let (x, y, z) = (f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
+    let dimension = host.dimension();
+    for id in host.entities_in(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
+        if id == not {
+            continue;
+        }
+        let Some(kind) = kind_of(host, id) else { continue };
+        if is_minecart(&kind) && rules::can_assemble_to(&kind, kind == "minecraft:minecart") {
+            return Some(id);
+        }
+    }
+    None
 }
 
 /// Summons a carrier at `at` and sets it on the cart with `uuid`. None when the game refused.
@@ -283,10 +382,25 @@ fn summon_carrier(host: &mut dyn Host, at: [f64; 3], cart_uuid: u128) -> Option<
 
 /// `CartAssemblerBlockEntity.disassemble` and `OrientedContraptionEntity.disassemble`: the structure on `cart`
 /// is set down turned to the assembler at `at` (`direction` its way), its anchor on the assembler's cell, and the
-/// cart is left empty. False when the cart carries nothing.
+/// cart is left empty. False when the cart carries nothing. A structure over two coupled carts is set down only
+/// when the other cart is on an assembler that disassembles too; the carts are then uncoupled and the structure
+/// stands as turned, not forced to the assembler's way.
 pub fn disassemble(host: &mut dyn Host, at: Pos, cart: u32, direction: Dir) -> bool {
     let Some(carrier) = carrier_of(host, cart) else { return false };
     let Some(carried) = carried_by(host, carrier) else { return false };
+    if carried.coupled {
+        let Some(partner) = minecart_run::partner_of(carrier) else { return false };
+        if !super::cart_assembler::cart_on_disassembler(host, partner) {
+            return false;
+        }
+        coupling::decouple(host, cart, partner);
+        let yaw = minecart_run::heading_of(carrier).unwrap_or(carried.initial_yaw as f32);
+        let angle = carried.initial_yaw as f32 - yaw;
+        let cell = position_of(host, carrier)
+            .map_or(at, |p| [p[0].floor() as i32, (p[1] + 0.5).floor() as i32, p[2].floor() as i32]);
+        set_down(host, carrier, &carried, Transform::from_angle(cell, Axis::Y, angle));
+        return true;
+    }
     let angle = rules::set_down_angle(carried.initial_yaw as f32, direction);
     set_down(host, carrier, &carried, Transform::from_angle(at, Axis::Y, angle));
     true
@@ -295,8 +409,11 @@ pub fn disassemble(host: &mut dyn Host, at: Pos, cart: u32, direction: Dir) -> b
 /// Puts the structure of `carrier` into the world with `transform` and removes the carrier.
 fn set_down(host: &mut dyn Host, carrier: u32, carried: &Carried, transform: Transform) {
     let dimension = host.dimension();
+    // `Contraption.stop`: the actors stop (a crack cleared, a Deployer's hand back into its block), and what they changed
+    // is in the structure it hands back, which the set-down places from.
+    let moving = minecart_run::forget(host, carrier).unwrap_or_else(|| carried.moving.clone());
     // `customBlockPlacement`: the Minecart Anchor is not placed, its cell is the assembler.
-    engine::place_in_world(host, &carried.moving, &transform, &mut |_, _, state| state.is(ANCHOR));
+    engine::place_in_world(host, &moving, &transform, &mut |_, _, state| state.is(ANCHOR));
     host.dismount(carrier);
     host.remove_entity(dimension, carrier);
     lock(&LOOSE).remove(&carrier);
@@ -352,6 +469,7 @@ fn pick_up(host: &mut dyn Host, player: u128, creative: bool, cart: u32, carrier
         }
     }
     let dimension = host.dimension();
+    minecart_run::forget(host, carrier);
     host.dismount(carrier);
     host.remove_entity(dimension, carrier);
     host.remove_entity(dimension, cart);
@@ -366,6 +484,9 @@ fn add_to_cart(host: &mut dyn Host, cart: u32, stored: &Compound, new_facing: Op
         carried.initial_yaw = initial;
     }
     carried.start_yaw = new_facing.map(|d| rules::yaw_of(d) as i32);
+    // A picked-up structure over a pair of carts isn't kept: it goes back on one cart.
+    carried.coupled = false;
+    carried.partner = None;
     let Some(cart_uuid) = host.entity(cart).and_then(|e| host.entity_uuid(e)) else { return false };
     let at = position_of(host, cart).unwrap_or([0.0; 3]);
     let Some(carrier) = summon_carrier(host, at, cart_uuid) else { return false };
@@ -482,6 +603,7 @@ impl Hooks for Carts {
         }
         if host.vehicle_of(id).is_some() {
             lock(&LOOSE).remove(&id);
+            minecart_run::tick(host, id);
             return;
         }
         let waited = {

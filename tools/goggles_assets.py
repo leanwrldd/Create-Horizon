@@ -42,6 +42,8 @@ PREFIXES = (
     # The Mechanical Roller's boxes: the mode's label and options, and the filter's label.
     "create.contraptions.roller_mode",
     "create.contraptions.mechanical_roller.pave_material",
+    # The Cart Assembler's mode box: the label and the three options.
+    "create.contraptions.cart_movement_mode",
 )
 KEYS = ("create.gui.assembly.exception", "create.recipe.sequenced_assembly")
 
