@@ -158,8 +158,8 @@ Create's `sounds.json` and `.ogg` files were already staged, but 51 of the 79 ev
 - **One helper for every `create:` sound:** `util::create_sound(host, "mixing", at, volume, pitch)` and `create_sound_at(..,
   pos, ..)`. The rule is `rules/sound_entries.rs` (`ENTRIES`, `plays`): a wrapped entry (`playExisting`) plays its main event
   and every `<name>_compounded_<i>` layer, each at the layer's configured volume and pitch times the caller's; a custom entry
-  is one event; the mixer group comes from the entry's category. Trains' own files (`track*`, `train*`, `station*`) still call
-  `host.play_sound("create:...")` and should move to the helper.
+  is one event; the mixer group comes from the entry's category. The trains' own calls (`track*`, `train*`, `steam_engine_whistle`) use it too
+  now (2026-11-30).
 - **Ambient hum:** `rules/soundscape.rs` (pitch groups, which blocks report, nearest/loudest volume, mean position, cadence)
   and `machines/soundscape.rs` (client glue: `block_entity_client_tick` of every kinetic block entity reports, `client_tick_post`
   runs the scapes, `ClientHost::play_local_sound` plays; loops are faded and restarted, see the module's notes). The crushing
@@ -176,7 +176,20 @@ Create's `sounds.json` and `.ogg` files were already staged, but 51 of the 79 ev
   hand-opened frogport), `sanding_long` (the paper can't scrape or unwax: Horizon can't ask a block's tool-modified state),
   the standing Peculiar and Haunted Bell's ring (the vanilla bell template rings it with vanilla's sound), `scroll_value` on the
   value board's hover and on scroll inputs (client screen hooks have no `&mut` host to play from), and the whole
-  `train`, `train2`, `train3`, `whistle_train*` family (trains code was another agent's).
+  `train`, `train2`, `train3`, `whistle_train*` family are done below, apart from the arrival sounds' `RESONATE` game event.
+
+### Train sounds (2026-11-30, branch `worktree-agent-a6693d0b09fd85aea`; type-checked and unit-tested only, **not heard in game**)
+
+`rules/trains/sounds.rs` (`CarriageSounds`, `ArrivalSoundQueue`, the honk, with tests) and `machines/train_sounds.rs` (glue). What plays:
+- **Client, every carriage anchor tick:** the rolling loops `train`, `train2`, `train3` (speed, distance and approach factors; one carriage
+  per train owns the loops; `train3` takes over when the camera rides the carriage), `steam` puffs from the leading carriage and the hiss when
+  a train stops, via `ClientHost::play_local_sound` loops that are faded every tick and restarted when their pitch or place moves.
+- **Honk:** left control while driving a train sends `create:train_honk`; the server finds the first steam whistle (`determineHonk`) and tells
+  the players near it; the client plays `whistle_train_manual(_low)` as a loop with `_end` sounds at 19 and 5 ticks left.
+- **Arrival (server):** `Navigation.announceArrival` walks the carriages' bells, note blocks and steam whistles (`whistle_train`,
+  `whistle_train_low`, vanilla bell, note blocks, Haunted Bell) two ticks a step, on the neutral group at 5x volume, main event only, as Create
+  does (so not through `create_sound`). `docs/trains.md` glue part 7 has what to listen for and the approximations.
+- **Anchors carry `Index`** (the carriage's place in its train) so the client knows the leading carriage.
 
 ## Play-test fixes 2026-11-30: items and world
 

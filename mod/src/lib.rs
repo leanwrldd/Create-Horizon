@@ -698,6 +698,7 @@ impl mod_api::Hooks for Mod {
         machines::cog_placement::client_tick(&*host);
         machines::train_overlay::client_tick(&mut *host);
         machines::soundscape::client_tick(&*host);
+        machines::train_sounds::client_tick(&*host);
         compat::events::client_tick_post(host)
     }
 

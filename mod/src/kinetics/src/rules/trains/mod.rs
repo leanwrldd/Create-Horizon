@@ -29,6 +29,7 @@ pub mod schedule_hand;
 pub mod schedule_edit;
 pub mod schedule_nbt;
 pub mod signal;
+pub mod sounds;
 pub mod railways;
 pub mod station;
 pub mod station_marker;
