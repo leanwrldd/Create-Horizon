@@ -42,7 +42,11 @@ impl Adapter<'_> {
     }
 
     pub(crate) fn hud_sprite(&self, batch: &mut HudBatch, name: &str, src: [f32; 4], dst: [f32; 4]) -> bool {
-        batch.draw().is_some_and(|draw| draw.sprite(name, src, dst, None))
+        self.hud_sprite_tinted(batch, name, src, dst, None)
+    }
+
+    pub(crate) fn hud_sprite_tinted(&self, batch: &mut HudBatch, name: &str, src: [f32; 4], dst: [f32; 4], tint: Option<u32>) -> bool {
+        batch.draw().is_some_and(|draw| draw.sprite(name, src, dst, tint))
     }
 
     pub(crate) fn hud_item(&self, batch: &mut HudBatch, item: &str, at: [f32; 2], size: f32) -> bool {

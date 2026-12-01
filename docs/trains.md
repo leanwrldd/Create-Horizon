@@ -483,7 +483,7 @@ Rules in `station_screen.rs` and `station_marker.rs`; glue in `mod/src/machines/
   door did not change), a train edit only for the train at the open station within 20 blocks. `enterAssemblyMode` now disassembles a
   present train first, as Java does (the Disassemble button is the assembly button). The last assembly failure and carriage index are kept
   per station for the assembly window. The screen opens as the assembly screen when the station is assembling.
-- **Not as in Create**: flat rectangles and words instead of textures (art is not committed), the 3D station and flag in the corner are not
+- **Not as in Create**: the windows use Create's own textures (imported from the jar at staging, flat rectangles only where the sheets are missing), the 3D station and flag in the corner are not
   drawn, the Color on Maps scroll never shows (`mapModsPresent`: no such mods on Horizon), and `AssemblyScreen`'s icon scroll is dead code in
   6.0.10 (`displayedTrain` is never assigned), so it is ported as `icon_step` only; `/train icon <traditional|electric|modern>` sets the
   icon. Computer behaviour is not ported. `/station` and its commands still work.

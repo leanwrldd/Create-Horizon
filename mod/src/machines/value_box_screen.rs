@@ -5,6 +5,9 @@
 //! server (`create:value_box`).
 //!
 //! Known differences from Create, for the README (the board's look is `rules::value_box_board`'s note):
+//! - The board is drawn with Create's `value_settings.png` (brass frames, bars, milestones, cursor; imported from the player's
+//!   jar at staging, layout in `rules::gui_textures`) and falls back to flat rectangles where the sheet is missing. The board
+//!   doesn't fade in, and an option's icon (`ScrollOptionSettingsFormatter.getIcon`) is still its name.
 //! - Horizon can't move the pointer, so the board doesn't open with the pointer on the box's current value: the
 //!   current value is marked on the bar and stays selected until the pointer moves (or the wheel is turned); then
 //!   the value under the pointer is the one set.
@@ -13,6 +16,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use create_kinetics::rules::gui_textures as tex;
 use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Layout, Settings};
 use create_kinetics::rules::value_box_input::{self as input, Held, Hold, Message};
@@ -22,6 +26,7 @@ use crate::compat::{
     ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
 };
 
+use super::gui_draw::{blit, blit_all};
 use super::value_box_draw::{looked_at, shown, Shown};
 
 /// The mod's own screens belong to mod `create` (Ponder's too: only one is open at a time).
@@ -310,28 +315,58 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     let bg_width = (layout.window_width as f32 + 13.0).max(fattest + 10.0);
     let fat_offset = ((fattest + 10.0 - (layout.window_width as f32 + 13.0)).max(0.0)) / 2.0;
     let left = x - 11.0 - fat_offset;
-    rect(host, event, left, y - 17.0, bg_width, layout.window_height as f32 + additional, PANEL);
+    let panel = [left, y - 17.0, bg_width, layout.window_height as f32 + additional];
+    let outer = tex::VALUE_SETTINGS_OUTER_BG;
+    // `VALUE_SETTINGS_OUTER_BG` stretched over the board and as a line above it, or the flat panel.
+    let textured = blit(host, event.batch, &outer.stretched(panel[0] as i32, panel[1] as i32, panel[2] as i32, panel[3] as i32));
+    if textured {
+        blit(host, event.batch, &outer.stretched(left as i32 + 1, y as i32 - 18, bg_width as i32 - 2, 1));
+    } else {
+        rect(host, event, panel[0], panel[1], panel[2], panel[3], PANEL);
+    }
     let centre = left + bg_width / 2.0;
     host.text(event.batch, &open.title, [centre - host.text_width(&open.title) / 2.0, y - 14.0], 0xDD_DDDD, false);
     host.text(event.batch, &tip, [centre - host.text_width(&tip) / 2.0, y + layout.window_height as f32 + additional - 27.0], 0xDD_DDDD, false);
 
     let rows = b.rows.len() as f32;
     let bar_x = x + layout.max_label_width as f32 + 14.0;
-    rect(host, event, bar_x, y - 3.0, layout.value_bar_width as f32 + 8.0, rows * 11.0 + 5.0, FRAME);
-    rect(host, event, bar_x + 3.0, y, layout.value_bar_width as f32 + 2.0, rows * 11.0 - 1.0, BAR_BG);
+    let row_count = b.rows.len() as i32;
+    if textured {
+        // `renderBrassFrame` round the bars, and their background.
+        blit_all(host, event.batch, &tex::brass_frame(bar_x as i32, y as i32 - 3, layout.value_bar_width + 8, row_count * 11 + 5));
+        blit(
+            host,
+            event.batch,
+            &tex::VALUE_SETTINGS_BAR_BG.stretched(bar_x as i32 + 3, y as i32, layout.value_bar_width + 2, row_count * 11 - 1),
+        );
+    } else {
+        rect(host, event, bar_x, y - 3.0, layout.value_bar_width as f32 + 8.0, rows * 11.0 + 5.0, FRAME);
+        rect(host, event, bar_x + 3.0, y, layout.value_bar_width as f32 + 2.0, rows * 11.0 - 1.0, BAR_BG);
+    }
 
     let milestones = b.max_value / b.milestone_interval + 1;
     let first = bar_x + 4.0;
     for (i, label) in b.rows.iter().enumerate() {
         let row_y = y + i as f32 * 11.0;
         if !icon {
-            rect(host, event, x - 4.0, row_y, layout.max_label_width as f32 + 8.0, 11.0, LABEL_BG);
-            rect(host, event, first, row_y + 1.0, layout.value_bar_width as f32, 8.0, BAR);
+            if textured {
+                let label_bg = tex::VALUE_SETTINGS_LABEL_BG.cropped(x as i32 - 4, row_y as i32, layout.max_label_width + 8, 11);
+                blit(host, event.batch, &label_bg);
+                blit_all(host, event.batch, &tex::bar_tiles(first as i32, row_y as i32 + 1, layout.value_bar_width));
+            } else {
+                rect(host, event, x - 4.0, row_y, layout.max_label_width as f32 + 8.0, 11.0, LABEL_BG);
+                rect(host, event, first, row_y + 1.0, layout.value_bar_width as f32, 8.0, BAR);
+            }
             host.text(event.batch, label, [x, row_y + 1.0], INK, false);
         }
         let mut at = first;
         for _ in 0..milestones {
-            rect(host, event, at, row_y + 1.0, layout.milestone_size as f32, 8.0, MILESTONE);
+            if textured {
+                let mark = if icon { tex::VALUE_SETTINGS_WIDE_MILESTONE } else { tex::VALUE_SETTINGS_MILESTONE };
+                blit(host, event.batch, &mark.render(at as i32, row_y as i32 + 1));
+            } else {
+                rect(host, event, at, row_y + 1.0, layout.milestone_size as f32, 8.0, MILESTONE);
+            }
             at += (layout.milestone_size + b.milestone_interval * layout.scale) as f32;
         }
         // The value the box holds now.
@@ -341,10 +376,19 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
         }
     }
 
+    if textured && !icon {
+        // The label column's own frame (`renderBrassFrame(x - 7, originalY - 3, ..)`).
+        blit_all(host, event.batch, &tex::brass_frame(x as i32 - 7, y as i32 - 3, layout.max_label_width + 14, row_count * 11 + 5));
+    }
+
     let [cx, cy] = layout.coordinate_of(open.selected.row, open.selected.value);
     let text = board::format(open.behaviour, open.max_stack, open.selected, &words);
     if icon {
-        rect(host, event, cx - 4.0, cy - 4.0, 8.0, 8.0, CURSOR);
+        if textured {
+            blit(host, event.batch, &tex::icon_cursor(cx, cy));
+        } else {
+            rect(host, event, cx - 4.0, cy - 4.0, 8.0, 8.0, CURSOR);
+        }
         host.text(
             event.batch,
             &text,
@@ -352,6 +396,12 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
             0xFB_DC7D,
             false,
         );
+        return;
+    }
+    if textured {
+        let (blits, at) = tex::cursor(host.text_width(&text), cx, cy);
+        blit_all(host, event.batch, &blits);
+        host.text(event.batch, &text, [at[0] as f32, at[1] as f32], INK, false);
         return;
     }
     let width = (host.text_width(&text) / 2.0).floor() * 2.0 + 3.0;
