@@ -17,8 +17,11 @@
 //!   side; the frog also pushes the packages that match its address into the inventory below it
 //!   (a chest, a Packager) and pulls the ones that don't from its own inventory and from the one
 //!   below, every 10 ticks, and when a Packager below it finishes a box.
-//! - A package right-clicked on it goes into its inventory (to be sent); an empty hand shows its
-//!   address, target and packages; a sneaking empty hand takes the packages out.
+//! - A package right-clicked on it goes into its inventory (to be sent); an empty hand opens it (`FrogportBlockEntity.use`
+//!   opens `PackagePortMenu`: here a two-row view of its 18 slots, titled with its address, with `frogport_open`; closing it
+//!   plays `frogport_close` and puts the packages in the view back into the frog, anything else back to the player, and a
+//!   slot the frog changed meanwhile keeps the frog's package). The frog holds still while someone looks into it. A sneaking
+//!   empty hand takes the packages out.
 //!
 //! Known differences from Create: see `rules/frogport.rs`. One more: Create's automation wrapper
 //! lets a hopper take only packages that match the port's address; here the container is
@@ -31,7 +34,8 @@ use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
-    DisplayContext, Flow, Hooks, Host, ItemStack, ModBlockEntity, ModContainer, PlaceBlockEvent,
+    DisplayContext, Flow, Hooks, Host, ItemStack, MenuInputClosedEvent, ModBlockEntity, ModContainer, PlaceBlockEvent,
+    RandomSource,
     RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
 
@@ -58,6 +62,45 @@ const DEPOSIT: &str = "Deposit";
 const ANIMATED: &str = "AnimatedPackage";
 
 struct Frogports;
+
+/// A port looked into by hand: where, what the view showed, and when it opened.
+struct Looked {
+    pos: Pos,
+    dimension: String,
+    snapshot: Vec<Option<ItemStack>>,
+    opened: i64,
+}
+
+/// The open views by window id (`open_menu_with_input`).
+static LOOKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i32, Looked>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn looked() -> std::sync::MutexGuard<'static, std::collections::HashMap<i32, Looked>> {
+    LOOKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Opens the view of the port at `pos` for a player: `PackagePortMenu`.
+fn open_view(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity) {
+    let mut snapshot = entity.items.clone();
+    snapshot.resize(rules::SLOTS, None);
+    let address = filter_of(&entity.nbt).filter(|a| !package_rules::is_blank(a));
+    let title = match address {
+        Some(address) => format!("Package Frogport \u{2192} {address}"),
+        None => "Package Frogport".to_owned(),
+    };
+    let dimension = host.dimension().to_owned();
+    let now = util::game_time(&*host);
+    if let Some(window) = host.open_menu_with_input(uuid, 2, Text::literal(title), snapshot.clone(), 0..rules::SLOTS) {
+        looked().insert(window, Looked { pos, dimension, snapshot, opened: now });
+        // `FrogportSounds.open`: 0.5, 1.
+        util::create_sound_at(host, "frogport_open", pos, 0.5, 1.0);
+    }
+}
+
+/// Whether a player is looking into the port at `pos` (it holds still).
+fn is_looked_into(pos: Pos, now: i64) -> bool {
+    looked().values().any(|l| l.pos == pos && rules::menu_pauses(l.opened, now))
+}
 
 pub fn hooks() -> Box<dyn Hooks> {
     // A Packager below a Frogport wakes it when it finishes a box (`wakeTheFrogs`).
@@ -343,6 +386,10 @@ impl Hooks for Frogports {
         }
         let pos = event.pos;
         let now = util::game_time(host);
+        // Someone looks into it by hand: the view is a copy, so nothing moves meanwhile.
+        if is_looked_into(pos, now) {
+            return;
+        }
         let mut port = read(event.entity);
         let before = port.clone();
         let mut target = target_of(&event.entity.nbt);
@@ -600,8 +647,44 @@ impl Hooks for Frogports {
             host.action_bar(player.uuid, Text::literal(format!("Took {given} packages")));
             return Flow::Cancel;
         }
-        host.action_bar(player.uuid, Text::literal(describe(&entity)));
+        open_view(host, player.uuid, pos, &entity);
         Flow::Cancel
+    }
+
+    /// `FrogportSounds.close` and the menu's slots: the view closes.
+    fn menu_input_closed(&self, host: &mut dyn Host, event: &mut MenuInputClosedEvent<'_>) {
+        let Some(open) = looked().remove(&event.window) else {
+            return;
+        };
+        let view: Vec<Option<ItemStack>> = event.slots.iter_mut().take(rules::SLOTS).map(Option::take).collect();
+        let (slots, back) = match host.mod_block_entity(open.pos).filter(|e| e.id == ID) {
+            Some(entity) => {
+                let mut block = entity.items.clone();
+                block.resize(rules::SLOTS, None);
+                rules::settle_menu(&open.snapshot, &block, view, items::is_package)
+            }
+            // The port is gone: everything goes back to the player.
+            None => (Vec::new(), view.into_iter().flatten().collect()),
+        };
+        if !slots.is_empty() {
+            host.change_mod_block_entity(open.pos, &mut |e| {
+                if e.items.len() != rules::SLOTS || e.items != slots {
+                    e.items = slots.clone();
+                }
+            });
+            host.block_entity_sync(open.pos);
+        }
+        let mut back = back.into_iter();
+        for slot in event.slots.iter_mut() {
+            if slot.is_none() {
+                *slot = back.next();
+            }
+        }
+        for rest in back {
+            util::spawn_item(host, util::centre(open.pos), &rest, [0.0; 3], 10);
+        }
+        let roll = host.level_random(&open.dimension).map_or(0.5, |random| random.next_float());
+        util::create_sound_at(host, "frogport_close", open.pos, 1.0, rules::close_pitch(roll));
     }
 
     /// A package goes into it; the Wrench picks the chain point again; a Name Tag sets the
@@ -692,22 +775,6 @@ fn rebind(host: &mut dyn Host, pos: Pos, target: Option<&Target>, address: Optio
         }
     });
     host.block_entity_sync(pos);
-}
-
-/// What an empty-handed click says.
-fn describe(entity: &ModBlockEntity) -> String {
-    let port = read(entity);
-    let address = filter_of(&entity.nbt).filter(|a| !package_rules::is_blank(a));
-    let attached = target_of(&entity.nbt).map_or("no chain".to_owned(), |t| match t.connection {
-        Some(_) => "a chain".to_owned(),
-        None => "a wheel".to_owned(),
-    });
-    format!(
-        "Frogport: {}, on {attached}, {} of {} packages",
-        address.map_or("no address".to_owned(), |a| format!("\u{2192} {a}")),
-        port.filled(),
-        rules::SLOTS
-    )
 }
 
 #[cfg(test)]

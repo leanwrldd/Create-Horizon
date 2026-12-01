@@ -878,6 +878,11 @@ impl mod_api::Hooks for Mod {
         compat::world::living_knockback(event)
     }
 
+    /// A bell at `pos` is about to ring: a Create bell's ring is taken over (`machines/bell.rs`).
+    fn bell_ring(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BellRingEvent) -> mod_api::Flow {
+        machines::bell::bell_ring(level, event)
+    }
+
     fn hears_projectile_impacts(&self, host: &dyn mod_api::Host, event: &mut mod_api::HearsProjectileImpactsEvent) {
         compat::world::hears_projectile_impacts(host, event)
     }

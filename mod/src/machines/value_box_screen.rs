@@ -14,6 +14,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
+use create_kinetics::rules::ui_sounds::HoverSound;
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Layout, Settings};
 use create_kinetics::rules::value_box_input::{self as input, Held, Hold, Message};
 use create_kinetics::{Dir, Pos};
@@ -69,6 +70,8 @@ struct Open {
     last_mouse: Option<[f32; 2]>,
     /// The right button was let go: the board closes on the next tick.
     closing: bool,
+    /// `ValueSettingsScreen`'s hover tick (`ticksOpen`, `soundCoolDown`, `lastHovered`).
+    hover: HoverSound,
 }
 
 #[derive(Default)]
@@ -140,6 +143,9 @@ impl Hooks for Screen {
         for message in messages {
             let _ = host.net_send_to_server(input::CHANNEL, &message.encode());
         }
+        if let Some(open) = client().open.as_mut() {
+            open.hover.tick();
+        }
         if close && host.mod_screen() == Some(MOD) {
             host.mod_screen_close(MOD);
         }
@@ -181,6 +187,7 @@ impl Hooks for Screen {
                         pointer_drives: false,
                         last_mouse: None,
                         closing: false,
+                        hover: HoverSound::default(),
                     });
                 }
             }
@@ -216,6 +223,10 @@ impl Hooks for Screen {
         }
         if open.pointer_drives {
             open.selected = layout.closest(mouse, host.has_shift_down());
+        }
+        // The tick of a new value under the pointer (`AllSoundEvents.SCROLL_VALUE`, played at the next client tick).
+        if let Some(sound) = open.hover.hovered(open.selected, layout.board.max_value) {
+            super::soundscape::ui_sound(sound);
         }
         draw(host, event, open, &layout);
     }

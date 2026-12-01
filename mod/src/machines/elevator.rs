@@ -778,7 +778,7 @@ impl Hooks for Elevators {
         } else {
             actor_draw::Motion::Slide(cabin_speed.abs())
         });
-        engine::draw_blocks(host, draw, &parsed, base);
+        engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
     }
 
     fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {

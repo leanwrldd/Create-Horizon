@@ -11,6 +11,82 @@ pub const RECHARGE_TICKS: i64 = 8;
 /// `HauntedBellPulser.WARMUP_TICKS`: ticks of holding before the first pulse.
 pub const WARMUP_TICKS: i32 = 10;
 
+/// `HauntedBellBlockEntity.DISTANCE`: how far the pulse of a ringing haunted bell reaches.
+pub const RING_PULSE_DISTANCE: i32 = 10;
+/// `HauntedBellBlockEntity.RECHARGE_TICKS`: a haunted bell that rang takes no ring again for this long.
+pub const RING_RECHARGE_TICKS: i64 = 65;
+/// `HauntedBellBlockEntity.EFFECT_TICKS`: how long it throws soul particles and escaping souls after a ring.
+pub const EFFECT_TICKS: i32 = 20;
+
+use crate::{Axis, Dir};
+
+/// The two bells that ring by themselves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bell {
+    Peculiar,
+    Haunted,
+}
+
+/// Which bell a block is.
+pub fn bell_of(block: &str) -> Option<Bell> {
+    match block {
+        PECULIAR_BELL => Some(Bell::Peculiar),
+        HAUNTED_BELL => Some(Bell::Haunted),
+        _ => None,
+    }
+}
+
+/// `PeculiarBellBlock.playSound` and `HauntedBellBlock.playSound`: the sound entry, its volume and its pitch.
+pub fn ring_sound(bell: Bell) -> (&'static str, f32, f32) {
+    match bell {
+        Bell::Peculiar => ("peculiar_bell_use", 2.0, 0.94),
+        Bell::Haunted => ("haunted_bell_use", 4.0, 1.0),
+    }
+}
+
+/// `HauntedBellBlockEntity.ring`: a haunted bell still ringing (less than `RECHARGE_TICKS` since it did) refuses another;
+/// the peculiar one always rings. `since_last` is the ticks since the last ring that was heard, if any.
+pub fn can_ring(bell: Bell, since_last: Option<i64>) -> bool {
+    match bell {
+        Bell::Peculiar => true,
+        Bell::Haunted => since_last.is_none_or(|ticks| ticks >= RING_RECHARGE_TICKS),
+    }
+}
+
+/// The direction the bell swings. `AbstractBellBlock.neighborChanged` rings along the facing for a floor or ceiling bell and
+/// the facing's clockwise for a wall one; a hit swings it along the side struck (`BellBlock.onHit`), which the ring hook
+/// doesn't say, so it is the one of the two allowed directions that points at the player (`toward`: the player's offset
+/// in x and z from the bell), or the redstone one when there is none.
+pub fn swing_direction(attachment: &str, facing: Dir, toward: Option<[f64; 2]>) -> Dir {
+    let wall = matches!(attachment, "single_wall" | "double_wall");
+    let default = if wall { facing.clockwise_about(Axis::Y) } else { facing };
+    let Some([dx, dz]) = toward else {
+        return default;
+    };
+    let along = default.axis();
+    let offset = if along == Axis::X { dx } else { dz };
+    if offset.abs() < 1.0e-6 {
+        return default;
+    }
+    let sign = if offset > 0.0 { 1 } else { -1 };
+    [default, default.opposite()].into_iter().find(|d| d.sign() == sign).unwrap_or(default)
+}
+
+/// `HauntedBellBlockEntity.playSound` (the escaping soul): the volume (0.6 or none) and pitch from three rolls.
+pub fn soul_escape(roll_a: f32, roll_b: f32, roll_pitch: f32) -> (f32, f32) {
+    let volume = if roll_a * 0.4 + roll_b > 0.9 { 0.6 } else { 0.0 };
+    (volume, 0.6 + roll_pitch * 0.4)
+}
+
+/// `HauntedBellBlockEntity.tick`'s particle: the spot in the block (x and z `nextDouble`, y half up) and its motion
+/// (`nextDouble * .04 - .02` across, 0.1 up), from four rolls.
+pub fn soul_particle(block: [i32; 3], rolls: [f64; 4]) -> ([f64; 3], [f64; 3]) {
+    (
+        [f64::from(block[0]) + rolls[0], f64::from(block[1]) + 0.5, f64::from(block[2]) + rolls[1]],
+        [rolls[2] * 0.04 - 0.02, 0.1, rolls[3] * 0.04 - 0.02],
+    )
+}
+
 /// `PeculiarBellBlock.tryConvert`: the blocks that haunt a bell above them.
 pub fn haunts(below: &str) -> bool {
     below == "minecraft:soul_fire" || below == "minecraft:soul_campfire"
@@ -84,6 +160,38 @@ impl Pulser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_haunted_bell_must_wait_for_its_recharge_a_peculiar_one_never_does() {
+        assert!(can_ring(Bell::Haunted, None));
+        assert!(!can_ring(Bell::Haunted, Some(64)));
+        assert!(can_ring(Bell::Haunted, Some(65)));
+        assert!(can_ring(Bell::Peculiar, Some(1)));
+        assert_eq!(bell_of("create:haunted_bell"), Some(Bell::Haunted));
+        assert_eq!(bell_of("minecraft:bell"), None);
+        assert_eq!(ring_sound(Bell::Peculiar), ("peculiar_bell_use", 2.0, 0.94));
+        assert_eq!(ring_sound(Bell::Haunted), ("haunted_bell_use", 4.0, 1.0));
+    }
+
+    #[test]
+    fn a_bell_swings_along_its_axis_towards_the_one_who_hit_it() {
+        // Floor and ceiling bells swing along the facing's axis, wall bells across it.
+        assert_eq!(swing_direction("floor", Dir::North, None), Dir::North);
+        assert_eq!(swing_direction("single_wall", Dir::North, None), Dir::East);
+        assert_eq!(swing_direction("floor", Dir::North, Some([5.0, 3.0])), Dir::South);
+        assert_eq!(swing_direction("floor", Dir::North, Some([5.0, -3.0])), Dir::North);
+        assert_eq!(swing_direction("ceiling", Dir::East, Some([-2.0, 9.0])), Dir::West);
+        assert_eq!(swing_direction("double_wall", Dir::East, Some([9.0, -2.0])), Dir::North);
+    }
+
+    #[test]
+    fn the_escaping_soul_is_mostly_silent() {
+        assert_eq!(soul_escape(0.0, 0.5, 0.0).0, 0.0);
+        assert_eq!(soul_escape(1.0, 0.6, 1.0), (0.6, 1.0));
+        let (spot, motion) = soul_particle([10, 64, -3], [0.5, 0.25, 0.0, 1.0]);
+        assert_eq!(spot, [10.5, 64.5, -2.75]);
+        assert!((motion[0] + 0.02).abs() < 1e-12 && motion[1] == 0.1 && (motion[2] - 0.02).abs() < 1e-12);
+    }
 
     #[test]
     fn soul_fire_and_a_soul_campfire_haunt_a_bell() {
