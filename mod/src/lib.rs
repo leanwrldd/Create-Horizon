@@ -698,6 +698,7 @@ impl mod_api::Hooks for Mod {
         machines::cog_placement::client_tick(&*host);
         machines::train_overlay::client_tick(&mut *host);
         machines::soundscape::client_tick(&*host);
+        machines::minecart_view::client_tick(&*host);
         compat::events::client_tick_post(host)
     }
 
@@ -758,6 +759,10 @@ impl mod_api::Hooks for Mod {
     fn submit_custom_geometry(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         machines::cog_placement::submit_custom_geometry(host, event);
         machines::train_overlay::submit_custom_geometry(host, event)
+    }
+
+    fn render_living_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> mod_api::Flow {
+        machines::minecart_view::render_living_pre(host, event)
     }
 
     fn render_tooltip_pre(

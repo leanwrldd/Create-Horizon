@@ -310,3 +310,39 @@ From the play test on about `83aaba9`. Checked against Create 6.0.10 source; typ
 - **Package vanished after packager to funnel (fixed, unconfirmed cause):** `util::spawn_item` lost the stack when the summon refused its item compound (package components); it now falls back to a plain summon then `set_item_entity`. `funnel::extract` puts the stack back when the drop fails and `push_to_belt` no longer ignores a refused put-back. Re-check: packager (facing east) with a chest behind, redstone toggled, extracting funnel east, then a depot: the package must lie in front of the funnel or on the depot. If it still vanishes, read `latest.log` and `data get block` on the packager right after the toggle.
 - **Brass Funnel value box (fixed, partly):** the frame was drawn only under the crosshair; every box of the face looked at now gets a dim frame (`ValueBox.passive`). A test shows the filter box is under the crosshair for a ray at the open face. Re-check: look at the open face (the side `facing` points to), aim at the upper flap.
 - **Belts carrying players (changed, inconclusive):** `belt_carry::cells_touched` also looks at the blocks the 0.6 wide box reaches beside the feet (a slope's next block is one up or down). Re-check in survival: flat belt end to end, then a slope up and down at 16 and 64 RPM.
+
+## Minecart contraptions
+
+Ported: `CartAssemblerBlock` / `CartAssemblerBlockEntity` / `CartAssemblerBlockItem` / `CartAssembleRailType`
+(`machines/cart_assembler.rs`, `rules/cart_assembler.rs`), `ControllerRailBlock` (`machines/controller_rail.rs`,
+`rules/controller_rail.rs`), `MinecartAnchorBlock`, `MountedContraption`, `MinecartContraptionItem` and the
+`OrientedContraptionEntity` orientation (`machines/minecart_contraption.rs`, `machines/minecart_view.rs`). Content in
+`tools/content/cart_assembler.py`. All type-checked and unit-tested only; **nothing was played**.
+
+How it works: Horizon has no mod entity, so the structure is stored in two attachments (`create:cart_contraption`,
+server; `create:cart_contraption_view`, synced) on an inert chicken (the carrier) that rides the cart. The client reads the
+synced attachment (`AttachmentQueries::query`) every 5 ticks, works out the heading from the carrier's movement and draws the
+blocks in `render_living_pre` of the carrier, cancelling the chicken. Assembly reuses `rules::contraption::search`, `capture`,
+`remove_from_world` and `place_in_world`; the assembler's own cell becomes a `create:minecart_anchor` in the structure and is
+never placed. Disassembly turns the structure by `initialYaw - assemblerYaw` (Create forces the yaw to the assembler's).
+
+Not ported, and why: solid collision (the existing collider serves block-entity controllers, not an entity that moves with a
+cart), actors and storage sharing on a cart, `ROTATE_PAUSED` pausing (no actors), coupling through a contraption, dispenser and
+Deployer pick-up, the mode value box (an empty-hand click steps it), the Controller Rail's comparator output, furnace cart push.
+
+Test list (in game, `create-new`):
+1. Controller Rail line, power one rail with a lever: `/data get block` shows `power`; a cart on it runs at `power/15` of 0.4;
+   unpowered it stops in the cell's middle; the Wrench turns it and flips it.
+2. Item `create:cart_assembler` on a rail makes an assembler (rail type kept); a rail item swaps the type; the Wrench rotates,
+   sneak picks it up (the rail returns); an empty hand steps the mode (action bar).
+3. Cart over a powered regular assembler with a few blocks (chassis, stone, a shaft) above it: they leave the world and appear
+   on the cart. Check the height and orientation (`CARRIER_LIFT` in `minecart_view.rs`), that they turn in curves (not with
+   `ROTATION_LOCKED`), and that no chicken is seen.
+4. Over an unpowered assembler the structure is set down turned to the assembler's direction.
+5. Wrench on the cart or the structure gives `minecart_contraption` (or the furnace or chest one) with the data; a right click
+   on a rail with it puts a cart with the structure back facing you; crafting it gives the plain minecart.
+6. Break the cart with a structure on it: the structure is set down where it stood. Reload while it rides: still on the cart.
+7. Check `latest.log` for a panic from `render_living_pre`.
+
+Unverified assumptions: the rail templates (`minecraft:rail`, `minecraft:powered_rail`) make Horizon carts run on the blocks;
+`render_living_pre` is heard for a chicken that rides; a content tag file `minecraft:block/rails` adds to vanilla's.

@@ -39,6 +39,7 @@ pub mod contraption;
 pub mod contraption_click;
 pub mod contraption_controls;
 pub mod contraption_facts;
+pub mod controller_rail;
 pub mod copper_weathering;
 pub mod copycat;
 pub mod copycat_facts;
