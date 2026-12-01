@@ -32,6 +32,7 @@ brown_postbox
 brown_table_cloth
 brown_toolbox
 brown_valve_handle
+cart_assembler
 chain_conveyor
 chute
 clipboard
@@ -40,6 +41,7 @@ clutch
 cogwheel
 content_observer
 contraption_controls
+controller_rail
 copper_backtank
 copper_table_cloth
 copper_valve_handle
