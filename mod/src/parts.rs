@@ -101,10 +101,13 @@ impl BlockEntityPart for CreateEntity {
     /// A structure's controller ticks on the client so the local player can be collided with it; a rotating machine
     /// does so for its ambient sound (`KineticBlockEntity.tickAudio`).
     fn block_entity_client_ticks(&self, _host: &dyn ClientHost, event: &mut mod_api::BlockEntityClientTicksEvent<'_>) {
-        event.ticks |= crate::solid::is_controller(self.id) || create_kinetics::rules::soundscape::listens(self.id);
+        event.ticks |= crate::solid::is_controller(self.id)
+            || create_kinetics::rules::soundscape::listens(self.id)
+            || crate::machines::train_sounds::listens(self.id);
     }
     fn block_entity_client_tick(&self, host: &mut dyn ClientHost, event: &mut mod_api::BlockEntityClientTickEvent<'_>) {
         crate::machines::soundscape::observe(event);
+        crate::machines::train_sounds::observe(&*host, event);
         crate::solid::client::observe(host, event)
     }
 }

@@ -231,7 +231,7 @@ Content (`tools/content/train_controls.py`): the Train Controls (`create:control
   `/train conductor` says a driver is aboard (Create's seated villager or blaze burner: no mob can sit on a seat here).
 
 Differences and gaps (what is *not* Create):
-- No carriage entities: no sounds, steam, honking or particles, no couplings between carriages drawn (passengers, conductors and
+- No carriage entities: no particles (sounds, steam and honking are glue part 7), no couplings between carriages drawn (passengers, conductors and
   cargo are part 4, below; `/train conductor` is still there as a stand-in driver).
 - No mail transfer (the cargo itself is part 4).
 - The anchors' light is the anchor cell's; the bogeys' belt texture doesn't scroll; the Controls' lever and cover are still.
@@ -539,6 +539,37 @@ place the station: its `TargetTrack` is not `[0,0,0]`, and the placed track and 
 (`/data get block`); `/station assembly`, Train Casing on the first track block past the station, then a second three or more blocks
 along; `setblock` over a track block with another shape and with air and back, then `/station assemble`; the load log has no
 `standalone model ... not loaded` lines.
+
+## Glue part 7: train sounds (not heard in game)
+
+Branch `worktree-agent-a6693d0b09fd85aea`; type-checked and unit-tested only. Rules `rules/trains/sounds.rs`, glue `machines/train_sounds.rs`
+(Create: `CarriageSounds`, `ArrivalSoundQueue`, `HonkPacket`, `TrainHUD.tick`'s honk key, `Train.determineHonk`).
+- **Rolling loops (client):** every carriage anchor ticks on the client (`parts.rs` `block_entity_client_tick`), reads the pose it is drawn
+  from and runs `CarriageSounds.tick`: speed, distance and approach factors (`LerpedFloat.chase` with `Chaser.exp`, the same numbers), one
+  carriage per train owns the three loops `train` (rumble, pitch from speed), `train2` (wheels) and `train3` (muffled, for a camera riding
+  the carriage; crossfaded in over ~20 ticks) and the others lend it their volume when they are louder. The leading carriage also puffs
+  `steam`, and a train that stops lets a hiss go (lava extinguish, trapdoor, steam).
+- **Honk:** while driving (`/train drive` or Train Controls), hold **left control** (the default sprint key): a `whistle_train_manual`
+  (`_low` for a large whistle) loop plays, fading in and out, with an end sound 1 and 0.5 loud. It needs a steam whistle on the train: the
+  pitch and size come from the first whistle in the train (`determineHonk`: in the order the arrival walk would reach it, the last
+  carriage with a whistle decides). Other players near the train hear it.
+- **Arrival:** a train that has announced its arrival (a destination more than 100 blocks away, then within 60) walks the bells, note
+  blocks and steam whistles of its carriages two ticks a step, front to back, each sounding at its carriage (`whistle_train`,
+  `whistle_train_low`, vanilla bell, note block instrument, Haunted Bell).
+- **What to listen for:** a train under about 4 blocks per second has no wheels (Create's own threshold: `train2` is silent until
+  the speed factor passes 0.21); above it the wheels rise with speed, `train` rumbles higher and louder, and the sounds fade out
+  by ~65 blocks. Sit in a carriage (a seat): the wheels swap to the muffled `train3`. Stand close as it passes: the loops follow
+  it in steps, not smoothly (see below). The front carriage chuffs steam in a 4-tick pattern while moving and hisses once it stops.
+  Honk with left control: a rising horn, two echoes at the end; no whistle means no sound. Start a schedule or route from far away:
+  a whistle (and bells) as it nears the station.
+- **Approximations:** a loop can't change pitch or place, so it is faded every tick and started again when its pitch moves 0.1 or its
+  place drifts 12 blocks (4 for the honk), and the rolling loops use no attenuation of their own (the distance is already in their
+  volume): the direction you hear is where the loop started. The camera counts as riding when it has any vehicle within half the
+  bogey spacing plus 6 blocks. The bogey anchors come from the pose and the spacing. Stalled carriages aren't known to the client.
+  The honk key can't be rebound. The arrival queue's carriage offsets are cumulative carriage spacings. No `GameEvent.RESONATE_15`
+  or advancement. Create plays the arrival sounds on the neutral group with only the main event, and so do we (not `create_sound`).
+- Also moved onto `util::create_sound`: the curve's wrench-remove, the Track and Target item denials and clicks, the schedule hand's
+  confirm and deny, and the steam whistle's `whistle*` samples.
 
 ## Next
 

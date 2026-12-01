@@ -56,6 +56,8 @@ pub const ANCHOR_RADIUS: f64 = 6.0;
 // The anchor's saved data: Create's `Contraption` layout for the structure, the rest is ours.
 pub const TRAIN: &str = "TrainId";
 pub const CARRIAGE: &str = "CarriageId";
+/// The carriage's place in its train (`carriageIndex`), for the sounds.
+pub const INDEX: &str = "Index";
 pub const POSITION: &str = "Pos";
 pub const VELOCITY: &str = "Vel";
 pub const YAW: &str = "Yaw";
@@ -107,7 +109,8 @@ pub struct BogeyData {
 }
 
 /// The pose news and the bogeys, written by `trains.rs` into the anchor's data.
-pub fn write_pose(nbt: &mut Compound, motion: &Motion, initial_yaw: f32, spacing: i32, bogeys: &[BogeyData], derailed: bool) {
+pub fn write_pose(nbt: &mut Compound, motion: &Motion, initial_yaw: f32, spacing: i32, index: i32, bogeys: &[BogeyData], derailed: bool) {
+    nbt.insert(INDEX.into(), Tag::Int(index));
     nbt.insert(POSITION.into(), doubles(motion.position));
     nbt.insert(VELOCITY.into(), doubles(motion.velocity));
     util::set_float(nbt, YAW, motion.yaw);
@@ -377,7 +380,7 @@ fn send_news(host: &mut dyn Host) {
 }
 
 /// The client: the motion and bogeys to draw an anchor from, the news if it is newer than the block entity's data.
-fn latest(pos: Pos, nbt: &Compound) -> Option<(Motion, Vec<BogeyData>)> {
+pub(super) fn latest(pos: Pos, nbt: &Compound) -> Option<(Motion, Vec<BogeyData>)> {
     let saved = motion_of(nbt);
     let received = lock(&RECEIVED);
     match (saved, received.get(&pos)) {

@@ -107,7 +107,7 @@ fn say(host: &mut dyn Host, uuid: u128, key: &str) {
 }
 
 fn deny(host: &mut dyn Host, player: &NativeServerPlayer) {
-    host.play_sound("create:deny", player.position, BLOCKS, 1.0, 1.0);
+    util::create_sound(host, "deny", player.position, 1.0, 1.0);
 }
 
 // --- clicks ---------------------------------------------------------------------------------------------------------
