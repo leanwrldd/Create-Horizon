@@ -13,6 +13,7 @@ from gen_content import ROOT, generate, write
 from goggles_assets import import_goggles
 from gui_assets import import_gui
 from ponder_assets import import_ponder
+from wheel_woods import WHEEL_WOODS, textures as wheel_textures
 
 
 CREATE_SHA256 = "ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a"
@@ -173,6 +174,17 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
             model["textures"] = {"log": "block/spruce_log", "planks": "block/spruce_planks",
                                  "log_top": "block/spruce_log_top"}
             write(large, model)
+
+    # A model of each wheel for every other wood (`rules::wheel_material`): the wheel draws the one its `Material` names.
+    for base, large in (("water_wheel/wheel", False), ("large_water_wheel/block", True),
+                        ("large_water_wheel/block_extension", True)):
+        source = content / PREFIX / f"models/block/{base}.json"
+        if not source.is_file():
+            continue
+        template = json.loads(source.read_text(encoding="utf-8"))
+        for wood, *_ in WHEEL_WOODS:
+            if wood != "spruce":
+                write(source.with_name(f"{source.stem}_{wood}.json"), {**template, "textures": wheel_textures(wood, large)})
 
     # Create's sound events (`AllSoundEvents`) and the `.ogg` files they name, so a module may play
     # `create:whistle` and the rest. Events that name vanilla sounds need no file.

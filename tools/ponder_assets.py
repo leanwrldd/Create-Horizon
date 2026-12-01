@@ -122,6 +122,23 @@ def board_data(raw):
             if palette[entry["state"]] == "create:display_board" and entry.get("nbt", {}).get("Controller")]
 
 
+def station_data(raw):
+    """Each Train Station as `[pos, target offset, positive]` (`TrackTargetingBehaviour.write`): where the track block it targets
+    is from it (`TargetTrack`, saved as a `{X, Y, Z}` compound) and whether it points the positive way along it
+    (`TargetDirection`, read as a boolean: absent is false). The renderer of a scene reads its track from the scene, not the world."""
+    nbt = read_nbt(raw)
+    palette = [entry["Name"] for entry in nbt["palette"]]
+    rows = []
+    for entry in nbt["blocks"]:
+        data = entry.get("nbt")
+        if palette[entry["state"]] != "create:track_station" or not data or "TargetTrack" not in data:
+            continue
+        track = data["TargetTrack"]
+        offset = [track["X"], track["Y"], track["Z"]] if isinstance(track, dict) else list(track)
+        rows.append([list(entry["pos"]), offset, bool(data.get("TargetDirection", 0))])
+    return rows
+
+
 def model_resolver(jar):
     entries = set(jar.namelist())
 
@@ -330,7 +347,8 @@ def import_ponder(jar, content):
         arms = arm_points(jar.read(f"assets/create/ponder/{path}.nbt"))
         tanks = tank_data(jar.read(f"assets/create/ponder/{path}.nbt"))
         boards = board_data(jar.read(f"assets/create/ponder/{path}.nbt"))
-        timeline = dict(size=size, palette=palette, blocks=blocks, speeds=speeds, events=events, models=fallback, arms=arms, tanks=tanks, boards=boards, duration=max(80, end),
+        stations = station_data(jar.read(f"assets/create/ponder/{path}.nbt"))
+        timeline = dict(size=size, palette=palette, blocks=blocks, speeds=speeds, events=events, models=fallback, arms=arms, tanks=tanks, boards=boards, stations=stations, duration=max(80, end),
                         bounds=scene.pop("bounds"), scale=scene.pop("scale"), offset=scene.pop("offset"))
         (output / scene["file"]).write_text(json.dumps(timeline, separators=(",", ":")), encoding="utf-8")
     (output / "catalog.json").write_text(json.dumps(catalogue, separators=(",", ":")), encoding="utf-8")

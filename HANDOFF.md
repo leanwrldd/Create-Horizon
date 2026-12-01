@@ -134,12 +134,30 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
   `submit_ponder_bogey` draws frame and wheels for a scene's bogey blocks, as `BogeyBlockEntityRenderer` does),
   `startProcessingBasin`, redstone wires set to power 15; counted as having nothing to draw: the Fluid Valve's
   `onSpeedChanged(0)`, `removeShadow`, `debug`, and `modifyEntities(ItemEntity.class, e -> { if (e.getY() < 1) ... })`
-  (items the scene's own machines drop; the player makes none). Left (`ponder_storyboards.py` prints what it skips):
-  `animateTrainStation` (the station flag is drawn from the real world's track: `draw_station`
-  needs the scene's track, and the structure's `TargetTrack` isn't read), `conductorBlaze` (the burner draws no hat),
-  `glueBlockOnto`, hose pulley `fill` (`modifyBlockEntity`), water wheel materials, millstone input, frogport, chain
-  conveyor, packager, table cloth and factory panel `modifyBlockEntity` calls, `configureStabilization`, and one
-  `enhanced_for_statement`. **Entities (skips 268 to 61, unplayed):** parrots, minecarts, `hideElement` and the
+  (items the scene's own machines drop; the player makes none). **Skips 61 to 5 (unplayed):** `ponder_storyboards.py`
+  (invoke: `python tools/ponder_storyboards.py <create-java-src> <create-1.21.1-6.0.10.jar>`; `PONDER_DEBUG=1` prints the
+  source text of every call it can't replay) now replays: `animateTrainStation` (`ForceFlag`, which a virtual station reads
+  as `trainPresent`; the structure's `TargetTrack`/`TargetDirection` come through `ponder_assets.station_data` as a
+  `stations` row; `archive.rs` writes the track's shape, `assembling` and the flag's chase into `ponder::STATION`, and
+  `train_overlay.rs draw_station` has a scene mode that reads those instead of the world: the flag and the station marker on
+  the track draw, the chase is `rules/ponder_station.rs`, replayed from a log of what the flag wanted so scrubbing is exact.
+  Not drawn in a scene: the assembling spots (they need a scan of the scene's track)), `conductorBlaze` (`TrainHat`, which
+  `burner.rs` already draws), `glueBlockOnto` (a `show` that merges onto the section, as `showSectionAndMerge`, from the
+  Ponder library's `DisplayWorldSectionInstruction`), `configureStabilization` (a `stabilize` row: the section's blocks keep
+  their orientation and slide as the anchor goes round, `rules/ponder_stabilize.rs`; exact for a turn about one axis, which
+  is all the Bearing scene does), the `for` over `FluidPipeBlock.PROPERTY_BY_DIRECTION.values()`, water wheel materials
+  (`applyMaterialIfValid` writes `Material`; both wheels draw the model of that wood, `rules/wheel_material.rs`, with one
+  generated model per vanilla wood and wheel from `tools/wheel_woods.py` in `build_content.py`; clicking a wheel with planks
+  still doesn't set it in the game), the millstone's input (a `grind` row, from the item going in to its going out: one item
+  particle a tick on the ring of `MillstoneBlockEntity.spawnParticles`, `rules/ponder_grind.rs`, while the millstone turns; it
+  draws no item in Create either), the ejector's `activateDeferred` (`LaunchedAt`, the lid from `rules::scene_lid`), the hose
+  pulley's `fill` (its `Tank` data; nothing in Create or here draws it, the pump's later drain is scripted by the scene), table
+  cloth items and shops (`Items`, `RequestData`, `Facing`; the shop shows its goods). Counted as nothing to draw: the three
+  Factory Gauge panel edits (the port's gauge draws only its arrows, not the item, bulb or count). **Still skipped (5
+  `modifyBlockEntity`, all in `package_frogport`):** `FrogportBlockEntity.startAnimation(box, true)` twice (the port's frog
+  aims its tongue from the real world's chain conveyor, `chain_conveyor::exact_location`, and a scene has no conveyor), the
+  chain conveyor's `boxTransfer` twice (packages riding the chain are in-memory runtime state the structure file's data is
+  not loaded into) and the packager's `heldBox = EMPTY`. **Entities (skips 268 to 61, unplayed):** parrots, minecarts, `hideElement` and the
   `createEntity`/`modifyEntity` leftovers all replay now. The generator (`special()`, `create_mob()`) emits `birb`,
   `birb_pose`, `birb_conductor`, `cart`, `mob`, `mob_data`, `entity_move`, `entity_turn`, `entity_hide`, `poi`, `item_motion`
   and `item_set` rows (the chain conveyor scene's own `ChainConveyorParrotElement` becomes a plain `birb`);
