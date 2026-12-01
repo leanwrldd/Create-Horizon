@@ -516,7 +516,7 @@ at the bottom of the screen.
 
 Differences from Create (a real in-game check of the boxes is still to do):
 
-- The board is flat rectangles, not Create's brass-framed textures; an option is its name, not its icon; the box's
+- The board uses Create's brass-framed `value_settings.png` (imported from the jar at staging, flat rectangles where it is missing) and doesn't fade in; an option is its name, not its icon; the box's
   outline is four lines and its number or name is camera-facing text (Horizon draws no outline texture and no text
   lying on a block). The pointer can't be put on the current value when the board opens (Horizon has no call for
   it): the current value is marked on the bar and stays selected until the pointer moves.

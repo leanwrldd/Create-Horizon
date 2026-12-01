@@ -1310,6 +1310,9 @@ impl Host for Adapter<'_> {
     fn sprite(&self, batch: &mut HudBatch, name: &str, src: [f32; 4], dst: [f32; 4]) -> bool {
         self.hud_sprite(batch, name, src, dst)
     }
+    fn sprite_tinted(&self, batch: &mut HudBatch, name: &str, src: [f32; 4], dst: [f32; 4], tint: u32) -> bool {
+        self.hud_sprite_tinted(batch, name, src, dst, Some(tint))
+    }
     fn item(&self, batch: &mut HudBatch, item: &str, at: [f32; 2], size: f32) -> bool {
         self.hud_item(batch, item, at, size)
     }

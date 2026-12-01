@@ -439,3 +439,26 @@ Type-checked and unit-tested only, **not built or played**.
 - **Crushing Wheel Controller refusing a half-filled slot 0 is Create's rule** (`ProcessingInventory.isItemValid` is `slot == 0 && isEmpty()`, so there is no overflow into slot 1 and nothing is lost either way). Only the comment and tests changed.
 - **Brass Funnel value box:** offsets, turns and active sides match `FunnelFilterSlotPositioning` for all four facings (new test). Nothing wrong was found there; if no frame shows in game, find out whether `host.raycast` is None on the funnel or `hit.side` is not the facing (`value_box_draw::looked_at`) before touching the transform.
 - `tools/progress.py` counts dyed lists by their white member, leaves out `fake_track` and the two backtank placeables (internal), and maps `crushed_osmium` to `crushed_raw_osmium`: 246 features became 243, all declared.
+
+## GUI textures 2026-12-02: station, assembly and value board
+
+Type-checked and unit-tested only, **not built or played**. Create's GUI sheets (`schedule_2`, `assemble`, `widgets`, `icons`,
+`value_settings`) are copied from the player's jar at staging by `tools/gui_assets.py` (called from `build_content.stage`), never
+committed; layout, uv and sizes are pure rules in `rules/gui_textures.rs` (`Gui`, `Blit`, `icon_button`, `brass_frame`, `bar_tiles`,
+`cursor`, `train_piece`, `station_textbox`; 8 tests), drawn by `machines/gui_draw.rs` (`blit`: false when a sprite is not in the GUI
+atlas, so a jar-less dev build keeps the flat drawing). `tools/test_gui_assets.py` checks the list against the rules.
+
+| Screen | Drew | Draws now |
+|---|---|---|
+| Train Station window | flat panel, word buttons, "(edit)" text | `STATION` window, icon buttons on `BUTTON*` (new train / disassemble / schedule / confirm), pencils, text box in three pieces and speech tip, train icons from `assemble.png` with the fade, door label (short name, white with shadow) |
+| Assembly window | flat panel, word buttons | `STATION_ASSEMBLING`, quit (`I_DISABLE`), assemble (wide `I_ASSEMBLE_TRAIN`), close (`I_PRIORITY_VERY_LOW`) |
+| Value settings board | flat rectangles | outer background, two brass frames, bar background, label background, tiled bars, milestones, cursor in three pieces (icon-mode cursor is the frame only) |
+| Ponder | textured (`gui/ponder`) | unchanged |
+| Everything else (schedule editor, clipboard, toolbox, linked controller, stock ticker, filters, schematic table and cannon, display link, sequenced gearshift, frogport, requester, ...) | no screen: commands, chest views (`open_menu_with_input`), value boxes or the action bar | unchanged: there is no mod screen to texture |
+
+What to look at in game: the sprite names (`create:gui/schedule_2` etc.) must be found in the GUI atlas as Ponder's `create:gui/ponder/widgets`
+is (if a window is still flat with the jar present, that is it); the window and button positions against Create's (buttons at 73/84/94, 65);
+the train icon fading in and out at the window's edges (`Host::sprite_tinted`, added to `compat/old_api.rs` by hand: `gen_compat.py` would
+drop it); the board's frames and bar ends. Not drawn: the pressed button look (`BUTTON_DOWN`), the board's fade-in, option icons
+(`AllIcons` for `ScrollOptionSettingsFormatter`), the 3D station and flag. The old value box screens' `Catnip` helpers
+(`drawStretched`, `drawCropped`) have no source here: stretched scales the piece into the box, cropped takes its corner at its own size.

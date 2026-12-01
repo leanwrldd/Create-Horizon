@@ -86,6 +86,7 @@ pub mod goggles;
 pub mod goggles_blocks;
 pub mod goggles_kinetic;
 pub mod goggles_overlay;
+pub mod gui_textures;
 pub mod harvester;
 pub mod hose_pulley;
 pub mod inventory_slots;
