@@ -281,9 +281,11 @@ fn should_be_powered(host: &mut dyn Host, pos: Pos, facing: Dir) -> bool {
 struct Memory {
     refresh: BTreeMap<(String, Pos), i32>,
     seen: BTreeMap<(String, Pos), String>,
+    /// A target chosen at placing that the block entity couldn't take yet (`TargetOffset`).
+    aimed: BTreeMap<(String, Pos), Pos>,
 }
 
-static MEMORY: Mutex<Memory> = Mutex::new(Memory { refresh: BTreeMap::new(), seen: BTreeMap::new() });
+static MEMORY: Mutex<Memory> = Mutex::new(Memory { refresh: BTreeMap::new(), seen: BTreeMap::new(), aimed: BTreeMap::new() });
 
 fn memory<R>(f: impl FnOnce(&mut Memory) -> R) -> R {
     let mut guard = MEMORY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -379,10 +381,17 @@ impl Hooks for DisplayLink {
             host.set_block_property(pos, "powered", if powered { "true" } else { "false" });
         }
         let mut link = load(&event.entity.nbt);
+        let key = (host.dimension().to_owned(), pos);
+        if link.offset == [0; 3]
+            && let Some(offset) = memory(|m| m.aimed.remove(&key))
+        {
+            link.offset = offset;
+            store(&mut event.entity.nbt, &link);
+            host.block_entity_sync(pos);
+        }
         let Some((source, _)) = link.source.clone() else {
             return;
         };
-        let key = (host.dimension().to_owned(), pos);
         let now = util::game_time(&*host);
         let mut run = false;
         if was && !powered {
@@ -660,8 +669,14 @@ fn step_option(host: &mut dyn Host, pos: Pos) {
 
 /// Used by the item: the target is written once the link is placed.
 pub(super) fn aim(host: &mut dyn Host, pos: Pos, offset: Pos) {
-    host.change_mod_block_entity(pos, &mut |e| {
+    let done = host.change_mod_block_entity(pos, &mut |e| {
         e.nbt.insert(OFFSET.into(), Tag::IntArray(offset.to_vec()));
     });
-    host.block_entity_sync(pos);
+    if done {
+        host.block_entity_sync(pos);
+    } else {
+        // The link's block entity isn't there yet: its first tick writes the target.
+        let key = (host.dimension().to_owned(), pos);
+        memory(|m| m.aimed.insert(key, offset));
+    }
 }

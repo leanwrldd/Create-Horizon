@@ -470,13 +470,13 @@ pub(crate) fn extra_processor(block: &str) -> Option<BeltProcessor> {
 }
 
 /// Blocks that take items from a belt (`DirectBeltInputBehaviour`): a horizontal belt, a depot,
-/// a basin, an upright saw, and what other modules register (chutes, funnels).
+/// a basin, a saw, and what other modules register (chutes, funnels).
 fn takes_belt_input(host: &dyn Host, pos: Pos) -> bool {
     match host.block(pos).as_str() {
         ID => seg(host, pos).is_some(),
         depot::ID | "create:basin" => true,
-        // An upright saw takes items onto its blade (`SawBlockEntity`'s `DirectBeltInputBehaviour`).
-        SAW => crate::util::facing(host, pos, "facing") == Some(Dir::Up),
+        // A saw of any facing (`SawBlockEntity`'s plain `DirectBeltInputBehaviour`); which side it takes is `insert`'s.
+        SAW => true,
         other => extra_input(other).is_some(),
     }
 }
@@ -744,7 +744,8 @@ pub(crate) fn can_insert_from_side(host: &dyn Host, pos: Pos, side: Dir) -> Opti
             Some(s.slope.transports() && rpm != 0.0 && movement_facing(rpm, s.facing) != side.opposite())
         }
         depot::ID | "create:basin" => Some(true),
-        SAW => Some(crate::util::facing(host, pos, "facing") == Some(Dir::Up)),
+        // `canInsertFromSide` is always true; the side is refused by the item handler (`handle_insertion`).
+        SAW => Some(true),
         other => extra_input(other).map(|input| (input.can_insert)(host, pos, side)),
     }
 }
@@ -775,6 +776,7 @@ pub(crate) fn handle_insertion(
                 none
             }))
         }
+        SAW if !create_kinetics::rules::belt_input::saw_takes_from(side) => Some(item.stack.clone()),
         SAW => Some(crate::machines::saw::insert_from_side(host, pos, &item.stack, simulate)),
         other => extra_input(other).map(|input| (input.insert)(host, pos, side, item, simulate)),
     }
