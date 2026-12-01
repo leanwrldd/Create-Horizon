@@ -6,11 +6,12 @@
 //! Known differences from Create:
 //! - A passing cart is found by the block entity looking in its cell each tick (`onMinecartPass` is not
 //!   heard), with Create's 8 tick cooldown.
-//! - The movement mode (`CartMovementMode`, a value box in Create) is stepped by an empty-hand right click,
-//!   and the action bar says which it is. `ROTATE_PAUSED` behaves as `ROTATE` (no actors on a cart).
+//! - The movement mode (`CartMovementMode`) is a scroll option box on the two sides across the rail
+//!   (`value_box*.rs`, `Slot::CartAssembler`), saved as `ScrollValue` like every scroll option.
 //! - `powered` is polled from the neighbouring signal each tick (`neighborChanged`).
 //! - The item turns the rail clicked into an assembler; it never places as a plain block.
-//! - An assembler in a structure with a second cart (`connectedCart`) is not assembled.
+//! - A second assembler in the structure with a cart on it (`connectedCart`) couples the two carts and the
+//!   structure spans them (`minecart_contraption.rs`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -23,7 +24,7 @@ use create_kinetics::rules::controller_rail::Rotation;
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::TextExt;
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Flow, Hooks, Host, RightClickBlockEvent,
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow, Hooks, Host,
     ServerTickEvent, ServerTickPhase, Tag, Text, UseItemOnEvent,
 };
 
@@ -32,7 +33,9 @@ use super::minecart_contraption as carts;
 use crate::util;
 
 pub const ID: &str = "create:cart_assembler";
-const MODE: &str = "Mode";
+/// `ScrollOptionBehaviour`'s saved value; `Mode` is what an earlier build of this port saved.
+const MODE: &str = "ScrollValue";
+const OLD_MODE: &str = "Mode";
 
 static NOW: AtomicI64 = AtomicI64::new(0);
 /// When each assembler last looked at a cart (`ticksSinceMinecartUpdate`).
@@ -49,7 +52,7 @@ fn is_minecart(kind: &str) -> bool {
 }
 
 fn mode_of(nbt: &Compound) -> Mode {
-    match util::get(nbt, MODE) {
+    match util::get(nbt, MODE).or_else(|| util::get(nbt, OLD_MODE)) {
         Some(Tag::Int(i)) => Mode::from_index(*i),
         _ => Mode::default(),
     }
@@ -128,6 +131,19 @@ fn try_assemble(host: &mut dyn Host, pos: Pos, cart: u32, nbt: &Compound) -> Res
     Ok(())
 }
 
+/// `CartAssemblerBlockEntity.disassemble`'s check on the other cart of a coupled structure: it stands on a Cart
+/// Assembler whose action for it disassembles (`getActionForCart(..).shouldDisassemble()`).
+pub(crate) fn cart_on_disassembler(host: &mut dyn Host, cart: u32) -> bool {
+    let Some(at) = host.entity(cart).and_then(|e| host.entity_position(e)) else { return false };
+    let cell = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    if host.block(cell) != ID {
+        return false;
+    }
+    let Some((_, _, rail, powered)) = state_of(&*host, cell) else { return false };
+    let has_passengers = !carts::passengers(host, cart).is_empty();
+    rules::action_for_cart(rail, powered, has_passengers).should_disassemble()
+}
+
 /// `CartAssemblerBlockItem.tryPlaceAssembler`: the rail clicked becomes an assembler.
 fn place_on_rail(host: &mut dyn Host, pos: Pos, player: u128, facing: Dir, creative: bool) -> bool {
     let block = host.block(pos);
@@ -159,6 +175,11 @@ fn place_on_rail(host: &mut dyn Host, pos: Pos, player: u128, facing: Dir, creat
 impl Hooks for Assemblers {
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
+    }
+
+    /// An empty tag: the value boxes add the saved `ScrollValue` to every block's tag (`value_box::decorate`).
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        (event.entity.id == ID).then(Compound::new)
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
@@ -216,35 +237,6 @@ impl Hooks for Assemblers {
         if changed {
             host.block_entity_sync(pos);
         }
-    }
-
-    /// An empty hand steps the movement mode (`ScrollOptionBehaviour`).
-    fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        let pos = event.pos;
-        if host.block(pos) != ID {
-            return Flow::Continue;
-        }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
-        if host.held_stack(player.uuid).is_some() {
-            return Flow::Continue;
-        }
-        if util::click_repeated_anywhere(host, player.uuid) {
-            return Flow::Cancel;
-        }
-        util::click_taken(host, player.uuid, pos);
-        let mode = host.mod_block_entity(pos).map_or(Mode::default(), |e| mode_of(&e.nbt)).next();
-        host.change_mod_block_entity(pos, &mut |entity| {
-            entity.nbt.insert(MODE.into(), Tag::Int(mode.index()));
-        });
-        host.action_bar(
-            player.uuid,
-            Text::translate_with_fallback(
-                &format!("create.contraptions.cart_movement_mode.{}", mode.name()),
-                mode.name(),
-                &[],
-            ),
-        );
-        Flow::Cancel
     }
 
     /// The item makes a rail into an assembler; a rail item swaps the rail type; the Wrench turns it.

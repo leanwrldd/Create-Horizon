@@ -11,6 +11,16 @@
 
 use crate::{Dir, Pos};
 
+/// `ControllerRailBlock.getAnalogOutputSignal`: a comparator reads the rail's own power (0 to 15). `has` asks
+/// whether the state has the property `power` at that value; the first value it has is the power. None for a
+/// state that isn't a Controller Rail (`is_rail`: it has `backwards`).
+pub fn analog_output(is_rail: bool, has: &dyn Fn(i32) -> bool) -> Option<i32> {
+    if !is_rail {
+        return None;
+    }
+    (0..=15).find(|p| has(*p))
+}
+
 pub const ID: &str = "create:controller_rail";
 
 /// `BlockStateProperties.RAIL_SHAPE_STRAIGHT`: the shapes a Controller Rail has.
@@ -409,5 +419,14 @@ mod tests {
         assert!(!is_stable(Shape::AscendingEast, true, false));
         assert!(is_stable(Shape::AscendingEast, true, true));
         assert!(!is_stable(Shape::EastWest, false, true));
+    }
+
+    #[test]
+    fn a_comparator_reads_the_rails_power() {
+        assert_eq!(analog_output(true, &|p| p == 9), Some(9));
+        assert_eq!(analog_output(true, &|p| p == 0), Some(0));
+        assert_eq!(analog_output(true, &|p| p == 15), Some(15));
+        assert_eq!(analog_output(false, &|p| p == 9), None);
+        assert_eq!(analog_output(true, &|_| false), None);
     }
 }
