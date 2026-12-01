@@ -30,6 +30,17 @@ SECTION = re.compile(r"^\s*// ([A-Z][a-z]+)\s*$")
 QUOTED = re.compile(r'"([a-z0-9_]+)"')
 KINDS = {"BlockEntry", "ItemEntry", "DyedBlockList", "CopperBlockSet"}
 
+# Entries of Create that are not features of the port and are left out of the count:
+# - `fake_track`: the invisible marker `TrackBlockEntity.manageFakeTracksAlong` puts above a curve so a vanilla map
+#   colours its column. Horizon's map decorations cannot show it and nothing in the port places it.
+# - `copper_backtank_placeable`, `netherite_backtank_placeable`: Create's second item that places the tank block
+#   (the worn item itself places it here, `machines/backtank.rs`).
+INTERNAL = {"fake_track", "copper_backtank_placeable", "netherite_backtank_placeable"}
+
+# Entries whose Create field name differs from the id the port declares: `compatCrushedOre(OSMIUM)` is
+# `create:crushed_raw_osmium` (it only has recipes with a mod that adds the metal).
+ALIASES = {"crushed_osmium": "crushed_raw_osmium"}
+
 
 def scan(path: Path, first_section: str) -> list[dict]:
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -74,17 +85,23 @@ def declared() -> set[str]:
         d = DECLS / kind
         if d.is_dir():
             ids.update(p.stem for p in d.glob("*.json"))
-    # A dyed set (`DyedBlockList`: `seats`, `dyed_valve_handles`) is declared once its white member is.
+    # A dyed set (`DyedBlockList`: `seats`, `dyed_valve_handles`, `package_postboxes`, `toolboxes`) is declared
+    # once its white member is: the field name is the member's name in the plural, with or without a prefix.
     for stem in list(ids):
         if stem.startswith("white_"):
-            ids.add(stem.removeprefix("white_") + "s")
-            ids.add("dyed_" + stem.removeprefix("white_") + "s")
+            base = stem.removeprefix("white_")
+            for plural in (base + "s", base + "es"):
+                ids.add(plural)
+                ids.add("dyed_" + plural)
+                ids.add("package_" + plural)
     return ids
 
 
 def tally() -> list[tuple[str, int, int]]:
-    feats = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["features"]
+    feats = [f for f in json.loads(SNAPSHOT.read_text(encoding="utf-8"))["features"]
+             if f["id"] not in INTERNAL]
     done = declared()
+    done |= {alias for alias, real in ALIASES.items() if real in done}
     rows = []
     for sec in ORDER + sorted({f["section"] for f in feats} - set(ORDER)):
         group = [f for f in feats if f["section"] == sec]

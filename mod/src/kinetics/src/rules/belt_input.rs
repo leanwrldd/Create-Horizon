@@ -13,7 +13,7 @@
 //! | Chute, Smart Chute | `canDirectlyInsertCached` | the one item slot |
 //! | Funnel | `supportsDirectBeltInput` (a funnel on top of a belt, no side) | `FunnelBlock.tryInsert` |
 //! | Item Drain | any | the one slot (`tryInsertingFromSide`) |
-//! | Saw | any | its inventory (not from below) |
+//! | Saw | any, whatever its facing | its inventory, slot 0 when empty ([`saw_takes_from`]: not an item moving down) |
 //! | Millstone | any (the default behaviour) | [`input_taken`] into the one input slot, recipes only |
 //! | Crushing Wheel Controller | [`controller_takes_from`] | [`controller_taken`] into slot 0 |
 //! | Mechanical Crafter, Drill | no behaviour: these only READ one (the crafter's output, the drill's cobble generator) | nothing |
@@ -51,12 +51,22 @@ pub fn controller_takes_from(facing: Dir, side: Dir) -> bool {
     facing == Dir::Down || facing == side
 }
 
+/// `SawBlockEntity`'s `DirectBeltInputBehaviour` is the plain one (always `canInsertFromSide`), whose insertion
+/// asks the saw's item capability for the side the item moves towards; the saw gives its inventory to every side but
+/// `DOWN` (`registerCapabilities`), whatever its facing. So an item moving down onto it (a chute, a funnel above)
+/// is not taken, one moving sideways or up is, from any belt, funnel or tunnel.
+pub fn saw_takes_from(side: Dir) -> bool {
+    side != Dir::Down
+}
+
 /// The controller's `ProcessingInventory.insertItem` through `insertItemStacked`: how many of
 /// `count` it takes. Only a controller with nothing in it and no mob being crushed takes
-/// anything (`isItemValid` is `processingEntity == null`), and then up to `limit` into slot 0.
+/// anything (`isItemValid` is `slot == 0 && isEmpty() && processingEntity == null`), and then up
+/// to `limit` into slot 0.
 ///
-/// Create would also stack a stack on a slot that is already filling and put the overflow into
-/// slot 1, where `applyRecipe` deletes it; the port refuses these (nothing is lost).
+/// This is Create's own rule, not a simplification: `ItemStackHandler.insertItem` asks
+/// `isItemValid` first, so a half-filled slot 0 refuses more (it is not empty) and the overflow of
+/// a full stack cannot go to slot 1 (`slot == 0` only). The rest stays on the belt.
 pub fn controller_taken(empty: bool, crushing_entity: bool, count: u32, limit: u32) -> u32 {
     if !empty || crushing_entity {
         return 0;
@@ -123,6 +133,22 @@ mod tests {
         for side in [Dir::North, Dir::South, Dir::East, Dir::West, Dir::Down] {
             assert!(!controller_takes_from(Dir::Up, side));
         }
+    }
+
+    #[test]
+    fn a_saw_takes_every_side_but_down() {
+        for side in [Dir::North, Dir::South, Dir::East, Dir::West, Dir::Up] {
+            assert!(saw_takes_from(side));
+        }
+        assert!(!saw_takes_from(Dir::Down));
+    }
+
+    #[test]
+    fn a_controller_refuses_a_half_filled_slot_as_create_does() {
+        // Slot 0 holds 10: `isItemValid` is false for it (not empty) and for slot 1 (not slot 0).
+        assert_eq!(controller_taken(false, false, 20, 64), 0);
+        // A full offer into an empty one takes only the slot limit; the rest stays with the giver.
+        assert_eq!(controller_taken(true, false, 100, 64), 64);
     }
 
     #[test]

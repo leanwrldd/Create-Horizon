@@ -54,15 +54,15 @@ the [bug form](https://github.com/leanwrldd/Create-Horizon/issues/new/choose); e
 <!-- progress:start -->
 | Area | Done | Total | |
 |---|---:|---:|---:|
-| Kinetics | 55 | 57 | 96% |
-| Materials | 19 | 20 | 95% |
-| Logistics | 50 | 52 | 96% |
+| Kinetics | 55 | 55 | 100% |
+| Materials | 20 | 20 | 100% |
+| Logistics | 51 | 51 | 100% |
 | Fluids | 18 | 18 | 100% |
 | Contraptions | 42 | 42 | 100% |
 | Schematics | 5 | 5 | 100% |
-| Curiosities | 12 | 13 | 92% |
+| Curiosities | 13 | 13 | 100% |
 | Palettes | 39 | 39 | 100% |
-| **All** | **240** | **246** | **97.6%** |
+| **All** | **243** | **243** | **100.0%** |
 <!-- progress:end -->
 
 Every block and item registered in Create's `AllBlocks.java` and `AllItems.java` counts once, under the section

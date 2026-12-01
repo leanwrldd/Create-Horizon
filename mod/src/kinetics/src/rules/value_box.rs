@@ -809,6 +809,43 @@ mod tests {
         assert_eq!(turns.last(), Some(&(Axis::X, -22.5)));
     }
 
+    /// `FunnelFilterSlotPositioning` checked against every facing of a funnel, not one: the box sits 0.55 texel in front
+    /// of the middle of the block towards the funnel's open side (the base (8, 12.2, 8.55) is for south), 12.2 up, and a
+    /// belt funnel's retracted one 3 texels behind it (8, 13, 7.5 turned to the side looked at).
+    #[test]
+    fn a_funnel_box_is_turned_to_every_facing_as_create_does() {
+        for facing in [Dir::North, Dir::East, Dir::South, Dir::West] {
+            let name = facing.name();
+            let get = move |key: &str| match key {
+                "facing" => Some(name.to_owned()),
+                "shape" => Some("retracted".to_owned()),
+                _ => None,
+            };
+            let n = normal(facing);
+            let plain = props("create:brass_funnel", &get);
+            let at = Slot::Funnel.offset(&plain, facing).unwrap();
+            assert!((at[1] - 12.2 / 16.0).abs() < 1e-9, "{name}: {at:?}");
+            let along = (at[0] - 0.5) * n[0] + (at[2] - 0.5) * n[2];
+            assert!((along - 0.55 / 16.0).abs() < 1e-9, "{name}: {at:?}");
+            let across = (at[0] - 0.5) * n[2].abs() + (at[2] - 0.5) * n[0].abs();
+            assert!(across.abs() < 1e-9, "{name}: {at:?}");
+            // Only the open face has a box; the turn puts the box's face on it, tilted back 22.5 degrees.
+            for side in [Dir::North, Dir::East, Dir::South, Dir::West, Dir::Up, Dir::Down] {
+                assert_eq!(Slot::Funnel.exists(&plain, side), side == facing, "{name} {side:?}");
+            }
+            let turns = Slot::Funnel.rotations(&plain, facing);
+            assert_eq!(turns.first(), Some(&(Axis::Y, horizontal_angle(facing) + 180.0)));
+            assert_eq!(turns.last(), Some(&(Axis::X, -22.5)));
+            // A retracted brass belt funnel: 3 texels above the plain one's depth, no tilt.
+            let belt = props("create:brass_belt_funnel", &get);
+            let at = Slot::Funnel.offset(&belt, facing).unwrap();
+            assert!((at[1] - 13.0 / 16.0).abs() < 1e-9, "{name}: {at:?}");
+            let along = (at[0] - 0.5) * n[0] + (at[2] - 0.5) * n[2];
+            assert!((along - -0.5 / 16.0).abs() < 1e-9, "{name}: {at:?}");
+            assert_eq!(Slot::Funnel.rotations(&belt, facing).last(), Some(&(Axis::X, 0.0)));
+        }
+    }
+
     #[test]
     fn the_deployer_box_slides_back_from_the_hand() {
         let get = |key: &str| match key {
