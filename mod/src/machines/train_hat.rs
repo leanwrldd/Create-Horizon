@@ -15,7 +15,9 @@
 //!   (pufferfish and tropical fish have a model per variant) get no hat. Piglins take Horizon's own head pose, the rest turn the
 //!   head's part with the entity's head angles. A baby's own model carries its size, so only the entity's `scale` is applied.
 //! - **The Blaze Burner's hat** (`BlazeBurnerRenderer.renderShared`) is drawn by `burner::draw_head` on a carriage's conducting burner
-//!   (`train_draw.rs` reads the `Hats` list `trains.rs` writes into the anchor, from `carriage_contraption::hat_burners`).
+//!   (`train_draw.rs` reads the `Hats` list `trains.rs` writes into the anchor, from `carriage_contraption::hat_burners`). The head turns
+//!   along the carriage's motion while it moves (`BlazeBurnerMovementBehaviour.getTargetAngle`, `rules::burner_head`) and to the camera
+//!   otherwise; goggles on the burner are drawn too.
 //! - The head slot isn't read (`getHatFor` returns nothing for a mob that wears a helmet), nor is `TrainHat` in a mob's persistent data.
 //!
 //! Type-checked and unit-tested (the geometry) only: not played.

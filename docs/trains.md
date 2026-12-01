@@ -447,7 +447,8 @@ Rules in `track_tilt.rs`, `track_render.rs` (`baked_girders`), `track_outline.rs
   curve ends, `getYOffsetForAxisEnd` for the straight ends (`HostTracks::connected`), the smoothing of the far end in `bezier_graph_location_at`;
   a changed block's nodes are taken out and made again (`queue_retrack`). A tilted block refuses to start or end a curve (`track.turn_start`).
 - **Girder**: `GirderAngles` gives each piece two beams and four caps; `track_draw.rs` draws a curve saved with `Girder` (the three
-  `metal_girder/segment_*` models are imported by `track.py`). No curve is placed with one yet.
+  `metal_girder/segment_*` models are imported by `track.py`). A curve is placed with one when a Metal Girder is in the off hand (2026-12-02:
+  `track_item.rs`, `track_paver.rs`: the cost, the girders beside straight runs, `not_enough_pavement`; HANDOFF.md has what to check).
 - **Straight track's selection box** (`TrackBlockOutline.walkShapes`): the shapes of `TrackVoxelShapes` and `AllShapes.TRACK_*` as boxes, their
   edges as `VoxelShape.forAllEdges` finds them, the transforms as `walkShapes` makes them; drawn as world lines under the cursor, coloured as
   `renderShape` does while holding track.
@@ -577,7 +578,8 @@ Branch `worktree-agent-a6693d0b09fd85aea`; type-checked and unit-tested only. Ru
    disassemble through the buttons, the door control, the train name).
 2. Gluing portals (see glue part 4c) and the station map markers (see glue part 6b).
 3. (Glue part 6 did the girder and tilt of a curve, the straight outline and the break and Wrench pick-up of a curve.) What is left of them:
-   tilting the track's model, the overlay shift of a tilted track, placing a curve with a girder, the client's hit sound and particles.
+   tilting the track's model, the overlay shift of a tilted track, the client's hit sound and particles. (A curve with a girder is placed since 2026-12-02;
+   other pavement blocks are not.)
 4. Hats: the snow golem's pumpkin entry, `train_hat_info` files of resource packs, the burner's goggles and its head turning to the camera or along
    the train, the baby scale of the older mounts (see glue part 4d).
 5. One-shot update fields for the pose: needs a tag hook that knows it builds a change, or a fields-only sync (see glue part 4d).

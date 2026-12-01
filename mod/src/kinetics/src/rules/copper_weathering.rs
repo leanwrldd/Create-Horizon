@@ -113,6 +113,66 @@ pub fn axe_result(piece: Piece) -> Option<(Piece, AxeAction)> {
     piece.unwaxed().map(|unwaxed| (unwaxed, AxeAction::WaxOff))
 }
 
+/// What `ItemAbilities.AXE_SCRAPE`, then `AXE_WAX_OFF`, make of a block (`SandPaperItem.useOn`: `getToolModifiedState`) for the
+/// palette's blocks and vanilla's copper alike: the new block's name and which of the two it was. A weathered block scrapes one
+/// stage back; a waxed one loses its wax.
+pub fn scrape_result(name: &str) -> Option<(String, AxeAction)> {
+    if let Some(piece) = parse(name) {
+        return axe_result(piece).map(|(to, action)| (to.name(), action));
+    }
+    let rest = name.strip_prefix("minecraft:")?;
+    let (waxed, rest) = match rest.strip_prefix(WAXED) {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    let (age, base) = split_vanilla(rest)?;
+    if waxed {
+        return Some((format!("minecraft:{rest}"), AxeAction::WaxOff));
+    }
+    (age > 0).then(|| (format!("minecraft:{}", vanilla_name(age - 1, base)), AxeAction::Scrape))
+}
+
+/// The vanilla weathering families by their name without age: `copper_block` is the unaffected block of the plain family
+/// (`copper`), later ages are `<age>_copper`.
+const VANILLA_BASES: [&str; 15] = [
+    "copper",
+    "cut_copper",
+    "cut_copper_slab",
+    "cut_copper_stairs",
+    "chiseled_copper",
+    "copper_grate",
+    "copper_bulb",
+    "copper_door",
+    "copper_trapdoor",
+    "lightning_rod",
+    "copper_chest",
+    "copper_golem_statue",
+    "copper_bars",
+    "copper_chain",
+    "copper_lantern",
+];
+
+/// Splits a vanilla copper block's name (no namespace, no wax) into its age and family.
+fn split_vanilla(name: &str) -> Option<(u8, &str)> {
+    let (age, base) = (1..4)
+        .find_map(|age| name.strip_prefix(AGES[age]).map(|rest| (age as u8, rest)))
+        .unwrap_or((0, name));
+    // The plain block is `copper_block` unaffected and `<age>_copper` after; `copper_block` has no age prefix.
+    let base = match (age, base) {
+        (0, "copper_block") => "copper",
+        (_, "copper_block") | (0, "copper") => return None,
+        _ => base,
+    };
+    VANILLA_BASES.contains(&base).then_some((age, base))
+}
+
+fn vanilla_name(age: u8, base: &str) -> String {
+    match (age, base) {
+        (0, "copper") => "copper_block".to_owned(),
+        _ => format!("{}{base}", AGES[usize::from(age)]),
+    }
+}
+
 /// Which of the axe's two copper effects happened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AxeAction {
@@ -215,6 +275,32 @@ pub fn steps(age: u8, near: impl IntoIterator<Item = u8>, start_roll: f32, chanc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sand_paper_scrapes_a_stage_or_the_wax_off_both_palette_and_vanilla() {
+        let scrape = |name: &str| scrape_result(name);
+        assert_eq!(scrape("create:exposed_copper_shingles"), Some(("create:copper_shingles".into(), AxeAction::Scrape)));
+        assert_eq!(
+            scrape("create:waxed_weathered_copper_tile_slab"),
+            Some(("create:weathered_copper_tile_slab".into(), AxeAction::WaxOff))
+        );
+        assert_eq!(scrape("create:copper_shingles"), None);
+        assert_eq!(scrape("minecraft:exposed_copper"), Some(("minecraft:copper_block".into(), AxeAction::Scrape)));
+        assert_eq!(
+            scrape("minecraft:oxidized_cut_copper_stairs"),
+            Some(("minecraft:weathered_cut_copper_stairs".into(), AxeAction::Scrape))
+        );
+        assert_eq!(scrape("minecraft:waxed_copper_block"), Some(("minecraft:copper_block".into(), AxeAction::WaxOff)));
+        assert_eq!(
+            scrape("minecraft:waxed_oxidized_copper_door"),
+            Some(("minecraft:oxidized_copper_door".into(), AxeAction::WaxOff))
+        );
+        assert_eq!(scrape("minecraft:copper_block"), None);
+        assert_eq!(scrape("minecraft:stone"), None);
+        // No such blocks.
+        assert_eq!(scrape("minecraft:exposed_copper_block"), None);
+        assert_eq!(scrape("minecraft:copper"), None);
+    }
 
     #[test]
     fn every_name_of_the_palette_is_read_and_written_back() {

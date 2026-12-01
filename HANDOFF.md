@@ -213,11 +213,9 @@ Create's `sounds.json` and `.ogg` files were already staged, but 51 of the 79 ev
   gantry/pulley/elevator assemble and disassemble (bearings and pistons ring twice, as Create does), controls and elevator
   floor clicks, Schematicannon launch and finish, steam whistle chiff, engine stroke hiss, backtank low/empty (deny + steam),
   cardboard sword bonk, Worldshaper zap, copper diving gear equip, postbox flag, clipboard check/erase (`/clipboard check|uncheck|toggle`).
-- **Not done (and why):** `blaze_munch` (an egg thrown at a burner: no projectile hook yet), `frogport_close` (needs the
-  hand-opened frogport), `sanding_long` (the paper can't scrape or unwax: Horizon can't ask a block's tool-modified state),
-  the standing Peculiar and Haunted Bell's ring (the vanilla bell template rings it with vanilla's sound), `scroll_value` on the
-  value board's hover and on scroll inputs (client screen hooks have no `&mut` host to play from), and the whole
-  `train`, `train2`, `train3`, `whistle_train*` family are done below, apart from the arrival sounds' `RESONATE` game event.
+- **Not done (and why):** the whole `train`, `train2`, `train3`, `whistle_train*` family are done below, apart from the arrival
+  sounds' `RESONATE` game event. `blaze_munch`, `frogport_open/close`, `sanding_long`, the standing bells' own sounds and
+  `scroll_value` on the value board are done in "Leftovers 2026-12-02" below.
 
 ### Train sounds (2026-11-30, branch `worktree-agent-a6693d0b09fd85aea`; type-checked and unit-tested only, **not heard in game**)
 
@@ -480,3 +478,36 @@ the train icon fading in and out at the window's edges (`Host::sprite_tinted`, a
 drop it); the board's frames and bar ends. Not drawn: the pressed button look (`BUTTON_DOWN`), the board's fade-in, option icons
 (`AllIcons` for `ScrollOptionSettingsFormatter`), the 3D station and flag. The old value box screens' `Catnip` helpers
 (`drawStretched`, `drawCropped`) have no source here: stretched scales the piece into the box, cropped takes its corner at its own size.
+
+## Leftovers 2026-12-02: egg-fed burners, sand paper on copper, hand-opened Frogport, bells, scroll tick, girder curves, burner heads
+
+Type-checked and unit-tested only (`tools/check_module.sh all`), **not built or played**. What to check in game:
+- **Blaze Burner** (`machines/burner.rs`, `rules/burner_head.rs`):
+  - An egg thrown at a burner with a blaze is eaten (`BlazeBurnerHandler.thrownEggsGetEatenByBurner`: 80 ticks of normal fuel, not on
+    special fuel or a creative burner, `blaze_munch`). The game's `projectile_impact` hook is asked only while a burner is loaded
+    (`hears_projectile_impacts` follows a counter its tick bumps). The splash-of-water extinguishing of a lit burner is NOT ported: the hook says
+    nothing of what a thrown potion holds. A Deployer holding fuel in front of a burner now feeds it (`deployer_use.rs`: no overflow, the fuel's container
+    comes back to the hand).
+  - Goggles: right-click a burner that has a blaze with Engineer's Goggles (item stays) to put them on, empty hand to take them off
+    (`Goggles` in the block entity, always in its update tag); drawn on the head, and on a burner in a carriage or other structure (from the block's data).
+  - The head turns to the player while it heats nothing (`tickAnimation`: `LerpedFloat` chase 0.25 capped at 5 degrees a tick, facing when a basin is
+    above), to the camera in a structure that only slides (piston, pulley, gantry, elevator) or a carriage, and along the carriage's motion for a
+    conducting burner (quick turn, `+180` when the initial orientation is along X). A structure that turns in a bearing keeps the burner's `facing`
+    (the draw has no hook to the structure's turn there). Check: walk round a burner on a carriage; a train with a schedule and a conductor burner turning
+    to the way it goes and to you when it stops. The `Aim` of a carriage reverses the carriage's own pose ops (`rules::burner_head::to_local`).
+- **Sand Paper on copper** (`machines/sand_paper.rs`, `rules::copper_weathering::scrape_result`): right-click a weathered copper block (Create's
+  shingles and tiles, and vanilla's copper family by name) scrapes one stage, a waxed one loses its wax; `sanding_long`, the paper wears by one
+  (not in creative; written a tick later, either hand). No particles. Check stairs and slabs keep their state and a door.
+- **Frogport by hand** (`machines/frogport.rs`): an empty hand opens a two-row view of its 18 slots (`open_menu_with_input`), titled with its address,
+  with `frogport_open`; closing it plays `frogport_close` and puts the packages back (a non-package returns to the player). The frog holds still while
+  the view is open (up to 6000 ticks), so nothing is sent or caught under the player's hands. Address editing is still the Name Tag.
+- **Bells** (`machines/bell.rs`, the game's `bell_ring` hook): a Create bell's vanilla ring is cancelled and redone from `level_tick_post`:
+  swing (block event 1), `peculiar_bell_use` (2, 0.94) or `haunted_bell_use` (4, 1). The Haunted Bell refuses a ring for 65 ticks, sends a dust pulse at dark
+  spots within 10 blocks and for 20 ticks throws `soul` particles with a quiet `soul_escape`. Check that hitting, redstone and an arrow all ring
+  with the new sounds and no vanilla bell sound.
+- **`scroll_value` tick** (`rules/ui_sounds.rs`, `soundscape::ui_sound`): the value board's hover makes it (pitch 1.15 to 1.5 by the value, 0.25, once a tick);
+  the elevator controls and the Display Board already did. Screen hooks can't play a sound, so they queue it and the next client tick plays it as a UI sound.
+  Other screens with a scroll input (schedule, station) call `ui_sound(rules::ui_sounds::scroll_input(state, min, max))` on a wheel turn that changes the state.
+- **Curves with girders** (`machines/track_item.rs`, `rules/trains/track_paver.rs`): a Metal Girder in the off hand sets the curve's `Girder` flag, takes
+  `((segments + 1) / 2) * 2` girders (inventory first, the off hand's share a tick later; `track.not_enough_pavement`; none in creative) and puts a girder
+  block each side of every straight run. Create's other pavement blocks (stone, slabs, walls) are not ported.

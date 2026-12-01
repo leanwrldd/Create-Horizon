@@ -34,6 +34,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use create_kinetics::rules::burner_head as aim_rules;
 use create_kinetics::rules::trains::carriage_pose::{self as pose, BogeyNews, BogeyPart, CENTRE, Motion, Op, CarriagePose, PoseNews};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::ponder_bogey;
@@ -209,7 +210,7 @@ fn apply(draw: &mut BlockEntityDraw, ops: &[Op], pivot: [f32; 3]) {
     }
 }
 
-fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::Parsed, hats: &[Pos]) {
+fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::Parsed, hats: &[Pos], aim: Option<&super::burner::Aim>) {
     for block in &parsed.moving.blocks {
         draw.push();
         draw.translate([block.local[0] as f32, block.local[1] as f32, block.local[2] as f32]);
@@ -222,7 +223,8 @@ fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::
             engine::draw_state(host, draw, &block.state);
         }
         // The burner's head, in a hat when it conducts a train that has a schedule (`Hats`, written by `trains.rs`).
-        super::burner::draw_in_structure(host, draw, &block.state, block.local, hats.contains(&block.local));
+        let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
+        super::burner::draw_in_structure(host, draw, &block.state, block.local, hats.contains(&block.local), goggles, aim);
         draw.pop();
     }
 }
@@ -409,8 +411,20 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     draw.translate(f32s(origin));
     // The structure, turned about its first block's middle (`applyLocalTransforms`).
     draw.push();
-    apply(draw, &pose::carriage_ops(at.yaw, at.pitch, initial_yaw), CENTRE.map(|v| v as f32));
-    draw_structure(host, draw, &parsed, &hats_of(nbt));
+    let ops = pose::carriage_ops(at.yaw, at.pitch, initial_yaw);
+    apply(draw, &ops, CENTRE.map(|v| v as f32));
+    // Where the camera and the carriage's motion are in the structure's own frame, for the burners' heads
+    // (`BlazeBurnerMovementBehaviour.getTargetAngle`: `reverseRotation` of both).
+    let aim = host.client_state().and_then(|client| client.eye_position).map(|eye| {
+        let from_block = [0, 1, 2].map(|i| eye[i] - f64::from(event.pos[i]) - origin[i]);
+        super::burner::Aim {
+            camera: Some(aim_rules::to_local(from_block, &ops, CENTRE)),
+            motion: Some(aim_rules::vector_to_local(motion.velocity, &ops)),
+            initial_along_x: (initial_yaw.rem_euclid(180.0) - 90.0).abs() < 1.0,
+            owner: event.pos,
+        }
+    });
+    draw_structure(host, draw, &parsed, &hats_of(nbt), aim.as_ref());
     draw.pop();
     // The bogeys (`translateBogey`) from the entity's position.
     let leading_upside_down = bogeys.iter().find(|b| b.leading).is_some_and(|b| b.upside_down);

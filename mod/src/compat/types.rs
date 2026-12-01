@@ -909,6 +909,8 @@ pub enum ParticleType {
     Smoke,
     CampfireCosySmoke,
     CampfireSignalSmoke,
+    /// `ParticleTypes.SOUL` (the Haunted Bell's escaping souls).
+    Soul,
 }
 
 /// The old particle options: only what the glue builds (`simple`, `dust`).

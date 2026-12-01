@@ -10,33 +10,43 @@
 //!   furnace), or, where the component can't be read, a short list of vanilla fuels; Create asks
 //!   NeoForge's furnace fuel map and the deprecated `blaze_burner_fuel/regular` tag. The Blaze
 //!   Cake is the superheated fuel (`create:superheated_blaze_burner_fuels`, 3200 ticks).
-//! - Flint and steel, shovels and soul sand do not wear or spend anything, and an egg thrown at
-//!   the burner (`BlazeBurnerHandler`) and a splash of water on a lit one are not handled (no
-//!   projectile hook).
-//! - Goggles on the burner (`BlazeBurnerBlock.useItemOn`) and the stock keeper's look are missing (the Train Hat is drawn on a carriage's
-//!   conducting burner and where `TrainHat` is in the data); the head always turns to the
-//!   burner's `facing` rather than to the nearest player, the head's rise over a basin is instant,
-//!   and the flame sprite does not scroll (`BlazeBurnerRenderer.renderShared`).
+//! - Flint and steel, shovels and soul sand do not wear or spend anything. An egg thrown at the
+//!   burner is eaten (`BlazeBurnerHandler.thrownEggsGetEatenByBurner`, `projectile_impact`); a
+//!   splash of water on a lit one is not handled (the hook can't say what a thrown potion holds).
+//! - Goggles go on a burner that has a blaze and come off with an empty hand (`BlazeBurnerBlock.useItemOn`, saved as
+//!   `Goggles`); the stock keeper's look is missing. The Train Hat is drawn on a carriage's conducting burner and where
+//!   `TrainHat` is in the data. The head turns to the camera while it heats nothing (`tickAnimation`), on a carriage or other
+//!   moving structure that has a known pose to the camera there (`BlazeBurnerMovementBehaviour.getTargetAngle`), and along
+//!   the carriage's motion for a conductor; a structure that turns in a bearing keeps the burner's `facing`. The head's rise
+//!   over a basin is instant and the flame sprite does not scroll (`BlazeBurnerRenderer.renderShared`).
 //! - Capturing a Blaze works by right-clicking the mob or a spawner that can spawn Blazes (found
 //!   by reading the spawner's saved data for `minecraft:blaze`); no capture particles.
 //! - The burner keeps a block entity in every state, `none` included (Create has none then).
 //! - The analog output and `getCloneItemStack` are not ported.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+
 use create_kinetics::rules::basin::HeatLevel;
 use create_kinetics::rules::burner::{self as rules, Burner, FuelType, SPECIAL_BURN_TIME};
+use create_kinetics::rules::burner_head as aim_rules;
 use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Flow, Hooks, Host, InteractEntityEvent,
-    ItemStack, LevelHost, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Flow, HearsProjectileImpactsEvent, Hooks, Host,
+    InteractEntityEvent, ItemStack, LevelHost, ProjectileImpactEvent, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
 
 use crate::util;
 
-const ID: &str = "create:blaze_burner";
+pub(super) const ID: &str = "create:blaze_burner";
 /// `BlazeBurnerBlockEntity.hat`'s saved key.
 const TRAIN_HAT: &str = "TrainHat";
+/// `BlazeBurnerBlockEntity.goggles`' saved key.
+const GOGGLES: &str = "Goggles";
+const GOGGLES_ITEM: &str = "create:goggles";
 const LIT: &str = "create:lit_blaze_burner";
 const EMPTY_ITEM: &str = "create:empty_blaze_burner";
 const BLAZE_CAKE: &str = "create:blaze_cake";
@@ -54,8 +64,10 @@ const RODS: &str = "create:block/blaze_burner/rods_small";
 const RODS_2: &str = "create:block/blaze_burner/rods_large";
 const SUPER_RODS: &str = "create:block/blaze_burner/superheated_rods_small";
 const SUPER_RODS_2: &str = "create:block/blaze_burner/superheated_rods_large";
-pub const MODELS: [&str; 9] = [
-    INERT, IDLE, ACTIVE, SUPER, SUPER_ACTIVE, RODS, RODS_2, SUPER_RODS, SUPER_RODS_2,
+const GOGGLES_MODEL: &str = "create:block/blaze_burner/goggles";
+const GOGGLES_SMALL: &str = "create:block/blaze_burner/goggles_small";
+pub const MODELS: [&str; 11] = [
+    INERT, IDLE, ACTIVE, SUPER, SUPER_ACTIVE, RODS, RODS_2, SUPER_RODS, SUPER_RODS_2, GOGGLES_MODEL, GOGGLES_SMALL,
 ];
 const CENTRE: [f32; 3] = [0.5; 3];
 /// `LightTexture.FULL_BRIGHT` in the draw's light packing: 15 of sky and of block light.
@@ -67,6 +79,10 @@ const BURN_TIME: &str = "burnTimeRemaining";
 const IS_CREATIVE: &str = "isCreative";
 
 struct BlazeBurner;
+
+/// Burners that ticked, ever, and the count `hears_projectile_impacts` last saw.
+static TICKED: AtomicU64 = AtomicU64::new(0);
+static SEEN: AtomicU64 = AtomicU64::new(0);
 
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(BlazeBurner)
@@ -298,6 +314,10 @@ pub(super) struct Head {
     pub hash: f32,
     pub animation: f32,
     pub hat: bool,
+    /// `be.goggles`.
+    pub goggles: bool,
+    /// Where the head looks (`headAngle`, degrees), or `None` for the block's own facing.
+    pub angle: Option<f32>,
 }
 
 /// `BlazeBurnerRenderer.renderShared`'s `hashCode % 13` input, from the block's position.
@@ -307,7 +327,7 @@ pub(super) fn hash_of(x: i32, y: i32, z: i32) -> f32 {
 
 /// The head, the Train Hat and the rods of a burner, in the block's own frame (`renderShared`).
 pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head) {
-    let Head { heat, facing, time, hash, animation, hat } = *head;
+    let Head { heat, facing, time, hash, animation, hat, goggles, angle } = *head;
     let block_above = animation > 0.125;
     let render_tick = time + (hash % 13.0) * 16.0;
     let offset_mult = if heat.is_at_least(HeatLevel::Fading) { 64.0 } else { 16.0 };
@@ -316,7 +336,7 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
     let offset1 = (phase + std::f32::consts::PI).sin() / offset_mult;
     let offset2 = (phase + std::f32::consts::FRAC_PI_2).sin() / offset_mult;
     let head_y = offset - animation * 0.75;
-    let angle = (horizontal_angle(facing) + 180.0) % 360.0;
+    let angle = angle.unwrap_or((horizontal_angle(facing) + 180.0) % 360.0);
     let light = draw.light;
     draw.light = FULL_BRIGHT;
     draw.push();
@@ -324,6 +344,15 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
     draw.rotate_about([0.0, 1.0, 0.0], angle, CENTRE);
     host.draw_model(draw, blaze_model(heat, block_above), 0xFF_FFFF);
     draw.pop();
+    if goggles {
+        // The goggles ride the head, half a block up (`BLAZE_GOGGLES_SMALL` for the inert head).
+        let model = if blaze_model(heat, block_above) == INERT { GOGGLES_SMALL } else { GOGGLES_MODEL };
+        draw.push();
+        draw.translate([0.0, head_y + 0.5, 0.0]);
+        draw.rotate_about([0.0, 1.0, 0.0], angle, CENTRE);
+        host.draw_model(draw, model, 0xFF_FFFF);
+        draw.pop();
+    }
     if hat {
         // The hat sits up the head's height, scaled about the centre for the small head, turned half a turn past the head.
         let placement = create_kinetics::rules::trains::schedule_hand::hat_placement(blaze_model(heat, block_above) == INERT);
@@ -353,9 +382,43 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
     draw.light = light;
 }
 
+/// How a moving structure's burners find where to look (`BlazeBurnerMovementBehaviour.getTargetAngle`): the camera in the
+/// structure's own frame, the structure's motion in it (a conducting burner follows it) and an id for the head's easing.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Aim {
+    pub camera: Option<[f64; 3]>,
+    pub motion: Option<[f64; 3]>,
+    pub initial_along_x: bool,
+    /// Tells one structure's burners from another's: the controller's position.
+    pub owner: [i32; 3],
+}
+
+/// The heads' eased angles, by structure and place (`MovementContext.temporaryData`) or by block position for a burner in the world.
+static HEADS: std::sync::LazyLock<Mutex<HashMap<[i32; 6], aim_rules::Head>>> = std::sync::LazyLock::new(Mutex::default);
+
+/// Eases the head of `key` towards `target` and answers where it is now.
+fn ease_head(key: [i32; 6], target: f32, now: f64, speed: f32, max_step: f32) -> f32 {
+    let mut heads = HEADS.lock().unwrap_or_else(PoisonError::into_inner);
+    if heads.len() > 512 {
+        heads.retain(|_, head| (now - head.time).abs() < 200.0);
+    }
+    let head = aim_rules::chase(heads.get(&key).copied(), target, now, speed, max_step);
+    heads.insert(key, head);
+    head.angle
+}
+
 /// `BlazeBurnerRenderer.renderInContraption`: a burner on a moving structure (the block entity doesn't render there), at least
-/// the idle head, no lift. The head faces the block's own facing (Create turns it to the nearest player, or the way a train goes).
-pub(super) fn draw_in_structure(host: &dyn Host, draw: &mut BlockEntityDraw, state: &create_kinetics::rules::contraption::State, local: [i32; 3], hat: bool) {
+/// the idle head, no lift. With an `aim` the head turns to the camera, or along the way a train goes when it conducts (`hat`);
+/// without one it faces the block's own facing.
+pub(super) fn draw_in_structure(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    state: &create_kinetics::rules::contraption::State,
+    local: [i32; 3],
+    hat: bool,
+    goggles: bool,
+    aim: Option<&Aim>,
+) {
     if !state.is(ID) {
         return;
     }
@@ -368,7 +431,28 @@ pub(super) fn draw_in_structure(host: &dyn Host, draw: &mut BlockEntityDraw, sta
     }
     let facing = state.dir("facing").unwrap_or(Dir::South);
     let time = draw.game_time as f32 + draw.partial;
-    draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(local[0], local[1], local[2]), animation: 0.0, hat });
+    let angle = aim.and_then(|aim| {
+        let towards = aim.camera.map(|c| [c[0] - (f64::from(local[0]) + 0.5), c[2] - (f64::from(local[2]) + 0.5)]);
+        let target = aim_rules::target_angle(hat, aim.motion, aim.initial_along_x, towards)?;
+        // `shouldRenderHat && moving`: the quick turn of a conductor following the carriage.
+        let quick = hat && aim.motion.is_some_and(|m| !aim_rules::is_still(m));
+        let (speed, cap) = if quick { (0.5, f32::INFINITY) } else { (0.5, 5.0) };
+        let key = [aim.owner[0], aim.owner[1], aim.owner[2], local[0], local[1], local[2]];
+        Some(ease_head(key, target, draw.game_time as f64 + f64::from(draw.partial), speed, cap))
+    });
+    draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(local[0], local[1], local[2]), animation: 0.0, hat, goggles, angle });
+}
+
+/// `BlazeBurnerBlockEntity.tickAnimation`: the head of a burner in the world turns to the player while it heats nothing, and to its
+/// facing while it does (`active`).
+fn world_head_angle(host: &dyn Host, pos: [i32; 3], facing: Dir, active: bool, now: f64) -> Option<f32> {
+    let key = [pos[0], pos[1], pos[2], 0, 0, 0];
+    if active {
+        return Some(ease_head(key, (horizontal_angle(facing) + 180.0) % 360.0, now, 0.125, f32::INFINITY));
+    }
+    let eye = host.client_state()?.eye_position?;
+    let target = aim_rules::angle_towards(eye[0] - (f64::from(pos[0]) + 0.5), eye[2] - (f64::from(pos[2]) + 0.5));
+    Some(ease_head(key, target, now, 0.25, 5.0))
 }
 
 /// `BlazeBurnerRenderer.getBlazeModel`.
@@ -421,6 +505,8 @@ impl Hooks for BlazeBurner {
         if heat == HeatLevel::None {
             return;
         }
+        // `hears_projectile_impacts`: a loaded burner is one an egg can be thrown at.
+        TICKED.fetch_add(1, Ordering::Relaxed);
         let old = read(&event.entity.nbt);
         let mut burner = old;
         let wanted = burner.tick();
@@ -439,6 +525,8 @@ impl Hooks for BlazeBurner {
             if util::boolean(&event.entity.nbt, TRAIN_HAT) {
                 tag.insert(TRAIN_HAT.into(), Tag::Byte(1));
             }
+            // Always sent, so a client that had the goggles drops them.
+            tag.insert(GOGGLES.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, GOGGLES))));
             tag
         })
     }
@@ -472,7 +560,15 @@ impl Hooks for BlazeBurner {
         let animation = if above && heat.is_at_least(HeatLevel::Fading) { 0.175 } else { 0.0 };
         // `be.hat` (`TrainHat` in the data, set by Ponder's scenes).
         let hat = util::boolean(&event.entity.nbt, TRAIN_HAT);
-        draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(x, y, z), animation, hat });
+        let goggles = util::boolean(&event.entity.nbt, GOGGLES);
+        // A Ponder scene keeps the facing; the world's burner looks at the player (`tickAnimation`).
+        let angle = if crate::float(&event.entity.nbt, crate::ponder::TICK).is_some() {
+            None
+        } else {
+            let now = draw.game_time as f64 + f64::from(draw.partial);
+            world_head_angle(host, event.pos, facing, animation > 0.0, now)
+        };
+        draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(x, y, z), animation, hat, goggles, angle });
         // The bobbing reads the game time: nothing here is kept.
     }
 
@@ -492,6 +588,42 @@ impl Hooks for BlazeBurner {
         let facing = create_kinetics::looking(context.yaw, 0.0).opposite();
         let state = level.state_with_property(event.state, "facing", facing.name())?;
         level.state_with_property(state, "blaze", heat.name()).map(Some)
+    }
+
+    /// Asked once a tick: only a game with a loaded burner wants to hear impacts.
+    fn hears_projectile_impacts(&self, _: &dyn Host, event: &mut HearsProjectileImpactsEvent) {
+        let ticked = TICKED.load(Ordering::Relaxed);
+        if SEEN.swap(ticked, Ordering::Relaxed) != ticked {
+            event.hears = true;
+        }
+    }
+
+    /// `BlazeBurnerHandler.thrownEggsGetEatenByBurner`: an egg that hits a burner with a blaze is eaten for 80 ticks of fuel.
+    fn projectile_impact(&self, host: &mut dyn Host, event: &mut ProjectileImpactEvent<'_>) -> Flow {
+        if event.kind != "minecraft:egg" || event.entity.is_some() {
+            return Flow::Continue;
+        }
+        // Create reads the block entity at the hit point's cell; the block hit is the same one but for a rounding.
+        let at = event.at.map(|v| v.floor() as i32);
+        let Some(pos) = [at, event.block].into_iter().find(|p| host.block(*p) == ID && heat_of(host, *p) != HeatLevel::None) else {
+            return Flow::Continue;
+        };
+        if let Some(entity) = host.mod_block_entity(pos) {
+            let old = read(&entity.nbt);
+            let mut burner = old;
+            let heat = heat_of(host, pos);
+            burner.eat_egg();
+            if burner != old {
+                host.change_mod_block_entity(pos, &mut |e| write(e, old, burner));
+                let next = burner.heat_level();
+                if next != heat {
+                    set_heat(host, pos, next);
+                }
+            }
+        }
+        host.remove_entity(event.dimension, event.projectile);
+        util::create_sound_at(host, "blaze_munch", pos, 1.0, 1.0);
+        Flow::Cancel
     }
 
     /// `BlazeBurnerBlock.useItemOn` and `LitBlazeBurnerBlock.useItemOn`.
@@ -514,6 +646,23 @@ impl Hooks for BlazeBurner {
             && (main.is_some() || host.player_equipment(uuid, EquipmentSlot::OffHand).is_some())
         {
             return Flow::Continue;
+        }
+        // `BlazeBurnerBlock.useItemOn`: goggles go on a burner with a blaze (the item stays in the hand), and an empty hand
+        // takes them off. Each only changes what it should, so the off hand's turn of the same click does nothing.
+        if block == ID && heat_of(host, pos) != HeatLevel::None {
+            let wearing = host.mod_block_entity(pos).is_some_and(|e| util::boolean(&e.nbt, GOGGLES));
+            let put_on = !wearing && main.as_ref().is_some_and(|s| &*s.item == GOGGLES_ITEM);
+            let take_off = wearing && main.is_none();
+            if put_on || take_off {
+                host.change_mod_block_entity(pos, &mut |e| {
+                    if put_on {
+                        e.nbt.insert(GOGGLES.into(), Tag::Byte(1));
+                    } else {
+                        util::remove(&mut e.nbt, GOGGLES);
+                    }
+                });
+                return Flow::Cancel;
+            }
         }
         let Some(stack) = main else {
             return Flow::Continue;

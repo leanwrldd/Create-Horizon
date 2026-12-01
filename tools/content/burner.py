@@ -47,7 +47,8 @@ TAB = ["empty_blaze_burner", "blaze_burner"]
 # `AllPartialModels.BLAZE_*` and `BLAZE_BURNER_*` (`BlazeBurnerRenderer`).
 MODELS = [f"block/blaze_burner/{name}" for name in (
     "blaze/inert", "blaze/idle", "blaze/active", "blaze/super", "blaze/super_active",
-    "rods_small", "rods_large", "superheated_rods_small", "superheated_rods_large")]
+    "rods_small", "rods_large", "superheated_rods_small", "superheated_rods_large",
+    "goggles", "goggles_small")]
 
 # `BlazeBurnerBlock.buildLootTable`: the empty burner while no blaze is in it, else the burner.
 _SURVIVES = {"type": "minecraft:survives_explosion"}
