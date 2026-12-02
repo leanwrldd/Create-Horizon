@@ -22,6 +22,9 @@ if ($LASTEXITCODE -ne 0) { Write-Host "staging failed"; exit 1 }
 # A package takes only the registry lock as a Cargo.lock; `cargo test` leaves others behind.
 Get-ChildItem (Join-Path $root "target\package") -Recurse -Filter Cargo.lock |
     Where-Object { $_.DirectoryName -ne (Join-Path $root "target\package") } | Remove-Item -Force
+# The horizon-rust GitHub org is gone (2026-12), so the launcher fetches the nightly's SDK from the community mirror
+# unless HORIZON_SDK_BASE already says otherwise.
+if (-not $env:HORIZON_SDK_BASE) { $env:HORIZON_SDK_BASE = "https://horizon-mirror.nikitagrimm.de" }
 if ($Sdk) { $env:HORIZON_LAUNCHER_DEVELOPER_SDK = $Sdk } else { Remove-Item Env:HORIZON_LAUNCHER_DEVELOPER_SDK -ErrorAction SilentlyContinue }
 $done = Join-Path $root "target\native-build.exit"
 Remove-Item $done -ErrorAction SilentlyContinue
