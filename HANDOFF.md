@@ -527,7 +527,8 @@ a screen from its `net_from_server` with `kit::open(host, Box::new(..))`. Pieces
 | `SchematicTableScreen` | `machines/schematic_screen.rs`, `rules/schematic_screen.rs` | file list picker (click, wheel), upload button, finished bar, refresh. A sneaking empty-hand click opens it; a plain click keeps the hopper menu (the slots). |
 | `SchematicannonScreen` | same | play / pause / stop, four replace modes, skip missing, protect block entities, progress, fuel bar (creative), status line with the missing item. Slots stay on the menu. |
 | `StockKeeperRequestScreen`, category screen, `RedstoneRequesterScreen` | **not done** | see below |
-| `ToolboxScreen`, `RadialToolboxMenu` | **not done** | see below |
+| `RadialToolboxMenu`, `ToolboxHandlerClient`, `ToolboxEquipPacket`, `ToolboxDisposeAllPacket` | `machines/toolbox_radial.rs`, `rules/toolbox_radial.rs` | done, see "Toolbox radial menu 2026-12-02" |
+| `ToolboxScreen` | **not done** | needs real slots; the chest view stays |
 
 What to check in game: the sheet names (`create:gui/clipboard`, `schematics`, `schematics_2`) are found in the GUI atlas (a flat window with
 the jar present means they are not); the clipboard's text lines against the paper's lines (Create's 150 px width, 9 px lines), the cursor, Enter
@@ -544,9 +545,9 @@ Not done, and why:
   server side has it in `rules/stock_ticker.rs`), a 7 x N item grid with counts, a search box, order lists, and the same kit; the kit, the text field
   (`rules::trains::station_screen::TextField`), `Ctx::item` and the wire pattern here are what they need. The textures are already staged
   (`stock_keeper`, `stock_keeper_categories`, `requester` with `gui_textures_logistics.rs` pieces for the request window).
-- **Toolbox screen and the radial menu:** the storage view needs the compartments' real item slots (a container menu: the chest view of
-  `open_menu_with_input` stays). The radial menu needs the toolbox key held: `Host::is_key_down` reads the person's physical keys (it never sees an
-  agent's key presses), so it is possible with `key` press and release in the kit's pattern, but it was not built.
+- **Toolbox screen:** not done, on purpose: the storage needs the compartments' real item slots (a container menu), and a mod screen can
+  only draw and take clicks (no slots), so the chest view of `open_menu_with_input` stays. The radial menu is done: see "Toolbox radial
+  menu 2026-12-02".
 
 ## Item screens 2026-12-02: filters, Linked Controller, Sequenced Gearshift
 
@@ -614,3 +615,39 @@ bottom right (also for 1); the wheel over a slot (Shift +10, clamped 1 to 256), 
 a slot sets it, clicking with an empty cursor clears it (amount back to 1); Shift-click fills the next empty slot; the address box (click selects all,
 right click clears, Enter lets go, text in grey); the two switch buttons turn green; confirm and Escape both save; a requester programmed at a Stock
 Ticker opens with its order and keeps its recipes if untouched; walking 25+ blocks away before closing drops the edit; the block drawn at the window's right.
+
+## Toolbox radial menu 2026-12-02
+
+Type-checked and unit-tested only, **not built or played**. The key held opens the menu; letting go picks.
+
+| Create | Port |
+|---|---|
+| `ToolboxHandlerClient.onKeyInput`, `clientTick` (cooldown), `renderOverlay` | `machines/toolbox_radial.rs` (`client_tick_post`, `hud`), decisions in `rules/toolbox_radial.rs` (`Menu::choose`, `marker`) |
+| `RadialToolboxMenu` | `rules::toolbox_radial::Radial` (state, hover, wheel, click, number keys, `finish` = `removed()`), drawn by the `Menus` mod screen on `screen_kit` |
+| `ToolboxHandler.getNearest`, `withinRange`, `distance` | `rules::reachable`, `nearest`, `packet_in_reach`; the server scans the cube around the player for toolbox blocks |
+| `ToolboxEquipPacket`, `ToolboxDisposeAllPacket`, `ToolboxHandler.unequip`, `ToolboxBlockEntity.connectPlayer` | server half of `toolbox_radial.rs` (`equip`, `dispose`, `unequip`), run on the level tick; links stay in `toolbox.rs`'s state (its tick keeps the slot at half a stack and ends the link) |
+| `syncData` of `CreateToolboxData` | `create:toolbox_links` (selected slot, linked slots, in range), sent when it changes |
+
+Flow: Left Alt goes down (`Host::is_key_down`, edge, nothing open, `Host::playing`) -> `create:toolbox_request` -> the server answers `create:toolbox_menu`
+(state, selected box, boxes, each compartment's item and whether it holds any) -> `kit::open`. The screen ends when the key is let go
+(`tick`), Escape or a click; what was chosen goes as `create:toolbox_equip` / `create:toolbox_dispose` (`kit::send`) and the server does it on its
+next level tick. `AllGuiTextures` pieces (`TOOLBELT_*`) and `AllIcons` (`I_TOOLBOX`, `I_FLIP`, `I_REFRESH`, `I_DISABLE`) are in `gui_textures_logistics.rs`
+(sheets `widgets` and `icons`, already staged). `compat/client.rs::key_name` now knows Left Alt (`key.keyboard.left.alt`).
+
+`Host::is_key_down` reads the person's physical keys only: an agent's key presses (the `game_key` tool) never reach it, so the menu can't be driven by an
+agent; test it by hand. The key is fixed to Left Alt (not rebindable), the 1 to 8 keys are the digits.
+
+Differences from Create: the server builds the list (nearest first; Create's client sorts by a random id); the wheel works near the middle (Create's
+`mouseScrolled` uses the pointer's Y for X, so it only worked on a near-square window); names are made from ids ("Iron Pickaxe"), so renamed or enchanted
+stacks show the plain name; items are flat, not Create's 3D elements, and the icons' half-pixel nudges are left out; the ring fades on wall-clock time
+(no partial ticks); Escape closes and still does what the hovered slot says (as Create's `removed()` does); no `cleanItemNBT`; links are not saved
+(`toolbox.rs`). The deposit and unequip now do move items (the `unequip` deposit into the compartment, `Dispose all` into the box), which the sneak
+click's stand-in did not.
+
+Check in game: hold Left Alt near one toolbox (the 8 compartments appear, empty ones as the plain slot, filled ones with the item; hover highlights and
+shows the name; release over one to link the selected hotbar slot, the slot fills to half a stack and a marker shows under it); near two or more (pick a
+box first, right click goes back); with a linked slot selected (centre button unequips and puts the stack back, right click on it goes to the box list
+with more than one box); walk away more than 10 blocks and hold Alt on a linked slot (detach choice: "Stop tracking and keep item"); the deposit slot on
+the right returns the whole inventory (the hotbar too) into the box(es) in reach; the digit keys 1 to 8 pick a compartment; a click closes it and Alt held
+does not reopen it until released; the markers (`TOOLBELT_*`) sit over the right hotbar slots in and out of range; the sheets `create:gui/widgets` and
+`icons` are in the atlas (flat grey squares otherwise); no `ToolboxScreen`.

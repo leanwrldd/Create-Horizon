@@ -136,6 +136,8 @@ pub fn key_name(key: KeyCode) -> Option<String> {
         0x41..=0x5A | 0x30..=0x39 => Some(format!("key.keyboard.{}", (code as u8 as char).to_ascii_lowercase())),
         0x20 => Some("key.keyboard.space".to_owned()),
         0x100 => Some("key.keyboard.escape".to_owned()),
+        // The Toolbox key's default (`AllKeys.TOOLBELT`).
+        0x156 => Some("key.keyboard.left.alt".to_owned()),
         _ => None,
     }
 }
