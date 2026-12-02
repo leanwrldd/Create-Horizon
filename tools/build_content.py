@@ -12,6 +12,7 @@ from zipfile import ZipFile
 from gen_content import ROOT, generate, write
 from goggles_assets import import_goggles
 from gui_assets import import_gui
+from ct_assets import import_ct
 from ponder_assets import import_ponder
 from wheel_woods import WHEEL_WOODS, textures as wheel_textures
 
@@ -222,6 +223,7 @@ def stage(create_jar: Path, dest: Path, owner=None):
             models = import_ponder(jar, dest)
             import_goggles(jar, dest)
             import_gui(jar, dest)
+            import_ct(jar, dest)
             import_assets(jar, dest, collected, models)
 
 
