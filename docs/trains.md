@@ -584,3 +584,29 @@ Branch `worktree-agent-a6693d0b09fd85aea`; type-checked and unit-tested only. Ru
    the train, the baby scale of the older mounts (see glue part 4d).
 5. One-shot update fields for the pose: needs a tag hook that knows it builds a change, or a fields-only sync (see glue part 4d).
 
+
+## Schedule editor and Display Link screens (2026-12-02; type-checked and unit-tested only, not played)
+
+`ScheduleScreen` is `machines/schedule_screen.rs` (logic: `rules/trains/schedule_screen.rs`), `DisplayLinkScreen` is `machines/display_link_screen.rs`
+(logic: `rules/display_link_screen.rs`). Both are mod screens like the station's: the server opens them with a custom message, the screen edits its own copy
+and sends the result when it closes. `/schedule` and the Display Link's Wrench and name tag clicks still work.
+
+What to check in game:
+- **Schedule editor.** Right-click a Schedule: the window (`schedule.png`) lists the stops as cards. Check: `+` at the end adds a stop through the editor
+  (type scroll over the card, Enter in a text box or the tick confirms; Escape leaves the editor first); a click on a stop's summary edits it; the
+  x, duplicate, up and down buttons on the card's right; the `+` under a condition adds one, the one after the last column an alternative, a right click removes
+  a condition (not the last); the shift wheel scrolls a card's columns sideways; the loop, reset and skip buttons and the pointer by the current stop; close
+  the screen and the Schedule in hand has the change (tooltip, `/schedule`). Scroll fields change on the wheel and on a click (right click down).
+- **Ghost slots** (item and fluid cargo filters, redstone link frequencies): the area under the editor shows a grid of the player's distinct items (the
+  inventory's place in Create's screen), click the slot then an item, right click the slot to clear. A fluid filter offers buckets and bottles.
+- **Display Link.** Empty-handed right click on a link with a target: the window (`display_link.png`) with the source block and type (scroll or click when there
+  are several), the target and its line (scroll or click when there are several rows), the label or station filter box and the source's option. Close it and the
+  link writes the target again with the new settings. A link with no target yet still cycles the source and says "has no valid target".
+- **Textures.** The sheets `schedule`, `display_link` and `player_inventory` (and `schedule_2`'s editor part) must be found in the GUI atlas as the
+  station's are; flat rectangles show where they are not. Check the cards' strips against Create's, and that the list does not draw outside its window
+  (text and items hide when not wholly inside the list's clip; there is no scissor).
+
+Known differences: no stop suggestions (`DestinationSuggestions`) and no per-instruction icons; instruction and condition names, and the editor's titles, are
+written here in English (Create's lang file is not read), some may not match its wording; the list's top and bottom fades are a few flat bands; the pressed
+look of a button, the indicator under the loop button and the 3D link in the Display Link window's corner are not drawn; the Display Link icons do not open
+Ponder; the station summary's two column inputs are one list of layouts; the server does not check the player's distance to the link for a screen edit.

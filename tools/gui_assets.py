@@ -10,7 +10,7 @@ committed.
 
 from zipfile import ZipFile
 
-SHEETS = ("schedule_2", "assemble", "widgets", "icons", "value_settings")
+SHEETS = ("schedule_2", "assemble", "widgets", "icons", "value_settings", "schedule", "display_link", "player_inventory")
 
 
 def import_gui(jar: ZipFile, dest):

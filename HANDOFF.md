@@ -511,3 +511,11 @@ Type-checked and unit-tested only (`tools/check_module.sh all`), **not built or 
 - **Curves with girders** (`machines/track_item.rs`, `rules/trains/track_paver.rs`): a Metal Girder in the off hand sets the curve's `Girder` flag, takes
   `((segments + 1) / 2) * 2` girders (inventory first, the off hand's share a tick later; `track.not_enough_pavement`; none in creative) and puts a girder
   block each side of every straight run. Create's other pavement blocks (stone, slabs, walls) are not ported.
+
+## Schedule editor and Display Link screens 2026-12-02
+
+Type-checked and unit-tested only, **not built or played**. Real mod screens replace the command stand-ins (the commands stay): the Schedule editor
+(`machines/schedule_screen.rs`, `rules/trains/schedule_screen.rs`: `create:schedule_open` and `create:schedule_edit`, the edit goes to the held Schedule
+through `schedule::store_edit` and the inventory tick) and the Display Link screen (`machines/display_link_screen.rs`, `rules/display_link_screen.rs`:
+`create:display_link_open` and `create:display_link_edit`, applied by `display_link::screen_apply`). New sheets: `schedule`, `display_link`, `player_inventory`
+(`tools/gui_assets.py`, `rules::gui_textures`). What to look at in game, and what is not drawn: `docs/trains.md` "Schedule editor and Display Link screens".

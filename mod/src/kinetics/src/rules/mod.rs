@@ -58,6 +58,7 @@ pub mod deployer_print;
 pub mod desk_bell;
 pub mod diodes;
 pub mod display_link;
+pub mod display_link_screen;
 pub mod diving;
 pub mod drill;
 pub mod drill_hardness;
