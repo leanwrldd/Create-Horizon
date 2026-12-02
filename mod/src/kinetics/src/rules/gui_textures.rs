@@ -33,7 +33,7 @@ pub(crate) const fn gui(sheet: &'static str, u: i32, v: i32, w: i32, h: i32) -> 
 }
 
 /// Every sheet the mod's screens read: the staging step copies these files from the jar.
-pub const SHEETS: [&str; 12] = [
+pub const SHEETS: [&str; 14] = [
     "schedule_2",
     "assemble",
     "widgets",
@@ -46,6 +46,8 @@ pub const SHEETS: [&str; 12] = [
     "stock_keeper",
     "stock_keeper_categories",
     "requester",
+    "schedule",
+    "display_link",
 ];
 
 /// The GUI atlas name of a sheet.
@@ -272,6 +274,97 @@ pub fn icon_cursor(x: f32, y: f32) -> Blit {
     VALUE_SETTINGS_CURSOR_ICON.render(x as i32 - width / 2 - 2, y as i32 - 7 - 3)
 }
 
+
+// --- the Schedule editor and the Display Link screen (`AllGuiTextures`, `AllIcons`) ---------------------------------
+
+pub const SCHEDULE: Gui = gui("schedule", 0, 0, 256, 226);
+pub const SCHEDULE_CARD_DARK: Gui = gui("schedule", 5, 233, 1, 1);
+pub const SCHEDULE_CARD_MEDIUM: Gui = gui("schedule", 6, 233, 1, 1);
+pub const SCHEDULE_CARD_LIGHT: Gui = gui("schedule", 7, 233, 1, 1);
+pub const SCHEDULE_CARD_MOVE_UP: Gui = gui("schedule", 51, 230, 12, 12);
+pub const SCHEDULE_CARD_MOVE_DOWN: Gui = gui("schedule", 65, 230, 12, 12);
+pub const SCHEDULE_CARD_REMOVE: Gui = gui("schedule", 51, 243, 12, 12);
+pub const SCHEDULE_CARD_DUPLICATE: Gui = gui("schedule", 65, 243, 12, 12);
+pub const SCHEDULE_CARD_NEW: Gui = gui("schedule", 79, 239, 16, 16);
+pub const SCHEDULE_CONDITION_NEW: Gui = gui("schedule", 96, 239, 19, 16);
+pub const SCHEDULE_CONDITION_LEFT: Gui = gui("schedule", 116, 239, 6, 16);
+pub const SCHEDULE_CONDITION_LEFT_CLEAN: Gui = gui("schedule", 147, 239, 2, 16);
+pub const SCHEDULE_CONDITION_MIDDLE: Gui = gui("schedule", 123, 239, 1, 16);
+pub const SCHEDULE_CONDITION_ITEM: Gui = gui("schedule", 125, 239, 18, 16);
+pub const SCHEDULE_CONDITION_RIGHT: Gui = gui("schedule", 144, 239, 2, 16);
+pub const SCHEDULE_CONDITION_APPEND: Gui = gui("schedule", 150, 245, 10, 10);
+pub const SCHEDULE_SCROLL_LEFT: Gui = gui("schedule", 161, 247, 4, 8);
+pub const SCHEDULE_SCROLL_RIGHT: Gui = gui("schedule", 166, 247, 4, 8);
+pub const SCHEDULE_STRIP_DARK: Gui = gui("schedule", 5, 235, 3, 1);
+pub const SCHEDULE_STRIP_LIGHT: Gui = gui("schedule", 5, 237, 3, 1);
+pub const SCHEDULE_STRIP_WAIT: Gui = gui("schedule", 1, 239, 11, 16);
+pub const SCHEDULE_STRIP_TRAVEL: Gui = gui("schedule", 12, 239, 11, 16);
+pub const SCHEDULE_STRIP_DOTTED: Gui = gui("schedule", 23, 239, 11, 16);
+pub const SCHEDULE_STRIP_END: Gui = gui("schedule", 34, 239, 11, 16);
+pub const SCHEDULE_STRIP_ACTION: Gui = gui("schedule", 209, 239, 11, 16);
+pub const SCHEDULE_POINTER: Gui = gui("schedule", 185, 239, 21, 16);
+pub const SCHEDULE_POINTER_OFFSCREEN: Gui = gui("schedule", 171, 239, 13, 16);
+pub const SCHEDULE_EDITOR: Gui = gui("schedule_2", 0, 0, 256, 89);
+pub const SCHEDULE_EDITOR_ADDITIONAL_SLOT: Gui = gui("schedule_2", 55, 47, 32, 18);
+pub const SCHEDULE_EDITOR_INACTIVE_SLOT: Gui = gui("schedule_2", 0, 91, 18, 18);
+pub const PLAYER_INVENTORY: Gui = gui("player_inventory", 0, 0, 176, 108);
+/// The Display Link's window and the strips behind its settings (`DATA_GATHERER`, `DATA_AREA*`).
+pub const DATA_GATHERER: Gui = gui("display_link", 0, 0, 235, 162);
+pub const DATA_AREA_START: Gui = gui("display_link", 0, 163, 2, 18);
+pub const DATA_AREA_SPEECH: Gui = gui("display_link", 8, 163, 5, 18);
+pub const DATA_AREA: Gui = gui("display_link", 3, 163, 1, 18);
+pub const DATA_AREA_END: Gui = gui("display_link", 5, 163, 2, 18);
+pub const I_ADD: Gui = icon(0, 0);
+pub const I_TRASH: Gui = icon(1, 0);
+pub const I_PRIORITY_LOW: Gui = icon(5, 0);
+pub const I_PRIORITY_VERY_HIGH: Gui = icon(7, 0);
+pub const I_REFRESH: Gui = icon(3, 1);
+
+/// `ModularGuiLine.box`: a strip behind one setting, `width` wide from `x`; the first one of a speech bubble starts with the
+/// bubble's tip (3 to the left).
+pub fn data_area(x: i32, y: i32, width: i32, speech: bool) -> Vec<Blit> {
+    let start = if speech { DATA_AREA_SPEECH.render(x - 3, y) } else { DATA_AREA_START.render(x, y) };
+    vec![DATA_AREA.stretched(x, y, width, 18), start, DATA_AREA_END.render(x + width - 2, y)]
+}
+
+/// `Indicator`-less cards: the three nested rectangles of a schedule card (`renderScheduleEntry`), `supports` for the header colour.
+pub fn schedule_card(x: i32, y: i32, width: i32, height: i32, header: i32, supports: bool) -> Vec<Blit> {
+    vec![
+        SCHEDULE_CARD_LIGHT.stretched(x, y + 1, width, height - 2),
+        SCHEDULE_CARD_LIGHT.stretched(x + 1, y, width - 2, height),
+        SCHEDULE_CARD_DARK.stretched(x + 1, y + 1, width - 2, height - 2),
+        SCHEDULE_CARD_MEDIUM.stretched(x + 2, y + 2, width - 4, height - 4),
+        (if supports { SCHEDULE_CARD_LIGHT } else { SCHEDULE_CARD_MEDIUM }).stretched(x + 2, y + 2, width - 4, header),
+    ]
+}
+
+/// `renderInput`: the strip behind a stop's or condition's summary, `size` wide; `clean` leaves out the left rounding.
+pub fn condition_field(x: i32, y: i32, size: i32, clean: bool, item: bool) -> Vec<Blit> {
+    let mut out = vec![SCHEDULE_CONDITION_MIDDLE.stretched(x, y, size, 16)];
+    out.push(if clean { SCHEDULE_CONDITION_LEFT_CLEAN.render(x, y) } else { SCHEDULE_CONDITION_LEFT.render(x - 3, y) });
+    out.push(SCHEDULE_CONDITION_RIGHT.render(x + size - 2, y));
+    if item {
+        out.push(SCHEDULE_CONDITION_ITEM.render(x + 3, y));
+    }
+    out
+}
+
+/// Clips a blit to a rectangle `[x, y, w, h]`: the source follows the destination (what `enableScissor` does). None when nothing shows.
+pub fn clip_blit(b: &Blit, clip: [f32; 4]) -> Option<Blit> {
+    let (x0, y0) = (b.dst[0].max(clip[0]), b.dst[1].max(clip[1]));
+    let (x1, y1) = ((b.dst[0] + b.dst[2]).min(clip[0] + clip[2]), (b.dst[1] + b.dst[3]).min(clip[1] + clip[3]));
+    if x1 <= x0 || y1 <= y0 || b.dst[2] <= 0.0 || b.dst[3] <= 0.0 {
+        return None;
+    }
+    let (sx, sy) = (b.src[2] / b.dst[2], b.src[3] / b.dst[3]);
+    Some(Blit {
+        sprite: b.sprite.clone(),
+        src: [b.src[0] + (x0 - b.dst[0]) * sx, b.src[1] + (y0 - b.dst[1]) * sy, (x1 - x0) * sx, (y1 - y0) * sy],
+        dst: [x0, y0, x1 - x0, y1 - y0],
+        alpha: b.alpha,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,4 +465,26 @@ mod tests {
         assert_eq!(long[4].dst[2], 35.0);
         assert_eq!(long[5].dst[0], 100.0 - 101.0 + 203.0);
     }
+
+    #[test]
+    fn a_clipped_blit_keeps_its_scale() {
+        let b = SCHEDULE_CARD_NEW.render(10, 10);
+        let c = clip_blit(&b, [0.0, 0.0, 100.0, 14.0]).unwrap();
+        assert_eq!(c.dst, [10.0, 10.0, 16.0, 4.0]);
+        assert_eq!(c.src, [79.0, 239.0, 16.0, 4.0]);
+        let c = clip_blit(&b, [18.0, 0.0, 100.0, 100.0]).unwrap();
+        assert_eq!(c.dst, [18.0, 10.0, 8.0, 16.0]);
+        assert_eq!(c.src, [87.0, 239.0, 8.0, 16.0]);
+        assert!(clip_blit(&b, [0.0, 30.0, 10.0, 10.0]).is_none());
+    }
+
+    #[test]
+    fn a_data_area_is_three_pieces_and_a_card_five() {
+        let area = data_area(100, 50, 40, true);
+        assert_eq!(area[1].dst, [97.0, 50.0, 5.0, 18.0]);
+        assert_eq!(area[2].dst, [138.0, 50.0, 2.0, 18.0]);
+        assert_eq!(schedule_card(0, 0, 195, 50, 22, true).len(), 5);
+        assert_eq!(condition_field(0, 0, 100, true, true).len(), 4);
+    }
+
 }

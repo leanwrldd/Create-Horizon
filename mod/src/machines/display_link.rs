@@ -9,7 +9,8 @@
 //! screen. What the sources and targets are is `create_kinetics::rules::display_link`; reading
 //! the source is `display_link_source.rs`, writing the target `display_link_target.rs`.
 //!
-//! Clicks, in place of the screen (`DisplayLinkScreen`):
+//! The screen itself is `display_link_screen.rs` (an empty-handed right click opens it). These clicks still work, and stand in
+//! for it where it cannot open (a link with no target yet):
 //! - Right-click: the next "type of information" among those the block it reads offers; the first
 //!   click on a new link picks the first.
 //! - The Wrench on the face the link looks out of: the next line of the target to start at
@@ -35,6 +36,7 @@ use std::sync::Mutex;
 
 use create_kinetics::rules::arm_points::block_title;
 use create_kinetics::rules::display_link::{Config, Source, bulb_glow, sources_for};
+use create_kinetics::rules::display_link_screen::{self, Edit as ScreenEdit, View as ScreenView};
 use create_kinetics::rules::steam_engine::{horizontal_angle, vertical_angle};
 use create_kinetics::{Dir, Pos};
 use crate::compat::TextExt;
@@ -520,7 +522,10 @@ impl Hooks for DisplayLink {
         if !util::first_click(host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        cycle_source(host, pos);
+        // `DisplayLinkBlock.useWithoutItem`: the screen; where it can't open, the next type of information.
+        if !super::display_link_screen::open(host, player.uuid, pos) {
+            cycle_source(host, pos);
+        }
         Flow::Cancel
     }
 
@@ -660,6 +665,70 @@ fn step_option(host: &mut dyn Host, pos: Pos) {
         if let Some((source, config)) = &mut link.source {
             config.step_option(*source);
         }
+    });
+    if let Some(entity) = host.mod_block_entity(pos) {
+        let text = describe(&*host, pos, facing, &load(&entity.nbt));
+        say(host, text);
+    }
+}
+
+/// What the Display Link screen shows of the link at `pos` (`DisplayLinkScreen.initGathererOptions`); none while the link has no target.
+pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<ScreenView> {
+    let entity = host.mod_block_entity(pos)?;
+    let facing = util::facing(&*host, pos, "facing")?;
+    let link = load(&entity.nbt);
+    if link.offset == [0; 3] {
+        return None;
+    }
+    let src = source_of(&link, pos, facing);
+    let tgt = [pos[0] + link.offset[0], pos[1] + link.offset[1], pos[2] + link.offset[2]];
+    let (source_block, target_block) = (host.block(src), host.block(tgt));
+    let target = targets::target_at(&*host, tgt);
+    let rows = target.map_or(0, |t| targets::stats(&*host, tgt, t).rows);
+    let (active, config) = match &link.source {
+        Some((s, c)) => (Some(*s), c.clone()),
+        None => (None, Config::default()),
+    };
+    Some(ScreenView {
+        pos,
+        source_title: block_title(&source_block),
+        target_title: block_title(&target_block),
+        sources: sources_for(&source_block),
+        source_block,
+        target_block,
+        target,
+        rows,
+        active,
+        config,
+        line: link.line,
+    })
+}
+
+/// `DisplayLinkConfigurationPacket.handle`: the screen's edit, held to what the link's source block offers.
+pub(super) fn screen_apply(host: &mut dyn Host, pos: Pos, change: &ScreenEdit) {
+    if host.block(pos) != ID {
+        return;
+    }
+    let Some(view) = screen_view(host, pos) else { return };
+    let (source, line) = display_link_screen::checked(change, &view.sources, view.rows);
+    let Some(facing) = util::facing(&*host, pos, "facing") else { return };
+    let src = {
+        let Some(entity) = host.mod_block_entity(pos) else { return };
+        source_of(&load(&entity.nbt), pos, facing)
+    };
+    let station = train_display::station_name(&*host, src);
+    edit(host, pos, |link| {
+        if let Some((s, mut config)) = source {
+            config.populate(s, station.as_deref());
+            // The stopwatch's start belongs to the running link, not to the screen.
+            if let Some((old, old_config)) = &link.source
+                && *old == s
+            {
+                config.start_time = old_config.start_time;
+            }
+            link.source = Some((s, config));
+        }
+        link.line = line;
     });
     if let Some(entity) = host.mod_block_entity(pos) {
         let text = describe(&*host, pos, facing, &load(&entity.nbt));

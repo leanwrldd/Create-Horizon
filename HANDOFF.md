@@ -575,3 +575,11 @@ Shift-click fills the next free slot and stops at a repeat; the Attribute Filter
 add-opposite work and a repeat is refused; the Package Filter text box edits the address (`/address` still works); Linked Controller
 slots (12, gap after the 4th key) bind and the item still works; Sequencer rows: wheel over type, value and speed, End cuts the rows
 below, closing sends the program and stops a running sequence; the screens close when the item leaves the hand.
+
+## Schedule editor and Display Link screens 2026-12-02
+
+Type-checked and unit-tested only, **not built or played**. Real mod screens replace the command stand-ins (the commands stay): the Schedule editor
+(`machines/schedule_screen.rs`, `rules/trains/schedule_screen.rs`: `create:schedule_open` and `create:schedule_edit`, the edit goes to the held Schedule
+through `schedule::store_edit` and the inventory tick) and the Display Link screen (`machines/display_link_screen.rs`, `rules/display_link_screen.rs`:
+`create:display_link_open` and `create:display_link_edit`, applied by `display_link::screen_apply`). New sheets: `schedule`, `display_link`, `player_inventory`
+(`tools/gui_assets.py`, `rules::gui_textures`). What to look at in game, and what is not drawn: `docs/trains.md` "Schedule editor and Display Link screens".
