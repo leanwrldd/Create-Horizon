@@ -547,3 +547,31 @@ Not done, and why:
 - **Toolbox screen and the radial menu:** the storage view needs the compartments' real item slots (a container menu: the chest view of
   `open_menu_with_input` stays). The radial menu needs the toolbox key held: `Host::is_key_down` reads the person's physical keys (it never sees an
   agent's key presses), so it is possible with `key` press and release in the kit's pattern, but it was not built.
+
+## Item screens 2026-12-02: filters, Linked Controller, Sequenced Gearshift
+
+Type-checked and unit-tested only, **not built or played**. Real mod screens (`mod_screen_open`), drawn with Create's textures
+(`filters`, `filters_2`, `player_inventory`, `curiosities_2`, `sequencer`; staged from the jar by `tools/gui_assets.py`, layouts in
+`rules/gui_textures_screens.rs`, flat fallback without them).
+
+| Create class | Port |
+|---|---|
+| `FilterScreen`, `AttributeFilterScreen`, `PackageFilterScreen`, `LinkedControllerScreen` (+ menus, `FilterScreenPacket`) | rules `item_screen.rs` (layout, ghost rules, `View`/`Edit` codecs), client `machines/item_screen_client.rs`, server `machines/item_screen.rs` (sessions; opened from `filter.rs` for the two list filters, from `item_screen.rs` for the Package Filter and the Linked Controller) |
+| `SequencedGearshiftScreen`, `ConfigureSequencedGearshiftPacket` | rules `sequencer_screen.rs`, `machines/sequencer_screen.rs` (client and server), `sequenced_gearshift.rs` (`program_at`, `configure`) |
+
+Opening: List, Attribute and Package Filter on a click without sneaking (a reference item in the off hand still edits by clicks, as
+before); Linked Controller on a sneaking click; Sequenced Gearshift on an empty-hand click (sneaking empty hand still moves the old
+cursor, the Wrench still steps it). `/address` and the other commands are untouched.
+
+Differences: a mod screen can't hold the real inventory, so the lower pane is a picture of the 36 slots (server snapshot) and a
+click picks a COPY up on the cursor; ghost slots take a copy of one (components read from the real stack by the server), an empty
+cursor clears, Shift-click is `quickMoveStack`. Nothing is ever taken from the inventory. The held item is drawn flat beside the
+window. Attribute selector and sequencer inputs take the wheel only (clamped as `ScrollInput`); the tooltips list the options.
+The edited item is written to the hotbar slot the screen opened from on the server tick after each message.
+
+Check in game: sprite names `create:gui/filters` etc. found in the atlas (flat window otherwise); the window positions against Create's
+(slots at 23/25, name tag slot count, buttons at 18/36/60/78 y 75); ghost click sets a copy and keeps its components (enchanted book);
+Shift-click fills the next free slot and stops at a repeat; the Attribute Filter lists attributes of the reference item, add and
+add-opposite work and a repeat is refused; the Package Filter text box edits the address (`/address` still works); Linked Controller
+slots (12, gap after the 4th key) bind and the item still works; Sequencer rows: wheel over type, value and speed, End cuts the rows
+below, closing sends the program and stops a running sequence; the screens close when the item leaves the hand.

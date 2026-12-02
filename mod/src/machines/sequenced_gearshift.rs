@@ -6,7 +6,8 @@
 //! is carried through the network is `Kind::sequenced`; this reads the world, asks the rules, and writes
 //! what they say. The rules' header lists the known differences; the ones that live here:
 //!
-//! - **The screen is replaced by clicks.** An empty hand moves a cursor over the fields of the
+//! - **The screen** (`sequencer_screen.rs`) opens on an empty-hand click. The older stand-in stays: an empty hand while
+//!   sneaking moves a cursor over the fields of the
 //!   program (a sneaking one back) and shows the program on the action bar with the field in
 //!   brackets. The Wrench steps the field under the cursor: forward on a face pointing the positive
 //!   way (up, south, east), back on a negative one (down, north, west), through the values in
@@ -356,6 +357,11 @@ impl Hooks for Sequencer {
         if !util::first_click(host, player.uuid, pos) {
             return Flow::Cancel;
         }
+        if !player.sneaking {
+            // `SequencedGearshiftBlock.useItemOn`: an empty hand opens the screen (`sequencer_screen.rs`).
+            super::sequencer_screen::open(host, player.uuid, pos);
+            return Flow::Cancel;
+        }
         let mut shown = None;
         host.change_mod_block_entity(pos, &mut |entity| {
             let seq = read_sequence(&entity.nbt);
@@ -430,4 +436,37 @@ fn axis_at_state(host: &dyn Host, state: BlockStateId) -> Option<Axis> {
     let horizontal = host.block_state_property(state, "axis").and_then(Axis::from_name)?;
     let vertical = host.block_state_property(state, "vertical") == Some("true");
     Some(rules::rotation_axis(horizontal, vertical))
+}
+
+/// The program a block holds, as the screen shows it (`SequencedGearshiftBlockEntity.instructions`).
+pub(super) fn program_at(host: &dyn Host, pos: Pos) -> Option<Vec<Instruction>> {
+    if host.block(pos) != ID {
+        return None;
+    }
+    let entity = host.mod_block_entity(pos)?;
+    Some(read_sequence(&entity.nbt).instructions)
+}
+
+/// `ConfigureSequencedGearshiftPacket.applySettings`: stop the sequence, then replace the program (five slots, the
+/// unused ones `End`).
+pub(super) fn configure(host: &mut dyn Host, pos: Pos, program: &[Instruction]) {
+    if host.block(pos) != ID {
+        return;
+    }
+    let signal = host.neighbor_signal(host.dimension(), pos) > 0;
+    let theory = kinetic::stress_at(host, pos).1;
+    let program = rules::padded(program);
+    let mut result = None;
+    host.change_mod_block_entity(pos, &mut |entity| {
+        let mut seq = read_sequence(&entity.nbt);
+        let before = seq.clone();
+        let state = seq.run(-1, theory, signal);
+        seq.instructions = program.clone();
+        write_sequence(&mut entity.nbt, &seq, &before);
+        result = Some(state);
+    });
+    if let Some(state) = result {
+        set_state(host, pos, state);
+        host.block_entity_sync(pos);
+    }
 }

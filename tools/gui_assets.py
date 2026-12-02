@@ -24,6 +24,9 @@ SHEETS = (
     "stock_keeper_categories",
     "requester",
 )
+# The item screens (filters, Linked Controller) and the Sequenced Gearshift: `rules/gui_textures_screens.rs`.
+SCREEN_SHEETS = ("filters", "filters_2", "player_inventory", "curiosities_2", "sequencer")
+SHEETS += SCREEN_SHEETS
 
 
 def import_gui(jar: ZipFile, dest):
