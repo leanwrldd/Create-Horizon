@@ -912,7 +912,8 @@ pub enum ParticleType {
     /// `ParticleTypes.SOUL` (the Haunted Bell's escaping souls).
     Soul,
     /// The Encased Fan's air: `FLAME`, `BLOCK` (the block is the `state` of the send), `BUBBLE`,
-    /// `BUBBLE_POP`, `SOUL_FIRE_FLAME`, `POOF` and `SPIT`.
+    /// `BUBBLE_POP`, `SOUL_FIRE_FLAME`, `POOF` and `SPIT`;
+    /// `LAVA` for the Blaze Burners' fire (flame and soul fire flame too).
     Flame,
     Block,
     Bubble,
@@ -920,6 +921,7 @@ pub enum ParticleType {
     SoulFireFlame,
     Poof,
     Spit,
+    Lava,
 }
 
 /// The old particle options: only what the glue builds (`simple`, `dust`).

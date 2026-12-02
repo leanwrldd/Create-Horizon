@@ -17,12 +17,32 @@
 //!   `Goggles`); the stock keeper's look is missing. The Train Hat is drawn on a carriage's conducting burner and where
 //!   `TrainHat` is in the data. The head turns to the camera while it heats nothing (`tickAnimation`), on a carriage or other
 //!   moving structure that has a known pose to the camera there (`BlazeBurnerMovementBehaviour.getTargetAngle`), and along
-//!   the carriage's motion for a conductor; a structure that turns in a bearing keeps the burner's `facing`. The head's rise
-//!   over a basin is instant and the flame sprite does not scroll (`BlazeBurnerRenderer.renderShared`).
+//!   the carriage's motion for a conductor; a structure that turns in a bearing keeps the burner's `facing`. A Ponder scene's
+//!   head rises at once (its burner is virtual in Create, which never lifts it).
 //! - Capturing a Blaze works by right-clicking the mob or a spawner that can spawn Blazes (found
 //!   by reading the spawner's saved data for `minecraft:blaze`); no capture particles.
 //! - The burner keeps a block entity in every state, `none` included (Create has none then).
 //! - The analog output and `getCloneItemStack` are not ported.
+//!
+//! Effects (rules in `rules/burner_effects.rs`; none of this has been seen in game):
+//! - **Client-side, from the block entity's client tick** (`parts.rs` `block_entity_client_tick`, [`observe`]): the burner's
+//!   `spawnParticles` (large smoke, flame or soul flame by heat, every client tick), its `animateTick` campfire crackle, and the
+//!   Lit Blaze Burner's `animateTick` (large smoke, crackle, soul or lava). Horizon has no block `animateTick`, which vanilla
+//!   asks of random blocks near the player (667 tries of range 16 and of range 32 a tick, `nextInt(r) - nextInt(r)` on each axis):
+//!   the client tick asks it with the chance the burner's offset from the camera would have given it
+//!   (`rules::burner_effects::animate_chance`), so the crackle and smoke come as often as they do in Create.
+//! - **The Lit Blaze Burner has a block entity here** (Create has none) so that it can tick on the client; a lit burner placed
+//!   before this was added has none and shows nothing until it is lit again. Its smoke is `add_particle`, not Create's
+//!   `addAlwaysVisibleParticle` (which is seen from far away). The crackle is `play_local_sound` on the blocks' group.
+//! - **The fuel burst** (`spawnParticleBurst`, twenty flames, soul flames for superheated fuel or a creative cake that seethes)
+//!   is done on the server with `send_particles` when a player's click is taken (Create makes it from the client's own copy of
+//!   the click): every player near sees it, and a Mechanical Arm or Deployer feeding the burner makes none (Create's server
+//!   side makes none either).
+//! - **The head's rise** is eased by the render clock (`LerpedFloat` chase 0.25, from 0 the first time a burner is drawn) rather
+//!   than ticked, and also over a Fluid Tank (`isValidBlockAbove`).
+//! - **The flame** (`blaze_burner/flame`) scrolls over `blaze_burner_flame_scroll` (`_superheated_scroll` while seething) once
+//!   the head has risen. The scroll sprites are assumed twice the flame's size on both axes (`FLAME_SCALE`); that is read from
+//!   Create's code, not its art. The stock keeper's look (`LOGISTICS_HAT`, a flame while a stock ticker is beside it) is not ported.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,12 +50,14 @@ use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::basin::HeatLevel;
 use create_kinetics::rules::burner::{self as rules, Burner, FuelType, SPECIAL_BURN_TIME};
+use mod_api::{BlockMetadata as _, HostBlockStates as _, RandomSource as _};
+use create_kinetics::rules::burner_effects as fx_rules;
 use create_kinetics::rules::burner_head as aim_rules;
 use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Flow, HearsProjectileImpactsEvent, Hooks, Host,
-    InteractEntityEvent, ItemStack, LevelHost, ProjectileImpactEvent, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    InteractEntityEvent, ItemStack, LevelHost, ParticleOptions, ParticleType, ProjectileImpactEvent, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
 
@@ -66,8 +88,14 @@ const SUPER_RODS: &str = "create:block/blaze_burner/superheated_rods_small";
 const SUPER_RODS_2: &str = "create:block/blaze_burner/superheated_rods_large";
 const GOGGLES_MODEL: &str = "create:block/blaze_burner/goggles";
 const GOGGLES_SMALL: &str = "create:block/blaze_burner/goggles_small";
-pub const MODELS: [&str; 11] = [
-    INERT, IDLE, ACTIVE, SUPER, SUPER_ACTIVE, RODS, RODS_2, SUPER_RODS, SUPER_RODS_2, GOGGLES_MODEL, GOGGLES_SMALL,
+/// `AllPartialModels.BLAZE_BURNER_FLAME`.
+const FLAME: &str = "create:block/blaze_burner/flame";
+/// Names the sprites the flame scrolls over, which no model of Create's draws; never drawn itself
+/// (`tools/content/burner.py` writes it, as `belts_ii.py` does for the belt's).
+const FLAME_SPRITES: &str = "create:block/blaze_burner/flame_sprites";
+pub const MODELS: [&str; 13] = [
+    INERT, IDLE, ACTIVE, SUPER, SUPER_ACTIVE, RODS, RODS_2, SUPER_RODS, SUPER_RODS_2, GOGGLES_MODEL, GOGGLES_SMALL, FLAME,
+    FLAME_SPRITES,
 ];
 const CENTRE: [f32; 3] = [0.5; 3];
 /// `LightTexture.FULL_BRIGHT` in the draw's light packing: 15 of sky and of block light.
@@ -199,6 +227,7 @@ fn try_insert(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, creative_pl
         host.change_mod_block_entity(pos, &mut |e| write(e, old, burner));
         play_shoot(host, pos);
         set_heat(host, pos, next);
+        spawn_burst(host, pos, next.is_at_least(HeatLevel::Seething));
         return true;
     }
     let Some((fuel, time)) = fuel_of(host, stack) else {
@@ -219,6 +248,7 @@ fn try_insert(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, creative_pl
     }
     host.change_mod_block_entity(pos, &mut |e| write(e, old, burner));
     play_shoot(host, pos);
+    spawn_burst(host, pos, burner.fuel == FuelType::Special);
     let next = burner.heat_level();
     if next != heat {
         set_heat(host, pos, next);
@@ -272,6 +302,31 @@ pub(crate) fn feed_from_arm(
         }
     }
     (true, false, remainder(&stack.item))
+}
+
+/// The glue's particle for one of the burners' own.
+fn particle_type(fx: fx_rules::Fx) -> ParticleType {
+    match fx {
+        fx_rules::Fx::LargeSmoke => ParticleType::LargeSmoke,
+        fx_rules::Fx::Flame => ParticleType::Flame,
+        fx_rules::Fx::SoulFireFlame => ParticleType::SoulFireFlame,
+        fx_rules::Fx::Soul => ParticleType::Soul,
+        fx_rules::Fx::Lava => ParticleType::Lava,
+    }
+}
+
+/// `BlazeBurnerBlockEntity.spawnParticleBurst`, from the server: a burst of flames (soul flames when `soul_flame`) each
+/// moving as Create gives it, where a client's own copy of the click makes it in Create.
+fn spawn_burst(host: &mut dyn Host, pos: [i32; 3], soul_flame: bool) {
+    let dimension = host.dimension();
+    let puffs = {
+        let Some(random) = host.level_random(&dimension) else { return };
+        fx_rules::burst(soul_flame, fx_rules::centre_of(pos), &mut || f64::from(random.next_float()))
+    };
+    for puff in puffs {
+        // A count of 0 sends one particle moving along the spread.
+        host.send_particles(&ParticleOptions::simple(particle_type(puff.fx)), None, puff.at, puff.motion, 1.0, 0);
+    }
 }
 
 /// `playSound`: `BLAZE_SHOOT`, quiet and low.
@@ -378,6 +433,14 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
         draw.translate([0.0, offset2 + animation - 3.0 / 16.0, 0.0]);
         host.draw_model(draw, large, 0xFF_FFFF);
         draw.pop();
+        if block_above {
+            // `canDrawFlame && blockAbove`: the flame under the basin, its sprite scrolling over the scroll sprite.
+            let shift = fx_rules::flame_shift(heat, f64::from(time));
+            draw.push();
+            draw.rotate_about([0.0, 1.0, 0.0], angle, CENTRE);
+            crate::draw::draw_shifted(host, draw, FLAME, Some(&shift));
+            draw.pop();
+        }
     }
     draw.light = light;
 }
@@ -455,6 +518,28 @@ fn world_head_angle(host: &dyn Host, pos: [i32; 3], facing: Dir, active: bool, n
     Some(ease_head(key, target, now, 0.25, 5.0))
 }
 
+/// `BlazeBurnerBlockEntity.isValidBlockAbove`: a basin or a fluid tank (the creative one is a `FluidTankBlock` too).
+fn valid_block_above(host: &dyn Host, pos: [i32; 3]) -> bool {
+    let above = host.block([pos[0], pos[1] + 1, pos[2]]);
+    above == super::basin::ID || above == "create:fluid_tank" || above == "create:creative_fluid_tank"
+}
+
+/// The heads' `headAnimation` (0 to 1) and the render time it was last eased, by burner.
+static RISES: std::sync::LazyLock<Mutex<HashMap<[i32; 3], (f32, f64)>>> = std::sync::LazyLock::new(Mutex::default);
+
+/// `headAnimation.chase(active ? 1 : 0, .25f, Chaser.exp(.25f))` and `tickChaser` for the ticks since the burner was last
+/// drawn, answering where the head is now. A burner drawn for the first time starts at 0 (`LerpedFloat.linear()`).
+fn ease_rise(pos: [i32; 3], active: bool, now: f64) -> f32 {
+    let mut rises = RISES.lock().unwrap_or_else(PoisonError::into_inner);
+    if rises.len() > 512 {
+        rises.retain(|_, (_, time)| (now - *time).abs() < 200.0);
+    }
+    let (value, time) = rises.get(&pos).copied().unwrap_or((0.0, now));
+    let value = fx_rules::chase_head(value, active, (now - time).clamp(0.0, 20.0) as f32);
+    rises.insert(pos, (value, now.max(time)));
+    value
+}
+
 /// `BlazeBurnerRenderer.getBlazeModel`.
 fn blaze_model(heat: HeatLevel, block_above: bool) -> &'static str {
     if heat.is_at_least(HeatLevel::Seething) {
@@ -463,6 +548,86 @@ fn blaze_model(heat: HeatLevel, block_above: bool) -> &'static str {
         if block_above && heat.is_at_least(HeatLevel::Kindled) { ACTIVE } else { IDLE }
     } else {
         INERT
+    }
+}
+
+// --- the client's effects --------------------------------------------------------------------------------------------
+
+/// Whether a block entity of this id ticks on the client for its effects.
+pub(crate) fn listens(id: &str) -> bool {
+    id == ID || id == LIT
+}
+
+/// The client's own dice for particles and sounds (the game gives a client no level random).
+static CLIENT_RNG: Mutex<Option<create_kinetics::rules::ponder_particles::Rng>> = Mutex::new(None);
+
+/// A block state's property, read through the game's facts.
+fn state_property(host: &dyn mod_api::Host, state: &mod_api::BlockState, name: &str) -> Option<String> {
+    host.block_states().property(mod_api::BlockStateRecord::from(state), name).ok().flatten().map(|v| v.to_string())
+}
+
+/// The block the camera is in (`Minecraft.tick` hands `animateTick` the player's block).
+fn camera_block(host: &dyn mod_api::ClientHost) -> Option<[i32; 3]> {
+    let at = host.camera_entity()?.position(host)?;
+    Some(at.map(|v| v.floor() as i32))
+}
+
+/// A burner's client tick (`BlazeBurnerBlockEntity.tick` on the client: `spawnParticles`) and the `animateTick` the game would
+/// ask of it (`BlazeBurnerBlock`'s crackle, `LitBlazeBurnerBlock`'s smoke, crackle, souls and lava).
+pub(crate) fn observe(host: &mut dyn mod_api::ClientHost, event: &mod_api::BlockEntityClientTickEvent<'_>) {
+    let lit = match event.entity.id() {
+        ID => false,
+        LIT => true,
+        _ => return,
+    };
+    let pos = event.pos;
+    let (heat, soul) = if lit {
+        (HeatLevel::None, state_property(&*host, &event.state, "flame_type").as_deref() == Some("soul"))
+    } else {
+        let heat = state_property(&*host, &event.state, "blaze").as_deref().and_then(HeatLevel::from_name);
+        (heat.unwrap_or(HeatLevel::None), false)
+    };
+    // Create has no block entity while a burner has no blaze.
+    if !lit && heat == HeatLevel::None {
+        return;
+    }
+    let camera = camera_block(&*host);
+    let above = [pos[0], pos[1] + 1, pos[2]];
+    let (puffs, crackles) = {
+        let mut guard = CLIENT_RNG.lock().unwrap_or_else(PoisonError::into_inner);
+        let rng = guard.get_or_insert_with(|| create_kinetics::rules::ponder_particles::Rng(util::random()));
+        let mut next = || rng.float();
+        let calls = camera.map_or(0, |c| {
+            let chance = fx_rules::animate_chance([pos[0] - c[0], pos[1] - c[1], pos[2] - c[2]]);
+            fx_rules::animate_calls(chance, next())
+        });
+        let mut puffs = Vec::new();
+        let mut crackles = Vec::new();
+        if lit {
+            for _ in 0..calls {
+                let made = fx_rules::lit_animate(soul, pos, &mut next);
+                puffs.extend(made.puffs);
+                crackles.extend(made.crackle);
+            }
+        } else {
+            let view: &dyn mod_api::ClientHost = &*host;
+            puffs = fx_rules::burner_particles(heat, fx_rules::centre_of(pos), || view.block_collision(above).is_empty(), &mut next);
+            for _ in 0..calls {
+                crackles.extend(fx_rules::burner_crackle(heat, &mut next));
+            }
+        }
+        (puffs, crackles)
+    };
+    for puff in puffs {
+        crate::compat::add_client_particle(host, particle_type(puff.fx), puff.at, puff.motion);
+    }
+    // `playLocalSound(x + .5F, y + .5F, z + .5F, CAMPFIRE_CRACKLE, BLOCKS, ..)`.
+    let at = fx_rules::centre_of(pos);
+    for crackle in crackles {
+        let sound = mod_api::SoundPlay::at(fx_rules::CRACKLE, mod_api::SoundSource::Blocks, at)
+            .with_volume(crackle.volume)
+            .with_pitch(crackle.pitch);
+        host.play_local_sound(&sound, 0);
     }
 }
 
@@ -480,12 +645,17 @@ impl Hooks for BlazeBurner {
         _: &mut dyn Host,
         event: &mut BlockEntityEvent<'_>,
     ) -> Option<(String, Compound)> {
-        (event.block == ID).then(|| {
-            let mut nbt = Compound::new();
-            nbt.insert(FUEL_LEVEL.into(), Tag::Int(0));
-            nbt.insert(BURN_TIME.into(), Tag::Int(0));
-            (ID.to_owned(), nbt)
-        })
+        match event.block {
+            ID => {
+                let mut nbt = Compound::new();
+                nbt.insert(FUEL_LEVEL.into(), Tag::Int(0));
+                nbt.insert(BURN_TIME.into(), Tag::Int(0));
+                Some((ID.to_owned(), nbt))
+            }
+            // Create's lit burner has none: this one only ticks on the client, for its smoke and crackle (`observe`).
+            LIT => Some((LIT.to_owned(), Compound::new())),
+            _ => None,
+        }
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
@@ -551,13 +721,20 @@ impl Hooks for BlazeBurner {
             .unwrap_or(Dir::South);
         let [x, y, z] = event.pos;
         let draw = &mut *event.draw;
-        let (time, above) = if let Some(tick) = crate::float(&event.entity.nbt, crate::ponder::TICK) {
+        let ponder = crate::float(&event.entity.nbt, crate::ponder::TICK);
+        let (time, above) = if let Some(tick) = ponder {
             (tick, util::boolean(&event.entity.nbt, crate::ponder::BASIN_ABOVE))
         } else {
-            (draw.game_time as f32 + draw.partial, host.block([x, y + 1, z]) == super::basin::ID)
+            (draw.game_time as f32 + draw.partial, valid_block_above(host, event.pos))
         };
-        // `headAnimation * .175`: the head lifts when a basin is above a burner that heats it.
-        let animation = if above && heat.is_at_least(HeatLevel::Fading) { 0.175 } else { 0.0 };
+        // `headAnimation * .175`: the head lifts, eased, when a basin or tank is above a burner that heats it (a Ponder
+        // scene's burner is virtual in Create and never lifts; here the scene says when, and the head goes at once).
+        let active = fx_rules::heads_up(heat, above);
+        let animation = if ponder.is_some() {
+            if active { fx_rules::HEAD_RISE } else { 0.0 }
+        } else {
+            fx_rules::HEAD_RISE * ease_rise(event.pos, active, draw.game_time as f64 + f64::from(draw.partial))
+        };
         // `be.hat` (`TrainHat` in the data, set by Ponder's scenes).
         let hat = util::boolean(&event.entity.nbt, TRAIN_HAT);
         let goggles = util::boolean(&event.entity.nbt, GOGGLES);
@@ -566,7 +743,7 @@ impl Hooks for BlazeBurner {
             None
         } else {
             let now = draw.game_time as f64 + f64::from(draw.partial);
-            world_head_angle(host, event.pos, facing, animation > 0.0, now)
+            world_head_angle(host, event.pos, facing, active, now)
         };
         draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(x, y, z), animation, hat, goggles, angle });
         // The bobbing reads the game time: nothing here is kept.
@@ -801,6 +978,27 @@ mod tests {
         assert_eq!(blaze_model(HeatLevel::Kindled, false), IDLE);
         assert_eq!(blaze_model(HeatLevel::Seething, true), SUPER_ACTIVE);
         assert_eq!(blaze_model(HeatLevel::Seething, false), SUPER);
+    }
+
+    #[test]
+    fn the_models_include_the_flame_and_its_sprites() {
+        assert!(MODELS.contains(&FLAME) && MODELS.contains(&FLAME_SPRITES));
+        assert!(listens(ID) && listens(LIT));
+        assert!(!listens("create:basin"));
+    }
+
+    #[test]
+    fn a_head_that_is_drawn_again_closes_a_quarter_of_the_gap_a_tick() {
+        let pos = [900_001, 5, 3];
+        // First sight: from 0, no time has passed.
+        assert_eq!(ease_rise(pos, true, 100.0), 0.0);
+        let one = ease_rise(pos, true, 101.0);
+        assert!((one - 0.25).abs() < 1.0e-6);
+        // A long gap settles it near the target but not at it; going down is the same chase.
+        let up = ease_rise(pos, true, 200.0);
+        assert!(up > 0.99 && up < 1.0);
+        let down = ease_rise(pos, false, 201.0);
+        assert!((down - up * 0.75).abs() < 1.0e-5);
     }
 
     #[test]

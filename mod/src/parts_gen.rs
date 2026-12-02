@@ -1459,6 +1459,7 @@ pub(crate) const BLOCK_ENTITIES: &[&str] = &[
     "lime_toolbox",
     "lime_valve_handle",
     "linear_chassis",
+    "lit_blaze_burner",
     "magenta_nixie_tube",
     "magenta_postbox",
     "magenta_table_cloth",
