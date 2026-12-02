@@ -700,3 +700,33 @@ Known differences from Create:
   look giving a wall link is correct; a steep one is not.
 - Not tested yet: Stock Ticker screens (blocked by the link above), Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
 
+
+## Encased Fan particles 2026-12-03
+
+Play-test: "an encased fan blowing through lava doesnt have particles". Ported from Create 6.0.10 (`AirCurrent.tick`,
+`AirFlowParticle`, `AllFanProcessingTypes.morphAirFlow` and `spawnProcessingParticles`).
+
+**Ported**
+- `rules/fan_particles.rs` (pure, unit-tested): the spawn chance (`fanParticleDensity` .5), the start point (face when
+  pushing, far end when pulling, +-.25 random), the flight (motion = direction/8 x (reach - (distance - 1)) x .5, lifetime
+  40, removed outside the bounds inflated by .25 or past reach + 1), the type per distance (`kind_at_offset`), each type's
+  `morphAirFlow` colours (blasting 0xFF4400..0xFF8855, haunting 0..0x126568, smoking 0..0x555555, splashing
+  0x4499FF..0x2277FF) and extra particles at Create's chances and speed shares, and each type's `spawnProcessingParticles`
+  (1 tick in 8: large smoke, soul flame + smoke, poof, water dust + spit).
+- `machines/fan.rs`: each server tick a fan with a current may spawn one flow particle; its whole flight is played at once
+  and sent as vanilla particles (`send_particles` with count 0, spread = velocity). Items in a processing segment throw
+  their sparks every tick (item entities only). Sent only with a player within 48 blocks (or no player list).
+- `compat`: seven more `ParticleType`s (flame, block, bubble, bubble_pop, soul_fire_flame, poof, spit), keys registered with
+  the others. The lava drop is `minecraft:block` with the lava default state.
+
+**Untested in game.** Whether vanilla dust honours the velocity of a count-0 send (so it drifts along the current), how long
+it lives, and whether the packet rate is comfortable with many fans.
+
+**Differences from Create**
+- No custom particle that follows the current: one dust particle per stretch of one type of air, so no colour change
+  mid-flight, vanilla dust's life instead of 40 ticks, opaque (drawn smaller: .5 plain, .75 lava) where Create is translucent
+  (alpha .25 / .5), no Create sprites.
+- Flights over plain air are sent half as often (`PLAIN_THINNING`) to save packets; flights through a processing segment are
+  sent at Create's rate.
+- Items on belts and depots are not processed by the port, so they throw no sparks.
+- Particles are made on the server and sent to everyone near, not on each client.
