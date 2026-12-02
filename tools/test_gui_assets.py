@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import gui_assets
 
 RULES = Path(__file__).resolve().parent.parent / "mod/src/kinetics/src/rules/gui_textures.rs"
+SCREENS = RULES.with_name("gui_textures_screens.rs")
 
 
 class GuiSheets(unittest.TestCase):
@@ -23,7 +24,16 @@ class GuiSheets(unittest.TestCase):
         self.assertEqual(named - set(gui_assets.SHEETS), set())
         # The list in the rules (`SHEETS`) is the same set.
         listed = re.search(r"SHEETS: \[&str; \d+\] = \[(.*?)\]", text).group(1)
-        self.assertEqual(set(re.findall(r'"([a-z0-9_]+)"', listed)), set(gui_assets.SHEETS))
+        self.assertEqual(set(re.findall(r'"([a-z0-9_]+)"', listed)), set(gui_assets.SHEETS) - set(gui_assets.SCREEN_SHEETS))
+
+    def test_every_sheet_the_screen_rules_name_is_imported(self):
+        text = SCREENS.read_text(encoding="utf-8")
+        named = set(re.findall(r'gui\("([a-z0-9_]+)"', text))
+        self.assertTrue(named, "no sheets found in gui_textures_screens.rs")
+        listed = re.search(r"SCREEN_SHEETS: \[&str; \d+\] = \[(.*?)\]", text).group(1)
+        self.assertEqual(set(re.findall(r'"([a-z0-9_]+)"', listed)), set(gui_assets.SCREEN_SHEETS))
+        self.assertEqual(named, set(gui_assets.SCREEN_SHEETS))
+        self.assertEqual(named - set(gui_assets.SHEETS), set())
 
     def test_the_sheets_are_copied_from_the_jar_and_only_there(self):
         raw = BytesIO()

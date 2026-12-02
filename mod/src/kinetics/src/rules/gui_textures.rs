@@ -28,7 +28,7 @@ pub struct Gui {
     pub h: i32,
 }
 
-const fn gui(sheet: &'static str, u: i32, v: i32, w: i32, h: i32) -> Gui {
+pub(super) const fn gui(sheet: &'static str, u: i32, v: i32, w: i32, h: i32) -> Gui {
     Gui { sheet, u, v, w, h }
 }
 

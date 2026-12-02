@@ -49,7 +49,7 @@ pub const ATTRIBUTE: &str = "create:attribute_filter";
 pub const PACKAGE: &str = "create:package_filter";
 
 /// Blocks that take a filter themselves: a click on one with a filter sets that block's filter.
-const TAKES_A_FILTER: &[&str] = &[
+pub(super) const TAKES_A_FILTER: &[&str] = &[
     "create:smart_chute",
     "create:brass_funnel",
     "create:brass_belt_funnel",
@@ -83,7 +83,7 @@ fn component<'a>(stack: &'a ItemStack, id: &str) -> Option<&'a Tag> {
     stack.data()?.other(id)
 }
 
-fn flag(stack: &ItemStack, id: &str) -> bool {
+pub(super) fn flag(stack: &ItemStack, id: &str) -> bool {
     matches!(component(stack, id), Some(Tag::Byte(1)))
 }
 
@@ -147,7 +147,7 @@ fn list_items(stack: &ItemStack) -> Vec<ItemStack> {
     slots.into_iter().map(|(_, item)| item).collect()
 }
 
-fn read_attributes(stack: &ItemStack) -> AttributeFilter {
+pub(super) fn read_attributes(stack: &ItemStack) -> AttributeFilter {
     let mode = component(stack, rules::ATTRIBUTE_FILTER_WHITELIST_MODE)
         .and_then(|tag| match tag {
             Tag::String(name) => Mode::from_name(&name.to_string_lossy()),
@@ -157,7 +157,7 @@ fn read_attributes(stack: &ItemStack) -> AttributeFilter {
     AttributeFilter { mode, tests: attribute_list(stack) }
 }
 
-fn attribute_list(stack: &ItemStack) -> Vec<(Attribute, bool)> {
+pub(super) fn attribute_list(stack: &ItemStack) -> Vec<(Attribute, bool)> {
     let Some(Tag::List(entries)) = component(stack, rules::ATTRIBUTE_FILTER_MATCHED_ATTRIBUTES) else {
         return Vec::new();
     };
@@ -214,7 +214,7 @@ fn write_list(host: &dyn Host, stack: &mut ItemStack, items: &[ItemStack], black
     let _ = host.set_component(stack, rules::FILTER_ITEMS_RESPECT_NBT, Tag::Byte(i8::from(respect)));
 }
 
-fn write_attributes(host: &dyn Host, stack: &mut ItemStack, mode: Mode, tests: &[(Attribute, bool)]) {
+pub(super) fn write_attributes(host: &dyn Host, stack: &mut ItemStack, mode: Mode, tests: &[(Attribute, bool)]) {
     let _ = host.set_component(
         stack,
         rules::ATTRIBUTE_FILTER_WHITELIST_MODE,
@@ -282,9 +282,9 @@ pub fn matches_fluid(filter: &ItemStack, fluid: &str) -> bool {
 }
 
 /// The questions of [`rules::Facts`] answered for one stack.
-struct ItemFacts<'a> {
-    host: Option<&'a dyn Host>,
-    stack: &'a ItemStack,
+pub(super) struct ItemFacts<'a> {
+    pub(super) host: Option<&'a dyn Host>,
+    pub(super) stack: &'a ItemStack,
 }
 
 impl ItemFacts<'_> {
@@ -497,7 +497,7 @@ fn edit(
 
 /// A click with a filter in the main hand: queues the edit and shows the line.
 fn click(host: &mut dyn Host, stack: &ItemStack) -> Flow {
-    if !is_editable(&stack.item) {
+    if !is_filter_item(&stack.item) {
         return Flow::Continue;
     }
     let Some(player) = host.acting_player() else {
@@ -511,6 +511,14 @@ fn click(host: &mut dyn Host, stack: &ItemStack) -> Flow {
         return Flow::Continue;
     }
     let reference = host.player_equipment(player.uuid, EquipmentSlot::OffHand);
+    // `FilterItem.use`: a click without sneaking opens the screen (a reference item in the other hand edits as before).
+    if reference.is_none() && !player.sneaking {
+        super::item_screen::open(host, player.uuid, usize::from(player.selected_slot), stack);
+        return Flow::Cancel;
+    }
+    if !is_editable(&stack.item) {
+        return Flow::Continue;
+    }
     let (edited, line) = edit(host, stack, reference.as_ref(), player.sneaking);
     if let Some(edited) = edited
         && edited != *stack
@@ -564,7 +572,7 @@ impl Hooks for FilterItems {
 
     /// `FilterItem.use` on a block (`useOn`): a click on a block that takes no filter.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
-        if !is_editable(&event.stack.item) {
+        if !is_filter_item(&event.stack.item) {
             return Flow::Continue;
         }
         let pos = event.pos;
@@ -582,7 +590,7 @@ impl Hooks for FilterItems {
 
     /// `FilterItem.use`: a click in the air.
     fn use_item(&self, host: &mut dyn Host, event: &mut UseItemEvent<'_>) -> Flow {
-        if !is_editable(&event.stack.item) {
+        if !is_filter_item(&event.stack.item) {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else {
