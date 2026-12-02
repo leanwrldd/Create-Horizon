@@ -59,6 +59,20 @@ pub const REDSTONE_REQUESTER: Gui = gui("requester", 16, 16, 232, 120);
 // --- Toolbox ------------------------------------------------------------------------------------------------------
 pub const TOOLBOX: Gui = gui("toolbox", 0, 0, 188, 171);
 
+// --- Toolbox radial menu (`RadialToolboxMenu`, `ToolboxHandlerClient.renderOverlay`) -----------------------------------
+pub const TOOLBELT_SLOT: Gui = gui("widgets", 0, 68, 22, 22);
+pub const TOOLBELT_SLOT_HIGHLIGHT: Gui = gui("widgets", 27, 67, 24, 24);
+pub const TOOLBELT_MAIN_SLOT: Gui = gui("widgets", 0, 97, 24, 24);
+pub const TOOLBELT_EMPTY_SLOT: Gui = gui("widgets", 27, 98, 22, 22);
+pub const TOOLBELT_INACTIVE_SLOT: Gui = gui("widgets", 52, 98, 22, 22);
+pub const TOOLBELT_HOTBAR_OFF: Gui = gui("widgets", 0, 130, 20, 24);
+pub const TOOLBELT_HOTBAR_ON: Gui = gui("widgets", 20, 130, 20, 24);
+pub const TOOLBELT_SELECTED_OFF: Gui = gui("widgets", 0, 155, 22, 22);
+pub const TOOLBELT_SELECTED_ON: Gui = gui("widgets", 22, 155, 22, 22);
+pub const I_TOOLBOX: Gui = icon(11, 3);
+pub const I_FLIP: Gui = icon(8, 4);
+pub const I_DISABLE: Gui = icon(8, 10);
+
 #[cfg(test)]
 mod tests {
     use super::*;
