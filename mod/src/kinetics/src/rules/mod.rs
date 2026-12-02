@@ -70,6 +70,7 @@ pub mod factory_gauge;
 pub mod factory_gauge_geometry;
 pub mod fan;
 pub mod fan_nozzle;
+pub mod fan_particles;
 pub mod filter;
 pub mod filter_items;
 pub mod flap_display;

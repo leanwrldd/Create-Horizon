@@ -42,7 +42,7 @@ impl Adapter<'_> {
 /// The new API issues a particle key at registration only; `register_particles` asks for the ones the glue uses.
 static PARTICLE_KEYS: LazyLock<Mutex<HashMap<&'static str, mod_api::ParticleKey>>> = LazyLock::new(Mutex::default);
 
-const PARTICLE_IDS: [(ParticleType, &str); 7] = [
+const PARTICLE_IDS: [(ParticleType, &str); 14] = [
     (ParticleType::LargeSmoke, "minecraft:large_smoke"),
     (ParticleType::HappyVillager, "minecraft:happy_villager"),
     (ParticleType::Dust, "minecraft:dust"),
@@ -50,6 +50,13 @@ const PARTICLE_IDS: [(ParticleType, &str); 7] = [
     (ParticleType::CampfireCosySmoke, "minecraft:campfire_cosy_smoke"),
     (ParticleType::CampfireSignalSmoke, "minecraft:campfire_signal_smoke"),
     (ParticleType::Soul, "minecraft:soul"),
+    (ParticleType::Flame, "minecraft:flame"),
+    (ParticleType::Block, "minecraft:block"),
+    (ParticleType::Bubble, "minecraft:bubble"),
+    (ParticleType::BubblePop, "minecraft:bubble_pop"),
+    (ParticleType::SoulFireFlame, "minecraft:soul_fire_flame"),
+    (ParticleType::Poof, "minecraft:poof"),
+    (ParticleType::Spit, "minecraft:spit"),
 ];
 
 /// Called from `Hooks::register`.
