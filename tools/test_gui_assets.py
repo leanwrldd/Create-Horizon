@@ -18,11 +18,14 @@ RULES = Path(__file__).resolve().parent.parent / "mod/src/kinetics/src/rules/gui
 class GuiSheets(unittest.TestCase):
     def test_every_sheet_the_rules_name_is_imported(self):
         text = RULES.read_text(encoding="utf-8")
-        named = set(re.findall(r'gui\("([a-z0-9_]+)"', text)) | set(re.findall(r'sprite_name\("([a-z0-9_]+)"\)', text))
+        named = set()
+        for extra in RULES.parent.glob("gui_textures*.rs"):
+            t = extra.read_text(encoding="utf-8")
+            named |= set(re.findall(r'gui\("([a-z0-9_]+)"', t)) | set(re.findall(r'sprite_name\("([a-z0-9_]+)"\)', t))
         self.assertTrue(named, "no sheets found in gui_textures.rs")
         self.assertEqual(named - set(gui_assets.SHEETS), set())
         # The list in the rules (`SHEETS`) is the same set.
-        listed = re.search(r"SHEETS: \[&str; \d+\] = \[(.*?)\]", text).group(1)
+        listed = re.search(r"SHEETS: \[&str; \d+\] = \[(.*?)\]", text, re.S).group(1)
         self.assertEqual(set(re.findall(r'"([a-z0-9_]+)"', listed)), set(gui_assets.SHEETS))
 
     def test_the_sheets_are_copied_from_the_jar_and_only_there(self):

@@ -28,12 +28,25 @@ pub struct Gui {
     pub h: i32,
 }
 
-const fn gui(sheet: &'static str, u: i32, v: i32, w: i32, h: i32) -> Gui {
+pub(crate) const fn gui(sheet: &'static str, u: i32, v: i32, w: i32, h: i32) -> Gui {
     Gui { sheet, u, v, w, h }
 }
 
 /// Every sheet the mod's screens read: the staging step copies these files from the jar.
-pub const SHEETS: [&str; 5] = ["schedule_2", "assemble", "widgets", "icons", "value_settings"];
+pub const SHEETS: [&str; 12] = [
+    "schedule_2",
+    "assemble",
+    "widgets",
+    "icons",
+    "value_settings",
+    "clipboard",
+    "schematics",
+    "schematics_2",
+    "toolbox",
+    "stock_keeper",
+    "stock_keeper_categories",
+    "requester",
+];
 
 /// The GUI atlas name of a sheet.
 pub fn sprite_name(sheet: &str) -> String {

@@ -813,3 +813,46 @@ fn checklist(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity,
         say(live.host, uuid, "Some of the target area is not loaded");
     }
 }
+
+// ---- the screen (`schematic_screen.rs`) ------------------------------------------------------------------
+
+/// What the cannon tells its screen.
+pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<create_kinetics::rules::schematic_screen::CannonView> {
+    let entity = host.mod_block_entity(pos)?;
+    let mut cannon = read_cannon(&entity.nbt, pos);
+    cannon.has_creative_crate = look_around(host, pos).creative;
+    let (placed, total) = cannon.shown_totals();
+    Some(create_kinetics::rules::schematic_screen::CannonView {
+        state: cannon.state.name().to_owned(),
+        status: cannon.status.clone(),
+        placed,
+        total,
+        fuel: cannon.remaining_fuel,
+        shots_per_gunpowder: cannon.shots_per_gunpowder(),
+        creative: cannon.has_creative_crate,
+        replace_mode: cannon.replace_mode,
+        skip_missing: cannon.skip_missing,
+        replace_block_entities: cannon.replace_block_entities,
+        missing_item: cannon.missing_item.clone(),
+    })
+}
+
+/// `ConfigureSchematicannonPacket`: a button of the screen.
+pub(super) fn screen_act(host: &mut dyn Host, pos: Pos, action: &create_kinetics::rules::schematic_screen::Action) {
+    use create_kinetics::rules::schematic_screen::Action;
+    if host.block(pos) != ID {
+        return;
+    }
+    let Some(entity) = host.mod_block_entity(pos) else { return };
+    let mut cannon = read_cannon(&entity.nbt, pos);
+    match action {
+        Action::Play => cannon.play(),
+        Action::Pause => cannon.pause(),
+        Action::Stop => cannon.stop(),
+        Action::Replace(mode) => cannon.replace_mode = (*mode).clamp(0, 3),
+        Action::SkipMissing(on) => cannon.skip_missing = *on,
+        Action::ReplaceBlockEntities(on) => cannon.replace_block_entities = *on,
+        Action::Upload(_) => return,
+    }
+    apply(host, pos, &cannon);
+}

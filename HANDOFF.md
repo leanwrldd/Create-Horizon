@@ -511,3 +511,39 @@ Type-checked and unit-tested only (`tools/check_module.sh all`), **not built or 
 - **Curves with girders** (`machines/track_item.rs`, `rules/trains/track_paver.rs`): a Metal Girder in the off hand sets the curve's `Girder` flag, takes
   `((segments + 1) / 2) * 2` girders (inventory first, the off hand's share a tick later; `track.not_enough_pavement`; none in creative) and puts a girder
   block each side of every straight run. Create's other pavement blocks (stone, slabs, walls) are not ported.
+
+## Logistics screens 2026-12-02: clipboard, schematic table and cannon
+
+Type-checked and unit-tested only, **not built or played**. New shared piece: `machines/screen_kit.rs` (one `ModScreen` at a time in a
+static; the kit's hooks feed it frames, clicks, wheel, chars, keys and the server's messages, and send what it queues with
+`kit::send(channel, text)` at the next client tick; `Ctx` draws: `fill`, `text`, `item`, `blit`, `icon_button`, `tooltip`). A machine opens
+a screen from its `net_from_server` with `kit::open(host, Box::new(..))`. Pieces of Create's sheets for these screens are in
+`rules/gui_textures_logistics.rs` (sheets `clipboard`, `schematics`, `schematics_2`, `toolbox`, `stock_keeper`, `stock_keeper_categories`,
+`requester` were added to `tools/gui_assets.py` and the rules' `SHEETS`; the test reads every `gui_textures*.rs`).
+
+| Create | Port | State |
+|---|---|---|
+| `ClipboardScreen`, `ClipboardEditPacket` | `machines/clipboard_screen.rs`, `rules/clipboard_screen.rs` (editor, wrap, hit test, wire; 18 tests) | done: pages, add / edit / tick / delete entries, page turn (arrows, wheel, Page keys), erase checked, save on close (placed: as it changes). `/clipboard` still works. |
+| `SchematicTableScreen` | `machines/schematic_screen.rs`, `rules/schematic_screen.rs` | file list picker (click, wheel), upload button, finished bar, refresh. A sneaking empty-hand click opens it; a plain click keeps the hopper menu (the slots). |
+| `SchematicannonScreen` | same | play / pause / stop, four replace modes, skip missing, protect block entities, progress, fuel bar (creative), status line with the missing item. Slots stay on the menu. |
+| `StockKeeperRequestScreen`, category screen, `RedstoneRequesterScreen` | **not done** | see below |
+| `ToolboxScreen`, `RadialToolboxMenu` | **not done** | see below |
+
+What to check in game: the sheet names (`create:gui/clipboard`, `schematics`, `schematics_2`) are found in the GUI atlas (a flat window with
+the jar present means they are not); the clipboard's text lines against the paper's lines (Create's 150 px width, 9 px lines), the cursor, Enter
+adding an entry, Backspace on an empty entry removing it, the checkbox sounds (`create:clipboard_check` / `clipboard_erase` as UI sounds), edits of a
+held clipboard reaching the stack (next inventory tick), a placed clipboard updating as you type; the table's window offset `(-11, 8)` and the cannon's
+`(-11, 0)`; that a sneaking empty-hand click reaches `right_click_block` (the hopper menu must not open).
+
+Known differences: a mod screen cannot hold item slots (they belong to a container menu), so the table's and the cannon's slots stay on their hopper
+menus and the screens carry the controls; the clipboard has no selection, copy, paste or Shift+Enter line break; page buttons are flat arrows; the
+cannon's indicator lamps are not drawn and the placement settings are always shown; no checklist printer progress; the table's folder button is inert.
+
+Not done, and why:
+- **Stock Ticker request screen / category screen / Redstone Requester screen:** each needs the network's stock listing pushed to the client (the
+  server side has it in `rules/stock_ticker.rs`), a 7 x N item grid with counts, a search box, order lists, and the same kit; the kit, the text field
+  (`rules::trains::station_screen::TextField`), `Ctx::item` and the wire pattern here are what they need. The textures are already staged
+  (`stock_keeper`, `stock_keeper_categories`, `requester` with `gui_textures_logistics.rs` pieces for the request window).
+- **Toolbox screen and the radial menu:** the storage view needs the compartments' real item slots (a container menu: the chest view of
+  `open_menu_with_input` stays). The radial menu needs the toolbox key held: `Host::is_key_down` reads the person's physical keys (it never sees an
+  agent's key presses), so it is possible with `key` press and release in the kit's pattern, but it was not built.
