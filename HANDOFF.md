@@ -685,3 +685,18 @@ Known differences from Create:
 - Items at the grid's edges are drawn only when they fit entirely inside the scissor (slots and counts are cut, the item is not); the hover enlarges by 7.5% as in Create.
 - The Blaze Burner click goes through `right_click_block` / `use_item_on` after `burner.rs`, whose own item uses win; a keeper is not required for `/stock screen`.
 - The "Send" label and the banner fade by switching rather than by alpha (text has no alpha in the kit).
+
+## Play-test 2026-12-02: screens (build 4a510f0)
+
+- **Redstone Requester screen: works in game.** Create's textures load (`requester`, `player_inventory`, `widgets`, `icons`), slots, the wheel amount, the
+  address box and the partial/full switch all respond, and confirm saves.
+- **Fixed after the test (`screen_kit.rs`, not yet built):** a closing screen's message went out one client tick late, so a block clicked again at once
+  reached the server first; the late edit then landed on the new session and ended it, and the next edit was dropped. The kit now ticks the screen
+  before sending, so the edit leaves in the same tick. Covers every kit screen.
+- **Open, not solved: Stock Link placed by a player ignores its placement rule.** Looking 59 degrees down at a Packager's top gave
+  `face=wall, facing=north` (the default) twice; `setblock ...[face=floor]` works, so the property exists. `stock_link.rs` `state_for_placement`
+  looks right, so either the hook is not reached (an earlier module in `forward.rs` answering for this item, or the hook not called for it) or
+  `state_with_property` fails. Not checked further. Create itself places by the nearest look direction (`canSurvive` is always true), so a shallow
+  look giving a wall link is correct; a steep one is not.
+- Not tested yet: Stock Ticker screens (blocked by the link above), Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
+

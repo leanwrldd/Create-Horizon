@@ -152,22 +152,8 @@ fn shown(host: &dyn Host) -> bool {
     host.mod_screen() == Some(MOD)
 }
 
-impl Hooks for Kit {
-    fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
-        let Ok(text) = std::str::from_utf8(event.data) else { return };
-        if let Some(a) = active().as_mut() {
-            a.screen.net(event.channel, text);
-        }
-    }
-
-    fn client_tick_post(&self, host: &mut dyn Host, _: &mut ClientTickPostEvent) {
-        if !host.window() {
-            return;
-        }
-        let messages = std::mem::take(&mut *OUTBOX.lock().unwrap_or_else(PoisonError::into_inner));
-        for (channel, data) in messages {
-            let _ = host.net_send_to_server(&channel, &data);
-        }
+impl Kit {
+    fn tick_screen(host: &mut dyn Host) {
         let mut a = active();
         let Some(open) = a.as_mut() else { return };
         if !shown(&*host) {
@@ -186,6 +172,28 @@ impl Hooks for Kit {
             return;
         }
         open.screen.tick(&*host);
+    }
+}
+
+impl Hooks for Kit {
+    fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
+        let Ok(text) = std::str::from_utf8(event.data) else { return };
+        if let Some(a) = active().as_mut() {
+            a.screen.net(event.channel, text);
+        }
+    }
+
+    fn client_tick_post(&self, host: &mut dyn Host, _: &mut ClientTickPostEvent) {
+        if !host.window() {
+            return;
+        }
+        // The screen first, so what a closing screen says goes out in this tick: a block clicked again right away must
+        // not reach the server before the edit of the screen it replaces.
+        Self::tick_screen(host);
+        let messages = std::mem::take(&mut *OUTBOX.lock().unwrap_or_else(PoisonError::into_inner));
+        for (channel, data) in messages {
+            let _ = host.net_send_to_server(&channel, &data);
+        }
     }
 
     fn screen_closing(&self, _: &dyn Host, event: &mut ScreenClosingEvent<'_>) {
