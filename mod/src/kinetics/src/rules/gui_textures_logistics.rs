@@ -55,6 +55,8 @@ pub const NUMBERS: Gui = gui("stock_keeper", 48, 176, 5, 8);
 
 // --- Redstone Requester -------------------------------------------------------------------------------------------
 pub const REDSTONE_REQUESTER: Gui = gui("requester", 16, 16, 232, 120);
+pub const I_PARTIAL_REQUESTS: Gui = icon(2, 12);
+pub const I_FULL_REQUESTS: Gui = icon(3, 12);
 
 // --- Toolbox ------------------------------------------------------------------------------------------------------
 pub const TOOLBOX: Gui = gui("toolbox", 0, 0, 188, 171);
