@@ -667,6 +667,7 @@ impl mod_api::Hooks for Mod {
         for &id in parts_gen::ITEMS {
             let full: &'static str = Box::leak(format!("create:{id}").into_boxed_str());
             let key = r.item_key(full);
+            compat::events::note_item(key, full);
             r.item_part(key, parts::CreateItem { id: full });
         }
         for &id in parts_gen::BLOCK_ENTITIES {
