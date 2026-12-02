@@ -44,6 +44,13 @@ pub const STOCK_KEEPER_REQUEST_HEADER: Gui = gui("stock_keeper", 0, 0, 256, 36);
 pub const STOCK_KEEPER_REQUEST_BODY: Gui = gui("stock_keeper", 0, 48, 256, 20);
 pub const STOCK_KEEPER_REQUEST_FOOTER: Gui = gui("stock_keeper", 0, 80, 256, 80);
 pub const STOCK_KEEPER_REQUEST_SEARCH: Gui = gui("stock_keeper", 57, 17, 142, 18);
+pub const STOCK_KEEPER_REQUEST_LOCKED: Gui = gui("stock_keeper", 16, 176, 15, 16);
+pub const STOCK_KEEPER_REQUEST_UNLOCKED: Gui = gui("stock_keeper", 32, 176, 15, 16);
+pub const STOCK_KEEPER_REQUEST_BANNER_L: Gui = gui("stock_keeper", 64, 228, 8, 16);
+pub const STOCK_KEEPER_REQUEST_BANNER_M: Gui = gui("stock_keeper", 73, 228, 1, 16);
+pub const STOCK_KEEPER_REQUEST_BANNER_R: Gui = gui("stock_keeper", 75, 228, 8, 16);
+pub const STOCK_KEEPER_CATEGORY_HIDDEN: Gui = gui("stock_keeper", 143, 176, 8, 8);
+pub const STOCK_KEEPER_CATEGORY_SHOWN: Gui = gui("stock_keeper", 151, 176, 8, 8);
 pub const STOCK_KEEPER_REQUEST_SLOT: Gui = gui("stock_keeper", 32, 200, 18, 18);
 pub const STOCK_KEEPER_REQUEST_SEND_HOVER: Gui = gui("stock_keeper", 55, 200, 80, 20);
 pub const STOCK_KEEPER_REQUEST_SCROLL_TOP: Gui = gui("stock_keeper", 219, 192, 5, 4);
@@ -52,6 +59,17 @@ pub const STOCK_KEEPER_REQUEST_SCROLL_MID: Gui = gui("stock_keeper", 219, 197, 5
 pub const STOCK_KEEPER_REQUEST_SCROLL_BOT: Gui = gui("stock_keeper", 219, 207, 5, 5);
 pub const STOCK_KEEPER_REQUEST_BG: Gui = gui("stock_keeper", 37, 48, 182, 20);
 pub const NUMBERS: Gui = gui("stock_keeper", 48, 176, 5, 8);
+
+// --- Stock Keeper category editor ----------------------------------------------------------------------------------
+pub const STOCK_KEEPER_CATEGORY: Gui = gui("stock_keeper_categories", 32, 32, 192, 20);
+pub const STOCK_KEEPER_CATEGORY_SAYS: Gui = gui("stock_keeper_categories", 238, 86, 14, 20);
+pub const STOCK_KEEPER_CATEGORY_HEADER: Gui = gui("stock_keeper_categories", 32, 0, 192, 18);
+pub const STOCK_KEEPER_CATEGORY_EDIT: Gui = gui("stock_keeper_categories", 32, 208, 192, 38);
+pub const STOCK_KEEPER_CATEGORY_FOOTER: Gui = gui("stock_keeper_categories", 32, 79, 200, 33);
+pub const STOCK_KEEPER_CATEGORY_NEW: Gui = gui("stock_keeper_categories", 38, 127, 27, 18);
+pub const STOCK_KEEPER_CATEGORY_ENTRY: Gui = gui("stock_keeper_categories", 38, 159, 171, 18);
+pub const STOCK_KEEPER_CATEGORY_UP: Gui = gui("stock_keeper_categories", 211, 160, 8, 8);
+pub const STOCK_KEEPER_CATEGORY_DOWN: Gui = gui("stock_keeper_categories", 211, 169, 8, 8);
 
 // --- Redstone Requester -------------------------------------------------------------------------------------------
 pub const REDSTONE_REQUESTER: Gui = gui("requester", 16, 16, 232, 120);

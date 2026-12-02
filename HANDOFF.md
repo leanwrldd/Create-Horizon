@@ -526,7 +526,8 @@ a screen from its `net_from_server` with `kit::open(host, Box::new(..))`. Pieces
 | `ClipboardScreen`, `ClipboardEditPacket` | `machines/clipboard_screen.rs`, `rules/clipboard_screen.rs` (editor, wrap, hit test, wire; 18 tests) | done: pages, add / edit / tick / delete entries, page turn (arrows, wheel, Page keys), erase checked, save on close (placed: as it changes). `/clipboard` still works. |
 | `SchematicTableScreen` | `machines/schematic_screen.rs`, `rules/schematic_screen.rs` | file list picker (click, wheel), upload button, finished bar, refresh. A sneaking empty-hand click opens it; a plain click keeps the hopper menu (the slots). |
 | `SchematicannonScreen` | same | play / pause / stop, four replace modes, skip missing, protect block entities, progress, fuel bar (creative), status line with the missing item. Slots stay on the menu. |
-| `StockKeeperRequestScreen`, category screen, `RedstoneRequesterScreen` | **not done** | see below |
+| `StockKeeperRequestScreen`, category screen | done, see "Stock Ticker screens 2026-12-02" | |
+| `RedstoneRequesterScreen` | **not done** | see below |
 | `ToolboxScreen`, `RadialToolboxMenu` | **not done** | see below |
 
 What to check in game: the sheet names (`create:gui/clipboard`, `schematics`, `schematics_2`) are found in the GUI atlas (a flat window with
@@ -540,10 +541,7 @@ menus and the screens carry the controls; the clipboard has no selection, copy, 
 cannon's indicator lamps are not drawn and the placement settings are always shown; no checklist printer progress; the table's folder button is inert.
 
 Not done, and why:
-- **Stock Ticker request screen / category screen / Redstone Requester screen:** each needs the network's stock listing pushed to the client (the
-  server side has it in `rules/stock_ticker.rs`), a 7 x N item grid with counts, a search box, order lists, and the same kit; the kit, the text field
-  (`rules::trains::station_screen::TextField`), `Ctx::item` and the wire pattern here are what they need. The textures are already staged
-  (`stock_keeper`, `stock_keeper_categories`, `requester` with `gui_textures_logistics.rs` pieces for the request window).
+- **Stock Ticker request screen / category screen:** done, see "Stock Ticker screens 2026-12-02" below. The **Redstone Requester screen** is still not done.
 - **Toolbox screen and the radial menu:** the storage view needs the compartments' real item slots (a container menu: the chest view of
   `open_menu_with_input` stays). The radial menu needs the toolbox key held: `Host::is_key_down` reads the person's physical keys (it never sees an
   agent's key presses), so it is possible with `key` press and release in the kit's pattern, but it was not built.
@@ -583,3 +581,39 @@ Type-checked and unit-tested only, **not built or played**. Real mod screens rep
 through `schedule::store_edit` and the inventory tick) and the Display Link screen (`machines/display_link_screen.rs`, `rules/display_link_screen.rs`:
 `create:display_link_open` and `create:display_link_edit`, applied by `display_link::screen_apply`). New sheets: `schedule`, `display_link`, `player_inventory`
 (`tools/gui_assets.py`, `rules::gui_textures`). What to look at in game, and what is not drawn: `docs/trains.md` "Schedule editor and Display Link screens".
+
+## Stock Ticker screens 2026-12-02
+
+Type-checked and unit-tested only, **not built or played**. The request screen and the category screen are real mod screens on the kit
+(`machines/screen_kit.rs`), drawn with Create's `stock_keeper`, `stock_keeper_categories` and `player_inventory` sheets (pieces in
+`rules/gui_textures_logistics.rs`; flat fallback without them). The `/stock` commands are untouched (`stock_ticker.rs` split `send` and `program` into
+quiet `send_order` / `program_order` that the screen's server half shares). Channels: `create:stock_down` (server to screen), `create:stock_up`.
+
+| Create | Port |
+|---|---|
+| `StockKeeperRequestScreen` (layout, grid, categories, search, order list, scroll bar, sounds) | rules `stock_screen.rs` (layout numbers, `Browser` state machine, wire codecs), `stock_grid.rs` (the shared grid: `Grid`, `Bar`, `Scroll`, the NUMBERS font; the Redstone Requester screen should reuse it), client `machines/stock_screen_client.rs` |
+| `StockKeeperRequestMenu`, `LogisticalStockRequestPacket`, `LogisticalStockResponsePacket` | server `machines/stock_screen.rs`: session per player, stock sorted into the ticker's categories and sent in parts of 100 (`divide_for_sending`), refreshed every 15 ticks |
+| `PackageOrderRequestPacket`, `StockKeeperLockPacket`, `StockKeeperCategoryHidingPacket` | `Up::Order` / `Up::Lock` / `Up::Leave` in `machines/stock_screen.rs` (order revalidated against an accurate stock, then `send_order` or `program_order`) |
+| `StockKeeperCategoryScreen`, `StockKeeperCategoryMenu`, `StockKeeperCategoryEditPacket`, `StockKeeperCategoryRefundPacket` | rules `stock_categories.rs` (layout, `Editor`, codecs), `stock_screen_client.rs`, `stock_screen.rs` (`edit_categories`) |
+| `StockTickerInteractionHandler`, `StockTickerBlock.useItemOn`, `BlazeBurnerBlock` | `stock_screen.rs` hooks: `interact_entity` on the seated keeper, Blaze Burner clicks; `stock_ticker.rs` block click opens the category screen when a keeper is present |
+
+Opening: click the seated mob (or a Blaze Burner) beside the ticker for the shop (a Shopping List in the hand is handed over instead); click the ticker
+for the category screen (needs a keeper, as in Create); `/stock screen` and `/stock categories` open either one without a keeper. The ticker keeps its
+categories as `Categories` (filter stacks) and each player's folded ones as `HiddenCategories`.
+
+What to check in game: the sprite names `create:gui/stock_keeper` and `stock_keeper_categories` found in the atlas (flat window otherwise); the window height
+against the screen (`window_height`), the items' 9 columns at 20 px, the NUMBERS counts, the header rows and fold arrows, the scroll bar's size and drag
+(the handle follows the pointer while the button is down; released by `screen_mouse_button_released_pre`), wheel over an item changes the order, Shift
+adds a stack and Ctrl ten, right click removes, the order row (nine kinds, `[+n]`), `@mod` and `#tag` searches (the `#` one asks the server), the Send
+button, the "Request Sent!" banner and its fade, the lock button (network owner only) and its tooltip, "Configure" with a Redstone Requester or Table
+Cloth in the hand, the address remembered, the category editor (taking a filter from the inventory picture, rename, move, delete, refunds), and that
+the window closes when the player walks away, the ticker is broken or the keeper leaves.
+
+Known differences from Create:
+- No JEI sync button, no craftable-recipes strip, no clipboard "schematic list" mode, no address suggestions, no keeper or Blaze Burner drawn beside the window,
+  no custom cursor while dragging the scroll bar, no click-to-place cursor in the text boxes, no item tooltips beyond the name.
+- A mod screen holds no item slots: items on the wire are numbered per session (`kid`) and the server looks the stack up, so an order cannot name what the stock
+  does not hold. The category editor takes a filter from a picture of the inventory, and only when the screen closes (replaced or deleted filters go back then).
+- Items at the grid's edges are drawn only when they fit entirely inside the scissor (slots and counts are cut, the item is not); the hover enlarges by 7.5% as in Create.
+- The Blaze Burner click goes through `right_click_block` / `use_item_on` after `burner.rs`, whose own item uses win; a keeper is not required for `/stock screen`.
+- The "Send" label and the banner fade by switching rather than by alpha (text has no alpha in the kit).
