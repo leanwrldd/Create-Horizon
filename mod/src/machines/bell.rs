@@ -5,9 +5,11 @@
 //! are `create_kinetics::rules::bell`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - **Not played.** The blocks are declared on vanilla's `minecraft:bell` template with
-//!   Create's models in the chunk mesh; whether the template's own bell block entity (vanilla draws its
-//!   body as an entity) draws over Create's model, and whether it rings and swings, is not known.
+//! - The blocks are declared on vanilla's `minecraft:bell` template with Create's stand (`bell_base`) in
+//!   the chunk mesh. The engine gives vanilla's bell entity only to `minecraft:bell`, so the bell itself
+//!   (`AllPartialModels.PECULIAR_BELL`/`HAUNTED_BELL`) is drawn from this module's block entity as
+//!   `BellRenderer` does, swinging for 74 ticks after a ring. A bell placed before the block entity
+//!   existed has none: break and place it again.
 //! - **The ring** (`AbstractBellBlock.ring`, `playSound`): the game's `bell_ring` hook (a level host only, no player or
 //!   direction) is answered for the two Create bells by cancelling vanilla's ring, which would play vanilla's bell sound;
 //!   the ring is done a tick later from `level_tick_post`: block event 1 with the swing's direction (the one of the two
@@ -33,13 +35,26 @@ use create_kinetics::rules::bell::{self as rules, Pulser, Spot};
 use create_kinetics::rules::drill::is_air;
 use create_kinetics::Dir;
 use crate::compat::{
-    EquipmentSlot, Hooks, Host, LevelTickPostEvent, ParticleOptions, ParticleType, PlaceBlockEvent, PlayerTickEvent,
-    RandomSource,
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Hooks, Host,
+    LevelTickPostEvent, ParticleOptions, ParticleType, PlaceBlockEvent, PlayerTickEvent, RandomSource,
+    StandaloneModelsEvent, Tag,
 };
 
 use crate::util;
 
 struct Bells;
+
+/// The block entity's keys: the direction of the last ring (its index in `Dir::ALL`, -1 for none) and the game time it began.
+const RING_DIR: &str = "RingDirection";
+const RANG_AT: &str = "RangAt";
+
+/// `AllPartialModels.PECULIAR_BELL` and `HAUNTED_BELL`: the bell that `BellRenderer` draws.
+fn bell_model(bell: rules::Bell) -> &'static str {
+    match bell {
+        rules::Bell::Peculiar => "create:block/peculiar_bell",
+        rules::Bell::Haunted => "create:block/haunted_bell",
+    }
+}
 
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Bells)
@@ -113,6 +128,12 @@ fn do_ring(host: &mut dyn Host, dimension: &str, ring: &Ring, now: i64) -> bool 
             level.block_event(host.new_server(), ring.pos, state.block(), 1, direction as i32);
         }
     }
+    // `AbstractBellBlockEntity.ring`: the block entity swings the drawn bell (`BellRenderer`).
+    host.change_mod_block_entity(ring.pos, &mut |entity| {
+        entity.nbt.insert(RING_DIR.into(), Tag::Int(direction as i32));
+        entity.nbt.insert(RANG_AT.into(), Tag::Long(now));
+    });
+    host.block_entity_sync(ring.pos);
     let (sound, volume, pitch) = rules::ring_sound(bell);
     util::create_sound_at(host, sound, ring.pos, volume, pitch);
     if bell == rules::Bell::Haunted {
@@ -185,6 +206,60 @@ fn solid(block: &str) -> bool {
 }
 
 impl Hooks for Bells {
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        for bell in [rules::Bell::Peculiar, rules::Bell::Haunted] {
+            event.models.push(bell_model(bell).to_owned());
+        }
+    }
+
+    /// `PeculiarBellBlockEntity`, `HauntedBellBlockEntity`: no vanilla bell entity comes with the template for another
+    /// block's name, so the bell's body is drawn from this one.
+    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+        rules::bell_of(event.block).map(|_| (event.block.to_owned(), Compound::new()))
+    }
+
+    /// `AbstractBellBlockEntity.write` for the client: both keys always, so a client never keeps a stale ring.
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        rules::bell_of(&event.entity.id)?;
+        let nbt = &event.entity.nbt;
+        let mut tag = Compound::new();
+        let direction = match util::get(nbt, RING_DIR) {
+            Some(Tag::Int(index)) => *index,
+            _ => -1,
+        };
+        tag.insert(RING_DIR.into(), Tag::Int(direction));
+        tag.insert(RANG_AT.into(), Tag::Long(util::long(nbt, RANG_AT)));
+        Some(tag)
+    }
+
+    /// `BellRenderer.renderSafe`: the bell turned with its facing (a quarter more on a wall), swinging while it rings.
+    fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        let Some(bell) = rules::bell_of(event.block) else {
+            return;
+        };
+        let facing = host.block_state_property(event.state, "facing").and_then(Dir::from_name).unwrap_or(Dir::North);
+        let attachment = host.block_state_property(event.state, "attachment").unwrap_or("floor");
+        let nbt = &event.entity.nbt;
+        let direction = match util::get(nbt, RING_DIR) {
+            Some(Tag::Int(index)) => usize::try_from(*index).ok().and_then(|i| Dir::ALL.get(i).copied()),
+            _ => None,
+        };
+        let rang_at = direction.map(|_| util::long(nbt, RANG_AT));
+        let draw = &mut *event.draw;
+        let time = rules::ring_time(draw.game_time, rang_at, draw.partial);
+        draw.push();
+        if let (Some(time), Some(direction)) = (time, direction) {
+            draw.rotate_about(rules::swing_axis(direction), rules::swing_angle(time).to_degrees(), [0.5; 3]);
+        }
+        draw.rotate_about([0.0, 1.0, 0.0], rules::body_turn(facing, attachment), [0.5; 3]);
+        host.draw_model(draw, bell_model(bell), 0xFF_FFFF);
+        draw.pop();
+        // A bell at rest draws the same each frame.
+        if time.is_none() {
+            draw.keep();
+        }
+    }
+
     /// The rings `bell_ring` took over, and the Haunted Bell's soul effect.
     fn level_tick_post(&self, host: &mut dyn Host, event: &mut LevelTickPostEvent<'_>) {
         let waiting = !lock(&RINGS).is_empty();

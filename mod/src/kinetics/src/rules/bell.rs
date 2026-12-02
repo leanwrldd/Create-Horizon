@@ -157,9 +157,60 @@ impl Pulser {
     }
 }
 
+/// `AbstractBellBlockEntity.RING_DURATION`: how many ticks a ring swings the bell.
+pub const RING_DURATION: i64 = 74;
+
+/// `BellRenderer.getSwingAngle`: the swing in radians `time` ticks into a ring.
+pub fn swing_angle(time: f32) -> f32 {
+    let t = time / 1.5;
+    1.2 * (t / std::f32::consts::PI).sin() / (2.5 + t / 3.0)
+}
+
+/// How far into its ring a bell is (ticks, with the partial tick), or none when it rang
+/// `RING_DURATION` or more ticks ago (or never).
+pub fn ring_time(now: i64, rang_at: Option<i64>, partial: f32) -> Option<f32> {
+    let ticks = now - rang_at?;
+    (0..RING_DURATION).contains(&ticks).then(|| ticks as f32 + partial)
+}
+
+/// `BellRenderer.renderSafe`'s turn of the bell about +y, in degrees (counterclockwise from above):
+/// `AngleHelper.horizontalAngle` of the facing (south 0, east 90, north 180, west 270), a quarter
+/// more on a wall.
+pub fn body_turn(facing: Dir, attachment: &str) -> f32 {
+    let angle = match facing {
+        Dir::East => 90.0,
+        Dir::North => 180.0,
+        Dir::West => 270.0,
+        _ => 0.0,
+    };
+    if matches!(attachment, "single_wall" | "double_wall") { angle + 90.0 } else { angle }
+}
+
+/// The axis the bell swings about: `ringDirection.getCounterClockWise()` as a vector.
+pub fn swing_axis(direction: Dir) -> [f32; 3] {
+    let [x, y, z] = direction.clockwise_about(Axis::Y).opposite().normal();
+    [x as f32, y as f32, z as f32]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bell_swings_for_74_ticks_about_the_counterclockwise_side_and_turns_with_its_facing() {
+        assert_eq!(swing_angle(0.0), 0.0);
+        assert!(swing_angle(7.0) > 0.0);
+        assert_eq!(ring_time(110, Some(100), 0.5), Some(10.5));
+        assert_eq!(ring_time(174, Some(100), 0.5), None);
+        assert_eq!(ring_time(99, Some(100), 0.0), None);
+        assert_eq!(ring_time(100, None, 0.0), None);
+        // `Direction.NORTH.getCounterClockWise()` is west.
+        assert_eq!(swing_axis(Dir::North), [-1.0, 0.0, 0.0]);
+        assert_eq!(swing_axis(Dir::East), [0.0, 0.0, -1.0]);
+        assert_eq!(body_turn(Dir::South, "floor"), 0.0);
+        assert_eq!(body_turn(Dir::East, "ceiling"), 90.0);
+        assert_eq!(body_turn(Dir::North, "single_wall"), 270.0);
+    }
 
     #[test]
     fn a_haunted_bell_must_wait_for_its_recharge_a_peculiar_one_never_does() {
