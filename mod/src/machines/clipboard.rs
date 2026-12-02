@@ -116,6 +116,42 @@ fn carried(stack: &ItemStack) -> Option<Content> {
     stack.data()?.other(rules::COMPONENT).map(content_of)
 }
 
+/// The clipboard's screen on the player's client; the page in the chat where the screen can't be sent (`/clipboard` still edits).
+fn show(host: &mut dyn Host, uuid: u128, target: super::clipboard_screen::Target, content: &Content) {
+    if !super::clipboard_screen::open(host, uuid, target, content) {
+        say(host, uuid, &rules::render(content));
+    }
+}
+
+/// What `clipboard_screen.rs` needs of the saved form.
+pub(super) fn content_of_stack(stack: &ItemStack) -> Content {
+    carried(stack).unwrap_or_default()
+}
+
+pub(super) fn content_of_block(host: &dyn Host, pos: [i32; 3]) -> Option<Content> {
+    (host.block(pos) == ID).then(|| host.mod_block_entity(pos).map(|e| content_at(&e.nbt))).flatten()
+}
+
+/// A screen's edit of the held clipboard: written to the stack at the next inventory tick.
+pub(super) fn store_held(uuid: u128, content: &Content) {
+    let mut pending = lock(&PENDING);
+    pending.insert(uuid, tag_of(content));
+    PENDING_COUNT.store(pending.len(), Ordering::Relaxed);
+}
+
+/// A screen's edit of a placed clipboard.
+pub(super) fn store_block(host: &mut dyn Host, pos: [i32; 3], content: &Content) {
+    let tag = tag_of(content);
+    host.change_mod_block_entity(pos, &mut |e| {
+        e.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
+    });
+    host.set_block_property(pos, "written", if content.is_empty() { "false" } else { "true" });
+}
+
+pub(super) fn is_clipboard_item(stack: &ItemStack) -> bool {
+    &*stack.item == ID
+}
+
 fn say(host: &mut dyn Host, uuid: u128, lines: &[String]) {
     for line in lines {
         host.tell(uuid, Text::literal(line.clone()));
@@ -213,7 +249,7 @@ impl Hooks for Clipboards {
         }
         if util::first_click(&*host, player.uuid, event.pos) {
             let content = carried(event.stack).unwrap_or_default();
-            say(host, player.uuid, &rules::render(&content));
+            show(host, player.uuid, super::clipboard_screen::Target::Held, &content);
         }
         Flow::Cancel
     }
@@ -231,7 +267,7 @@ impl Hooks for Clipboards {
         }
         util::click_taken(&*host, player.uuid, [0, i32::MIN, 0]);
         let content = carried(event.stack).unwrap_or_default();
-        say(host, player.uuid, &rules::render(&content));
+        show(host, player.uuid, super::clipboard_screen::Target::Held, &content);
         Flow::Cancel
     }
 
@@ -259,7 +295,7 @@ impl Hooks for Clipboards {
         }
         lock(&TARGETS).insert(player.uuid, (pos, host.dimension()));
         let content = host.mod_block_entity(pos).map(|e| content_at(&e.nbt)).unwrap_or_default();
-        say(host, player.uuid, &rules::render(&content));
+        show(host, player.uuid, super::clipboard_screen::Target::Block(pos), &content);
         Flow::Cancel
     }
 
