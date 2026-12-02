@@ -192,10 +192,8 @@ impl Hooks for Screens {
         let Some(player) = host.acting_player() else { return };
         let Some(text) = net::lock(&INBOX).remove(&player.uuid) else { return };
         if let Some(edit) = Edit::decode(&text) {
-            // Create's `BlockEntityConfigurationPacket`: the player must be within 20 blocks of the link.
-            let centre = [edit.pos[0] as f64 + 0.5, edit.pos[1] as f64 + 0.5, edit.pos[2] as f64 + 0.5];
-            let d2: f64 = (0..3).map(|i| (player.position[i] - centre[i]).powi(2)).sum();
-            if d2 > 20.0 * 20.0 {
+            // Create's `BlockEntityConfigurationPacket`: no spectators or adventure mode, and the link's box within reach + 20 of the eyes.
+            if !create_kinetics::rules::requester_screen::can_interact(player.game_mode, player.position, edit.pos) {
                 return;
             }
             display_link::screen_apply(host, edit.pos, &edit);
