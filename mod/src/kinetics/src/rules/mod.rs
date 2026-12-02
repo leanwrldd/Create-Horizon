@@ -23,6 +23,7 @@ pub mod belt_slope;
 pub mod blueprint;
 pub mod bracket;
 pub mod burner;
+pub mod burner_effects;
 pub mod burner_head;
 pub mod cart_assembler;
 pub mod chain_conveyor;

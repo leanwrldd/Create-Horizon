@@ -911,6 +911,10 @@ pub enum ParticleType {
     CampfireSignalSmoke,
     /// `ParticleTypes.SOUL` (the Haunted Bell's escaping souls).
     Soul,
+    /// `ParticleTypes.FLAME`, `SOUL_FIRE_FLAME` and `LAVA` (the Blaze Burners' fire).
+    Flame,
+    SoulFireFlame,
+    Lava,
 }
 
 /// The old particle options: only what the glue builds (`simple`, `dust`).

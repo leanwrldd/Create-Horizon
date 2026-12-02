@@ -48,7 +48,21 @@ TAB = ["empty_blaze_burner", "blaze_burner"]
 MODELS = [f"block/blaze_burner/{name}" for name in (
     "blaze/inert", "blaze/idle", "blaze/active", "blaze/super", "blaze/super_active",
     "rods_small", "rods_large", "superheated_rods_small", "superheated_rods_large",
-    "goggles", "goggles_small")]
+    "goggles", "goggles_small", "flame")]
+# `AllSpriteShifts.BURNER_FLAME` and `SUPER_BURNER_FLAME` scroll the flame over these two sprites. No model of Create's
+# names them, so the game would not load them: this one does, one hidden face each, and is never drawn (`burner.rs`
+# `FLAME_SPRITES`), as `belts_ii.py` does for the belt's.
+FLAME_SPRITES = ["block/blaze_burner_flame_scroll", "block/blaze_burner_flame_superheated_scroll"]
+FILES = {
+    "assets/create/models/block/blaze_burner/flame_sprites.json": {
+        "textures": {f"s{i}": f"create:{sprite}" for i, sprite in enumerate(FLAME_SPRITES)},
+        "elements": [
+            {"from": [0, 0, 0], "to": [1, 1, 1],
+             "faces": {"down": {"uv": [0, 0, 16, 16], "texture": f"#s{i}"}}}
+            for i in range(len(FLAME_SPRITES))
+        ],
+    },
+}
 
 # `BlazeBurnerBlock.buildLootTable`: the empty burner while no blaze is in it, else the burner.
 _SURVIVES = {"type": "minecraft:survives_explosion"}

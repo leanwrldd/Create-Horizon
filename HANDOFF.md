@@ -700,3 +700,35 @@ Known differences from Create:
   look giving a wall link is correct; a steep one is not.
 - Not tested yet: Stock Ticker screens (blocked by the link above), Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
 
+
+## Blaze Burner effects 2026-12-03
+
+Type-checked and unit-tested only (`tools/check_module.sh all`), **not built or played**. Rules are `rules/burner_effects.rs` (pure, tested); the glue is
+`machines/burner.rs` (its module doc lists the differences). What was ported:
+- **Burner particles** (`BlazeBurnerBlockEntity.spawnParticles`): once a client tick, a large-smoke puff (always over an open top, one in eight under a
+  basin) and, from fading up, a flame (soul flame when seething) round the head. From the burner's `block_entity_client_tick` (`parts.rs` -> `burner::observe`,
+  `ClientHost::add_particle`). Needs `flame`, `soul_fire_flame` and `lava` particle keys (`compat::host_services` registers them).
+- **Fuel burst** (`spawnParticleBurst`): twenty flames (soul flames for a Blaze Cake or a creative cake that makes it seethe) when a player's click is taken
+  (`try_insert`), sent by the server with `send_particles` (count 0 = velocity).
+- **Crackle** (`BlazeBurnerBlock.animateTick`) and the **Lit Blaze Burner's `animateTick`** (large smoke, crackle, soul or lava): Horizon has no block
+  `animateTick`, so the client tick asks it with the chance vanilla's random sampling (667 tries of range 16 and 32, `nextInt(r) - nextInt(r)` per axis)
+  would give that block from the camera (`animate_chance`, checked to sum to the tries over the whole box).
+- **The head's rise** eased (`headAnimation` chase 0.25, started at 0 when first drawn) over a basin or a Fluid Tank; the Blaze model switches to its active look
+  once `animation > .125`, as in Create. A Ponder scene's burner still goes up at once.
+- **The scrolling flame** (`blaze_burner/flame`, drawn from `block_above`, rotated with the head, full bright) with `draw_terrain_model`'s UV shift over
+  `blaze_burner_flame_scroll` or `..._superheated_scroll`; a hidden model (`blaze_burner/flame_sprites`, `tools/content/burner.py` `FILES`, committed JSON) names the
+  two sprites so the game loads them, as the belt's does.
+
+Differences and what to check in game:
+- **The Lit Blaze Burner now has a block entity** (Create has none; `tools/block_entities.txt`), only so it ticks on the client. A lit burner already in a world
+  has none until it is lit again, so it shows no smoke there. Its smoke is `add_particle`, not `addAlwaysVisibleParticle` (not seen from far away).
+- **Unverified guess: the scroll sprites' size.** `FLAME_SCALE` (0.5, 0.5) assumes `blaze_burner_flame_scroll` and `_superheated_scroll` are twice the 16x16
+  flame in each direction (Create scrolls half the sprite's width and height). If the flame shows the wrong part of the texture, change `FLAME_SCALE`. Also unchecked:
+  that the flame model uses `create:block/blaze_burner_flame` (the source of the shift), and that `draw_terrain_model` shifts it like the belt's.
+- The burst is made by the server for every player near and only for a player's click: a Mechanical Arm or Deployer feeding the burner makes none (Create's server
+  side makes none either). The crackle is `play_local_sound` on the blocks' group; a hot burner is not heard far.
+- Not ported: the stock keeper's look (`LOGISTICS_HAT`, flame beside a Stock Ticker), the capture particles, and the particles and crackle in a Ponder scene
+  (a virtual burner makes none in Create either).
+- Check: a fuelled burner smokes and throws flames, a soul-flame ring when seething; clicking fuel on it bursts; a basin above raises the head smoothly over ~1 s,
+  and the flame texture scrolls under the basin (faster when hotter); lit burners smoke, crackle and spit lava (soul ones souls); crackle every few seconds
+  near a burner.

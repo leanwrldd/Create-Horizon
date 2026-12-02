@@ -42,7 +42,7 @@ impl Adapter<'_> {
 /// The new API issues a particle key at registration only; `register_particles` asks for the ones the glue uses.
 static PARTICLE_KEYS: LazyLock<Mutex<HashMap<&'static str, mod_api::ParticleKey>>> = LazyLock::new(Mutex::default);
 
-const PARTICLE_IDS: [(ParticleType, &str); 7] = [
+const PARTICLE_IDS: [(ParticleType, &str); 10] = [
     (ParticleType::LargeSmoke, "minecraft:large_smoke"),
     (ParticleType::HappyVillager, "minecraft:happy_villager"),
     (ParticleType::Dust, "minecraft:dust"),
@@ -50,6 +50,9 @@ const PARTICLE_IDS: [(ParticleType, &str); 7] = [
     (ParticleType::CampfireCosySmoke, "minecraft:campfire_cosy_smoke"),
     (ParticleType::CampfireSignalSmoke, "minecraft:campfire_signal_smoke"),
     (ParticleType::Soul, "minecraft:soul"),
+    (ParticleType::Flame, "minecraft:flame"),
+    (ParticleType::SoulFireFlame, "minecraft:soul_fire_flame"),
+    (ParticleType::Lava, "minecraft:lava"),
 ];
 
 /// Called from `Hooks::register`.
@@ -67,6 +70,12 @@ pub(super) fn particle_new(options: &ParticleOptions) -> Option<mod_api::Particl
         ParticleType::Dust => mod_api::ParticleOptions::dust(key, [options.color[0], options.color[1], options.color[2]], options.scale),
         _ => mod_api::ParticleOptions::simple(key),
     })
+}
+
+/// `ClientLevel.addParticle` of one plain particle of the glue's kind, for a client hook that holds a `ClientHost`.
+pub fn add_client_particle(host: &mut dyn mod_api::ClientHost, ty: ParticleType, at: [f64; 3], velocity: [f64; 3]) -> bool {
+    let Some(options) = particle_new(&ParticleOptions::simple(ty)) else { return false };
+    host.add_particle(&options, at, velocity)
 }
 
 pub(super) fn sound_source(index: usize) -> mod_api::SoundSource {
