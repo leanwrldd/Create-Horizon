@@ -10,11 +10,11 @@
 //!   order.
 //! - A rising signal sends the order once (`onRedstonePowerChanged`); unless partial requests are allowed it sends nothing when the
 //!   network holds less than any one stack. The comparator reads 15 after a request that was sent.
-//! - Right-click it (an empty hand) to open it, then `/requester set <item> <count>`, `remove <item>`, `clear`, `address <text>` and
+//! - Right-click it (an empty hand) to open its screen (`requester_screen.rs`), and the commands: `/requester set <item> <count>`, `remove <item>`, `clear`, `address <text>` and
 //!   `partial <true|false>` (`RedstoneRequesterScreen`: nine ghost slots, the address box, the partial switch).
 //!
 //! Known differences from Create:
-//! - The configuration screen and the particles are not ported; the sounds are.
+//! - The particles are not ported; the sounds are. The screen is `requester_screen.rs`.
 //! - The order and address are written from a player's memory, not carried in the item (see `logistics.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,6 +100,35 @@ fn store(host: &mut dyn Host, pos: Pos, state: &Requester<ItemStack>) {
             util::put(&mut entity.nbt, key, value);
         }
     });
+}
+
+/// The requester's state at `pos`, for the screen.
+pub(super) fn state_at(host: &dyn Host, pos: Pos) -> Option<Requester<ItemStack>> {
+    if host.block(pos) != ID {
+        return None;
+    }
+    host.mod_block_entity(pos).map(|entity| read(&entity.nbt))
+}
+
+/// `RedstoneRequesterConfigurationPacket.applySettings` through `change`: written to the block entity and synced. False when there
+/// is no requester at `pos` or `uuid` may not use its network.
+pub(super) fn change_state(host: &mut dyn Host, uuid: u128, pos: Pos, change: impl FnOnce(&mut Requester<ItemStack>)) -> bool {
+    if host.block(pos) != ID {
+        return false;
+    }
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return false;
+    };
+    if let Some(freq) = network::freq_of(&entity.nbt)
+        && !network::may_interact(host, freq, uuid)
+    {
+        return false;
+    }
+    let mut state = read(&entity.nbt);
+    change(&mut state);
+    store(host, pos, &state);
+    host.block_entity_sync(pos);
+    true
 }
 
 fn is_requester_state(level: &dyn LevelHost, state: BlockStateId) -> bool {
@@ -369,6 +398,10 @@ impl Requesters {
             return;
         }
         lock(&OPEN).insert(uuid, pos);
+        // `RedstoneRequesterBlockEntity.use`: the screen; the commands below stay for a client without it.
+        if super::requester_screen::open(host, uuid, pos, &read(&entity.nbt)) {
+            return;
+        }
         tell(host, uuid, describe(&read(&entity.nbt)));
         tell(host, uuid, "/requester set <item> <count>, remove <item>, clear, address <text>, partial <true|false>");
     }

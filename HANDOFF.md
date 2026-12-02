@@ -583,3 +583,34 @@ Type-checked and unit-tested only, **not built or played**. Real mod screens rep
 through `schedule::store_edit` and the inventory tick) and the Display Link screen (`machines/display_link_screen.rs`, `rules/display_link_screen.rs`:
 `create:display_link_open` and `create:display_link_edit`, applied by `display_link::screen_apply`). New sheets: `schedule`, `display_link`, `player_inventory`
 (`tools/gui_assets.py`, `rules::gui_textures`). What to look at in game, and what is not drawn: `docs/trains.md` "Schedule editor and Display Link screens".
+
+## Redstone Requester screen 2026-12-02
+
+Type-checked and unit-tested only, **not built or played**. A real mod screen (kit: `machines/screen_kit.rs`) replaces the command stand-in; the
+`/requester` commands stay.
+
+| Create | Port |
+|---|---|
+| `RedstoneRequesterScreen`, `RedstoneRequesterMenu` (+ `GhostItemMenu`), `RedstoneRequesterConfigurationPacket` (+ `BlockEntityConfigurationPacket`) | rules `rules/requester_screen.rs` (layout, clicks, wheel, wire codecs, `apply_edit`, `can_interact`; 13 tests), glue `machines/requester_screen.rs` (server sessions and the kit screen), `machines/redstone_requester.rs` (`state_at`, `change_state`, opens the screen from the empty-hand click) |
+| `AllIcons.I_PARTIAL_REQUESTS`, `I_FULL_REQUESTS` | `rules::gui_textures_logistics` (cells (2,12), (3,12) of `icons`); the window is the existing `REDSTONE_REQUESTER` piece of `requester` |
+
+Wire: `create:requester_open` (server: pos, address, switch, 9 ghost items, 9 amounts, inventory picture), `create:requester_inventory` (server, every
+10 ticks when the inventory changed), `create:requester_edit` (client, once, on close: address, switch, per slot "keep stack n" / "copy of inventory slot n" /
+empty, 9 amounts). Applied in the player's own tick if the player has a session, is not in adventure or spectator mode and the block's box is within
+4.5 + 20 blocks of the eyes (`canInteractWithBlock(pos, 20)`), through `RedstoneRequesterMenu.saveData` + `applySettings` (`apply_edit`).
+
+Opening: empty-hand, non-sneaking right click (as `RedstoneRequesterBlockEntity.use`). It still registers the block for `/requester` and, if the screen
+could not be sent, prints the old chat summary.
+
+Differences: the lower pane is a picture of the inventory, a click picks a COPY up (as the item screens), the ghost slot takes the stack's components on
+the server; amounts follow their slots (Create sends them by slot but applies them by list position, which shifts them when a slot is left empty between
+two filled ones); no destination suggestions on the address box; the inventory key does not close; only Shift multiplies the wheel (Create has no Ctrl);
+tooltip headers are not coloured (the kit's tooltips are plain text); the block is drawn flat at `(x + 245 + 6, y + 80 + 3)` size 48 (Create's `scale(3)`
+model; the 6 and 3 are a guess from the filters' `scale(4)` at `(+8, +4)`); no click sounds, no cursor blink. The Display Link screen's range check is a
+plain 20 blocks from the centre; this one is Create's exact rule.
+
+Check in game: sprite `create:gui/requester` and the icons (flat window if not); the 9 slots at `x + 27 + 20 i`, `y + 28`, the amount numbers in the slot's
+bottom right (also for 1); the wheel over a slot (Shift +10, clamped 1 to 256), over an empty one nothing; picking an item from the lower pane and clicking
+a slot sets it, clicking with an empty cursor clears it (amount back to 1); Shift-click fills the next empty slot; the address box (click selects all,
+right click clears, Enter lets go, text in grey); the two switch buttons turn green; confirm and Escape both save; a requester programmed at a Stock
+Ticker opens with its order and keeps its recipes if untouched; walking 25+ blocks away before closing drops the edit; the block drawn at the window's right.
