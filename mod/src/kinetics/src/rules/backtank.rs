@@ -93,6 +93,15 @@ pub fn fill_tick(speed: f32, air: i32, timer: i32, max: i32) -> Fill {
     }
 }
 
+/// `BacktankRenderer.renderSafe`'s cogs: they turn about the east-west axis through `(0.5, 6.5/16, 11/16)` of the model, and the
+/// model is turned `turn` degrees about the block's vertical centre line. Horizon's `spin` takes its axis and pivot from the block's
+/// corner whatever the pose, so both are turned here: `(axis, pivot)`, in blocks.
+pub fn cog_spin(turn: f32) -> ([f32; 3], [f32; 3]) {
+    let axis = super::chain_conveyor::rotate_y([1.0, 0.0, 0.0], f64::from(turn));
+    let pivot = super::chain_conveyor::rotate_y([0.0, 6.5 / 16.0, 11.0 / 16.0 - 0.5], f64::from(turn));
+    (axis.map(|v| v as f32), [pivot[0] as f32 + 0.5, pivot[1] as f32, pivot[2] as f32 + 0.5])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +178,24 @@ mod tests {
     fn the_two_tanks_are_tanks() {
         assert!(is_backtank(COPPER) && is_backtank(NETHERITE));
         assert!(!is_backtank("create:copper_diving_helmet"));
+    }
+
+    #[test]
+    fn the_cogs_turn_in_place_whichever_way_the_tank_faces() {
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        // North (no turn): the model's own axis and pivot.
+        let (axis, pivot) = cog_spin(0.0);
+        assert!(close(axis, [1.0, 0.0, 0.0]));
+        assert!(close(pivot, [0.5, 6.5 / 16.0, 11.0 / 16.0]));
+        // South (half a turn): the pivot moves to the other side of the centre, the axis stays east-west.
+        let (axis, pivot) = cog_spin(180.0);
+        assert!(close(axis.map(f32::abs), [1.0, 0.0, 0.0]));
+        assert!(close(pivot, [0.5, 6.5 / 16.0, 5.0 / 16.0]));
+        // West and east (a quarter turn either way): the axis runs north-south through the pivot beside the centre.
+        let (axis, pivot) = cog_spin(90.0);
+        assert!(close(axis.map(f32::abs), [0.0, 0.0, 1.0]));
+        assert!(close(pivot, [11.0 / 16.0, 6.5 / 16.0, 0.5]));
+        let (_, pivot) = cog_spin(270.0);
+        assert!(close(pivot, [5.0 / 16.0, 6.5 / 16.0, 0.5]));
     }
 }

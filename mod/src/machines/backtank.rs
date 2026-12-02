@@ -158,8 +158,9 @@ impl Hooks for Backtanks {
         kinetic::draw_shaft_half(host, draw, Dir::Up, rpm, event.pos);
         draw.push();
         draw.rotate_about([0.0, 1.0, 0.0], turn(facing), [0.5; 3]);
-        // The cogs turn about the east-west axis through (0.5, 6.5/16, 11/16).
-        draw.spin([1.0, 0.0, 0.0], [0.5, 6.5 / 16.0, 11.0 / 16.0], rpm / 4.0, 0.0);
+        // `spin` ignores the pose, so its axis and pivot come turned with the tank (else the cogs circle the tank).
+        let (axis, pivot) = create_kinetics::rules::backtank::cog_spin(turn(facing));
+        draw.spin(axis, pivot, rpm / 4.0, 0.0);
         host.draw_model(draw, &cogs(event.block), 0xFF_FFFF);
         draw.still();
         draw.pop();

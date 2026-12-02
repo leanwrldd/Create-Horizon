@@ -617,17 +617,20 @@ pub(crate) fn apply_held(
     true
 }
 
-/// What clients get: `HeldItem` with its stack, and the output buffer (always, so a client that
-/// had stacks there hears they are gone).
+/// What clients get: `HeldItem` with its stack, and the output buffer. Both always, so a client
+/// that had a stack there hears it is gone: a client merges each update tag into what it has, and
+/// a key left out keeps its old value (an emptied depot went on drawing the taken item).
 pub fn update_tag(entity: &ModBlockEntity) -> Compound {
     let mut tag = Compound::new();
-    if let (Some(Some(stack)), Some(transport)) =
-        (entity.items.first(), Transport::read(&entity.nbt))
-    {
-        let mut held = transport.write();
-        held.insert(ITEM.into(), stack_tag(stack));
-        tag.insert(HELD.into(), Tag::Compound(held));
-    }
+    let held = match (entity.items.first(), Transport::read(&entity.nbt)) {
+        (Some(Some(stack)), Some(transport)) => {
+            let mut held = transport.write();
+            held.insert(ITEM.into(), stack_tag(stack));
+            held
+        }
+        _ => Compound::new(),
+    };
+    tag.insert(HELD.into(), Tag::Compound(held));
     let outputs = entity
         .items
         .iter()
@@ -1006,6 +1009,15 @@ mod tests {
         assert!(is_empty(&[None, None]));
         assert!(!is_empty(&[Some(stack.clone()), None]));
         assert!(!is_empty(&[None, Some(stack)]));
+    }
+
+    #[test]
+    fn an_emptied_depot_still_sends_its_held_item_key() {
+        let mut entity = ModBlockEntity { id: ID.into(), items: vec![None; 1], ..Default::default() };
+        entity.nbt.insert(HELD.into(), Tag::Compound(Transport::new(90, Dir::West, 0.25).write()));
+        let tag = update_tag(&entity);
+        // Empty, so the client's merge replaces the stack it drew.
+        assert_eq!(get(&tag, HELD), Some(&Tag::Compound(Compound::new())));
     }
 
     #[test]
