@@ -1,0 +1,17 @@
+**[Home](Home.md)**
+
+- [Installing](Installing.md)
+- [Status](Status.md)
+- [Kinetics](Kinetics.md)
+- [Logistics](Logistics.md)
+- [Fluids](Fluids.md)
+- [Contraptions](Contraptions.md)
+- [Trains](Trains.md)
+- [Redstone and displays](Redstone-and-displays.md)
+- [Curiosities](Curiosities.md)
+- [Materials and palettes](Materials-and-palettes.md)
+- [Schematics](Schematics.md)
+- [Settings](Settings.md)
+- [Ponder](Ponder.md)
+- [Building from source](Building-from-source.md)
+- [Licence and credit](Licence-and-credit.md)
