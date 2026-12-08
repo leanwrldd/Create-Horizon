@@ -844,6 +844,10 @@ impl mod_api::Hooks for Mod {
         compat::world::break_block(host, event)
     }
 
+    fn entity_place(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
+        compat::world::entity_place(host, event)
+    }
+
     fn entity_interact(
         &self,
         host: mod_api::HostSide<'_>,

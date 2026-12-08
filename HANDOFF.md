@@ -75,6 +75,23 @@ from launcher 0.2.71 and is closed). With launcher 0.2.108 the mod built on `f1b
   not found. A refused put-down now gives the stack back (`depot::right_click`) instead of losing it (in build
   `native-f1bb66f-04c00f92ae24`; put-down and take-back re-checked there, the refusal itself could not be
   reproduced once the old Press was gone). `/createdebug be X Y Z` works in that build (it lists the slots).
+- **Smoke pass of the 11-26 fixes** (build `native-f1bb66f-04c00f92ae24`): a Mechanical Arm places (no panic) and
+  moves ingots depot to depot; a seat seats you (an invisible armor stand); honey bucket pickup; a backtank broken with
+  a pickaxe drops with its air (`create:backtank_air 500`; by hand it drops nothing, `requires_tool`); Tree Fertilizer
+  grows a tree and is used up; off-hand sand paper polishes rose quartz; copper shingles weather to oxidized; a smart
+  fluid pipe takes a lava bucket as its filter without placing lava; a package leaves a Packager into an extracting
+  funnel as an item; the List Filter screen draws with Create's textures. FPS fell to about 30 with 2016 dust and 409
+  campfire smoke particles alive at once (steam heard 431 times): worth a look.
+- **Fixed after the smoke pass** (build `native-f1bb66f-a2127a9b1c0f`):
+  - The Wand of Symmetry mirrored only Create's blocks: `ItemPart::on_block_placed_by` fires for Create's items only.
+    `Hooks::entity_place` (every block a player places) now queues the copies for any other block
+    (`compat::world::entity_place` → `symmetry_wand::placed_other`). Played: oak planks at (33,201,-16) got their
+    copy at (33,201,-18) across the plane mirror at z -17; planks placed there on the old build have none.
+  - A stack put on a Depot shook while it slid to the centre (also reported 12-02). The client drew the lerp of each
+    update's `PrevPos` → `Pos`, and an update lands partway through a client tick, so the item jumped a step ahead and
+    back each tick. The server now stamps `HeldItem.Ticked` (the tick that moved it) and the client draws the slide's
+    curve from that point (`depot::slide`), a tick behind as before; the turn follows the same clock. In game the
+    stamp arrives (`Ticked: 95218L` mid-slide); whether the shake is gone is for a player's eye.
 - **Not bugs:** "No structure attached to Bogey 1" was glue that never formed (see the glue note below). The flame
   draws only with a block above, as in Create.
 - **Open:**

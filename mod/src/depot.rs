@@ -41,6 +41,8 @@ const PREV_OFFSET: &str = "PrevOffset";
 const ANGLE: &str = "Angle";
 const IN_DIRECTION: &str = "InDirection";
 const LOCKED: &str = "Locked";
+/// The game time of the server tick that moved the held item to `Pos` (not Create's: clients draw the slide from it).
+const TICKED: &str = "Ticked";
 /// What clients get of the output slots (`processingOutputBuffer`): `Slot` and the stack.
 const OUTPUT_BUFFER: &str = "OutputBuffer";
 /// `DepotItemHandler.getSlots()`: the held item and the eight slots of `processingOutputBuffer`.
@@ -251,9 +253,9 @@ pub fn tick(host: &mut dyn Host, pos: [i32; 3], entity: &mut ModBlockEntity) {
         offer_to_press(host, pos, stack, &mut transport);
     }
     if saved != Some(transport) {
-        entity
-            .nbt
-            .insert(HELD.into(), Tag::Compound(transport.write()));
+        let mut held = transport.write();
+        held.insert(TICKED.into(), Tag::Long(util::game_time(host)));
+        entity.nbt.insert(HELD.into(), Tag::Compound(held));
         host.block_entity_sync(pos);
     }
 }
@@ -626,6 +628,9 @@ pub fn update_tag(entity: &ModBlockEntity) -> Compound {
         (Some(Some(stack)), Some(transport)) => {
             let mut held = transport.write();
             held.insert(ITEM.into(), stack_tag(stack));
+            if let Some(ticked) = get(&entity.nbt, HELD).and_then(|held| held.get(TICKED)) {
+                held.insert(TICKED.into(), ticked.clone());
+            }
             held
         }
         _ => Compound::new(),
@@ -888,7 +893,11 @@ pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &ModBlockEntity
     if let Some((transport, stack)) = held {
         draw.push();
         draw.translate(nudge(0));
-        let along = lerp(transport.prev_pos, transport.pos);
+        let ticked = get(&entity.nbt, HELD).and_then(|held| match held.get(TICKED) {
+            Some(Tag::Long(time)) => Some(*time),
+            _ => None,
+        });
+        let (along, turned) = slide(&transport, ticked, draw.game_time, partial);
         let mut side = lerp(transport.prev_offset, transport.offset);
         let from = transport.from;
         if from.axis() != Axis::Y {
@@ -904,7 +913,7 @@ pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &ModBlockEntity
                 [0.0, 0.0, side]
             });
         }
-        draw_stack(host, draw, &stack, transport.angle, &mut JavaRandom::new(0));
+        draw_stack(host, draw, &stack, turned, &mut JavaRandom::new(0));
         draw.pop();
         // Kept once it has stopped sliding: until then it reads the partial tick.
         at_rest = transport.at_rest();
@@ -926,6 +935,28 @@ pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &ModBlockEntity
     }
 }
 
+/// Where the held item is drawn along its slide, and its turn, at `game_time + partial`.
+///
+/// Create's client ticks the item itself and lerps its last two positions. Here only the server
+/// ticks it, and lerping the two positions of each update shook the item: an update lands partway
+/// through a client tick, so the drawn item jumped a step ahead, then back at the next tick. The
+/// slide is the same curve from any of its points (`0.5 - pos` shrinks by a quarter a tick), so it
+/// is drawn from the last update's point and the server tick that made it, a tick behind as before.
+fn slide(transport: &Transport, ticked: Option<i64>, game_time: i64, partial: f32) -> (f32, f32) {
+    let angle = transport.angle as f32;
+    let (Some(ticked), false) = (ticked, transport.at_rest()) else {
+        let along = transport.prev_pos + (transport.pos - transport.prev_pos) * partial;
+        return (along, angle);
+    };
+    // Ticks since the update's position, less one; a client clock a little off the server's
+    // only shifts the slide.
+    let ticks = ((game_time - ticked) as f32 + partial - 1.0).clamp(-2.0, 4.0);
+    let diff = 0.5 - transport.pos;
+    let along = (0.5 - diff * 0.75f32.powf(ticks)).clamp(0.0, 0.5);
+    let turned = if diff > 1.0 / 32.0 { angle + ticks.max(-1.0) } else { angle };
+    (along, turned)
+}
+
 fn int_of(tag: &Tag) -> i32 {
     match tag {
         Tag::Int(value) => *value,
@@ -940,7 +971,7 @@ fn draw_stack(
     host: &dyn Host,
     draw: &mut BlockEntityDraw,
     stack: &ItemStack,
-    angle: i32,
+    angle: impl Into<f64>,
     r: &mut JavaRandom,
 ) {
     // `Mth.log2`, rounded down, halved.
@@ -948,7 +979,7 @@ fn draw_stack(
     // Stands in for `BakedModel.isGui3d`: an item that is also a block.
     let block = host.default_state(&stack.item).is_some();
     draw.push();
-    draw.rotate_about(UP, angle as f32, ORIGIN);
+    draw.rotate_about(UP, angle.into() as f32, ORIGIN);
     for i in 0..=copies {
         let i = i as f32;
         draw.push();
@@ -987,6 +1018,24 @@ mod tests {
     #[test]
     fn nudge_zero_is_the_same_small_step_on_every_axis() {
         assert_eq!(nudge(0), [-0.00175; 3]);
+    }
+
+    #[test]
+    fn drawn_slide_does_not_jump_when_an_update_lands() {
+        let mut before = Transport::new(200, Dir::North, 0.25);
+        before.tick();
+        let mut after = before;
+        after.tick();
+        // The update for tick 101 lands at any point of the client's tick: the item is drawn in
+        // the same place either side of it.
+        for partial in [0.0, 0.3, 0.7, 1.0] {
+            let (old, old_turn) = slide(&before, Some(100), 101, partial);
+            let (new, new_turn) = slide(&after, Some(101), 101, partial);
+            assert!((old - new).abs() < 1e-5, "{old} {new} at {partial}");
+            assert!((old_turn - new_turn).abs() < 1e-3, "{old_turn} {new_turn}");
+        }
+        // And it moves forward as the tick goes on.
+        assert!(slide(&after, Some(101), 101, 0.9).0 > slide(&after, Some(101), 101, 0.1).0);
     }
 
     #[test]
