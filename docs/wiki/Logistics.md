@@ -1,0 +1,93 @@
+# Logistics
+
+## Depot
+
+Right-click the top of a Depot with an item to put the whole stack on it; right-click the top again, with anything
+or nothing in hand, to take the stack back (`SharedDepotBlockMethods.onUse`). The item slides in from the side the
+player faces and settles in the centre, as Create's does. The stack is saved in the block entity's one item slot and
+drops when the block is broken; the sneak-wrench picks the Depot up. Its logic is in `native/api/src/depot.rs`.
+
+Belts ending at it hand their items on, items landing on it are caught, hoppers feed and empty it, and a press
+above presses what it holds, putting extra results in eight output slots drawn in a ring (Belts II, below).
+
+Not yet: funnels, upright and package items. A block item's model is told apart from a flat
+one by whether the item names a block, not by its model's `gui3d` flag.
+
+## Mechanical Belt
+
+Click a shaft with the Mechanical Belt (`create:belt_connector`, six dried kelp), then a second shaft on the same
+axis, closer than 20 blocks (`BeltConnectorItem.canConnect`): level and across the shafts' axis for a flat belt, one
+block up for each block along for a sloped one, straight above for a vertical one, and two upright shafts for a
+sideways one; sneak-click to forget the first. The belt turns with the shafts at its ends and at any shaft it was laid through. It moves at
+RPM / 480 blocks a tick (`BeltBlockEntity.getBeltMovementSpeed`).
+
+Drop items on it and each stack (up to its maximum size) rides as one, keeping a block from the one ahead
+(`BeltInventory.tick`). At the end, an open block lets it fly off as an item entity (`eject`); a block whose face
+towards the belt is full holds it 0.45 blocks short, and the stacks behind queue up (`Ending.BLOCKED`). An empty hand
+takes the stacks off the block clicked. Breaking a block drops its Belt Connector, a shaft where it had a pulley, and
+everything the belt carried; the rest of the belt goes too, leaving shafts at the pulleys. Rules and tests are in
+`native/kinetics/src/belt.rs`, the hooks in `native/api/src/belt.rs`.
+
+A belt ending at another belt, a depot, a basin or an upright saw hands its items on (`Ending.INSERT`), a press
+over a belt stops each item and presses it one at a time, and casings and dye can be put on (Belts II, below).
+
+The belt's texture scrolls with its speed and shows its dye, and an andesite casing draws as andesite (all through
+Horizon's UV shift, `Host::draw_terrain_model`, API 564; not yet checked in game).
+
+Belts III: sloped, vertical and sideways belts. Items ride a slope as they ride a flat belt (tilted on it, up or
+down a block for each block along, handing on and flying off at the ends along the slope); processors, funnels and
+tunnels still work on flat belts only, as in Create. A vertical or a sideways belt only turns (it carries nothing, as
+`BeltBlock.canTransportObjects` says), and casings go on every slope. Players and mobs standing on a turning belt
+are carried along it and up and down slopes (below); sneaking or flying players stay put. The belt's outline and
+collision follow Create's `BeltShapes`, a staircase on a slope, so a person walks up one.
+
+Entities are pushed, not moved: Horizon gives a server mod velocity (`entity_push` for a mob, a message that makes a
+player's client push them, as the Fan does) and no `Entity.move`, so an entity eases up to the belt's speed over a
+few ticks. Not carried: the pull towards the belt's line, Slowness on mobs, and the cardboard and diving boots
+exceptions; the belt slicer (Belt Connector on a belt, Wrench) isn't ported. Unplayed: type-checked and unit-tested
+only. Not yet: fans over the belt and upright items. The rest of a broken belt goes one block a tick, not
+all at once, and only a player's break drops its items (an explosion loses them). The first shaft is remembered per
+player rather than on the item, with no outline shown.
+
+## Machines
+
+How far each module has been tried in game is on [Status](Status.md). Filter items are under [Small leftovers](Curiosities.md#small-leftovers).
+
+| Module | What it adds |
+|---|---|
+| Belts II | Compacting with the press over a basin; the press over a belt and a depot; belt hand-off; depot output slots and hoppers; belt casings and dye |
+| Belts III | Sloped, vertical and sideways belts with their models, scroll, shapes and casings; items riding slopes; players, mobs and minecarts carried by a turning belt (pushed, not moved) |
+| Chutes, Funnels | Chute and Smart Chute (items fall, fans push them up, hoppers and belts feed them); Andesite and Brass Funnels taking from and putting into the block behind, and on belts and depots as belt funnels; filters in Create's filter slot (a value box) |
+| Andesite and Brass Tunnels | A casing over a belt block (it puts a casing on the belt if there is none) that takes the shape of what is beside the belt: straight, T, cross, or a window between tunnels and funnels (the Wrench closes and opens a window). Flaps swing as items pass. The Andesite Tunnel splits one item off a stack to each side output (belts, depots, funnels). The Brass Tunnel takes whole stacks and gives them out by its mode (split, forced split, round robin, forced round robin, prefer nearest, randomize, synchronize inputs) across the group of tunnels side by side, with a filter on each side; an empty hand takes back what the group holds. The distribution mode is the value box on top, each open side has a filter slot. Unplayed: type-checked and unit-tested only |
+| Mechanical Arm | Picks up from inputs and puts down into outputs selected by clicking blocks with the arm in hand (within 5 blocks): belts, depots, ejectors, funnels, chutes, basins, Blaze Burners, deployers, millstones, crushing wheels, the upright saw, campfires, composter, jukebox and respawn anchor; round robin, forced round robin or prefer-first (its value box); redstone locks it; a record in a jukebox point makes it dance. As in Create, chests and vaults are reached through a funnel. Unplayed |
+| Storage blocks | Item Vault (merges up to 3 wide and 3 times as long, 20 stacks a block; chutes, funnels and comparators see the whole vault), Creative Crate (endless supply of the item it's clicked with), Smart Observer, Threshold Switch |
+
+Broad gaps across these modules:
+
+- Tunnels (`native/api/src/machines/tunnel.rs` lists them all): their shape, sides and flaps follow the
+  neighbours every 4 ticks rather than on each update, a tunnel closed with the Wrench stays closed, a
+  tunnel breaks a few ticks after its belt loses its casing, and there is no item handler (a hopper or
+  funnel can't put items into one or take from one), no goggle tooltip, no Display Link source, no
+  connected top texture on Brass Tunnels in a group and no flap sound. The belt tells clients an item is
+  held up at a tunnel (`at_tunnel`) instead of letting them work it out.
+- A mod can't list another block's slots, so chutes and funnels read a container's saved items; the Smart Chute
+  and Brass Funnel have a filter slot (a value box, see [Settings](Settings.md)).
+
+## Package logistics
+
+The cardboard-box half of Create's logistics update (`content/logistics/box`, `packager`, `packagePort`,
+`content/kinetics/chainConveyor`). The stock network (Stock Link, Ticker, Requester, Factory Gauge, Table Cloths)
+isn't here, but what it will need is: `rules/package.rs` already holds the order data on a box, Create's address
+matching, and `pack` with the Stock Ticker's request mode. Each module's header lists its differences in full;
+type-checked and unit-tested only, none of it has been played.
+
+| Block or item | What it does here | Differences from Create |
+|---|---|---|
+| Cardboard Package (four sizes), Rare Package (ten) | A box holding up to nine stacks and an address (`create:package_contents`, `create:package_address`, `create:package_order_data`, `create:package_order_context`, saved as registered components). A sneaking click opens it into the inventory; holding the use button charges a throw as a bow does, and letting go throws it; a click on a block sets it down there. Packagers make them: there is no recipe. | Create's package entity isn't there (Horizon has no entity type of a mod's own): a thrown or set-down package is an **item entity**. No spawn-egg spawning, no particles. |
+| Package Filter | Passes a package whose address matches the filter's, by Create's rules (blank takes blank, `*` takes all, otherwise either side is a glob against the other: `*`, `?`, `[a-z]`, `{a,b}`, `{!x}`). Accepted wherever a filter item is. | Set with `/address <text>` (no text clears) while holding it, instead of the screen. |
+| Packager | Redstone (a rising edge, or held: every 10 ticks) packs up to nine stacks of the inventory behind it into a package, addressed by a sign touching it, and slides it out of its tray. The box is its one item slot, so hoppers, funnels, chutes and arms take it and put packages in; a package that arrives is unpacked into the inventory if it fits, else it stays in the slot. A belt that ends at it hands packages in. A package right-clicked on it unpacks; an empty hand takes the held box; the Wrench turns it. | Never `linked` (no Stock Link yet); no comparator signal of 15 (a vanilla container reading); the inventory is read from saved data and can't be asked first (chests, barrels, shulker boxes, hoppers, droppers, vaults are checked for room, others take the items for real and drop the rest); the sounds are played by the server. |
+| Re-Packager | Takes whole packages out of the inventory behind it: one that is not a piece of an order passes straight out (with the sign's address); the pieces of an order are collected until every link and fragment is there, then poured into fresh boxes in the order asked, split by recipe where the order has crafting information. Put in whole, it takes a package into the inventory. | As the Packager; the order of unordered items in a box can differ (Create's hash map order isn't defined). |
+| Chain Conveyor | A kinetic wheel on a shaft along Y (1 su per RPM). Click one with iron chains and then another to join them (32 blocks at most, 2.5 at least, not too steep, 4 chains each; one chain per 2.5 blocks, free in Creative; sneaking clears the selection); joined conveyors turn together (the kinetics core takes the chains as links: `Kind::chain_conveyor`, `solve_with_links`). Packages ride the wheel and the chains, take the chain a routing table says leads to their address, and are caught by a Frogport at its address. Click one conveyor and then the other with the Wrench to take a chain off (the chains come back); sneak with the Wrench to pick one up. | Click selection instead of Create's client handler (no highlights, no picking a box off the chain by hand, no riding the chain); chains don't scroll and boxes hang without the swing physics; the chain item is `minecraft:iron_chain`; the shape is the block; not placeable within one block of another (it comes straight back); positions are saved on change and every 20 ticks, so a reload may set a box back a little. |
+| Package Frogport | Holds 18 packages and works a conveyor: placed within 5 blocks of a wheel or chain it attaches to the nearest point (the Wrench picks again; a port with no point, put there by `setblock`, looks every 5 seconds), catches the packages for its address and sends the ones that don't match onto the chain, pushing matching ones into the inventory below and pulling from its own and the one below (a Packager below wakes it). A Name Tag sets its address, goggles go on its head, a package right-clicked goes in, an empty hand shows it, sneaking takes the packages out. Hoppers and funnels reach its inventory. | No screen or "accepts packages" switch, no opening head or anticipation, no clipboard address; a hopper can take any package out. |
+| Postboxes (16 colours) | An 18-package box with an address (a Name Tag), its flag up while it holds packages; hoppers and funnels reach it. | No train station link (trains come last), the lid never opens, no wiggle of the flag, no waterlogging. |
+| Cardboard Sword | A sword that never hurts: a hit on a living creature (not a spider, bee, silverfish or endermite) is cancelled and knocks it back along the way you face. | No slowness for the animals it hits, no Knockback enchantment, no sound on a block, tier 0 so it doesn't wear. Unplayed. |
