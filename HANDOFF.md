@@ -246,7 +246,7 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
   other mods' tank block entities (`b67432a`; cauldrons stay unconnected, as in Create 6.0.10);
 - the Boiler's particle flood (Port Board `boiler-particles`): needs an in-game look first.
 
-Testers get Create's art in the release files (`v0.1.0-test4`), with the permission of Create's developers, so the
+Testers get Create's art in the release files (`v0.1.0-test4`), so the
 old plan of a pack built from each tester's own jar is dropped.
 
 ## Sounds
