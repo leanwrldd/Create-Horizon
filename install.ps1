@@ -87,7 +87,9 @@ if ($File) {
     $lines = @()
     if (Test-Path $list) { $lines = @(Get-Content $list | Where-Object { $_ -notmatch '^mod\.create:' }) }
     $lines += "mod.create:true"
-    Set-Content -Path $list -Value $lines -Encoding utf8
+    # Without a byte-order mark: Windows PowerShell's utf8 writes one, and the launcher then read the first line as
+    # another mod's ("No native mod is turned on").
+    [System.IO.File]::WriteAllLines($list, [string[]]$lines, (New-Object System.Text.UTF8Encoding $false))
     Write-Host "Copied $File into $mods"
 } else {
     Invoke-Launcher @("mods", "add-github", "$Repo/releases/tag/$Release", "--instance", $Instance,
