@@ -1,9 +1,9 @@
 #!/bin/sh
-# Installs a test build of Create for Horizon into an instance of its own, then builds it (macOS and Linux;
+# Installs a beta build of Create for Horizon into an instance of its own, then builds it (macOS and Linux;
 # install.ps1 is the Windows one).
 #
 #   sh install.sh
-#   sh install.sh --instance my-create --release v0.1.0-test4
+#   sh install.sh --instance my-create --release v0.1.0-beta1
 #   sh install.sh --file /path/to/create.hmod                 (a local copy instead; needs python3)
 #   sh install.sh --launcher "/Applications/Horizon Launcher.app/Contents/MacOS/horizon-launcher"
 #
@@ -13,13 +13,16 @@
 set -eu
 
 INSTANCE="create-test"
-RELEASE="v0.1.0-test4"
+RELEASE="v0.1.0-beta1"
 FILE=""
 LAUNCHER="${HORIZON_LAUNCHER:-}"
 REPO="https://github.com/leanwrldd/Create-Horizon"
 # The Horizon this build is made for. The mod pins the exact game build (horizon-mod.toml [native]); this nightly
 # provides the game files the build reuses.
 HORIZON="nightly-2026-11-22-f1bb66f"
+# Horizon left GitHub (2026-12): the mod SDK for that build comes from Horizon's own download host. Launchers up to
+# 0.2.108 still look on GitHub for it unless told otherwise.
+export HORIZON_SDK_BASE="${HORIZON_SDK_BASE:-https://dl.playhorizon.dev}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -96,9 +99,9 @@ instance_exists() {
 }
 
 echo ""
-echo "Create for Horizon: test build"
+echo "Create for Horizon: beta build"
 echo ""
-echo "  - This is a test build. Expect bugs, and keep it away from worlds you care about: it goes into its own"
+echo "  - This is a beta build. Expect bugs, and keep it away from worlds you care about: it goes into its own"
 echo "    instance, '$INSTANCE'. A world opened later without the mod loses its Create blocks."
 echo "  - It's a native mod: Rust code that runs with your rights, outside any sandbox, and isn't reviewed by"
 echo "    the Horizon registry. The source is at $REPO."

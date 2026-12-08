@@ -1,7 +1,7 @@
-# Installs a test build of Create for Horizon into an instance of its own, then builds it.
+# Installs a beta build of Create for Horizon into an instance of its own, then builds it.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-test4
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-beta1
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -File C:\path\to\create.hmod     (a local copy instead)
 #
 # Needs the Horizon Launcher (https://playhorizon.dev), signed in with an account that owns Minecraft: Java Edition.
@@ -9,7 +9,7 @@
 # 20 to 30 minutes and a few GB; later ones are quicker.
 param(
     [string]$Instance = "create-test",
-    [string]$Release = "v0.1.0-test4",
+    [string]$Release = "v0.1.0-beta1",
     [string]$File = ""
 )
 
@@ -18,6 +18,9 @@ $Repo = "https://github.com/leanwrldd/Create-Horizon"
 # The Horizon this build is made for. The mod pins the exact game build (horizon-mod.toml [native]); this nightly
 # provides the game files the build reuses.
 $Horizon = "nightly-2026-11-22-f1bb66f"
+# Horizon left GitHub (2026-12): the mod SDK for that build comes from Horizon's own download host. Launchers up to
+# 0.2.108 still look on GitHub for it unless told otherwise.
+if (-not $env:HORIZON_SDK_BASE) { $env:HORIZON_SDK_BASE = "https://dl.playhorizon.dev" }
 
 $launcher = Join-Path $env:LOCALAPPDATA "Programs\Horizon Launcher\horizon-launcher.exe"
 if (-not (Test-Path $launcher)) {
@@ -51,9 +54,9 @@ function Get-InstanceHome {
 }
 
 Write-Host ""
-Write-Host "Create for Horizon: test build" -ForegroundColor Cyan
+Write-Host "Create for Horizon: beta build" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "  - This is a test build. Expect bugs, and keep it away from worlds you care about: it goes into its own"
+Write-Host "  - This is a beta build. Expect bugs, and keep it away from worlds you care about: it goes into its own"
 Write-Host "    instance, '$Instance'. A world opened later without the mod loses its Create blocks."
 Write-Host "  - It's a native mod: Rust code that runs with your rights, outside any sandbox, and isn't reviewed by"
 Write-Host "    the Horizon registry. The source is at $Repo."
