@@ -32,6 +32,7 @@ brown_postbox
 brown_table_cloth
 brown_toolbox
 brown_valve_handle
+carriage_anchor
 cart_assembler
 chain_conveyor
 chute
@@ -90,10 +91,12 @@ green_table_cloth
 green_toolbox
 green_valve_handle
 hand_crank
+haunted_bell
 hose_pulley
 item_drain
 item_hatch
 item_vault
+large_bogey
 large_cogwheel
 large_water_wheel
 lectern_controller
@@ -142,6 +145,7 @@ orange_toolbox
 orange_valve_handle
 package_frogport
 packager
+peculiar_bell
 pink_nixie_tube
 pink_postbox
 pink_table_cloth
@@ -179,6 +183,7 @@ schematicannon
 secondary_linear_chassis
 sequenced_gearshift
 shaft
+small_bogey
 smart_chute
 smart_fluid_pipe
 speedometer

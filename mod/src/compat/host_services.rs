@@ -70,7 +70,10 @@ pub fn register_particles(r: &mut dyn mod_api::Registrar) {
 
 pub(super) fn particle_new(options: &ParticleOptions) -> Option<mod_api::ParticleOptions> {
     let id = PARTICLE_IDS.iter().find(|(ty, _)| *ty == options.ty)?.1;
-    let key = *lock(&PARTICLE_KEYS).get(id)?;
+    let Some(key) = lock(&PARTICLE_KEYS).get(id).copied() else {
+        super::fx_stats::bump(&super::fx_stats::NO_KEY);
+        return None;
+    };
     Some(match options.ty {
         ParticleType::Dust => mod_api::ParticleOptions::dust(key, [options.color[0], options.color[1], options.color[2]], options.scale),
         _ => mod_api::ParticleOptions::simple(key),
@@ -80,7 +83,9 @@ pub(super) fn particle_new(options: &ParticleOptions) -> Option<mod_api::Particl
 /// `ClientLevel.addParticle` of one plain particle of the glue's kind, for a client hook that holds a `ClientHost`.
 pub fn add_client_particle(host: &mut dyn mod_api::ClientHost, ty: ParticleType, at: [f64; 3], velocity: [f64; 3]) -> bool {
     let Some(options) = particle_new(&ParticleOptions::simple(ty)) else { return false };
-    host.add_particle(&options, at, velocity)
+    let added = host.add_particle(&options, at, velocity);
+    super::fx_stats::bump(if added { &super::fx_stats::CLIENT_TRUE } else { &super::fx_stats::CLIENT_FALSE });
+    added
 }
 
 pub(super) fn sound_source(index: usize) -> mod_api::SoundSource {

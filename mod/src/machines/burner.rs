@@ -563,7 +563,16 @@ static CLIENT_RNG: Mutex<Option<create_kinetics::rules::ponder_particles::Rng>> 
 
 /// A block state's property, read through the game's facts.
 fn state_property(host: &dyn mod_api::Host, state: &mod_api::BlockState, name: &str) -> Option<String> {
-    host.block_states().property(mod_api::BlockStateRecord::from(state), name).ok().flatten().map(|v| v.to_string())
+    if let Some(value) = host.block_states().property(mod_api::BlockStateRecord::from(state), name).ok().flatten() {
+        return Some(value.to_string());
+    }
+    // The drawing reads the state's text (`block_state_property`), which is known to work on a client.
+    let text = host.block_state_string(state.clone())?;
+    let inner = text.split_once('[')?.1.strip_suffix(']')?;
+    inner.split(',').find_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        (key == name).then(|| value.to_owned())
+    })
 }
 
 /// The block the camera is in (`Minecraft.tick` hands `animateTick` the player's block).
@@ -587,8 +596,10 @@ pub(crate) fn observe(host: &mut dyn mod_api::ClientHost, event: &mod_api::Block
         let heat = state_property(&*host, &event.state, "blaze").as_deref().and_then(HeatLevel::from_name);
         (heat.unwrap_or(HeatLevel::None), false)
     };
+    crate::compat::fx_stats::bump(&crate::compat::fx_stats::BURNER_TICKS);
     // Create has no block entity while a burner has no blaze.
     if !lit && heat == HeatLevel::None {
+        crate::compat::fx_stats::bump(&crate::compat::fx_stats::BURNER_NO_HEAT);
         return;
     }
     let camera = camera_block(&*host);
@@ -619,6 +630,7 @@ pub(crate) fn observe(host: &mut dyn mod_api::ClientHost, event: &mod_api::Block
         (puffs, crackles)
     };
     for puff in puffs {
+        crate::compat::fx_stats::bump(&crate::compat::fx_stats::BURNER_PUFFS);
         crate::compat::add_client_particle(host, particle_type(puff.fx), puff.at, puff.motion);
     }
     // `playLocalSound(x + .5F, y + .5F, z + .5F, CAMPFIRE_CRACKLE, BLOCKS, ..)`.

@@ -727,16 +727,27 @@ pub fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3]) -> Flow {
         && &*stack.item != MECHANICAL_ARM
         && empty_main_hand(host, &player, &stack)
     {
-        put_down(host, pos, stack, player.yaw);
-        util::create_sound_at(host, "depot_slide", pos, 1.0, 1.0);
+        // The hand is already empty: a refused write must not lose the stack (play-test 2026-12-08,
+        // a Depot under a Press from an older build took nothing and the ingots were gone).
+        if put_down(host, pos, stack.clone(), player.yaw) {
+            util::create_sound_at(host, "depot_slide", pos, 1.0, 1.0);
+        } else if let Some(rest) = host.give_stack(uuid, stack) {
+            let dimension = host.dimension();
+            let mut nbt = Compound::new();
+            nbt.insert(ITEM.into(), stack_tag(&rest));
+            if let Some(id) = host.summon(&dimension, "minecraft:item", player.position, nbt) {
+                host.set_item_entity(&dimension, id, rest);
+            }
+        }
     }
     host.block_entity_sync(pos);
     Flow::Cancel
 }
 
 /// The tail of `SharedDepotBlockMethods.onUse`: `stack` slides onto the depot from the side the
-/// player faces (`player.getDirection()`), starting a quarter of the way in.
-fn put_down(host: &mut dyn Host, pos: [i32; 3], stack: ItemStack, yaw: f32) {
+/// player faces (`player.getDirection()`), starting a quarter of the way in. False when the write
+/// was refused and the depot holds nothing of it.
+fn put_down(host: &mut dyn Host, pos: [i32; 3], stack: ItemStack, yaw: f32) -> bool {
     let transport = Transport::new((random() % 360) as i32, looking(yaw, 0.0), 0.25);
     let mut stack = Some(stack);
     host.change_mod_block_entity(pos, &mut |entity| {
@@ -747,7 +758,7 @@ fn put_down(host: &mut dyn Host, pos: [i32; 3], stack: ItemStack, yaw: f32) {
         entity
             .nbt
             .insert(HELD.into(), Tag::Compound(transport.write()));
-    });
+    })
 }
 
 /// A right click's put-down, for the glue tests.

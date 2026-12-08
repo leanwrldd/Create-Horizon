@@ -623,9 +623,19 @@ impl Host for Adapter<'_> {
         speed: f64,
         count: i32,
     ) -> bool {
-        let (Some(level), Some(options)) = (self.level_here(), host_services::particle_new(options)) else { return false };
-        let Some(host) = self.server_mut() else { return false };
-        level.send_particles(host, &options, state.and_then(BlockStateId::state), at, spread, speed, count)
+        use super::fx_stats::{bump, SEND_FALSE, SEND_NO_LEVEL, SEND_NO_SERVER, SEND_TRUE};
+        let Some(options) = host_services::particle_new(options) else { return false };
+        let Some(level) = self.level_here() else {
+            bump(&SEND_NO_LEVEL);
+            return false;
+        };
+        let Some(host) = self.server_mut() else {
+            bump(&SEND_NO_SERVER);
+            return false;
+        };
+        let sent = level.send_particles(host, &options, state.and_then(BlockStateId::state), at, spread, speed, count);
+        bump(if sent { &SEND_TRUE } else { &SEND_FALSE });
+        sent
     }
     fn send_particles_to(
         &mut self,

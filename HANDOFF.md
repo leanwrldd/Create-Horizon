@@ -43,6 +43,46 @@ from launcher 0.2.71 and is closed). With launcher 0.2.108 the mod built on `f1b
 - **Old game calls:** 3 of 148 still return a neutral value (`block_states`, `data`, `held`), and no module calls
   them. `fluid_tanks` on a shared host can't see vanilla or other-mod tanks (`MIGRATION.md`).
 
+**Play-test 2026-12-08 (`create-new`, the build of `01ef5e4` plus the fixes below):**
+- **Works:** Blaze Burner heads, fuel clicks and blaze sounds; the flame under a basin scrolls; the Lit Blaze Burner's
+  smoke, lava and crackle; block entity client ticks (cog hum); minecart contraptions (assemble, ride, set down);
+  station binding, the Station and Assembly screens; Train Casing makes a bogey at offset 0; Super Glue (two clicks,
+  then `Applying Glue...`, outline dust); `/station assemble` with a glued bogey + Railway Casing + Train Controls
+  column ("Train assembled: 1 carriage"); Encased Fan flow particles (dark and orange specks over a campfire).
+- **Fixed, waiting for the next build:**
+  - The carriage anchor, both bogeys and the Peculiar and Haunted Bells had **no block entity**: `tools/block_entities.txt`
+    was dumped before they gave one, so an assembled train drew nothing (its blocks left the world, `TrainPresent: 1b`)
+    and the bells' swing (`54db4f6`) never drew. `tools/native_build.ps1` now reruns `tools/dump_block_entities.sh`
+    (through Git Bash: PowerShell's `bash` is WSL's) before `gen_parts.py`.
+  - A placed bogey drew only its plate: bogeys now have a block entity that draws the frame and wheels at rest
+    (`train_draw::submit_ponder_bogey`, no longer Ponder-only), as Create's `BogeyBlockEntityRenderer` does.
+  - Subtitles showed raw keys (`create.subtitle.slime_added`, `create.subtitle.cogs`): `tools/content/subtitles.py`
+    names the 54 that no module did, from `AllSoundEvents`.
+  - The plain Blaze Burner sent no particles and no crackle (`flame` stayed at 50 while the Lit one's lava rose): its
+    client tick read `blaze` through `block_states().property`, which may fail on a client; it now falls back to the
+    state's text, which the drawing reads and which works. Unverified until the build.
+  - `/createdebug` (counters of the particle path, the compat gaps hit) and `/createdebug be X Y Z` (a mod block
+    entity's slots, data slots and data as the server holds them; `data get block` shows only the data).
+- **Verified on the rebuild** (block entity dump in the build): the burner's particles, fuel-burst flames and
+  crackle; subtitles ("Cogwheels rumble", "Blaze breathes", "Peculiar Bell tolls", "Bogey wheels rumble"); the
+  assembled train draws, is driven from its controls and departs a station; placed bogeys draw frame and wheels; the
+  Peculiar Bell draws and swings; about 116 fps. The fan's dark specks over a campfire are right (smoking).
+  The anchor block left by the train assembled on the old build, at (-7,203,20), has no block entity (orphan).
+- **Depot and Press:** a Depot under a Press, both placed now, takes a right-clicked stack, the Press locks it and
+  makes iron sheets into the output slots; an empty hand takes all of it back; a hopper fills a Depot. The rig at
+  (10,200,-10) whose Press came from an older build (`Mode: 0`, `Since: 0L`, never `Running`) refused every put-down,
+  even onto a re-placed Depot, and the ingots were gone; a fresh Press there fixed it. The cause in the old Press is
+  not found. A refused put-down now gives the stack back (`depot::right_click`) instead of losing it (in build
+  `native-f1bb66f-04c00f92ae24`; put-down and take-back re-checked there, the refusal itself could not be
+  reproduced once the old Press was gone). `/createdebug be X Y Z` works in that build (it lists the slots).
+- **Not bugs:** "No structure attached to Bogey 1" was glue that never formed (see the glue note below). The flame
+  draws only with a block above, as in Create.
+- **Open:**
+  - **Glue's second click:** after `Applying Glue...` a later repeat of the click selects that block as a new first
+    corner ("First position selected"). `first_click` dedupes for one tick only; at 10 fps the repeat may come later.
+  - Frames fell to about 10 fps with the fan and glue outlines running (`dust` particles: 95,000 in 22 minutes).
+  - The Chain Conveyor package loop was not re-tested.
+
 **Played in game on the nightly (`create-new`):**
 - **Processing:** the Press making iron sheets on a Depot, the Millstone making flour, and the Mixer making
   andesite alloy in a Basin.

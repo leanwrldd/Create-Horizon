@@ -13,6 +13,11 @@ else
     dir="$(dirname "$dir")"
     [ -d "$dir/horizon-latest" ] && horizon="$dir/horizon-latest"
   done
+  # The checkouts live beside the other projects, not above this one, on the main machine.
+  if [ -z "$horizon" ] && [ -n "${USERPROFILE:-}" ]; then
+    home="$USERPROFILE"; command -v cygpath >/dev/null 2>&1 && home="$(cygpath -u "$home")"
+    [ -d "$home/Claude/Projects/horizon-latest" ] && horizon="$home/Claude/Projects/horizon-latest"
+  fi
   [ -n "$horizon" ] || { echo "no horizon-latest checkout found; pass it as the argument" >&2; exit 1; }
 fi
 if command -v cygpath >/dev/null 2>&1; then horizon="$(cygpath -m "$horizon")"; fi

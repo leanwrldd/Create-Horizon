@@ -259,14 +259,11 @@ fn draw_bogey_parts(host: &dyn Host, draw: &mut BlockEntityDraw, large: bool, wh
     }
 }
 
-/// A bogey block in a Ponder scene (`BogeyBlockEntityRenderer`): the frame and wheels under the block's centre, turned when the
-/// block lies along X, the wheels at the angle `animateBogey` has brought them to (`rules::ponder_bogey`). Only a scene's block
-/// entity (the one with the scene's tick) draws it: a bogey in the world has no block entity and is drawn by its carriage.
+/// A bogey block (`BogeyBlockEntityRenderer`): the frame and wheels under the block's centre, turned when the block lies along
+/// X. In a Ponder scene the wheels are at the angle `animateBogey` has brought them to (`rules::ponder_bogey`); a bogey placed in
+/// the world, waiting to be assembled, stands still. Once assembled its carriage draws it.
 fn submit_ponder_bogey(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let Some(size) = ponder_bogey::size_of(event.block) else { return };
-    if crate::float(&event.entity.nbt, crate::ponder::TICK).is_none() {
-        return;
-    }
     let distance = crate::float(&event.entity.nbt, crate::ponder::ANIMATED).unwrap_or(0.0);
     let along_x = host.block_state_property(event.state, "axis").as_deref() == Some("x");
     let draw = &mut *event.draw;
@@ -477,7 +474,9 @@ impl Hooks for Draw {
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
-        (event.block == ANCHOR).then(|| (ANCHOR.to_owned(), Compound::new()))
+        // A placed bogey draws its frame and wheels from a block entity, as Create's `AbstractBogeyBlockEntity` does.
+        (event.block == ANCHOR || ponder_bogey::size_of(event.block).is_some())
+            .then(|| (event.block.to_owned(), Compound::new()))
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
@@ -514,6 +513,14 @@ impl Hooks for Draw {
 
     /// The anchor may be [`ANCHOR_RADIUS`] blocks from the carriage and the carriage reaches its extent further.
     fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+        if ponder_bogey::size_of(event.block).is_some() {
+            // The large bogey's wheels reach past the block on every side.
+            for i in 0..3 {
+                event.bounds[i] = event.bounds[i].min(-2.0);
+                event.bounds[i + 3] = event.bounds[i + 3].max(3.0);
+            }
+            return;
+        }
         if event.block != ANCHOR {
             return;
         }

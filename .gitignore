@@ -1,4 +1,5 @@
 target/
+target-sounds/
 Cargo.lock
 __pycache__/
 

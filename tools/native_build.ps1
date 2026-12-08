@@ -16,15 +16,19 @@ Set-Location $root
 # The module lists and the Parts follow the files that exist, then the package is staged with Create's art.
 python tools\gen_modules.py | Out-Null
 python tools\gen_forward.py
+# Which blocks get a block entity is asked of the modules (a stale list left the carriage anchor and the bells without one).
+$gitBash = Join-Path (Split-Path (Split-Path (Get-Command git).Source -Parent) -Parent) "bin\bash.exe"   # not WSL's bash
+& $gitBash tools/dump_block_entities.sh
+if ($LASTEXITCODE -ne 0) { Write-Host "block entity dump failed"; exit 1 }
 python tools\gen_parts.py
 python tools\stage_package.py
 if ($LASTEXITCODE -ne 0) { Write-Host "staging failed"; exit 1 }
 # A package takes only the registry lock as a Cargo.lock; `cargo test` leaves others behind.
 Get-ChildItem (Join-Path $root "target\package") -Recurse -Filter Cargo.lock |
     Where-Object { $_.DirectoryName -ne (Join-Path $root "target\package") } | Remove-Item -Force
-# The horizon-rust GitHub org is gone (2026-12), so the launcher fetches the nightly's SDK from the community mirror
-# unless HORIZON_SDK_BASE already says otherwise.
-if (-not $env:HORIZON_SDK_BASE) { $env:HORIZON_SDK_BASE = "https://horizon-mirror.nikitagrimm.de" }
+# Horizon left GitHub for GitLab (2026-12) and serves its builds' SDKs from dl.playhorizon.dev (the same sdk.json as the
+# old GitHub release, checked 2026-12-08); launcher 0.2.108 still looks on GitHub unless HORIZON_SDK_BASE says otherwise.
+if (-not $env:HORIZON_SDK_BASE) { $env:HORIZON_SDK_BASE = "https://dl.playhorizon.dev" }
 if ($Sdk) { $env:HORIZON_LAUNCHER_DEVELOPER_SDK = $Sdk } else { Remove-Item Env:HORIZON_LAUNCHER_DEVELOPER_SDK -ErrorAction SilentlyContinue }
 $done = Join-Path $root "target\native-build.exit"
 Remove-Item $done -ErrorAction SilentlyContinue
