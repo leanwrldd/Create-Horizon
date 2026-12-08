@@ -35,5 +35,11 @@ horizon-launcher mods add-github https://github.com/leanwrldd/Create-Horizon/rel
 horizon-launcher native-build --instance create-test --version nightly-2026-11-22-f1bb66f --trust-native-code
 ```
 
+**The mod's id is `create_rs` since 0.1.6 (beta3).** It was `create` up to beta2. The id changed because Horizon's registry
+keeps `create` for an earlier, archived port. Blocks and items are still `create:...`, and worlds saved with beta1
+or beta2 open without asking about a missing mod. When you install by hand over an earlier beta, remove its
+`create.hmod` from the instance's `horizon-native-mods` folder first. Otherwise both copies claim Create's namespace
+and the game keeps only one. The installers do this for you.
+
 Keep it away from worlds you care about: a world opened without the mod loses its Create blocks. Report bugs with
 the [bug form](https://github.com/leanwrldd/Create-Horizon/issues/new/choose); each release lists what to test.

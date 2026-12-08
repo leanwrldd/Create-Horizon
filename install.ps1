@@ -1,15 +1,15 @@
 # Installs a beta build of Create for Horizon into an instance of its own, then builds it.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-beta2
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -File C:\path\to\create.hmod     (a local copy instead)
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-beta3
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -File C:\path\to\create_rs.hmod  (a local copy instead)
 #
 # Needs the Horizon Launcher (https://playhorizon.dev), signed in with an account that owns Minecraft: Java Edition.
 # The mod is Rust source: the launcher compiles it on this computer. The first build downloads Rust and takes about
 # 20 to 30 minutes and a few GB; later ones are quicker.
 param(
     [string]$Instance = "create-test",
-    [string]$Release = "v0.1.0-beta2",
+    [string]$Release = "v0.1.0-beta3",
     [string]$File = ""
 )
 
@@ -78,15 +78,35 @@ $home_ = Get-InstanceHome $Instance
 if (-not $home_) { throw "The instance '$Instance' wasn't found after creating it." }
 
 # 3. The mod: from the GitHub release (its checksum checked by the launcher), or a local file.
+$mods = Join-Path $home_ "horizon-native-mods"
+$list = Join-Path $home_ "horizon-mods.txt"
+# Up to beta2 this mod's id was `create` (now `create_rs`, with the same blocks): take an earlier beta out, or the
+# two would both claim Create's namespace. Only a package whose manifest names it as this mod is removed.
+if (Test-Path $mods) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    foreach ($old in Get-ChildItem $mods -Filter *.hmod) {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($old.FullName)
+        try {
+            $entry = $zip.GetEntry("horizon-mod.toml")
+            $text = if ($entry) { (New-Object System.IO.StreamReader($entry.Open())).ReadToEnd() } else { "" }
+        } finally { $zip.Dispose() }
+        if ($text -match '(?m)^id = "create"\s*$' -and $text -match '(?m)^name = "Create \(Rust\)"') {
+            Remove-Item $old.FullName -Force
+            Write-Host "Removed the earlier beta ($($old.Name)): this build replaces it."
+        }
+    }
+}
+if (Test-Path $list) {
+    $kept = @(Get-Content $list | Where-Object { $_ -notmatch '^mod\.create:' })
+    [System.IO.File]::WriteAllLines($list, [string[]]$kept, (New-Object System.Text.UTF8Encoding $false))
+}
 if ($File) {
     if (-not (Test-Path $File)) { throw "No file at $File" }
-    $mods = Join-Path $home_ "horizon-native-mods"
     New-Item -ItemType Directory -Force $mods | Out-Null
-    Copy-Item $File (Join-Path $mods "create.hmod") -Force
-    $list = Join-Path $home_ "horizon-mods.txt"
+    Copy-Item $File (Join-Path $mods "create_rs.hmod") -Force
     $lines = @()
-    if (Test-Path $list) { $lines = @(Get-Content $list | Where-Object { $_ -notmatch '^mod\.create:' }) }
-    $lines += "mod.create:true"
+    if (Test-Path $list) { $lines = @(Get-Content $list | Where-Object { $_ -notmatch '^mod\.create_rs:' }) }
+    $lines += "mod.create_rs:true"
     # Without a byte-order mark: Windows PowerShell's utf8 writes one, and the launcher then read the first line as
     # another mod's ("No native mod is turned on").
     [System.IO.File]::WriteAllLines($list, [string[]]$lines, (New-Object System.Text.UTF8Encoding $false))

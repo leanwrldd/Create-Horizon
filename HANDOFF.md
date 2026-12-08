@@ -13,6 +13,13 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 
 ## Where it stands
 
+**Mod id `create_rs` since 0.1.6 (2026-12-08).** Horizon's registry keeps `create` for Delete228's archived port. The
+manifest owns `namespaces = ["create"]`, so content stays `create:`. Block entity types register qualified ids,
+`create:<name>`: a bare name would get `create_rs:`. `Hooks::mod_mismatch` resolves the old id. Played: the
+`create-new` world `agent-test-1208`, saved under `create` 0.1.4, opened without the missing-mod question. Its depot
+loaded as `create:depot`, a new motor turned a shaft at 16 RPM, and on save the world recorded `create_rs` 0.1.6.
+The installers remove an earlier beta whose manifest says id `create` and name "Create (Rust)".
+
 **Breadth:** 225 of 246 Create blocks and items (91%), counted by `python tools/progress.py`. What's missing is
 trains, minecart contraptions (blocked on Horizon) and a few list fields.
 

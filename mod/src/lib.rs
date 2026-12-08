@@ -645,6 +645,14 @@ const CREATE_RECIPE_TYPES: &[&str] = &[
     "create:splashing",
 ];
 
+/// The mod's id up to 0.1.5 (beta1, beta2). It became `create_rs`: the registry keeps `create` for an archived port.
+const OLD_ID: &str = "create";
+
+/// Whether a world names the old id as a mod that is no longer loaded.
+fn renamed_from_old_id(mismatches: &[mod_api::ModMismatch]) -> bool {
+    mismatches.iter().any(|m| m.mod_id == OLD_ID && m.current_version.is_none())
+}
+
 #[mod_api::horizon_mod]
 impl mod_api::Hooks for Mod {
     fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
@@ -672,10 +680,19 @@ impl mod_api::Hooks for Mod {
         }
         for &id in parts_gen::BLOCK_ENTITIES {
             let full: &'static str = Box::leak(format!("create:{id}").into_boxed_str());
-            let kind = r.block_entity_type(id).blocks(&[id]).build();
+            // Qualified: a bare name would get the mod's id (`create_rs:`), not Create's namespace.
+            let kind = r.block_entity_type(full).blocks(&[full]).build();
             r.block_entity_part(&kind, parts::CreateEntity { id: full })
                 .expect("a native block entity type");
             compat::containers::register_entity(r, full, &kind);
+        }
+    }
+
+    /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their
+    /// `create:` blocks are still registered, so the world opens without asking about a missing mod.
+    fn mod_mismatch(&self, _: mod_api::HostSide, event: &mut mod_api::ModMismatchEvent<'_>) {
+        if renamed_from_old_id(event.mismatches) {
+            event.resolved.push(OLD_ID.to_owned().into());
         }
     }
 
@@ -956,6 +973,31 @@ impl mod_api::Hooks for Mod {
         event: &mut mod_api::LivingEntityUseItemFinishEvent<'_>,
     ) {
         compat::items::living_entity_use_item_finish(host, event)
+    }
+}
+
+#[cfg(test)]
+mod old_id {
+    use super::*;
+
+    fn mismatch(id: &str, current: Option<&str>) -> mod_api::ModMismatch {
+        mod_api::ModMismatch {
+            mod_id: id.into(),
+            saved_version: "0.1.5".into(),
+            current_version: current.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_world_saved_with_the_old_id_is_this_mods() {
+        assert!(renamed_from_old_id(&[mismatch("other", None), mismatch("create", None)]));
+    }
+
+    #[test]
+    fn other_mods_and_a_loaded_create_are_left_alone() {
+        assert!(!renamed_from_old_id(&[mismatch("other", None)]));
+        assert!(!renamed_from_old_id(&[mismatch("create", Some("1.0.0"))]));
+        assert!(!renamed_from_old_id(&[]));
     }
 }
 

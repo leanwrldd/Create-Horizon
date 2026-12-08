@@ -3,8 +3,8 @@
 # install.ps1 is the Windows one).
 #
 #   sh install.sh
-#   sh install.sh --instance my-create --release v0.1.0-beta2
-#   sh install.sh --file /path/to/create.hmod                 (a local copy instead; needs python3)
+#   sh install.sh --instance my-create --release v0.1.0-beta3
+#   sh install.sh --file /path/to/create_rs.hmod               (a local copy instead; needs python3)
 #   sh install.sh --launcher "/Applications/Horizon Launcher.app/Contents/MacOS/horizon-launcher"
 #
 # Needs the Horizon Launcher (https://playhorizon.dev), opened once and signed in with an account that owns
@@ -13,7 +13,7 @@
 set -eu
 
 INSTANCE="create-test"
-RELEASE="v0.1.0-beta2"
+RELEASE="v0.1.0-beta3"
 FILE=""
 LAUNCHER="${HORIZON_LAUNCHER:-}"
 REPO="https://github.com/leanwrldd/Create-Horizon"
@@ -126,21 +126,40 @@ fi
 run instance version "$INSTANCE" "$HORIZON"
 
 # 3. The mod: from the GitHub release (its checksum checked by the launcher), or a local file.
+# Up to beta2 this mod's id was `create` (now `create_rs`, with the same blocks): take an earlier beta out, or the
+# two would both claim Create's namespace. Only a package whose manifest names it as this mod is removed.
+HOME_DIR="$(instance_home "$INSTANCE")"
+if [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR/horizon-native-mods" ]; then
+    python3 - "$HOME_DIR/horizon-native-mods" <<'PY' || true
+import pathlib, re, sys, zipfile
+for old in pathlib.Path(sys.argv[1]).glob("*.hmod"):
+    try:
+        text = zipfile.ZipFile(old).read("horizon-mod.toml").decode("utf-8", "replace")
+    except (OSError, KeyError, zipfile.BadZipFile):
+        continue
+    if re.search(r'(?m)^id = "create"\s*$', text) and re.search(r'(?m)^name = "Create \(Rust\)"', text):
+        old.unlink()
+        print(f"Removed the earlier beta ({old.name}): this build replaces it.")
+PY
+fi
+if [ -n "$HOME_DIR" ] && [ -f "$HOME_DIR/horizon-mods.txt" ]; then
+    grep -v '^mod\.create:' "$HOME_DIR/horizon-mods.txt" > "$HOME_DIR/horizon-mods.txt.tmp" || true
+    mv "$HOME_DIR/horizon-mods.txt.tmp" "$HOME_DIR/horizon-mods.txt"
+fi
 if [ -n "$FILE" ]; then
     [ -f "$FILE" ] || { echo "No file at $FILE"; exit 1; }
-    HOME_DIR="$(instance_home "$INSTANCE")"
     if [ -z "$HOME_DIR" ]; then
         echo "Couldn't find the instance's folder (installing a local file needs python3 to read the launcher's list)."
         exit 1
     fi
     mkdir -p "$HOME_DIR/horizon-native-mods"
-    cp "$FILE" "$HOME_DIR/horizon-native-mods/create.hmod"
+    cp "$FILE" "$HOME_DIR/horizon-native-mods/create_rs.hmod"
     LIST="$HOME_DIR/horizon-mods.txt"
     if [ -f "$LIST" ]; then
-        grep -v '^mod\.create:' "$LIST" > "$LIST.tmp" || true
+        grep -v '^mod\.create_rs:' "$LIST" > "$LIST.tmp" || true
         mv "$LIST.tmp" "$LIST"
     fi
-    echo "mod.create:true" >> "$LIST"
+    echo "mod.create_rs:true" >> "$LIST"
     echo "Copied $FILE into $HOME_DIR/horizon-native-mods"
 else
     run mods add-github "$REPO/releases/tag/$RELEASE" --instance "$INSTANCE" --trust-native-code

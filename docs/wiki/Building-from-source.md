@@ -33,7 +33,7 @@ the build reads Create's art from (by default from Horizon's `horizon-mods/creat
   lists, stages the package under `target/package/` and has the launcher compile it. A build takes 15 to 30
   minutes.
 - **Make a release file:** after staging, run `cargo-horizon-mod horizon-mod build` in `target/package/`. It writes
-  `target/package/target/horizon-mod/create.hmod` (source, data and art); `cargo-horizon-mod horizon-mod check <file>`
+  `target/package/target/horizon-mod/create_rs.hmod` (source, data and art); `cargo-horizon-mod horizon-mod check <file>`
   prints its SHA-256.
 
 Use a disposable instance: a world opened without the mod loses its blocks.
