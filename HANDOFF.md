@@ -338,7 +338,7 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
     launcher's log is `%APPDATA%\horizon-launcher\native\build.log`.
   - The old home-built developer version and SDK (`developer-6888…`, `C:\Users\latif\Claude\Projects\horizon-sdk`,
     rebuilt by `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
-- **Check:** `bash tools/check_module.sh all` runs the rules tests and type-checks the whole mod against
+- **Check:** `bash tools/check_module.sh all` runs the rules tests and the whole mod's glue tests against
   `C:\Users\latif\Claude\Projects\horizon-latest` (checked out at the pin, `11cd443`). It takes about 20 seconds when warm.
 - **Lock file:** `mod/Cargo.lock` is committed. Remake it with the launcher's `native-lock`, then
   `python tools/pin_lock.py`.

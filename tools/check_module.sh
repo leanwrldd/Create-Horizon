@@ -7,7 +7,7 @@
 # files are left out of a private copy under target/check-<owner>/, the module lists are regenerated
 # there, and then it runs
 #   cargo test    on mod/src/kinetics (the rules)
-#   cargo check   on the package against the checkout's mod API (the hooks)
+#   cargo test    on the package against the checkout's mod API (the hooks: their glue tests, and so a type-check)
 # With an owner of `all`, nothing is left out: the whole tree as it stands.
 #
 # The launcher takes only `horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }`, which a plain
@@ -59,5 +59,5 @@ rm -f "$work/mod/src/kinetics/Cargo.lock"
 sed -i "s#path = \".horizon/sdk/api/crates/horizon-mod-api\"#path = \"$horizon/crates/horizon-mod-api\"#" "$work/mod/Cargo.toml"
 cp "$horizon/Cargo.lock" "$work/mod/Cargo.lock"
 cd "$work/mod"
-echo "== cargo check: the package =="
-cargo check --tests
+echo "== cargo test: the package's glue =="
+cargo test --lib

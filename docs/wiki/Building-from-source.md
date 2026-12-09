@@ -16,7 +16,7 @@ content/              Horizon declarations, recipes, loot, and item definitions 
 tools/
   native_build.ps1    stages the package and builds it into an instance
   stage_package.py    assembles mod/ and content/ under target/package/, with the files derived from a Create JAR
-  check_module.sh     runs the rules' tests and type-checks the mod against a Horizon checkout
+  check_module.sh     runs the rules' and the glue's tests against a Horizon checkout
   gen_content.py      writes Horizon declarations and item definitions
   ponder_storyboards.py  regenerates the Ponder instructions from Create 6.0.10 source
 install.ps1           installs a test build for testers
@@ -29,7 +29,7 @@ the build checks and derives a few files from (by default from Horizon's `horizo
 Create's art itself isn't packaged: `[[jar]]` in `mod/horizon-mod.toml` has the launcher layer it from the same JAR,
 kept in `<Horizon home>/jars/<sha512>.jar` and downloaded from Modrinth when it's missing.
 
-- **Check:** `bash tools/check_module.sh all` runs the rules' tests and type-checks the whole mod against a Horizon
+- **Check:** `bash tools/check_module.sh all` runs the rules' tests and the whole mod's glue tests against a Horizon
   checkout at the pinned commit.
 - **Build into an instance:** `powershell -File tools/native_build.ps1 [-Instance <name>]`. It regenerates the module
   lists, stages the package under `target/package/` and has the launcher compile it. A build takes 15 to 30
