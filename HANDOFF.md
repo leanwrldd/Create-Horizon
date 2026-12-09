@@ -36,10 +36,10 @@ trains, minecart contraptions (blocked on Horizon) and a few list fields.
   mod API. Older glue goes through the compatibility layer in `mod/src/compat`; new code is written on the new API
   directly.
 
-**The mod API migration is done.** The mod builds on the official `nightly-2026-11-22-f1bb66f` (Horizon `f1bb66f`, moved from
-`0b14f8a` on 2026-11-24 when the 2026-11-18 nightly was re-published as `dd67b76` and `0b14f8a` stopped being
-downloadable) and its published SDK. The pin is exact: move `[native] horizon`, the installers, the README and
-`tools/native_build.ps1` together, and check out `horizon-latest` at the same commit.
+**The mod API migration is done.** The mod builds on `nightly-2026-12-06-11cd443` (Horizon `11cd443`, moved from
+`f1bb66f` on 2026-12-09; before that from `0b14f8a` on 2026-11-24) and its published SDK (`sdk-11cd443…` on
+`dl.playhorizon.dev`, so `HORIZON_SDK_BASE=https://dl.playhorizon.dev`). The pin is exact: it moves in a pull request
+of its own (`AGENTS.md`, "The Horizon pin"), and `horizon-latest` is checked out at the same commit.
 
 **The launcher must be 0.2.82 or newer.** Older launchers fail the game patch's crate (`horizon_patched`) with
 E0603 on `TryIntoApi` (fixed in horizon-rust/horizon#18509; the report this session filed, #21119, was a false alarm
@@ -338,7 +338,7 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
   - The old home-built developer version and SDK (`developer-6888…`, `C:\Users\latif\Claude\Projects\horizon-sdk`,
     rebuilt by `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
 - **Check:** `bash tools/check_module.sh all` runs the rules tests and type-checks the whole mod against
-  `C:\Users\latif\Claude\Projects\horizon-latest` (checked out at `f1bb66f`). It takes about 20 seconds when warm.
+  `C:\Users\latif\Claude\Projects\horizon-latest` (checked out at the pin, `11cd443`). It takes about 20 seconds when warm.
 - **Lock file:** `mod/Cargo.lock` is committed. Remake it with the launcher's `native-lock`, then
   `python tools/pin_lock.py`.
 - **Game patches:** `[[native.mixin]]` rows in `mod/horizon-mod.toml`, with helpers in `mod/src/mixins/`. Today's
@@ -355,7 +355,7 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 | This project | `C:\Projects\Create-Horizon` (moved here 2026-11-22; `origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) |
 | Create's Java source (sparse, `mc1.21.1/dev`) | `C:\Users\latif\Claude\Projects\create-java-src` |
 | Create's jar (models, textures, lang; never committed) | `%APPDATA%\horizon\horizon-mods\create-resources\create-1.21.1-6.0.10.jar` |
-| Horizon source we build against (`f1bb66f`, read-only) | `C:\Users\latif\Claude\Projects\horizon-latest` |
+| Horizon source we build against (the pin, `11cd443`, read-only) | `C:\Users\latif\Claude\Projects\horizon-latest` |
 | Ola's port (MIT, design ideas; uses Parts) | `C:\Users\latif\Claude\Projects\create-horizon-ola` |
 | Delete228's port (MIT, reference) | `C:\Users\latif\Claude\Projects\create-horizon-ref` |
 | Launcher (not on PATH) | `%LOCALAPPDATA%\Programs\Horizon Launcher\horizon-launcher.exe` |
