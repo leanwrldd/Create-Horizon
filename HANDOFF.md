@@ -1,7 +1,7 @@
 # Handoff: Create for Horizon (Rust rewrite)
 
 Written 2026-11-19 at `main` 28f890a; brought up to date 2026-11-22 at `main` 75e6f22 after an overnight run of agent
-waves (summary under "Overnight 2026-11-20/21" below). Read this first, then `README.md`, `MODULES.md` and `MIGRATION.md`. Then load
+waves (summary under "Overnight 2026-11-20/21" below). Read this first (after `AGENTS.md`), then `README.md`, `MODULES.md` and `MIGRATION.md`. Then load
 the `minecraft-horizon-modding` skill (`~/.claude/skills/minecraft-horizon-modding/SKILL.md`), which holds the API
 notes, the play-testing recipes and every gotcha found so far.
 
@@ -352,7 +352,7 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 
 | What | Path |
 |---|---|
-| This project | `C:\Projects\Create-Horizon` (moved here 2026-11-22; `origin`: `github.com/leanwrldd/Create-Horizon`, branch `main`) |
+| This project | `C:\Projects\Create-Horizon` (moved here 2026-11-22; `origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) |
 | Create's Java source (sparse, `mc1.21.1/dev`) | `C:\Users\latif\Claude\Projects\create-java-src` |
 | Create's jar (models, textures, lang; never committed) | `%APPDATA%\horizon\horizon-mods\create-resources\create-1.21.1-6.0.10.jar` |
 | Horizon source we build against (`f1bb66f`, read-only) | `C:\Users\latif\Claude\Projects\horizon-latest` |
@@ -368,7 +368,8 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 - **Never build or test in the `horizon` instance or `create-dev`.** `horizon` holds the user's real worlds and
   Delete228's `create` mod. Use `create-new`.
 - **Don't quit or kill a game you didn't launch,** and don't native-build into an instance the user is playing in.
-- **Commits** are authored as leanwrldd, with no Co-Authored-By or other AI attribution lines.
+- **Commits** are authored by the person running the agent, with no Co-Authored-By or other AI attribution lines
+  (`AGENTS.md`, "Commits").
 - **Long jobs** (10 minutes or more) run in a visible PowerShell window. Don't poll them; the user reports back.
 - **No unprompted browser or preview checks.**
 - **Create's art is never committed.** It's imported from the user's own jar at build time.
@@ -379,12 +380,9 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 
 ## Merging an agent's branch
 
-1. `git merge --no-ff <branch>` on `main`.
-2. Regenerate: `python tools/gen_modules.py`, `gen_forward.py`, `gen_parts.py`, `gen_migration.py`. Keep only real
-   changes; line-ending noise is common.
-3. `bash tools/check_module.sh all`.
-4. `python tools/progress.py`, commit, push.
-5. Update the Port Board rows (writes pinned with `if_version`), then remove the worktree and branch.
+An agent's branch goes through a pull request into `develop`, like any other work branch: see `AGENTS.md`
+("Branches" and "Pull requests"), which also lists the regeneration and checks to run before opening it. After the
+merge, update the Port Board rows (writes pinned with `if_version`), then remove the worktree and branch.
 
 Don't run `tools/gen_content.py` over all of `content/`. The script has moved on to a `properties` shape format that
 the committed files don't use yet, so a full run rewrites about 110 files that have never been tried in game. Edit
