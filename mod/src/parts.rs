@@ -129,7 +129,11 @@ impl ItemPart for CreateItem {
     fn use_item(&self, host: HostSide, event: &mut mod_api::UseItemEvent<'_>) -> Option<InteractionResult> {
         items::use_item(host, event)
     }
-    fn use_on(&self, host: HostSide, event: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
+    fn use_on(&self, mut host: HostSide, event: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
+        // The Press, Mixer, Spout and Deployer go two up over a depot, basin, ejector or flat belt.
+        if let Some(result) = crate::machines::assembly_operator::use_on(&mut host, event) {
+            return Some(result);
+        }
         items::use_on(host, event)
     }
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut mod_api::InventoryTickEvent<'_>) {

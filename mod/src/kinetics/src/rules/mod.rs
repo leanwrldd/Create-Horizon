@@ -10,6 +10,7 @@ pub mod analog_lever;
 pub mod arm;
 pub mod arm_items;
 pub mod arm_points;
+pub mod assembly_operator;
 pub mod backtank;
 pub mod basin;
 pub mod basin_output;
