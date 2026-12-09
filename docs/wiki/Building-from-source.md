@@ -14,8 +14,8 @@ mod/                  the mod: horizon-mod.toml ([native] pins), Cargo.toml, Car
   src/mixins/         helpers for the [[native.mixin]] game patches
 content/              Horizon declarations, recipes, loot, and item definitions (generated JSON, no art)
 tools/
-  native_build.ps1    stages the package with Create's art and builds it into an instance
-  stage_package.py    assembles mod/ and content/ with the art from a Create JAR under target/package/
+  native_build.ps1    stages the package and builds it into an instance
+  stage_package.py    assembles mod/ and content/ under target/package/, with the files derived from a Create JAR
   check_module.sh     runs the rules' tests and type-checks the mod against a Horizon checkout
   gen_content.py      writes Horizon declarations and item definitions
   ponder_storyboards.py  regenerates the Ponder instructions from Create 6.0.10 source
@@ -25,7 +25,9 @@ install.ps1           installs a test build for testers
 ## Build and test
 
 You need Python 3.11 or newer, the Horizon Launcher, and Create 6.0.10 for Minecraft 1.21.1 (NeoForge), whose JAR
-the build reads Create's art from (by default from Horizon's `horizon-mods/create-resources/` folder).
+the build checks and derives a few files from (by default from Horizon's `horizon-mods/create-resources/` folder).
+Create's art itself isn't packaged: `[[jar]]` in `mod/horizon-mod.toml` has the launcher layer it from the same JAR,
+kept in `<Horizon home>/jars/<sha512>.jar` and downloaded from Modrinth when it's missing.
 
 - **Check:** `bash tools/check_module.sh all` runs the rules' tests and type-checks the whole mod against a Horizon
   checkout at the pinned commit.
@@ -33,7 +35,7 @@ the build reads Create's art from (by default from Horizon's `horizon-mods/creat
   lists, stages the package under `target/package/` and has the launcher compile it. A build takes 15 to 30
   minutes.
 - **Make a release file:** after staging, run `cargo-horizon-mod horizon-mod build` in `target/package/`. It writes
-  `target/package/target/horizon-mod/create_rs.hmod` (source, data and art); `cargo-horizon-mod horizon-mod check <file>`
+  `target/package/target/horizon-mod/create_rs.hmod` (source, data and the derived files; no Create art); `cargo-horizon-mod horizon-mod check <file>`
   prints its SHA-256.
 
 Use a disposable instance: a world opened without the mod loses its blocks.
