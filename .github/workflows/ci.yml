@@ -1,6 +1,6 @@
 # Pull requests and pushes to develop and main:
 # - the rules crate's tests;
-# - the mod against its pinned Horizon SDK (`cargo horizon-mod check`);
+# - the mod against its pinned Horizon SDK (`cargo horizon-mod check`), and its glue's tests;
 # - the staged package, checked and packed as the launcher takes it;
 # - the tools' tests;
 # - the generated module lists in step with the code.
@@ -118,9 +118,13 @@ jobs:
           workspaces: mod
       - name: cargo horizon-mod check (the mod's crate against the SDK, and the package rules)
         working-directory: mod
+        run: cargo horizon-mod check
+      - name: Glue tests (mod/src outside the rules crate)
+        working-directory: mod
         run: |
-          cargo horizon-mod check
-          # The check adds the SDK's own graph to Cargo.lock; the package carries the committed registry lock.
+          cargo test --lib
+          # The check adds the SDK's own graph to Cargo.lock, which the tests build with; the package carries the
+          # committed registry lock.
           git checkout -- Cargo.lock
       - uses: actions/setup-python@v5
         with:
