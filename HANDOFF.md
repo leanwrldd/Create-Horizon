@@ -335,38 +335,46 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
   jar), builds against the nightly and installs into the `create-new` instance.
   - It takes about 20 to 25 minutes, so run it in a visible window. It writes `target\native-build.exit`, and the
     launcher's log is `%APPDATA%\horizon-launcher\native\build.log`.
-  - The old home-built developer version and SDK (`developer-6888…`, `C:\Users\latif\Claude\Projects\horizon-sdk`,
-    rebuilt by `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
-- **Check:** `bash tools/check_module.sh all` runs the rules tests and the whole mod's glue tests against
-  `C:\Users\latif\Claude\Projects\horizon-latest` (checked out at the pin, `11cd443`). It takes about 20 seconds when warm.
+  - The old home-built developer version and SDK (`developer-6888…`, a local `horizon-sdk` folder rebuilt by
+    `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
+  - `-Instance <name>` picks the instance; the default, `create-new`, is the main machine's.
+- **Check:** `bash tools/check_module.sh all` runs the rules tests (the oracle's parity tests included) and the whole
+  mod's glue tests against a Horizon checkout at the pin (`11cd443`): see "Where things are" for how it's found. It
+  takes about 20 seconds when warm; the first run compiles the mod API (several minutes).
 - **Lock file:** `mod/Cargo.lock` is committed. Remake it with the launcher's `native-lock`, then
   `python tools/pin_lock.py`.
 - **Game patches:** `[[native.mixin]]` rows in `mod/horizon-mod.toml`, with helpers in `mod/src/mixins/`. Today's
   only one is `local_player_solid`, a HEAD patch on `Game::remote_send_state` that collides the local player with
   moving structures.
-- **Launch for testing:** use the horizon MCP `play` tool on `create-new` with control on, then `game_wait_ready`.
+- **Launch for testing:** use the horizon MCP `play` tool on your test instance (`create-new` on the main machine)
+  with control on, then `game_wait_ready`. Without the MCP: `horizon-launcher play --instance <name>` with
+  `--arg --control-socket --arg <file>`, and drive it with the build's `horizon-ctl`.
   The user often plays in the same window. Before driving the player, count down in chat (`tellraw`, 5 seconds), and
   say in chat when they can move again.
 
 ## Where things are
 
-| What | Path |
-|---|---|
-| This project | `C:\Projects\Create-Horizon` (moved here 2026-11-22; `origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) |
-| Create's Java source (sparse, `mc1.21.1/dev`) | `C:\Users\latif\Claude\Projects\create-java-src` |
-| Create's jar (models, textures, lang; never committed) | `%APPDATA%\horizon\horizon-mods\create-resources\create-1.21.1-6.0.10.jar` |
-| Horizon source we build against (the pin, `11cd443`, read-only) | `C:\Users\latif\Claude\Projects\horizon-latest` |
-| Ola's port (MIT, design ideas; uses Parts) | `C:\Users\latif\Claude\Projects\create-horizon-ola` |
-| Delete228's port (MIT, reference) | `C:\Users\latif\Claude\Projects\create-horizon-ref` |
-| Launcher (not on PATH) | `%LOCALAPPDATA%\Programs\Horizon Launcher\horizon-launcher.exe` |
-| Test instance | `%APPDATA%\horizon\instances\create-new` (log: `logs\latest.log`) |
-| Play-test screenshots (not committed) | `target/smoke/` |
-| Port Board (task list; rows in its database) | `https://claude.ai/artifact/YGFoFYxhHFMELsUzYxt35D` |
+The tools find what they need the same way on every machine. Paths on the main machine (leanwrldd's) are in the last
+column; elsewhere, put a checkout beside the repository or set the variable.
+
+| What | How the tools find it | On the main machine |
+|---|---|---|
+| This project | — (`origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) | `C:\Projects\Create-Horizon` |
+| Horizon source at the pin (`11cd443`, read-only) | a `horizon-latest` folder in any folder above the repository, else `$HORIZON_LATEST`, else `~/Claude/Projects/horizon-latest`; or the script's argument. Any checkout or worktree at the pin will do. | `C:\Users\latif\Claude\Projects\horizon-latest` |
+| `cargo-horizon-mod` (for `check_content.py`) | `horizon-latest/target/debug`, else PATH (`cargo install --locked --path crates/cargo-horizon-mod` in the pin's checkout, as CI does) | the checkout's debug build |
+| Create's jar (models, textures, lang; never committed) | `stage_package.py`'s argument, else `$CREATE_JAR`, else the launcher's `horizon-mods\create-resources\create-1.21.1-6.0.10.jar`. Modrinth, sha512 in `mod/horizon-mod.toml` `[[jar]]` and in CI's `CREATE_JAR_SHA512`. | `%APPDATA%\horizon\horizon-mods\create-resources\` |
+| Create's Java source (sparse, `mc1.21.1/dev`) | the generators' argument | `C:\Users\latif\Claude\Projects\create-java-src` |
+| Ola's port (MIT, design ideas; uses Parts) | — | `C:\Users\latif\Claude\Projects\create-horizon-ola` |
+| Delete228's port (MIT, reference) | — | `C:\Users\latif\Claude\Projects\create-horizon-ref` |
+| Launcher (not on PATH) | `native_build.ps1` | `%LOCALAPPDATA%\Programs\Horizon Launcher\horizon-launcher.exe` |
+| Test instance | `native_build.ps1 -Instance` | `%APPDATA%\horizon\instances\create-new` (log: `logs\latest.log`) |
+| Play-test screenshots (not committed) | — | `target/smoke/` |
+| Port Board (task list; rows in its database) | — | `https://claude.ai/artifact/YGFoFYxhHFMELsUzYxt35D` |
 
 ## Rules
 
-- **Never build or test in the `horizon` instance or `create-dev`.** `horizon` holds the user's real worlds and
-  Delete228's `create` mod. Use `create-new`.
+- **Never build or test in an instance that holds real worlds.** On the main machine that is `horizon` (the user's
+  worlds and Delete228's `create` mod) and `create-dev`; use `create-new` there, and a disposable instance elsewhere.
 - **Don't quit or kill a game you didn't launch,** and don't native-build into an instance the user is playing in.
 - **Commits** are authored by the person running the agent, with no Co-Authored-By or other AI attribution lines
   (`AGENTS.md`, "Commits").

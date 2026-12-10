@@ -7,7 +7,10 @@ the game also has to the game's version, checksum and dependencies, copied from 
 
     python tools/native_lock.py   (runs native-lock, then this)
     python tools/pin_lock.py [path to the Horizon checkout's Cargo.lock]
+
+Without an argument it reads the lock of a `horizon-latest` checkout above the repository, or of $HORIZON_LATEST.
 """
+import os
 import re
 import sys
 from pathlib import Path
@@ -34,6 +37,11 @@ def main():
             if (parent / "horizon-latest" / "Cargo.lock").is_file():
                 game_path = parent / "horizon-latest" / "Cargo.lock"
                 break
+        env = os.environ.get("HORIZON_LATEST")
+        if game_path is None and env and (Path(env) / "Cargo.lock").is_file():
+            game_path = Path(env) / "Cargo.lock"
+        if game_path is None:
+            sys.exit("no horizon-latest checkout found; pass its Cargo.lock or set HORIZON_LATEST")
     game = {}
     for name, version, block in blocks(game_path.read_text(encoding="utf-8")):
         game.setdefault(name, []).append((version, block))

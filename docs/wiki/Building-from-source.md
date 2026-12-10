@@ -27,10 +27,22 @@ install.ps1           installs a test build for testers
 ## Build and test
 
 You need Python 3.11 or newer, the Horizon Launcher, and Create 6.0.10 for Minecraft 1.21.1 (NeoForge), whose JAR
-the build reads Create's art from (by default from Horizon's `horizon-mods/create-resources/` folder).
+the build reads Create's art from: `stage_package.py`'s argument, else `$CREATE_JAR`, else Horizon's
+`horizon-mods/create-resources/` folder.
 
-- **Check:** `bash tools/check_module.sh all` runs the rules' tests and the whole mod's glue tests against a Horizon
-  checkout at the pinned commit.
+- **Check:** `bash tools/check_module.sh all` runs the rules' tests (with the oracle's parity tests) and the whole
+  mod's glue tests against a Horizon checkout at the pinned commit (`[native] horizon` in `mod/horizon-mod.toml`).
+  The script looks for a folder named `horizon-latest` above the repository, then `$HORIZON_LATEST`; or pass the
+  path as its second argument. Any clone or worktree at the pin works; this puts one beside the repository, where
+  the script finds it on its own:
+
+  ```sh
+  git clone https://gitlab.com/horizon-rust/horizon.git ../horizon
+  git -C ../horizon worktree add ../horizon-latest <pin>
+  bash tools/check_module.sh all
+  ```
+
+  The first run compiles Horizon's mod API (several minutes); later runs take seconds.
 - **IDs:** `python tools/check_ids.py` checks the mod's `create:` registry and tag references against `oracle/results/inventory.json`.
 - **Build into an instance:** `powershell -File tools/native_build.ps1 [-Instance <name>]`. It regenerates the module
   lists, stages the package under `target/package/` and has the launcher compile it. A build takes 15 to 30
