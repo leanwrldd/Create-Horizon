@@ -29,7 +29,7 @@ REPO = Path(__file__).resolve().parent.parent
 INVENTORY = REPO / "oracle" / "results" / "inventory.json"
 OUTSIDE = REPO / "tools" / "ids_outside_registries.txt"
 ID = re.compile(r'"(create:[a-z0-9_./-]*[a-z0-9])"')
-RESOURCE_PREFIXES = ("create:block/", "create:item/", "create:entity/")
+RESOURCE_PREFIXES = ("create:block/", "create:item/", "create:entity/", "create:gui/")
 
 
 def inventory_ids() -> set[str]:
