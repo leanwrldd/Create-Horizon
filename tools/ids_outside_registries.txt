@@ -1,0 +1,43 @@
+# `create:` ids the code names that are neither a registry entry nor a tag of Create 6.0.10, so the oracle's
+# inventory can't vouch for them. tools/check_ids.py accepts exactly these, and fails on one no code names any more.
+# One id per line; a `#` starts a comment.
+
+# Create's own ids, outside Minecraft's registries.
+create:andesite              # TrackMaterial.ANDESITE
+create:standard              # TrackMaterial.TrackType.STANDARD
+create:small                 # BogeySizes.SMALL
+create:large                 # BogeySizes.LARGE
+create:signal                # EdgePointType.SIGNAL
+create:observer              # EdgePointType.OBSERVER
+create:traditional           # TrainIconType
+create:electric              # TrainIconType
+create:modern                # TrainIconType
+create:configure_sequencer   # AllPackets.CONFIGURE_SEQUENCER, the packet's id
+create:value_settings        # AllPackets.VALUE_SETTINGS, and the hint's HUD layer (ClientEvents.registerGuiOverlays)
+
+# The port's own names, which Create doesn't have.
+# Network channels between the client and the server, where Create sends its own packets.
+create:curve_break
+create:curve_click
+create:curve_destroy
+create:item_screen_close
+create:item_screen_edit
+create:item_screen_open
+create:item_screen_view
+create:relocation
+create:relocation_hover
+create:relocation_preview
+create:requester_edit
+create:requester_inventory
+create:requester_open
+create:stock_down
+create:stock_up
+create:toolbox_dispose
+create:toolbox_equip
+create:toolbox_links
+create:toolbox_menu
+create:toolbox_request
+# A linked item's network frequency. Create keeps it in the item's block entity data; phase 1 decides whether to.
+create:logistics_frequency
+# The items vanilla makes fire resistant, as a tag the Encased Fan reads; the port has to declare it.
+create:fan_fire_resistant

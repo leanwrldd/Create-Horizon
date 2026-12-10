@@ -13,10 +13,12 @@ mod/                  the mod: horizon-mod.toml ([native] pins), Cargo.toml, Car
   src/ponder/         Ponder's library, storyboard playback, and client hooks
   src/mixins/         helpers for the [[native.mixin]] game patches
 content/              Horizon declarations, recipes, loot, and item definitions (generated JSON, no art)
+oracle/              Create 6.0.10 parity oracle (NeoForge probe, scenarios and checked results; no Create JAR)
 tools/
   native_build.ps1    stages the package with Create's art and builds it into an instance
   stage_package.py    assembles mod/ and content/ with the art from a Create JAR under target/package/
   check_module.sh     runs the rules' and the glue's tests against a Horizon checkout
+  check_ids.py        checks every create: id in mod/src against Create 6.0.10's inventory
   gen_content.py      writes Horizon declarations and item definitions
   ponder_storyboards.py  regenerates the Ponder instructions from Create 6.0.10 source
 install.ps1           installs a test build for testers
@@ -29,6 +31,7 @@ the build reads Create's art from (by default from Horizon's `horizon-mods/creat
 
 - **Check:** `bash tools/check_module.sh all` runs the rules' tests and the whole mod's glue tests against a Horizon
   checkout at the pinned commit.
+- **IDs:** `python tools/check_ids.py` checks the mod's `create:` registry and tag references against `oracle/results/inventory.json`.
 - **Build into an instance:** `powershell -File tools/native_build.ps1 [-Instance <name>]`. It regenerates the module
   lists, stages the package under `target/package/` and has the launcher compile it. A build takes 15 to 30
   minutes.
