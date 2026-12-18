@@ -159,6 +159,8 @@ jobs:
       # tools/test_ponder.py parses Java with tree-sitter.
       - run: pip install tree_sitter tree_sitter_java
       - run: python -m unittest discover -s tools -p "test_*.py"
+      - name: Create IDs match the 6.0.10 inventory
+        run: python tools/check_ids.py
       - name: Generated module lists, Parts and the migration table match the code
         # gen_forward.py needs a Horizon checkout's generated API, so it isn't run here.
         run: |
@@ -166,3 +168,20 @@ jobs:
           python tools/gen_parts.py
           python tools/gen_migration.py
           git diff --exit-code || { echo "::error::Generated files are out of date: run the generators (AGENTS.md, Pull requests) and commit the result."; exit 1; }
+
+  oracle-probe:
+    name: oracle probe builds
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oracle/probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew build

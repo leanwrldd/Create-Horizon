@@ -54,3 +54,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
 Minecraft is a trademark of Mojang Synergies AB. This mod contains no Minecraft, Mojang or Microsoft code or assets.
 Horizon players use their own copy of the game.
+
+## Oracle (not shipped)
+
+`oracle/` holds the parity harness for Create 6.0.10: `run.py`, a NeoForge probe under `oracle/probe`, its checked
+results under `oracle/results`, and the scenarios. It is a development tool and is not in the package. The Create JAR
+is downloaded outside the repository and is never committed. `inventory.json`, `stress.tsv` and `scenarios.tsv` are
+numbers and ids observed from Create; they contain no Create assets.
