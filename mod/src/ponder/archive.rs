@@ -1470,6 +1470,8 @@ impl Scene {
                 let custom_model = !block.models.is_empty() && self.proxy.is_some();
                 let pose = visible.pose.filter(|_| self.proxy.is_some());
                 let cracked = visible.crack.is_some();
+                let stands_in = self.proxy.is_some()
+                    && (block.redraw || custom_model || pose.is_some() || (cracked && !block.id.starts_with("create:")));
                 let entity = (block.id.starts_with("create:") || pose.is_some() || cracked).then(|| {
                     let mut entity = ModBlockEntity::default();
                     entity.id.clone_from(&block.id);
@@ -1535,13 +1537,12 @@ impl Scene {
                             &block.properties,
                         );
                     }
+                    if stands_in {
+                        super::render::mark_stand_in(&mut entity);
+                    }
                     entity
                 });
-                let state = if block.redraw || custom_model || pose.is_some() || (cracked && !block.id.starts_with("create:")) {
-                    self.proxy.unwrap_or(actual)
-                } else {
-                    actual
-                };
+                let state = if stands_in { self.proxy.unwrap_or(actual) } else { actual };
                 Some((visible.pos, state, entity))
             })
             .collect();
@@ -1549,12 +1550,12 @@ impl Scene {
             for creature in frame.creatures.iter().filter(|creature| creature.kind == ElementKind::Cart) {
                 let pos = creature.sample.pos.map(|axis| axis.floor() as i32);
                 let offset = std::array::from_fn(|axis| creature.sample.pos[axis] - pos[axis] as f32);
-                let mut entity = ModBlockEntity::default();
+                let mut entity = super::render::stand_in();
                 super::render::store_cart(&mut entity, offset, creature.sample.yaw, creature.label);
                 blocks.push((pos, proxy, Some(entity)));
             }
             for &(id, point) in &frame.items {
-                let mut entity = ModBlockEntity::default();
+                let mut entity = super::render::stand_in();
                 let pos = point.map(|axis| axis.floor() as i32);
                 let offset = std::array::from_fn(|axis| point[axis] - pos[axis] as f32);
                 super::render::store_item(&mut entity, id, offset);
@@ -2165,18 +2166,6 @@ fn resolve(
     palette: &[State],
     models: BTreeMap<State, Vec<Model>>,
 ) -> Vec<ResolvedBlock> {
-    let mut states: BTreeMap<&str, Vec<BlockStateId>> = palette
-        .iter()
-        .filter(|(_, props)| !props.is_empty())
-        .map(|(id, _)| (id.as_str(), Vec::new()))
-        .collect();
-    if !states.is_empty() {
-        for (id, block) in host.block_states().iter() {
-            if let Some(all) = states.get_mut(block.name.as_ref()) {
-                all.push(id);
-            }
-        }
-    }
     let unavailable = host.default_state("minecraft:light_gray_stained_glass");
     palette
         .iter()
@@ -2195,20 +2184,12 @@ fn resolve(
                     }
                     _ => props.clone(),
                 };
-                let matches = |state| {
-                    translated.iter().all(|(key, value)| {
-                        host.block_state_property(state, key)
-                            .is_none_or(|saved| saved == value)
-                    })
-                };
-                if matches(default) {
-                    Some(default)
-                } else {
-                    states
-                        .get(id.as_str())
-                        .and_then(|all| all.iter().copied().find(|&state| matches(state)))
-                        .or(Some(default))
-                }
+                let known = translated
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str()))
+                    .filter(|(key, _)| host.block_state_property(default, key).is_some());
+                let kept = super::render::accepted(id, known, |text| host.default_state(text).is_some());
+                host.default_state(&super::render::state_text(id, kept)).or(Some(default))
             };
             let state = match id.as_str() {
                 "minecraft:air" | "minecraft:structure_void" | "minecraft:barrier" => None,

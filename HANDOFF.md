@@ -445,8 +445,15 @@ Type-checked and unit-tested only; re-check in game:
    - `mod/NOTICE.md` still calls the refitted block states and Ponder's scene blocks All Rights Reserved. The scenes no
      longer embed blocks, and the registry reviewer reads Create's `src/generated/` block states as MIT: fix the
      wording in the next release.
-   - In Ponder scenes, shafts, cogwheels, gearboxes, belts and the Hose Pulley don't draw (they do in the world;
-     already so in 0.1.7's earlier builds).
+   - In Ponder scenes, shafts, cogwheels, gearboxes, belts and the Hose Pulley didn't draw. Fixed in code, **not yet
+     built or played**. Two causes. A block the scene draws itself stood in the scene as `minecraft:barrier`, and Horizon
+     asks only the parts of a scene block's own state to draw its block entity; the stand-in is now a belt state (empty
+     model) marked in its data (`ponder/render.rs`, `PROXY`, `is_stand_in`). And scene states were looked up in
+     `Host::block_states()`, which the compatibility layer answers with nothing, so every block had its default state;
+     they are now named as `/setblock` does (`create:shaft[axis=x]`). A machine in a moving section also draws its own
+     parts. To look at: a Shaft, Cogwheel, Gearbox and Belt scene, blocks facing the right way, items and minecarts in
+     scenes, and `hose_pulley/intro` (the pulley is in a moved section).
+   - `machines/schematic_view.rs` still reads `Host::block_states()`, which is empty: its table of looks is too.
    - A small Water Wheel never sends its `Material` to clients, so it always draws spruce (the Large one does).
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
      first-start-download experiment, turned on in `options.txt`; it shadows the package and the jar. Keep it off.
