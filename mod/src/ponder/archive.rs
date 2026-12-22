@@ -11,6 +11,7 @@ use crate::compat::{
 use create_kinetics::Dir;
 use create_kinetics::belt::{Ending, Part as BeltPart, Slope as BeltSlope};
 use create_kinetics::rules::fluid_tank::Part as TankPart;
+use create_kinetics::rules::hose_pulley;
 use create_kinetics::rules::ponder_belt::{self as belt_items, Action as BeltAction, Segment as BeltSegment};
 use create_kinetics::rules::ponder_fluid::{self as tank_fluid, Kind as VesselKind, Op as FluidOp, Saved as SavedTank, Vessel};
 use create_kinetics::rules::arm::Phase as ArmPhase;
@@ -27,6 +28,7 @@ use create_kinetics::rules::ponder_particles::{
     within_block,
 };
 
+use crate::machines::fluid_pipe_attachments as pipes;
 use crate::machines::funnel as create_funnel;
 use crate::machines::tunnel_world;
 
@@ -1457,6 +1459,9 @@ impl Scene {
         frame: &Frame<'_>,
         tick: f32,
     ) {
+        // The scene's level: a block hidden for now is still there for its neighbours, one the scene changed is as it is now.
+        let now: BTreeMap<Pos, usize> = frame.blocks.iter().map(|visible| (visible.pos, visible.state)).collect();
+        let level = |pos: Pos| self.palette.get(*now.get(&pos).or_else(|| self.blocks.get(&pos))?);
         let mut blocks: Vec<_> = frame
             .blocks
             .iter()
@@ -1499,6 +1504,23 @@ impl Scene {
                     }
                     for (key, tag) in &visible.nbt {
                         entity.nbt.insert(key.as_str().into(), tag.clone());
+                    }
+                    // A pipe's arms and rims, which its block entity's tick works out in the world.
+                    let rims = pipes::scene_rims((&block.id, &block.properties), |side| {
+                        level(crate::util::add(visible.pos, side.normal())).map(|next| (next.id.as_str(), next.properties.as_slice()))
+                    });
+                    if let Some(rims) = rims {
+                        entity.nbt.insert(pipes::KEY.into(), rims);
+                    }
+                    // The hose hangs as far as the pulley has turned.
+                    if block.id == hose_pulley::HOSE_PULLEY {
+                        let [x, y, z] = visible.pos;
+                        let free = (0..y).rev().take_while(|&y| {
+                            level([x, y, z]).is_none_or(|b| matches!(b.id.as_str(), "minecraft:air" | "minecraft:water" | "minecraft:lava"))
+                        });
+                        let offset = hose_pulley::scene_offset(visible.rotation.angle(tick), free.count() as i32);
+                        crate::set_float(&mut entity.nbt, "Offset", offset);
+                        entity.nbt.insert("Moving".into(), Tag::Byte(0));
                     }
                     if let Some(station) = self.stations.get(&visible.pos) {
                         self.write_station(&mut entity.nbt, visible.pos, station, block, tick);
