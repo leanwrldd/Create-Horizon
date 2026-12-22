@@ -456,7 +456,7 @@ Type-checked and unit-tested only; re-check in game:
      in game (`native-11cd443-899fa57d18c8`). Turning parts of a block that slides or turns with its section circled the place
      it came from: the game spins finished geometry about a pivot in the block's own cell, so the pivot now follows the
      section (`rules/ponder_pose.rs`); seen right in game (`native-11cd443-0ac8b34aed1b`).
-   - `machines/schematic_view.rs` reads `Host::block_states()` too, which is empty: fixed on `fix/schematic-preview-colours`.
+   - The schematic hologram drew grey cubes for the same reason (`Host::block_states()` is empty): fixed in #20, seen right in game.
    - Planks clicked on a Water Wheel, small or large, change its wood (`large_water_wheel::apply_material`), and the small one
      now sends its `Material` to clients. Seen in game on 2026-12-22 (`native-11cd443-21f50a5d8c65`): both wheels, the large
      one through a structure block; the wood is kept over a restart.
