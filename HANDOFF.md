@@ -455,7 +455,10 @@ Type-checked and unit-tested only; re-check in game:
      the world's textures, and a scene is drawn with the GUI's atlas. In a scene (`BlockEntityDraw::in_scene`) a belt is
      now its plain model (it doesn't scroll, isn't dyed, and an andesite casing looks brass) and a fluid a box of its still
      sprite. Pipes also had no arms (`fluid_pipe_attachments::scene_rims` works them out from the scene's blocks) and the
-     Hose Pulley's hose never moved (`hose_pulley::scene_offset`). These four are **not yet played**.
+     Hose Pulley's hose never moved (`hose_pulley::scene_offset`). These four were seen right
+     in game (`native-11cd443-899fa57d18c8`). Turning parts of a block that slides or turns with its section circled the place
+     it came from: the game spins finished geometry about a pivot in the block's own cell, so the pivot now follows the
+     section (`rules/ponder_pose.rs`), **not yet played**.
    - `machines/schematic_view.rs` still reads `Host::block_states()`, which is empty: its table of looks is too.
    - A small Water Wheel never sends its `Material` to clients, so it always draws spruce (the Large one does).
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old

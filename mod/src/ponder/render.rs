@@ -305,6 +305,7 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         let [x, y, z, pitch, yaw, roll] =
             POSE_KEYS.map(|key| crate::float(pose, key).unwrap_or(0.0));
         let draw = &mut *event.draw;
+        draw.scene_pose = Some(create_kinetics::rules::ponder_pose::Pose { shift: [x, y, z], pitch, yaw, roll });
         draw.push();
         draw.translate([x, y, z]);
         for (axis, angle) in [
@@ -421,6 +422,7 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         );
     }
     if posed {
+        event.draw.scene_pose = None;
         event.draw.pop();
     }
 }
