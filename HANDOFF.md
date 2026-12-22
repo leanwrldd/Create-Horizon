@@ -462,9 +462,11 @@ Type-checked and unit-tested only; re-check in game:
      one through a structure block; the wood is kept over a restart.
    - A block that takes a click with a block item (planks, casings) showed one fewer in a survival player's hand until the
      inventory was next sent: the client predicted the item placed. `machines/click_client.rs` answers the click on the
-     client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel and pipe; the belt
-     wasn't tried. A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
+     client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel, pipe and belt.
+     A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
      the gap.
+   - The Hand Crank's wind-up and run-down and the Sand Paper's first-person pose (#14) were seen right in game on the beta5 build
+     (`native-11cd443-29c5e6ee75b9`).
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
      first-start-download experiment, turned on in `options.txt`; it shadows the package and the jar. Keep it off.
      The local branch `feat/first-start-download` is superseded by `[[jar]]`.
