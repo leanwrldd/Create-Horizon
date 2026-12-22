@@ -870,7 +870,8 @@ Differences and what to check in game:
 
 ## Connected textures 2026-12-03: Item Vault
 
-Type-checked and unit-tested only, **not built or played**. A play-test found that a merged 3x3 Item Vault looked like nine separate
+Seen in game on 2026-12-22 (`native-11cd443-0ac8b34aed1b`, daylight): a single vault, 1x1x3, 2x2x4 and 3x3x5 along z and 3x3x5 along x join and are lit.
+Not tried: breaking a block of one, the Wrench, two vaults side by side, a dark room, and a comparison with Create in Java. A play-test found that a merged 3x3 Item Vault looked like nine separate
 blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`); casings, chassis and the
 Mechanical Crafter still don't (next steps below).
 
