@@ -2,7 +2,7 @@
 # pins (mod/horizon-mod.toml [native] horizon), whose SDK the launcher downloads. For the home-built developer version,
 # pass both -Version developer-<hash> and -Sdk <folder of the local SDK>.
 #   powershell -File tools\native_build.ps1 [-Instance create-new] [-Version nightly-...] [-Sdk C:\...\horizon-sdk]
-# A build takes 15 to 30 minutes, a refusal about 10: run it in its own window and leave it alone
+# A build takes about 5 minutes once Rust and the SDK are there (2026-12-24), longer the first time. In its own window:
 #   Start-Process powershell -ArgumentList '-NoExit','-File','tools\native_build.ps1' -PassThru
 param(
     [string]$Instance = "create-new",

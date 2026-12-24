@@ -74,6 +74,15 @@ and release again before the pinned Nightly leaves the list.
 **Don't set `HORIZON_SDK_BASE`.** It was needed for launchers up to 0.2.108. With it set, `cargo horizon-mod` reads only a
 releases list it already has, and refuses to download a new SDK ("run once without HORIZON_SDK_BASE").
 
+**A mod's own screen opens only under the mod's id** (since the move to `fe2aeab`). `mod_screen_open("create")` is refused
+without an error, because the running mod is `create_rs`; every screen uses `compat::MOD_ID`. After moving the pin, open
+Ponder (K) and one machine's screen in game: the type-check and the tests don't see this kind of change.
+
+**Played on `fe2aeab`** (`native-fe2aeab-bee45a2c8822`, 2026-12-24): a turning Mechanical Bearing platform carries the player,
+a Press works on a Depot, Water Wheel wood, the diving gear under water, Ponder (library, category, scene), and the Sequenced
+Gearshift, Display Link, Schedule, List Filter and Clipboard screens. Not seen: the Station's screen, and the value board,
+which needs a person: `game_mouse` clicks never reach `mouse_button_post`, only the window's own do.
+
 **What would replace the mixin** (read in `fe2aeab`'s source, not tried): `ClientHost::move_local_player_by`,
 `set_local_player_velocity` and `set_local_player_on_ground` can write the local player. The only hook after the
 player's own move, `player_tick_post`, runs after `remote_send_state` has told the server the position and ground flag,
@@ -373,7 +382,7 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 
 - **Build:** `powershell -File tools/native_build.ps1`. It stages the package (checked against the user's Create jar;
   the art itself comes from the `[[jar]]` layer at run time), builds against the nightly and installs into the `create-new` instance.
-  - It takes about 20 to 25 minutes, so run it in a visible window. It writes `target\native-build.exit`, and the
+  - It took 5 minutes on 2026-12-24 with Rust and the SDK in place (20 to 25 before); a first build takes longer. It writes `target\native-build.exit`, and the
     launcher's log is `%APPDATA%\horizon-launcher\native\build.log`.
   - The old home-built developer version and SDK (`developer-6888…`, a local `horizon-sdk` folder rebuilt by
     `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
