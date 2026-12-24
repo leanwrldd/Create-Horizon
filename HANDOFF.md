@@ -16,7 +16,7 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 **Latest release (2026-12-24): `v0.1.0-beta7`** (mod 0.1.10, tag on `main`'s merge commit `c8e5b0b`), SHA-256
 `f7e3c4b6…ff06`, for `nightly-2026-12-23-fe2aeab`, the first without a mixin. The published files were installed into a new
 instance (3.5 minutes) and opened a world. Its registry update is horizon-rust/horizon-mods#3885. Not tried: building it on
-another Nightly. Standing on moving trains and carts fails in beta7 and is fixed on `fix/ride-trains-carts` (below).
+another Nightly. Standing on moving trains and carts fails in beta7 and is fixed on `develop`, not released (below).
 
 **Before it (the same day): `v0.1.0-beta6`** (mod 0.1.9, tag on `main`'s merge commit `eafa02f`), SHA-256
 `c896ccb9…a434`, for `nightly-2026-12-23-fe2aeab`. The published files were installed into a new instance with launcher
@@ -111,7 +111,7 @@ same script on beta6. No panic in either log, and nothing differs between the tw
 - **Set down under the player: works.** A bearing's platform three times and the gantry's at each end: the player stays on it.
 - **Train and cart: standing on them moving didn't work** (old bug, in beta6 and beta7). Fixed since, next paragraph.
 
-**Standing on moving trains and carts** (`fix/ride-trains-carts`, played on `native-fe2aeab-dc83eb43a98b`, 2026-12-24, survival).
+**Standing on moving trains and carts** (`0577b72`, played on `native-fe2aeab-dc83eb43a98b`, 2026-12-24, survival).
 What was wrong:
 
 - **Train:** the client's collision read the pose saved in the anchor block, 40 ticks old at worst (up to 11.6 blocks off), while the
@@ -123,7 +123,7 @@ What was wrong:
 - **Cart, thrown off now and then:** when the server is late, the cart catches up by a block or more a tick and left the player behind.
   `solid::client::take_along` takes who stands on it along first. The client also counts its own ticks now
   (`registry::client_now`): the server resets the game time, so two ticks could have the same one.
-- **Set down under the player:** the server says so (`create:set_down`, as `ContraptionDisassemblyPacket`), and the client holds the
+- **Set down under the player:** the server says so (`create_rs:set_down`, as `ContraptionDisassemblyPacket`), and the client holds the
   player until the blocks are there.
 
 Played in single player:
