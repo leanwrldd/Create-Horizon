@@ -18,7 +18,7 @@ to GitHub, whose contributing guide wants one `mod API: ...` issue per ask, so t
 | 4. Connected textures | [#21566](https://github.com/horizon-rust/horizon/issues/21566) |
 | 5. Real item slots in mod screens | Not filed: mod menu types (`data/<id>/horizon/menu/`) with real slots and a mod `screen` exist now |
 | 6. Moving a playing sound | Not filed: `sound_set_position`, `sound_set_pitch` and `sound_fade` exist now |
-| 7. Moving colliders | Commented on the existing [#18408](https://github.com/horizon-rust/horizon/issues/18408#issuecomment-7598711303) |
+| 7. Moving colliders | Commented on the existing [#18408](https://github.com/horizon-rust/horizon/issues/18408#issuecomment-7598711303); the missing calls: [#27915](https://github.com/horizon-rust/horizon/issues/27915) |
 | 8. Explosions | [#21567](https://github.com/horizon-rust/horizon/issues/21567) |
 | 8. Map decorations with text | [#21568](https://github.com/horizon-rust/horizon/issues/21568) |
 | 8. Another block's slots | Not filed: item capabilities (`level.capability(host, &ITEMS, ..)`) reach other blocks and hoppers |
@@ -107,7 +107,7 @@ into the player's movement reports. What is missing for that:
 - on a client, reading the local player's `on_ground` and `fall_distance`, and resetting the latter.
 
 **Ask:** a supported way to register a moving collision shape (oriented boxes with a velocity) that players, mobs and items
-collide with.
+collide with. The missing calls above: [#27915](https://github.com/horizon-rust/horizon/issues/27915).
 
 ## 8. Smaller ones
 

@@ -98,7 +98,21 @@ twelve seconds on a turning Mechanical Bearing platform (16 RPM: radius and heig
 on it, its sides pushing the player off a ledge, and a Sticky Mechanical Piston up and down at 16 and 64 RPM. A fall onto the
 platform hurts as in vanilla (3 for 6 blocks, 7 for 10; the mixin's build took one less). **In both builds:** after a fall of
 6 to 10 blocks the player can sink one block into the platform, and can hang on its side for part of a turn.
-Not played: a gantry, a train carriage, a cart, and a structure set down under the player.
+**Gantry, set-down, train and cart**, played on `native-fe2aeab-b6bceee29de2` (2026-12-24, single player, survival) and with the
+same script on beta6. No panic in either log, and nothing differs between the two builds:
+
+- **Gantry carriage: works.** Both ways along 14 shafts at 32 and 128 RPM, with no jitter and no damage; walking works, and a jump at
+  32 RPM lands on it. At 128 RPM (a quarter block a tick) a jumping player isn't carried along and comes down beside a 3x3 deck.
+- **Set down under the player: works.** A bearing's platform three times and the gantry's at each end: the player stays on it.
+- **Train: standing on a moving carriage doesn't work (old bug).** The train itself runs, takes a curve and stops at its station, but
+  it drives out from under the player within a second or two, and the player drops to the track (no damage). Read in the code:
+  since `d4a15f4` a moving carriage's pose goes to the client as `PoseNews`, which only the drawing reads;
+  `train_draw::solid_sample` still takes the pose saved in the anchor, which comes only every 40 ticks or so.
+- **Cart: standing on its structure doesn't work (old bug).** The structure rides round the loop, but it throws the player about
+  and off in under a second, both when it is assembled under them and when they step onto it. No damage; cause not looked into.
+
+Not played: walking on a moving carriage or riding one through a curve (nobody stays on), sitting on a carriage's seat, a train or a
+cart set down under the player, and any of these four as a guest.
 
 **Played as a guest** on a local dedicated server (`native-fe2aeab-b6bceee29de2`, 2026-12-24, survival, not an operator,
 `allow-flight` off), beside beta6 with the same script. Riding, walking, jumping and the piston work: the position is steady
@@ -111,8 +125,8 @@ for 40 seconds. Three problems, the same in beta6, all because the server doesn'
   operators' chat, so the server's `OnGround` stays 0 and the fall adds up: riding a piston down 5 blocks at 64 RPM hurt 2.
   With the anticheat off the ground flag holds and the ride down doesn't hurt.
 
-`allow-flight=true` turns the flying check off (read in the source, not played). The mod can't fix these through the API:
-`docs/horizon-requests.md`, 7.
+`allow-flight=true` stops the flying kick (played: 35 seconds riding and 20 standing at the centre, with the anticheat on and off).
+It doesn't stop the damage on the way down. The API has no call for these: `docs/horizon-requests.md`, 7.
 
 **The launcher must be 0.2.82 or newer.** Older launchers fail the game patch's crate (`horizon_patched`) with
 E0603 on `TryIntoApi` (fixed in horizon-rust/horizon#18509; the report this session filed, #21119, was a false alarm
