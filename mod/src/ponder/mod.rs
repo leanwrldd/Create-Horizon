@@ -32,7 +32,7 @@ use scene::{Hold, Topic};
 use scenes::{SCENES, for_item};
 use screen::{Layout, Viewer};
 
-const MOD: &str = "create";
+const MOD: &str = crate::compat::MOD_ID;
 const LIBRARY_KEY: &str = "key.keyboard.k";
 
 #[derive(Default)]

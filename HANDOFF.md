@@ -8,7 +8,7 @@ notes, the play-testing recipes and every gotcha found so far.
 ## Goal
 
 Rewrite the Minecraft mod Create (6.0.10) in Rust for Horizon, the Rust reimplementation of Minecraft Java
-Edition 26.3 (`github.com/horizon-rust/horizon`). It's a fresh rewrite, not a fork of Delete228's mixin-based
+Edition 26.4.1 (`github.com/horizon-rust/horizon`). It's a fresh rewrite, not a fork of Delete228's mixin-based
 port. Every value, recipe and rule is ported from Create's own source, never from memory.
 
 ## Where it stands
@@ -59,10 +59,35 @@ trains, minecart contraptions (blocked on Horizon) and a few list fields.
   mod API. Older glue goes through the compatibility layer in `mod/src/compat`; new code is written on the new API
   directly.
 
-**The mod API migration is done.** The mod builds on `nightly-2026-12-06-11cd443` (Horizon `11cd443`, moved from
-`f1bb66f` on 2026-12-09; before that from `0b14f8a` on 2026-11-24) and its published SDK (`sdk-11cd443…` on
-`dl.playhorizon.dev`, so `HORIZON_SDK_BASE=https://dl.playhorizon.dev`). The pin is exact: it moves in a pull request
-of its own (`AGENTS.md`, "The Horizon pin"), and `horizon-latest` is checked out at the same commit.
+**The mod API migration is done.** The mod is pinned to `nightly-2026-12-23-fe2aeab` (Horizon `fe2aeab`, Minecraft
+26.4.1, moved from `11cd443` on 2026-12-24; before that from `f1bb66f` on 2026-12-09) and its published SDK. The pin is
+exact: it moves in a pull request of its own (`AGENTS.md`, "The Horizon pin"), and the Horizon checkout the tools use
+must be at the same commit.
+
+**A pin goes stale in about two to three weeks while the mod has a mixin.** The launcher builds a mixin from the pinned
+game's source, and takes that source only if Horizon's signed list
+(`https://dl.playhorizon.dev/dist/releases.json`, `objects`) names it. On 2026-12-24 the list held the three newest
+Nightlies only (Dec 13, 20 and 23), so v0.1.0-beta5, pinned to Dec 6, could no longer be built: `horizon@11cd443… is a
+source Horizon's releases list doesn't pin`. Copies already built are not rebuilt. Until the mixin is gone, move the pin
+and release again before the pinned Nightly leaves the list.
+
+**Don't set `HORIZON_SDK_BASE`.** It was needed for launchers up to 0.2.108. With it set, `cargo horizon-mod` reads only a
+releases list it already has, and refuses to download a new SDK ("run once without HORIZON_SDK_BASE").
+
+**A mod's own screen opens only under the mod's id** (since the move to `fe2aeab`). `mod_screen_open("create")` is refused
+without an error, because the running mod is `create_rs`; every screen uses `compat::MOD_ID`. After moving the pin, open
+Ponder (K) and one machine's screen in game: the type-check and the tests don't see this kind of change.
+
+**Played on `fe2aeab`** (`native-fe2aeab-bee45a2c8822`, 2026-12-24): a turning Mechanical Bearing platform carries the player,
+a Press works on a Depot, Water Wheel wood, the diving gear under water, Ponder (library, category, scene), and the Sequenced
+Gearshift, Display Link, Schedule, List Filter and Clipboard screens. Not seen: the Station's screen, and the value board,
+which needs a person: `game_mouse` clicks never reach `mouse_button_post`, only the window's own do.
+
+**What would replace the mixin** (read in `fe2aeab`'s source, not tried): `ClientHost::move_local_player_by`,
+`set_local_player_velocity` and `set_local_player_on_ground` can write the local player. The only hook after the
+player's own move, `player_tick_post`, runs after `remote_send_state` has told the server the position and ground flag,
+so the server would see a player on a moving structure as in the air. It needs a payload that tells the server the
+player is standing on a structure, as Create's `ClientMotionPacket` does.
 
 **The launcher must be 0.2.82 or newer.** Older launchers fail the game patch's crate (`horizon_patched`) with
 E0603 on `TryIntoApi` (fixed in horizon-rust/horizon#18509; the report this session filed, #21119, was a false alarm
@@ -357,13 +382,13 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 
 - **Build:** `powershell -File tools/native_build.ps1`. It stages the package (checked against the user's Create jar;
   the art itself comes from the `[[jar]]` layer at run time), builds against the nightly and installs into the `create-new` instance.
-  - It takes about 20 to 25 minutes, so run it in a visible window. It writes `target\native-build.exit`, and the
+  - It took 5 minutes on 2026-12-24 with Rust and the SDK in place (20 to 25 before); a first build takes longer. It writes `target\native-build.exit`, and the
     launcher's log is `%APPDATA%\horizon-launcher\native\build.log`.
   - The old home-built developer version and SDK (`developer-6888…`, a local `horizon-sdk` folder rebuilt by
     `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
   - `-Instance <name>` picks the instance; the default, `create-new`, is the main machine's.
 - **Check:** `bash tools/check_module.sh all` runs the rules tests (the oracle's parity tests included) and the whole
-  mod's glue tests against a Horizon checkout at the pin (`11cd443`): see "Where things are" for how it's found. It
+  mod's glue tests against a Horizon checkout at the pin (`fe2aeab`): see "Where things are" for how it's found. It
   takes about 20 seconds when warm; the first run compiles the mod API (several minutes).
 - **Lock file:** `mod/Cargo.lock` is committed. Remake it with the launcher's `native-lock`, then
   `python tools/pin_lock.py`.
@@ -384,7 +409,7 @@ column; elsewhere, put a checkout beside the repository or set the variable.
 | What | How the tools find it | On the main machine |
 |---|---|---|
 | This project | — (`origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) | `C:\Projects\Create-Horizon` |
-| Horizon source at the pin (`11cd443`, read-only) | a `horizon-latest` folder in any folder above the repository, else `$HORIZON_LATEST`, else `~/Claude/Projects/horizon-latest`; or the script's argument. Any checkout or worktree at the pin will do. | `C:\Users\latif\Claude\Projects\horizon-latest` |
+| Horizon source at the pin (`fe2aeab`, read-only) | a `horizon-latest` folder in any folder above the repository, else `$HORIZON_LATEST`, else `~/Claude/Projects/horizon-latest`; or the script's argument. Any checkout or worktree at the pin will do. | `C:\Users\latif\Claude\Projects\horizon-fe2aeab` (set `HORIZON_LATEST` to it; `horizon-latest` is older) |
 | `cargo-horizon-mod` (for `check_content.py`) | `horizon-latest/target/debug`, else PATH (`cargo install --locked --path crates/cargo-horizon-mod` in the pin's checkout, as CI does) | the checkout's debug build |
 | Create's jar (models, textures, lang; never committed) | `stage_package.py`'s argument, else `$CREATE_JAR`, else the launcher's `horizon-mods\create-resources\create-1.21.1-6.0.10.jar`. Modrinth, sha512 in `mod/horizon-mod.toml` `[[jar]]` and in CI's `CREATE_JAR_SHA512`. | `%APPDATA%\horizon\horizon-mods\create-resources\` |
 | Create's Java source (sparse, `mc1.21.1/dev`) | the generators' argument | `C:\Users\latif\Claude\Projects\create-java-src` |

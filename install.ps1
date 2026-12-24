@@ -1,7 +1,7 @@
 # Installs a beta build of Create for Horizon into an instance of its own, then builds it.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-beta5
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-beta6
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -File C:\path\to\create_rs.hmod  (a local copy instead)
 #
 # Needs the Horizon Launcher (https://playhorizon.dev), signed in with an account that owns Minecraft: Java Edition.
@@ -9,7 +9,7 @@
 # 20 to 30 minutes and a few GB; later ones are quicker.
 param(
     [string]$Instance = "create-test",
-    [string]$Release = "v0.1.0-beta5",
+    [string]$Release = "v0.1.0-beta6",
     [string]$File = ""
 )
 
@@ -17,10 +17,7 @@ $ErrorActionPreference = "Stop"
 $Repo = "https://github.com/leanwrldd/Create-Horizon"
 # The Horizon this build is made for. The mod pins the exact game build (horizon-mod.toml [native]); this nightly
 # provides the game files the build reuses.
-$Horizon = "nightly-2026-12-06-11cd443"
-# Horizon left GitHub (2026-12): the mod SDK for that build comes from Horizon's own download host. Launchers up to
-# 0.2.108 still look on GitHub for it unless told otherwise.
-if (-not $env:HORIZON_SDK_BASE) { $env:HORIZON_SDK_BASE = "https://dl.playhorizon.dev" }
+$Horizon = "nightly-2026-12-23-fe2aeab"
 
 $launcher = Join-Path $env:LOCALAPPDATA "Programs\Horizon Launcher\horizon-launcher.exe"
 if (-not (Test-Path $launcher)) {

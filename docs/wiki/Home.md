@@ -1,7 +1,7 @@
 # Create for Horizon, in Rust
 
 A from-scratch Rust rewrite of [Create](https://github.com/Creators-of-Create/Create) for
-[Horizon](https://github.com/horizon-rust/horizon), the Rust reimplementation of Minecraft: Java Edition 26.3.
+[Horizon](https://github.com/horizon-rust/horizon), the Rust reimplementation of Minecraft: Java Edition 26.4.1.
 Horizon has no Java runtime, so Create's jar cannot run there; this ports its rules to Horizon's native mod API.
 
 It is written on Horizon's **trait API** (named hook points with versioned contracts), not on source mixins, so it

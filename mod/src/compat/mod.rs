@@ -35,6 +35,10 @@ pub use adapter::Adapter;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
 
+/// The mod's id in `horizon-mod.toml`, not the `create` namespace its content uses. Horizon opens, names and closes
+/// a mod's own screen only by the id of the mod that is running.
+pub const MOD_ID: &str = "create_rs";
+
 /// Runs one module's hook so that a compatibility gap that panics (the old `Host` offered the server's services
 /// everywhere; the adapter has none to give a client hook) costs that module's work, not the game.
 ///
@@ -105,5 +109,15 @@ pub mod fx_stats {
             r(&NO_KEY), r(&CLIENT_TRUE), r(&CLIENT_FALSE), r(&SEND_TRUE), r(&SEND_FALSE), r(&SEND_NO_LEVEL),
             r(&SEND_NO_SERVER), r(&BURNER_TICKS), r(&BURNER_NO_HEAT), r(&BURNER_PUFFS)
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mod_id_is_the_manifests() {
+        let manifest = include_str!("../../horizon-mod.toml");
+        let id = manifest.lines().find_map(|line| line.strip_prefix("id = "));
+        assert_eq!(id, Some(format!("{:?}", super::MOD_ID).as_str()));
     }
 }

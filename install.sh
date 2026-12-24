@@ -3,7 +3,7 @@
 # install.ps1 is the Windows one).
 #
 #   sh install.sh
-#   sh install.sh --instance my-create --release v0.1.0-beta5
+#   sh install.sh --instance my-create --release v0.1.0-beta6
 #   sh install.sh --file /path/to/create_rs.hmod               (a local copy instead; needs python3)
 #   sh install.sh --launcher "/Applications/Horizon Launcher.app/Contents/MacOS/horizon-launcher"
 #
@@ -13,16 +13,13 @@
 set -eu
 
 INSTANCE="create-test"
-RELEASE="v0.1.0-beta5"
+RELEASE="v0.1.0-beta6"
 FILE=""
 LAUNCHER="${HORIZON_LAUNCHER:-}"
 REPO="https://github.com/leanwrldd/Create-Horizon"
 # The Horizon this build is made for. The mod pins the exact game build (horizon-mod.toml [native]); this nightly
 # provides the game files the build reuses.
-HORIZON="nightly-2026-12-06-11cd443"
-# Horizon left GitHub (2026-12): the mod SDK for that build comes from Horizon's own download host. Launchers up to
-# 0.2.108 still look on GitHub for it unless told otherwise.
-export HORIZON_SDK_BASE="${HORIZON_SDK_BASE:-https://dl.playhorizon.dev}"
+HORIZON="nightly-2026-12-23-fe2aeab"
 
 while [ $# -gt 0 ]; do
     case "$1" in

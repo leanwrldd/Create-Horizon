@@ -28,8 +28,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Horizon's own host for SDKs; the checks against the release signature are the same as from GitHub.
-  HORIZON_SDK_BASE: https://dl.playhorizon.dev
+  # Horizon's own host for SDKs, to read the pinned build's Rust version. Not HORIZON_SDK_BASE: with that set the tool
+  # reads only a releases list it already has, and a fresh runner has none, so it would download no SDK.
+  SDK_HOST: https://dl.playhorizon.dev
   # Create 6.0.10 for Minecraft 1.21.1 (NeoForge), found on Modrinth by this hash. Staging reads it to check and derive
   # files; it is never stored or uploaded.
   CREATE_JAR_SHA512: 11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b
@@ -70,7 +71,7 @@ jobs:
       - id: pin
         run: |
           horizon=$(python3 -c 'import tomllib; print(tomllib.load(open("mod/horizon-mod.toml", "rb"))["native"]["horizon"])')
-          rust=$(curl -sfL "$HORIZON_SDK_BASE/sdk-$horizon/sdk.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["toolchain"]["rust"])')
+          rust=$(curl -sfL "$SDK_HOST/sdk-$horizon/sdk.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["toolchain"]["rust"])')
           echo "Horizon $horizon, Rust $rust"
           echo "horizon=$horizon" >> "$GITHUB_OUTPUT"
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
@@ -151,7 +152,13 @@ jobs:
           # The SDK the mod's check fetched, so it isn't fetched again.
           cp -r ../../mod/.horizon .
           cargo horizon-mod check
-          cargo horizon-mod build
+          # The tool writes the package, then compiles the mod. It can't compile one with a [[native.mixin]] (only the
+          # launcher does), so that one refusal is accepted and any other failure isn't. The package is checked as made.
+          set -o pipefail
+          if ! cargo horizon-mod build 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            grep -qF 'uses game-modifying native features ([[native.mixin]])' "$RUNNER_TEMP/build.log"
+          fi
+          cargo horizon-mod check target/horizon-mod/create_rs.hmod
           ls -l target/horizon-mod/
       - name: No file of Create's art in the package (releases)
         if: inputs.release

@@ -49,8 +49,8 @@ launcher layer it from the same JAR, kept in `<Horizon home>/jars/<sha512>.jar` 
   The first run compiles Horizon's mod API (several minutes); later runs take seconds.
 - **IDs:** `python tools/check_ids.py` checks the mod's `create:` registry and tag references against `oracle/results/inventory.json`.
 - **Build into an instance:** `powershell -File tools/native_build.ps1 [-Instance <name>]`. It regenerates the module
-  lists, stages the package under `target/package/` and has the launcher compile it. A build takes 15 to 30
-  minutes.
+  lists, stages the package under `target/package/` and has the launcher compile it. A build takes about 5
+  minutes once Rust and the SDK are there, longer the first time.
 - **Make a release file:** after staging, run `cargo-horizon-mod horizon-mod build` in `target/package/`. It writes
   `target/package/target/horizon-mod/create_rs.hmod` (source, data and the derived files; no Create art); `cargo-horizon-mod horizon-mod check <file>`
   prints its SHA-256. Published releases aren't made this way: a `v<version>` tag on `main` builds and publishes one
