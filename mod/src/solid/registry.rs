@@ -23,6 +23,9 @@ pub enum Side {
 /// A running structure.
 #[derive(Clone)]
 pub struct Entry {
+    /// The controller's block now. A carriage's changes as it runs, the key it is kept under
+    /// (`super::key_of`) doesn't.
+    pub controller: Pos,
     pub solid: Arc<Solid>,
     /// `Contraption.anchor`.
     pub anchor: Pos,
@@ -66,8 +69,9 @@ type Key = (Side, String, Pos);
 
 static ENTRIES: LazyLock<Mutex<HashMap<Key, Entry>>> = LazyLock::new(Mutex::default);
 
-/// The newest game time any client entry was reported at: the client's "now" for its passes.
-static CLIENT_NOW: AtomicI64 = AtomicI64::new(i64::MIN);
+/// The client's ticks, counted: its "now" for reports and passes. Not its game time: the server sets that now and then,
+/// so two ticks can have the same one or it can go back, and what stood on a structure would be carried twice or not.
+static CLIENT_TICK: AtomicI64 = AtomicI64::new(0);
 
 fn table() -> MutexGuard<'static, HashMap<Key, Entry>> {
     ENTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -80,9 +84,6 @@ pub fn token(side: Side, dimension: &str, pos: Pos) -> Option<(u64, Arc<Solid>)>
 
 /// Reports a structure.
 pub fn put(side: Side, dimension: &str, pos: Pos, entry: Entry) {
-    if side == Side::Client {
-        CLIENT_NOW.fetch_max(entry.seen, Ordering::Relaxed);
-    }
     table().insert((side, dimension.to_owned(), pos), entry);
 }
 
@@ -91,22 +92,43 @@ pub fn forget(side: Side, dimension: &str, pos: Pos) {
     table().remove(&(side, dimension.to_owned(), pos));
 }
 
+/// A structure whose entity is gone: solid for [`FADE`] more ticks, for the word that it was set down can come after.
+pub fn fade(side: Side, dimension: &str, pos: Pos, now: i64) {
+    if let Some(entry) = table().get_mut(&(side, dimension.to_owned(), pos)) {
+        entry.seen = entry.seen.min(now - (STAY - FADE));
+    }
+}
+
+/// Ticks a structure whose entity is gone stays.
+const FADE: i64 = 3;
+
 /// Takes a controller's entry out (a structure that was just set down), for the pose it was last in.
 pub fn take(side: Side, dimension: &str, pos: Pos) -> Option<Entry> {
     table().remove(&(side, dimension.to_owned(), pos))
 }
 
-/// Both sides forget a controller: the server's set-down.
-pub fn forget_both(dimension: &str, pos: Pos) {
-    let mut t = table();
-    t.remove(&(Side::Server, dimension.to_owned(), pos));
-    t.remove(&(Side::Client, dimension.to_owned(), pos));
+/// The entry kept for a controller, if any.
+pub fn get(side: Side, dimension: &str, pos: Pos) -> Option<Entry> {
+    table().get(&(side, dimension.to_owned(), pos)).cloned()
 }
 
-/// The client's game time as the registry last saw it.
-pub fn client_now() -> Option<i64> {
-    let now = CLIENT_NOW.load(Ordering::Relaxed);
-    (now != i64::MIN).then_some(now)
+/// The keys of the client's structures of `dimension` that nobody reported at `now`.
+pub fn unreported(dimension: &str, now: i64) -> Vec<Pos> {
+    table()
+        .iter()
+        .filter(|((side, d, _), entry)| *side == Side::Client && d == dimension && entry.seen < now)
+        .map(|((_, _, pos), _)| *pos)
+        .collect()
+}
+
+/// The client's tick, for [`Entry::seen`] on its side.
+pub fn client_now() -> i64 {
+    CLIENT_TICK.load(Ordering::Relaxed)
+}
+
+/// The client's tick is over.
+pub fn client_tick_over() {
+    CLIENT_TICK.fetch_add(1, Ordering::Relaxed);
 }
 
 /// The structures of a side and dimension that are still solid at `now`; the entries long gone are
@@ -142,7 +164,7 @@ mod tests {
     use create_kinetics::rules::solid::Solid;
 
     fn entry(sample: Sample, seen: i64) -> Entry {
-        Entry { solid: Arc::new(Solid::build(&[], None)), anchor: [1, 2, 3], sample, seen, token: 0 }
+        Entry { controller: [0; 3], solid: Arc::new(Solid::build(&[], None)), anchor: [1, 2, 3], sample, seen, token: 0 }
     }
 
     #[test]
@@ -177,7 +199,8 @@ mod tests {
         forget(Side::Server, "test:dim", [9, 9, 9]);
         assert_eq!(active(Side::Server, "test:dim", 6).len(), 0);
         assert_eq!(active(Side::Client, "test:dim", 6).len(), 1);
-        forget_both("test:dim", [9, 9, 9]);
+        forget(Side::Client, "test:dim", [9, 9, 9]);
+        forget(Side::Server, "test:dim", [9, 9, 9]);
         assert_eq!(active(Side::Client, "test:dim", 6).len(), 0);
     }
 }

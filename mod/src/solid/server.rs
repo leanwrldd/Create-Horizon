@@ -6,10 +6,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use create_kinetics::Pos;
-use create_kinetics::rules::collider::{ColliderFrame, Colliders, EntityBody, broad_phase_area, can_collide_with, collide_entities};
+use create_kinetics::rules::collider::{StructurePose, ColliderFrame, Colliders, EntityBody, broad_phase_area, can_collide_with, collide_entities};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::client_motion::{ClientMotion, REACH, Standing};
-use create_kinetics::rules::solid::{Colliding, entity_facts, moved_on_disassembly};
+use create_kinetics::rules::contraption::Transform;
+use create_kinetics::rules::solid::{
+    Colliding, SetDownNews, Snap, disassembly_pose, disassembly_snap, entity_facts, moved_by_snap,
+};
 use mod_api::{EntityRef, Host, LevelRef, PlayerRef, ServerHost};
 
 use super::registry::{self, Entry, Side};
@@ -38,8 +41,9 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
         colliding().remove(&(dimension.to_owned(), pos));
         return;
     }
+    let key = super::key_of(&entity.id, &entity.nbt, pos);
     let Some(live) = engine::live(dimension, pos, &entity.nbt) else {
-        registry::forget(Side::Server, dimension, pos);
+        registry::forget(Side::Server, dimension, key);
         return;
     };
     let Some(level) = host.level(dimension) else { return };
@@ -47,12 +51,13 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
     let anchor = live.moving.anchor;
     let sample = {
         let adapter = Adapter::Server(&mut *host);
-        super::sample_of(&adapter, pos, entity, anchor, now as f64)
+        super::sample_of(&adapter, pos, entity, anchor, now as f64, Side::Server)
     };
     let Some(sample) = sample else {
-        registry::forget(Side::Server, dimension, pos);
+        registry::forget(Side::Server, dimension, key);
         return;
     };
+    let sample = registry::get(Side::Server, dimension, key).map_or(sample, |last| sample.after(&last.sample, now - last.seen));
     let turn_axis = match sample {
         Sample::Turn { axis, .. } => Some(axis),
         Sample::Slide { .. } => None,
@@ -61,7 +66,7 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
     };
     let token_of = |version: u64| (Arc::as_ptr(&live) as usize as u64) ^ version.rotate_left(32);
     let mut token = token_of(shapes::version());
-    let solid = match registry::token(Side::Server, dimension, pos) {
+    let solid = match registry::token(Side::Server, dimension, key) {
         Some((known, solid)) if known == token => solid,
         _ => {
             // The game's shapes of the structure's states: asked once for each, put in the update
@@ -76,7 +81,7 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
             Arc::new(build_solid(&live.moving, turn_axis, &shapes::boxes_of))
         }
     };
-    registry::put(Side::Server, dimension, pos, Entry { solid, anchor, sample, seen: now, token });
+    registry::put(Side::Server, dimension, key, Entry { controller: pos, solid, anchor, sample, seen: now, token });
 }
 
 /// `level_tick_post` on the server: every structure of the level, against the entities near it.
@@ -117,19 +122,98 @@ fn colliding() -> MutexGuard<'static, HashMap<(String, Pos), Colliding<EntityRef
 /// copy hasn't, applies the whole snap to the player. Here every entity gets the snap, so a mob
 /// isn't left in the stone that was just placed.
 fn move_collided(host: &mut dyn ServerHost, dimension: &str, pos: Pos, last: &Entry, windmill: bool) {
+    let last = last.pose(last.seen);
+    move_by_snap(host, dimension, pos, &disassembly_pose(&last, windmill), &disassembly_snap(&last, windmill));
+}
+
+fn move_by_snap(host: &mut dyn ServerHost, dimension: &str, pos: Pos, pose: &StructurePose, snap: &Snap) {
     let Some(set) = colliding().remove(&(dimension.to_owned(), pos)) else { return };
     let Some(level) = host.level(dimension) else { return };
     let Some(now) = level.game_time(&*host) else { return };
-    let pose = last.pose(last.seen);
     for entity in set.alive(now) {
         let Some(at) = entity.position(&*host) else { continue };
         let velocity = entity.velocity(&*host);
-        let to = moved_on_disassembly(&pose, windmill, at);
+        let to = moved_by_snap(pose, snap, at);
         // `entity.teleportTo`: the host's clears the velocity, Create's doesn't.
         entity.teleport_to(host, to, None);
         if let Some(velocity) = velocity {
             entity.set_velocity(host, velocity);
         }
+    }
+}
+
+// --- a structure whose controller goes with it ------------------------------------------------------
+
+/// The message a client reads in [`super::client::set_down_news`].
+pub(crate) const SET_DOWN_CHANNEL: &str = "create_rs:set_down";
+/// Ticks a set-down is kept for the players' ticks to send.
+const SET_DOWN_LIFE: i64 = 20;
+/// How far (blocks) from a set-down a player is told of it.
+const SET_DOWN_RANGE: f64 = 128.0;
+
+/// The set-downs of the last ticks, for the players near them to be told of in their own ticks (`server_players` can be
+/// empty in single player), and the number of the last one each player was told of.
+#[derive(Default)]
+struct SetDowns {
+    count: u64,
+    /// The number, dimension and game time of each.
+    recent: Vec<(u64, String, i64, SetDownNews)>,
+    told: HashMap<u128, u64>,
+}
+
+static SET_DOWNS: LazyLock<Mutex<SetDowns>> = LazyLock::new(Mutex::default);
+
+fn set_downs() -> MutexGuard<'static, SetDowns> {
+    SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The structure kept under `key`, a carriage's, was set down with `transform`: no block entity is left to say so.
+pub fn set_down(host: &mut dyn crate::compat::Host, key: Pos, transform: &Transform) {
+    let last = registry::take(Side::Server, host.dimension(), key);
+    moved_by_set_down(host, key, last, transform);
+}
+
+/// `moveCollidedEntitiesOnDisassembly` and `ContraptionDisassemblyPacket` for a structure last at `last` whose blocks
+/// `transform` has put into the world: the entities on it go with them, and the clients take their own player.
+pub fn moved_by_set_down(host: &mut dyn crate::compat::Host, key: Pos, last: Option<Entry>, transform: &Transform) {
+    let dimension = host.dimension();
+    let news = SetDownNews { structure: key, offset: transform.offset, quarters: transform.quarters };
+    if let Some(last) = last {
+        move_by_snap(host.new_server(), dimension, key, &last.pose(last.seen), &news.snap());
+    }
+    let now = util::game_time(&*host);
+    let mut downs = set_downs();
+    downs.count += 1;
+    let number = downs.count;
+    downs.recent.push((number, dimension.to_owned(), now, news));
+}
+
+/// In a player's tick: the set-downs near them they haven't been told of.
+pub fn send_set_downs(host: &mut dyn crate::compat::Host) {
+    let Some(player) = host.acting_player() else { return };
+    let dimension = host.dimension();
+    let now = util::game_time(&*host);
+    let news: Vec<SetDownNews> = {
+        let mut downs = set_downs();
+        downs.recent.retain(|(_, d, at, _)| d != dimension || (0..=SET_DOWN_LIFE).contains(&(now - at)));
+        if downs.recent.is_empty() {
+            return;
+        }
+        let count = downs.count;
+        let told = downs.told.insert(player.uuid, count).unwrap_or(0);
+        downs
+            .recent
+            .iter()
+            .filter(|(number, d, _, news)| {
+                *number > told
+                    && d == dimension
+                    && (0..3).all(|i| (f64::from(news.offset[i]) - player.position[i]).abs() < SET_DOWN_RANGE)
+            })
+            .map(|(.., news)| *news)
+            .collect()
+    };
+    for news in news {
+        let _ = host.net_send_to_player(player.uuid, SET_DOWN_CHANNEL, &news.encode());
     }
 }
 

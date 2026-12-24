@@ -83,8 +83,9 @@ const SETTLE: i64 = 60;
 const RETRY: i64 = 20;
 /// Ticks between two saves of the trains.
 const SAVE_EVERY: i64 = 100;
-/// Ticks between pose news of a moving carriage.
-const NEWS_EVERY: i64 = 2;
+/// Ticks between pose news of a moving carriage. Every tick: a client runs the last news on, so news every other tick
+/// would have it run on by one tick more and one less in turn, and the carriage shake in a curve.
+pub(crate) const NEWS_EVERY: i64 = 1;
 /// Ticks between rewrites of a moving carriage's anchor data (structure and pose, sent whole to clients): the pose news
 /// in between goes as a message to the players near it (`train_draw::publish`).
 const DATA_EVERY: i64 = 40;
@@ -269,7 +270,7 @@ fn uuid_tag(id: Uuid) -> Tag {
     Tag::IntArray(vec![(id >> 96) as i32, (id >> 64) as i32, (id >> 32) as i32, id as i32])
 }
 
-fn tag_uuid(tag: &Tag) -> Option<Uuid> {
+pub(super) fn tag_uuid(tag: &Tag) -> Option<Uuid> {
     match tag {
         Tag::IntArray(v) if v.len() == 4 => Some(v.iter().fold(0u128, |acc, part| (acc << 32) | u128::from(*part as u32))),
         _ => None,
@@ -575,9 +576,8 @@ fn remove_anchor(host: &mut dyn Host, pos: Pos) {
     if host.block(pos) != ANCHOR {
         return;
     }
-    // The structure kept for its collision goes with it, and its pose news.
+    // The structure kept for its collision goes with it.
     super::contraption::forget_live(host.dimension(), pos);
-    draw::forget(host.dimension(), pos);
     if let Some(air) = host.default_state("minecraft:air") {
         let dimension = host.dimension();
         host.set_block(dimension, pos, air, ANCHOR_FLAGS);
@@ -686,6 +686,8 @@ fn update_anchor(
                 remove_anchor(host, old);
             }
         }
+        // The clients have no anchor until the new block has reached them: the news carries on.
+        draw::publish(dimension, seat_key(train_id, carriage.id), &motion, &bogeys, derailed);
         rt.news_at = now;
         rt.news_moving = moved;
         rt.data_at = now;
@@ -693,7 +695,7 @@ fn update_anchor(
         return;
     }
 
-    // News of the pose: every other tick while it moves, and once more when it has stopped.
+    // News of the pose: every tick while it moves, and once more when it has stopped.
     let due = if moved { now - rt.news_at >= NEWS_EVERY } else { rt.news_moving || rt.fresh };
     if !due {
         return;
@@ -703,7 +705,7 @@ fn update_anchor(
     let bogeys = bogey_data(carriage, graph, &pose_now, derailed, rt, if moved { diff } else { [0.0; 3] });
     // The pose alone to the players near it; the whole data (the structure travels with it) when the carriage stops,
     // when something changed, and every `DATA_EVERY` ticks for players who come into view and for saving.
-    draw::publish(dimension, anchor, &motion, &bogeys, derailed);
+    draw::publish(dimension, seat_key(train_id, carriage.id), &motion, &bogeys, derailed);
     if !moved || rt.fresh || now - rt.data_at >= DATA_EVERY {
         let hats = rt.hats.clone();
         let wrote = host.change_mod_block_entity(anchor, &mut |e| {
@@ -907,6 +909,9 @@ fn apply_events(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, rai
                         if let Some(a) = rt.anchor {
                             remove_anchor(host, a);
                         }
+                        let carriage = seat_key(key.0, key.1);
+                        draw::forget(carriage);
+                        crate::solid::registry::forget(crate::solid::registry::Side::Server, dimension, carriage);
                     }
                 }
                 dim.drives.retain(|_, d| d.train != train);

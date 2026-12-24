@@ -19,7 +19,9 @@ use create_kinetics::rules::collider::{
 use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::contraption::State;
-use create_kinetics::rules::solid::{Colliding, moved_on_disassembly, ray_boxes};
+use create_kinetics::rules::solid::{
+    Colliding, SetDownNews, Snap, disassembly_pose, disassembly_snap, moved_by_snap, ray_boxes,
+};
 use mod_api::{BlockEntityClientTickEvent, ClientHost, Compound, PlayerRef, Tag};
 
 use super::registry::{self, Entry, Side};
@@ -43,37 +45,39 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
         // The structure was set down (the entry is there only if it ran): the packet
         // `ContraptionDisassemblyPacket` makes the client run `moveCollidedEntitiesOnDisassembly`.
         if let Some(last) = registry::take(Side::Client, dimension, pos)
-            && let Some(now) = host.level(dimension).and_then(|level| level.game_time(&*host))
         {
-            set_down(dimension, pos, &last, id == "create:windmill_bearing", now);
+            set_down(dimension, pos, &last, id == "create:windmill_bearing", registry::client_now());
         }
         return;
     }
+    let key = super::key_of(id, nbt, pos);
     let Some(contraption) = contraption_of(nbt) else {
-        registry::forget(Side::Client, dimension, pos);
+        registry::forget(Side::Client, dimension, key);
         return;
     };
     let Some(anchor) = anchor_of(contraption) else { return };
-    let Some(now) = host.level(dimension).and_then(|level| level.game_time(&*host)) else { return };
+    let Some(time) = host.level(dimension).and_then(|level| level.game_time(&*host)) else { return };
+    let now = registry::client_now();
     let light = super::light_copy(id, nbt);
     let sample = {
         let adapter = Adapter::Client(&*host);
-        super::sample_of(&adapter, pos, &light, anchor, now as f64)
+        super::sample_of(&adapter, pos, &light, anchor, time as f64, Side::Client)
     };
     let Some(sample) = sample else {
-        registry::forget(Side::Client, dimension, pos);
+        registry::forget(Side::Client, dimension, key);
         return;
     };
+    let sample = registry::get(Side::Client, dimension, key).map_or(sample, |last| sample.after(&last.sample, now - last.seen));
     // The structure is read again when the block entity's data changed (the client keeps a
     // revision for each copy; an update tag that brings nothing new keeps it).
     let revision = entity.revision();
     let token = revision.identity().wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ revision.changes();
-    let solid = match registry::token(Side::Client, dimension, pos) {
+    let solid = match registry::token(Side::Client, dimension, key) {
         Some((known, solid)) if known == token => solid,
         _ => {
             let Some(moving) = Moving::from_nbt(contraption) else { return };
             let shapes = palette_shapes(contraption, "Shape");
-            remember_blocks(dimension, pos, id == "create:elevator_pulley", &moving, &palette_shapes(contraption, "Outline"));
+            remember_blocks(dimension, key, id == "create:elevator_pulley", &moving, &palette_shapes(contraption, "Outline"));
             let turn_axis = match sample {
                 Sample::Turn { axis, .. } => Some(axis),
                 Sample::Slide { .. } => None,
@@ -86,7 +90,7 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
             }))
         }
     };
-    registry::put(Side::Client, dimension, pos, Entry { solid, anchor, sample, seen: now, token });
+    registry::put(Side::Client, dimension, key, Entry { controller: pos, solid, anchor, sample, seen: now, token });
     *DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dimension.to_owned();
 }
 
@@ -165,11 +169,11 @@ pub struct ClientHit {
 /// aimed at when that is nearer: `getRayInputs`).
 pub fn click_ray(eye: [f64; 3], look: [f64; 3], reach: f64) -> Option<ClientHit> {
     use create_kinetics::rules::contraption_click::{ClickBlock, ray_trace};
-    let now = registry::client_now()?;
+    let now = registry::client_now();
     let dimension = DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let target = [0, 1, 2].map(|i| eye[i] + look[i] * reach);
     let mut best: Option<ClientHit> = None;
-    for (controller, entry) in registry::active(Side::Client, &dimension, now) {
+    for (key, entry) in registry::active(Side::Client, &dimension, now) {
         let bounds = entry.solid.world_bounds(&entry.pose(now));
         if (0..3).any(|i| eye[i].max(target[i]) + 1.0 < bounds.min[i] || eye[i].min(target[i]) - 1.0 > bounds.max[i]) {
             continue;
@@ -178,7 +182,7 @@ pub fn click_ray(eye: [f64; 3], look: [f64; 3], reach: f64) -> Option<ClientHit>
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
-            .and_then(|map| map.get(&(dimension.clone(), controller)).cloned())
+            .and_then(|map| map.get(&(dimension.clone(), key)).cloned())
         else {
             continue;
         };
@@ -191,7 +195,7 @@ pub fn click_ray(eye: [f64; 3], look: [f64; 3], reach: f64) -> Option<ClientHit>
         let distance = (0..3).map(|i| (eye[i] - world[i]).powi(2)).sum::<f64>().sqrt();
         if best.as_ref().is_none_or(|b| distance < b.distance) {
             let name = blocks.iter().find(|(local, ..)| *local == hit.local).map(|(_, n, _)| n.clone()).unwrap_or_default();
-            best = Some(ClientHit { distance, controller, local: hit.local, name, elevator });
+            best = Some(ClientHit { distance, controller: entry.controller, local: hit.local, name, elevator });
         }
     }
     best
@@ -286,6 +290,8 @@ pub fn player_tick_post(host: &mut dyn ClientHost, player: PlayerRef) {
     if host.local_player() != Some(player) {
         return;
     }
+    // The carts have ticked by now, the player's pass takes them where this tick left them.
+    crate::machines::minecart_view::client_tick(&*host);
     let before = ride(|ride| ride.ticking).map(|(_, y)| y);
     let standing = collide(host, player, before).unwrap_or(false);
     ride(|ride| ride.ticking = None);
@@ -334,7 +340,8 @@ fn collide(host: &mut dyn ClientHost, player: PlayerRef, before: Option<f64>) ->
     let changed = {
         let reader: &dyn mod_api::Host = &*host;
         let level = reader.level(reader.dimension())?;
-        local_player_pass(&mut view, &mut |motion, bb| world_collide(reader, level, motion, bb))
+        let time = level.game_time(reader)?;
+        local_player_pass(&mut view, registry::client_now(), time, &mut |motion, bb| world_collide(reader, level, motion, bb))
     };
     let mut landed = on_ground;
     let mut dropped = before.map_or(0.0, |before| position[1] - before);
@@ -363,21 +370,42 @@ type WorldCollide<'a> = dyn FnMut([f64; 3], &Aabb) -> [f64; 3] + 'a;
 
 /// `collideEntities` for the local player over every structure of the client, in Create's order,
 /// then `saveClientPlayerFromClipping` on the one the lock is on. Whether the player changed.
-fn local_player_pass(player: &mut LocalPlayer, world: &mut WorldCollide<'_>) -> bool {
+fn local_player_pass(player: &mut LocalPlayer, now: i64, time: i64, world: &mut WorldCollide<'_>) -> bool {
+    follow_carriages(now, time);
     // A structure set down since the last tick first: the shift the blocks' snap asks of the player.
-    let shifted = apply_set_downs(player);
-    collide_local_player(player, world) || shifted
+    let shifted = apply_set_downs(player, now, world);
+    collide_local_player(player, now, world) || shifted
+}
+
+/// A carriage's anchor block moves every few blocks it runs, and for a few ticks a client has neither the old one nor
+/// the new: the carriage goes on by its pose news.
+fn follow_carriages(now: i64, time: i64) {
+    let dimension = DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    for key in registry::unreported(&dimension, now) {
+        let Some(mut entry) = registry::get(Side::Client, &dimension, key) else { continue };
+        let Sample::Oriented { initial_yaw, .. } = entry.sample else { continue };
+        let Some(sample) = crate::machines::train_draw::sample_without_anchor(key, initial_yaw, time as f64) else { continue };
+        entry.sample = sample.after(&entry.sample, now - entry.seen);
+        entry.seen = now;
+        registry::put(Side::Client, &dimension, key, entry);
+    }
 }
 
 /// `AbstractContraptionEntity.collidingEntities` for the local player, the only entity the client
 /// moves: the game time it was last registered by each structure (dimension, controller).
 static COLLIDING: Mutex<Option<HashMap<(String, Pos), Colliding<()>>>> = Mutex::new(None);
 
-/// A structure the local player stood on, set down: the pose it was last in and whether it was a windmill.
+/// A structure the local player stood on, set down: the pose it was last in and the transform of its blocks.
 struct SetDown {
     pose: StructurePose,
-    windmill: bool,
+    snap: Snap,
+    /// The structure as it stood, holding the player up until its blocks are there, and until when at most: the message
+    /// can be ahead of the blocks. `None` for a controller, whose own block came with them.
+    held: Option<(Pos, Entry, i64)>,
 }
+
+/// Ticks a structure set down holds the player up while its blocks haven't come.
+const BLOCKS_WAIT: i64 = 10;
 
 static SET_DOWNS: Mutex<Vec<SetDown>> = Mutex::new(Vec::new());
 
@@ -390,34 +418,96 @@ fn colliding() -> std::sync::MutexGuard<'static, Option<HashMap<(String, Pos), C
 /// The server doesn't move players (`PlayerType.SERVER` is skipped), so this is the player's only
 /// owner: the game's own teleport of the player never happens, and the shift is not made twice.
 fn set_down(dimension: &str, pos: Pos, last: &Entry, windmill: bool, now: i64) {
-    let key = (dimension.to_owned(), pos);
-    let stood = {
-        let mut guard = colliding();
-        let Some(set) = guard.as_mut().and_then(|map| map.remove(&key)) else { return };
-        !set.alive(now).is_empty()
-    };
-    if stood {
-        let pose = last.pose(last.seen);
-        SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(SetDown { pose, windmill });
+    if stood_on(dimension, pos, now) {
+        let last = last.pose(last.seen);
+        let done = SetDown { pose: disassembly_pose(&last, windmill), snap: disassembly_snap(&last, windmill), held: None };
+        SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(done);
+    }
+}
+
+/// Whether the local player stood on the structure in the last three ticks. Asked once: the structure is gone.
+fn stood_on(dimension: &str, pos: Pos, now: i64) -> bool {
+    let set = colliding().as_mut().and_then(|map| map.remove(&(dimension.to_owned(), pos)));
+    set.is_some_and(|set| !set.alive(now).is_empty())
+}
+
+/// `ContraptionDisassemblyPacket`: a cart's or a carriage's structure was set down, with the transform of its blocks.
+pub fn set_down_news(host: &dyn ClientHost, data: &[u8]) {
+    let Some(news) = SetDownNews::decode(data) else { return };
+    let dimension = host.dimension();
+    let now = registry::client_now();
+    let Some(last) = registry::take(Side::Client, dimension, news.structure) else { return };
+    if stood_on(dimension, news.structure, now) {
+        let done = SetDown {
+            pose: last.pose(last.seen),
+            snap: news.snap(),
+            held: Some((news.structure, last, now + BLOCKS_WAIT)),
+        };
+        SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(done);
     }
 }
 
 /// `entity.setPos(transformed.x, transformed.y + 1 / 16f, transformed.z)` for each structure set down.
-fn apply_set_downs(player: &mut LocalPlayer) -> bool {
-    let pending = std::mem::take(&mut *SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-    for done in &pending {
-        player.position = moved_on_disassembly(&done.pose, done.windmill, player.position);
-    }
-    !pending.is_empty()
+/// One whose blocks haven't come waits for them.
+fn apply_set_downs(player: &mut LocalPlayer, now: i64, world: &mut WorldCollide<'_>) -> bool {
+    let mut downs = SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut shifted = false;
+    downs.retain(|done| {
+        let to = moved_by_snap(&done.pose, &done.snap, player.position);
+        if let Some((_, _, until)) = &done.held
+            && now < *until
+        {
+            // A block under the place the player is to stand.
+            let feet = EntityBody::new(to, player.width, player.height).bounding_box;
+            if world([0.0, -FOOTING, 0.0], &feet)[1] <= -FOOTING {
+                return true;
+            }
+        }
+        player.position = to;
+        shifted = true;
+        false
+    });
+    shifted
 }
 
-fn collide_local_player(player: &mut LocalPlayer, world: &mut WorldCollide<'_>) -> bool {
-    if player.passenger || !registry::client_any() {
+/// How far under the player's new place its blocks are looked for: the sixteenth it is put above them, and a little.
+const FOOTING: f64 = 0.25;
+
+/// How far (blocks) a structure may move under who stands on it in one pass. A cart goes 0.4 a tick.
+const STRIDE: f64 = 0.4;
+
+/// The collider looks for a structure where it is now under a player who is still where it was: one that went more than
+/// their footing in a tick (a fast train's end, a cart that catches up after the server was late) is gone from under
+/// them. So who stood on it is taken along first, as far as blocks let them, but for the last [`STRIDE`]; the pose
+/// left to collide with is one that moved only that.
+fn take_along(body: &mut EntityBody, entry: &Entry, now: i64, world: &mut WorldCollide<'_>) -> StructurePose {
+    let pose = entry.pose(now);
+    let length = |v: [f64; 3]| v.iter().map(|c| c * c).sum::<f64>().sqrt();
+    let way = length(pose.contact_point_motion(body.position));
+    if way <= STRIDE || way > super::JUMP {
+        return pose;
+    }
+    let (first, last) = entry.sample.split(1.0 - STRIDE / way);
+    let at = |sample| Entry { sample, ..entry.clone() }.pose(now);
+    let step = at(first).contact_point_motion(body.position);
+    let step = world(step, &body.bounding_box);
+    body.set_pos([0, 1, 2].map(|i| body.position[i] + step[i]));
+    at(last)
+}
+
+fn collide_local_player(player: &mut LocalPlayer, now: i64, world: &mut WorldCollide<'_>) -> bool {
+    if player.passenger {
         return false;
     }
-    let Some(now) = registry::client_now() else { return false };
     let dimension = DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    let entries = registry::active(Side::Client, &dimension, now);
+    let mut entries = registry::active(Side::Client, &dimension, now);
+    entries.extend(
+        SET_DOWNS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter_map(|done| done.held.as_ref().map(|(pos, entry, _)| (*pos, entry.clone()))),
+    );
     if entries.is_empty() {
         return false;
     }
@@ -433,7 +523,11 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut WorldCollide<'_>) 
         if entry.solid.is_empty() {
             continue;
         }
-        let pose = entry.pose(now);
+        let stood = colliding()
+            .as_ref()
+            .and_then(|map| map.get(&(dimension.clone(), *pos)))
+            .is_some_and(|set| !set.alive(now).is_empty());
+        let pose = if stood { take_along(&mut body, entry, now, world) } else { entry.pose(now) };
         let frame = ColliderFrame::new(&pose);
         // The rescue first, for the structure the player last stood on.
         if let Some((lock_dimension, lock_pos, offset)) = lock.clone()
@@ -493,4 +587,155 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut WorldCollide<'_>) 
         player.on_ground = body.on_ground;
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use create_kinetics::rules::solid::{Solid, SolidBlock};
+    use create_kinetics::rules::trains::carriage_pose::{CarriagePose, Motion, PoseNews};
+
+    /// The tests share the module's statics.
+    static ALONE: Mutex<()> = Mutex::new(());
+
+    fn alone(dimension: &str) -> std::sync::MutexGuard<'static, ()> {
+        let guard = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        note_dimension(dimension);
+        guard
+    }
+
+    /// A 7x7 floor whose top is a block above the structure's position.
+    fn floor() -> Arc<Solid> {
+        let cube = [Aabb::new([0.0; 3], [1.0; 3])];
+        let blocks: Vec<SolidBlock<'_>> = (-3..=3)
+            .flat_map(|x| (-3..=3).map(move |z| [x, 0, z]))
+            .map(|local| SolidBlock { local, name: "minecraft:stone", boxes: &cube })
+            .collect();
+        Arc::new(Solid::build(&blocks, Some(create_kinetics::Axis::Y)))
+    }
+
+    fn player(position: [f64; 3]) -> LocalPlayer {
+        LocalPlayer { position, velocity: [0.0; 3], width: 0.6, height: 1.8, max_up_step: 0.6, on_ground: true, standing: false, passenger: false }
+    }
+
+    /// A tick of a player who stands still: gravity's pull, then the pass.
+    fn tick(player: &mut LocalPlayer, now: i64, world: &mut WorldCollide<'_>) {
+        player.velocity = [0.0, -0.0784, 0.0];
+        player.position[1] += player.velocity[1];
+        player.standing = false;
+        local_player_pass(player, now, now, world);
+    }
+
+    fn report(dimension: &str, key: Pos, solid: &Arc<Solid>, sample: Sample, now: i64) {
+        let sample = registry::get(Side::Client, dimension, key).map_or(sample, |last| sample.after(&last.sample, now - last.seen));
+        registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: [0; 3], sample, seen: now, token: 0 });
+    }
+
+    fn sample(motion: &Motion, t: f64) -> Sample {
+        let (now, prev) = (motion.at(t), motion.at(t - 1.0));
+        Sample::Oriented { now: now.position, prev: prev.position, initial_yaw: 0.0, yaw: now.yaw, prev_yaw: prev.yaw, pitch: 0.0, prev_pitch: 0.0 }
+    }
+
+    #[test]
+    fn a_player_stays_at_their_place_on_a_carriage_through_a_curve() {
+        let dimension = "test:curve";
+        let _alone = alone(dimension);
+        let (key, solid) = ([1, 2, 3], floor());
+        // Sets off, takes a quarter turn at 0.6 blocks a tick, brakes and stops.
+        let mut at = CarriagePose { position: [0.0, 64.0, 0.0], yaw: 0.0, pitch: 0.0 };
+        let mut rider = player([1.5, 65.0, 0.5]);
+        let mut motion = Motion::new(&at, &at, 0);
+        let mut on_the_way = std::collections::VecDeque::new();
+        let mut place = None;
+        let (mut last, mut last_step) = (rider.position, [0.0; 2]);
+        for now in 1..=160i64 {
+            let before = at;
+            let speed = 0.6 * (now as f64 / 40.0).min(1.0).min((150 - now).max(0) as f64 / 40.0);
+            // Two degrees a tick, eased in and out as the second bogey follows the first into the curve.
+            at.yaw += 2.0 * (((now - 45) as f32 / 10.0).min((110 - now) as f32 / 10.0)).clamp(0.0, 1.0);
+            let way = f64::from(at.yaw).to_radians();
+            at.position[0] += speed * way.cos();
+            at.position[2] += speed * way.sin();
+            // The news reaches the client two ticks late. While the anchor block changes there is only that.
+            if now % crate::machines::trains::NEWS_EVERY == 0 {
+                on_the_way.push_back(Motion::new(&at, &before, now));
+            }
+            while on_the_way.front().is_some_and(|m| m.time <= now - 2) {
+                motion = on_the_way.pop_front().unwrap();
+                crate::machines::train_draw::receive(PoseNews { carriage: key, motion, derailed: false, bogeys: Vec::new() });
+            }
+            if !(70..74).contains(&now) {
+                report(dimension, key, &solid, sample(&motion, now as f64), now);
+            }
+            tick(&mut rider, now, &mut |motion, _| motion);
+            assert!(rider.standing && rider.on_ground, "off at {now}: {:?}", rider.position);
+            assert!((rider.position[1] - 65.0).abs() < 0.01, "{now}: {:?}", rider.position);
+            // No shaking: a step is much like the one before it.
+            let step = [rider.position[0] - last[0], rider.position[2] - last[2]];
+            let change = (step[0] - last_step[0]).hypot(step[1] - last_step[1]);
+            assert!(change < 0.12, "shakes at {now}: {last_step:?} then {step:?}");
+            (last, last_step) = (rider.position, step);
+            let pose = registry::get(Side::Client, dimension, key).unwrap().pose(now);
+            let local = pose.to_local_vector(rider.position, 1.0, false);
+            let first = *place.get_or_insert(local);
+            assert!((0..3).all(|i| (local[i] - first[i]).abs() < 0.05), "slid at {now}: {local:?} from {first:?}");
+        }
+        assert!(at.position[0] > 20.0 && at.position[2] > 20.0);
+        registry::forget(Side::Client, dimension, key);
+    }
+
+    #[test]
+    fn a_structure_set_down_holds_the_player_until_its_blocks_are_there() {
+        let dimension = "test:set_down";
+        let _alone = alone(dimension);
+        let (key, solid) = ([4, 5, 6], floor());
+        let pose = CarriagePose { position: [0.7, 64.0625, 0.5], yaw: 0.0, pitch: 0.0 };
+        let still = Motion::new(&pose, &pose, 0);
+        let mut rider = player([1.7, 65.0625, 0.5]);
+        for now in 1..=5 {
+            report(dimension, key, &solid, sample(&still, now as f64), now);
+            tick(&mut rider, now, &mut |motion, _| motion);
+        }
+        assert!(rider.standing);
+        let last = registry::take(Side::Client, dimension, key).unwrap();
+        assert!(stood_on(dimension, key, 6));
+        let snap = Snap::quarters([0, 64, 0], 0);
+        SET_DOWNS.lock().unwrap().push(SetDown { pose: last.pose(last.seen), snap, held: Some((key, last, 6 + BLOCKS_WAIT)) });
+        // No blocks yet: the player keeps standing where the structure was.
+        for now in 6..=8 {
+            tick(&mut rider, now, &mut |motion, _| motion);
+            assert!(rider.standing && (rider.position[1] - 65.0625).abs() < 0.01, "{:?}", rider.position);
+        }
+        // They came: a floor at 65. The player goes with them.
+        let mut blocks = |motion: [f64; 3], bb: &Aabb| [motion[0], motion[1].max((65.0 - bb.min[1]).min(0.0)), motion[2]];
+        assert!(local_player_pass(&mut rider, 9, 9, &mut blocks));
+        assert!(SET_DOWNS.lock().unwrap().is_empty());
+        assert!((rider.position[0] - 1.5).abs() < 0.01 && (65.0..65.1).contains(&rider.position[1]), "{:?}", rider.position);
+    }
+
+    #[test]
+    fn a_cart_that_catches_up_after_a_late_server_keeps_its_player() {
+        let dimension = "test:late";
+        let _alone = alone(dimension);
+        let (key, solid) = ([7, 8, 9], floor());
+        // Behind the middle, a block and a half from the floor's end.
+        let mut rider = player([-1.5, 65.0, 0.3]);
+        let (mut x, mut yaw) = (0.0, 0.0f32);
+        let mut place = None;
+        // As traced in game: on its way, held for six ticks, then three ticks' way in each tick, turning.
+        let steps = [0.4, 0.4, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2, 1.2, 1.2, 2.6, 0.4, 0.4];
+        for (now, step) in (1..).zip(steps) {
+            let (prev, prev_yaw) = (x, yaw);
+            x += step;
+            yaw += 12.0 * step as f32;
+            let sample = Sample::Oriented { now: [x, 64.0, 0.0], prev: [prev, 64.0, 0.0], initial_yaw: 0.0, yaw, prev_yaw, pitch: 0.0, prev_pitch: 0.0 };
+            registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: [0; 3], sample, seen: now, token: 0 });
+            tick(&mut rider, now, &mut |motion, _| motion);
+            assert!(rider.standing && (rider.position[1] - 65.0).abs() < 0.01, "off at {now}: {:?}", rider.position);
+            let local = registry::get(Side::Client, dimension, key).unwrap().pose(now).to_local_vector(rider.position, 1.0, false);
+            let first = *place.get_or_insert(local);
+            assert!((0..3).all(|i| (local[i] - first[i]).abs() < 0.05), "slid at {now}: {local:?} from {first:?}");
+        }
+        registry::forget(Side::Client, dimension, key);
+    }
 }

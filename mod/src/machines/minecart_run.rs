@@ -96,7 +96,7 @@ pub fn forget(host: &mut dyn Host, carrier: u32) -> Option<engine::Moving> {
         left = engine::live(dimension, key, &rt.entity.nbt).map(|live| live.moving.clone());
     }
     engine::forget_live(dimension, key);
-    registry::forget_both(dimension, key);
+    registry::forget(Side::Server, dimension, key);
     left
 }
 
@@ -306,7 +306,7 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
         pitch: h.pitch,
         prev_pitch: h.prev_pitch,
     };
-    registry::put(Side::Server, dimension, key, Entry { solid, anchor: rt.live.moving.anchor, sample, seen: now, token: 0 });
+    registry::put(Side::Server, dimension, key, Entry { controller: key, solid, anchor: rt.live.moving.anchor, sample, seen: now, token: 0 });
 }
 
 /// A furnace cart's own `Fuel`, from its saved data.

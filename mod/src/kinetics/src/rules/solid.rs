@@ -384,6 +384,11 @@ impl Snap {
         Snap { offset, axis, angle }
     }
 
+    /// The transform of blocks set down at `offset` after `quarters` right-angle turns about Y.
+    pub fn quarters(offset: Pos, quarters: i32) -> Snap {
+        Snap { offset, axis: Some(Axis::Y), angle: quarters.rem_euclid(4) * 90 }
+    }
+
     /// `apply(Vec3 localVec)`: `applyWithoutOffset(localVec).add(offset)`, the turn about the
     /// centre of the cell (`VecHelper.rotateCentered`).
     pub fn apply(&self, local: Vec3) -> Vec3 {
@@ -391,6 +396,34 @@ impl Snap {
         let v = rotate(v, f64::from(self.angle), self.axis);
         let v = vadd(v, [0.5; 3]);
         vadd(v, self.offset.map(f64::from))
+    }
+}
+
+/// `ContraptionDisassemblyPacket`: a structure (by the key both sides keep it under) was set down at `offset` after
+/// `quarters` turns about Y. For the structures whose controller isn't there afterwards to say so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetDownNews {
+    pub structure: Pos,
+    pub offset: Pos,
+    pub quarters: i32,
+}
+
+impl SetDownNews {
+    /// Seven little-endian integers: the structure, the offset, the quarters.
+    pub fn encode(&self) -> Vec<u8> {
+        self.structure.iter().chain(&self.offset).chain([&self.quarters]).flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        if data.len() != 28 {
+            return None;
+        }
+        let v = |i: usize| i32::from_le_bytes([data[4 * i], data[4 * i + 1], data[4 * i + 2], data[4 * i + 3]]);
+        Some(Self { structure: [v(0), v(1), v(2)], offset: [v(3), v(4), v(5)], quarters: v(6) })
+    }
+
+    pub fn snap(&self) -> Snap {
+        Snap::quarters(self.offset, self.quarters)
     }
 }
 
@@ -411,7 +444,8 @@ pub fn disassembly_snap(last: &StructurePose, windmill: bool) -> Snap {
     let pose = disassembly_pose(last, windmill);
     match pose.rotation {
         Rotation::Controlled { axis, angle, .. } => Snap::new(pose.position, axis, angle),
-        Rotation::Oriented { .. } => Snap::new(pose.position, None, 0.0),
+        // `OrientedContraptionEntity.makeStructureTransform`: the anchor's cell, `-yaw + getInitialYaw()` about Y.
+        Rotation::Oriented { initial_yaw, yaw, .. } => Snap::new(pose.anchor_vec(), Some(Axis::Y), -yaw + initial_yaw),
     }
 }
 
@@ -419,8 +453,12 @@ pub fn disassembly_snap(last: &StructurePose, windmill: bool) -> Snap {
 /// own space (`toLocalVector(entity.position(), 0)`) carried through the transform the blocks are
 /// set down with, and `transformed.y + 1 / 16f` (a sixteenth up, off the new blocks' top).
 pub fn moved_on_disassembly(last: &StructurePose, windmill: bool, position: Vec3) -> Vec3 {
-    let pose = disassembly_pose(last, windmill);
-    let snap = disassembly_snap(last, windmill);
+    moved_by_snap(&disassembly_pose(last, windmill), &disassembly_snap(last, windmill), position)
+}
+
+/// [`moved_on_disassembly`] with the transform the blocks were really set down with, as
+/// `ContraptionDisassemblyPacket` carries it: a cart's structure goes where its assembler stands.
+pub fn moved_by_snap(pose: &StructurePose, snap: &Snap, position: Vec3) -> Vec3 {
     let moved = snap.apply(pose.to_local_vector(position, 0.0, false));
     [moved[0], moved[1] + f64::from(1.0f32 / 16.0), moved[2]]
 }
@@ -670,6 +708,42 @@ mod tests {
         let (s, c) = 99.0f64.to_radians().sin_cos();
         // rotate(+x, -99): x = cos, z = sin
         assert!(close(moved, [0.5 + c, 0.5 + SIXTEENTH, 0.5 + s], 1e-3), "{moved:?}");
+    }
+
+    fn oriented(position: Vec3, initial_yaw: f32, yaw: f32) -> StructurePose {
+        StructurePose {
+            position,
+            prev_position: position,
+            prev_pos_invalid: false,
+            delta_movement: [0.0; 3],
+            rotation: Rotation::Oriented { initial_yaw, pitch: 0.0, yaw, prev_pitch: 0.0, prev_yaw: yaw },
+            translating: false,
+        }
+    }
+
+    #[test]
+    fn a_carriage_set_down_where_it_stands_only_lifts_its_rider_a_sixteenth() {
+        // Its position is its first block's bottom middle: the cell is the one round it, turned as it stands.
+        for yaw in [0.0, 90.0, 180.0, 270.0] {
+            let pose = oriented([10.5, 5.0, 20.5], 90.0, yaw);
+            assert_eq!(disassembly_snap(&pose, false).offset, [10, 5, 20]);
+            let moved = moved_on_disassembly(&pose, false, [13.2, 8.0, 21.1]);
+            assert!(close(moved, [13.2, 8.0 + SIXTEENTH, 21.1], 1e-3), "{yaw}: {moved:?}");
+        }
+    }
+
+    #[test]
+    fn a_cart_s_structure_takes_its_rider_to_the_assembler() {
+        // The cart stopped 0.3 past the middle of the assembler at (10, 5, 20), a sixteenth up.
+        let pose = oriented([10.8, 5.0625, 20.5], 90.0, 90.0);
+        let news = SetDownNews { structure: [7, -5, 0], offset: [10, 5, 20], quarters: 0 };
+        assert_eq!(SetDownNews::decode(&news.encode()), Some(news));
+        assert_eq!(SetDownNews::decode(&news.encode()[1..]), None);
+        let moved = moved_by_snap(&pose, &news.snap(), [10.8, 9.0625, 21.5]);
+        assert!(close(moved, [10.5, 9.0 + SIXTEENTH, 21.5], 1e-6), "{moved:?}");
+        // Set down half round: the far side of the middle.
+        let moved = moved_by_snap(&pose, &SetDownNews { quarters: 2, ..news }.snap(), [10.8, 9.0625, 21.5]);
+        assert!(close(moved, [10.5, 9.0 + SIXTEENTH, 19.5], 1e-3), "{moved:?}");
     }
 
     #[test]

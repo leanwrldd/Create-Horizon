@@ -49,6 +49,7 @@ use crate::compat::{
 };
 
 use super::contraption::{self as engine, HostWorld, Moving};
+use crate::solid::registry::{self, Side};
 use super::{coupling, minecart_run};
 use crate::util;
 
@@ -409,11 +410,13 @@ pub fn disassemble(host: &mut dyn Host, at: Pos, cart: u32, direction: Dir) -> b
 /// Puts the structure of `carrier` into the world with `transform` and removes the carrier.
 fn set_down(host: &mut dyn Host, carrier: u32, carried: &Carried, transform: Transform) {
     let dimension = host.dimension();
+    let last = registry::get(Side::Server, dimension, key_of(carrier));
     // `Contraption.stop`: the actors stop (a crack cleared, a Deployer's hand back into its block), and what they changed
     // is in the structure it hands back, which the set-down places from.
     let moving = minecart_run::forget(host, carrier).unwrap_or_else(|| carried.moving.clone());
     // `customBlockPlacement`: the Minecart Anchor is not placed, its cell is the assembler.
     engine::place_in_world(host, &moving, &transform, &mut |_, _, state| state.is(ANCHOR));
+    crate::solid::server::moved_by_set_down(host, key_of(carrier), last, &transform);
     host.dismount(carrier);
     host.remove_entity(dimension, carrier);
     lock(&LOOSE).remove(&carrier);

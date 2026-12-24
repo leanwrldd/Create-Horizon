@@ -214,6 +214,8 @@ pub(super) fn disassemble(host: &mut dyn Host, uuid: Option<u128>, station_pos: 
         // The riders' markers look for the seat blocks this places (`Contraption.removePassengers` / `addPassengers`).
         super::seat::release(&*host, trains::seat_key(train_id, *carriage_id));
         engine::place_in_world(host, &rt.structure, &transform, &mut |_, _, _| false);
+        crate::solid::server::set_down(host, trains::seat_key(train_id, *carriage_id), &transform);
+        super::train_draw::forget(trains::seat_key(train_id, *carriage_id));
     }
     trains::forget_train(dimension, train_id);
     // `dropSchedule`: the Schedule item goes to the player's hands or hangs at the station.

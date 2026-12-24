@@ -338,6 +338,10 @@ impl IPayloadHandler for Net {
             }
             _ => {
                 let host = context.client_host().map_err(failed)?;
+                if channel == crate::solid::server::SET_DOWN_CHANNEL {
+                    crate::solid::client::set_down_news(&*host, data);
+                    return Ok(());
+                }
                 let mut old = NetFromServerEvent { channel, data };
                 create().net_from_server(&mut Adapter::ClientMut(host), &mut old);
             }

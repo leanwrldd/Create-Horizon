@@ -155,9 +155,10 @@ impl Motion {
         }
     }
 
-    /// The pose at `now` ticks of game time (a fraction counts), at most `LOOKAHEAD` ticks past the news.
+    /// The pose at `now` ticks of game time (a fraction counts), at most `LOOKAHEAD` ticks past the news and at most
+    /// the one tick before it that the news tells of (an entity is drawn between its last tick and this one).
     pub fn at(&self, now: f64) -> CarriagePose {
-        let dt = (now - self.time as f64).clamp(0.0, LOOKAHEAD);
+        let dt = (now - self.time as f64).clamp(-1.0, LOOKAHEAD);
         CarriagePose {
             position: [
                 self.position[0] + self.velocity[0] * dt,
@@ -294,11 +295,12 @@ pub struct BogeyNews {
 
 /// What a moving carriage tells the clients near it, without its structure (Create syncs the entity's position and
 /// rotation each tick, `CarriageContraptionEntity`'s data; here the block entity that draws it is told by a message, so
-/// the structure goes only with the block entity's own, rarer updates): the anchor block it is drawn by, the motion,
+/// the structure goes only with the block entity's own, rarer updates): the carriage it is of, the motion,
 /// whether it is derailed, and the bogeys.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PoseNews {
-    pub anchor: [i32; 3],
+    /// Which carriage: a key that stays the same when its anchor block moves.
+    pub carriage: [i32; 3],
     pub motion: Motion,
     pub derailed: bool,
     pub bogeys: Vec<BogeyNews>,
@@ -310,11 +312,11 @@ const BOGEY_BYTES: usize = 1 + 4 + 4 + 8 + 8;
 const HEAD_BYTES: usize = 12 + 24 + 24 + 16 + 8 + 1 + 1;
 
 impl PoseNews {
-    /// Little-endian bytes: the anchor, the position and velocity, yaw, its rate, pitch, its rate, the time, the
+    /// Little-endian bytes: the carriage's key, the position and velocity, yaw, its rate, pitch, its rate, the time, the
     /// derailed flag, the bogey count, then each bogey.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(HEAD_BYTES + self.bogeys.len() * BOGEY_BYTES);
-        for v in self.anchor {
+        for v in self.carriage {
             out.extend_from_slice(&v.to_le_bytes());
         }
         for v in self.motion.position.iter().chain(&self.motion.velocity) {
@@ -347,8 +349,8 @@ impl PoseNews {
         let i32_at = |b: &[u8]| i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         let f32_at = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         let f64_at = |b: &[u8]| f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-        let mut anchor = [0; 3];
-        for v in &mut anchor {
+        let mut carriage = [0; 3];
+        for v in &mut carriage {
             *v = i32_at(take(4)?);
         }
         let mut vectors = [0.0; 6];
@@ -398,7 +400,7 @@ impl PoseNews {
             pitch_rate: angles[3],
             time,
         };
-        Some(PoseNews { anchor, motion, derailed, bogeys })
+        Some(PoseNews { carriage, motion, derailed, bogeys })
     }
 }
 
@@ -408,7 +410,7 @@ mod news_tests {
 
     fn news() -> PoseNews {
         PoseNews {
-            anchor: [-12, 64, 300],
+            carriage: [-12, 64, 300],
             motion: Motion {
                 position: [1.5, -2.25, 1e6],
                 velocity: [0.25, 0.0, -0.5],
@@ -474,8 +476,9 @@ mod tests {
         let later = m.at(102.5);
         assert!((later.position[0] - 3.5).abs() < 1e-9);
         assert!((later.yaw - 60.0).abs() < 1e-3);
-        // Never before the news, never beyond the look-ahead.
-        assert_eq!(m.at(90.0).position, now.position);
+        // Back to where it was a tick before the news and no further, never beyond the look-ahead.
+        assert!((m.at(99.5).position[0] - 0.5).abs() < 1e-9);
+        assert_eq!(m.at(90.0).position, before.position);
         assert!((m.at(200.0).position[0] - (1.0 + LOOKAHEAD)).abs() < 1e-9);
         let still = Motion::new(&now, &now, 5);
         assert!(!still.is_moving());

@@ -260,7 +260,7 @@ pub(crate) fn observe(host: &dyn mod_api::ClientHost, event: &mod_api::BlockEnti
     }
     let nbt = &entity.nbt;
     let Some(train) = util::get(nbt, draw::TRAIN).and_then(uuid_of) else { return };
-    let Some((motion, _)) = draw::latest(event.pos, nbt) else { return };
+    let Some((motion, _)) = draw::latest(nbt) else { return };
     let dimension = host.dimension();
     let Some(game_time) = host.level(dimension).and_then(|level| level.game_time(host)) else { return };
     let Some(camera_entity) = host.camera_entity() else { return };

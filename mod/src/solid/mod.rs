@@ -36,6 +36,7 @@ pub(crate) mod shapes;
 
 use create_kinetics::rules::collider_obb::Aabb;
 use create_kinetics::rules::solid::{Solid, SolidBlock, collide_bounding_box};
+use create_kinetics::rules::burner_head::shortest_angle_diff;
 use create_kinetics::{Axis, Pos};
 
 /// Where a structure is at a game time and a tick before it, as a controller reports it.
@@ -50,6 +51,66 @@ pub enum Sample {
     /// A carriage of a train (`OrientedContraptionEntity`): the entity's position (the bogey's block's bottom middle)
     /// and its yaw and pitch (`yaw`, `pitch` as the entity keeps them), now and a tick ago.
     Oriented { now: [f64; 3], prev: [f64; 3], initial_yaw: f32, yaw: f32, prev_yaw: f32, pitch: f32, prev_pitch: f32 },
+}
+
+/// The furthest (blocks) a structure is taken to have moved between two reports. Further is a jump (through a portal,
+/// a train put back on another track), which carries nobody.
+pub(crate) const JUMP: f64 = 8.0;
+
+impl Sample {
+    /// The step cut in two at `share` of its way: up to there, and from there on.
+    pub(crate) fn split(self, share: f64) -> (Sample, Sample) {
+        let between = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * share);
+        let turned = |a: f32, b: f32| a + shortest_angle_diff(a, b) * share as f32;
+        match self {
+            Sample::Slide { now, prev } => {
+                let mid = between(prev, now);
+                (Sample::Slide { now: mid, prev }, Sample::Slide { now, prev: mid })
+            }
+            Sample::Turn { axis, now, prev } => {
+                let mid = turned(prev, now);
+                (Sample::Turn { axis, now: mid, prev }, Sample::Turn { axis, now, prev: mid })
+            }
+            Sample::Oriented { now, prev, initial_yaw, yaw, prev_yaw, pitch, prev_pitch } => {
+                let (at, mid_yaw, mid_pitch) = (between(prev, now), turned(prev_yaw, yaw), turned(prev_pitch, pitch));
+                (
+                    Sample::Oriented { now: at, prev, initial_yaw, yaw: mid_yaw, prev_yaw, pitch: mid_pitch, prev_pitch },
+                    Sample::Oriented { now, prev: at, initial_yaw, yaw, prev_yaw: mid_yaw, pitch, prev_pitch: mid_pitch },
+                )
+            }
+        }
+    }
+
+    /// This sample, reported `ticks` after `last` of the same structure: an oriented structure's last tick is where it
+    /// was last reported, as `xo = getX()` is taken before a carriage moves, not where its motion says it should have
+    /// been. So what stands on it is carried by exactly as much as it moved here, news early, late or corrected.
+    pub(crate) fn after(self, last: &Sample, ticks: i64) -> Sample {
+        let (
+            Sample::Oriented { now, initial_yaw, yaw, pitch, .. },
+            Sample::Oriented { now: at, prev, yaw: last_yaw, prev_yaw, pitch: last_pitch, prev_pitch, .. },
+        ) = (self, *last)
+        else {
+            return self;
+        };
+        let jumped = (0..3).any(|i| (now[i] - at[i]).abs() > JUMP);
+        let (prev, prev_yaw, prev_pitch) = match ticks {
+            _ if jumped => (now, yaw, pitch),
+            // Reported twice in a tick: the step is still from the tick before.
+            0 => (prev, prev_yaw, prev_pitch),
+            1..=STAY => (at, last_yaw, last_pitch),
+            _ => (now, yaw, pitch),
+        };
+        Sample::Oriented { now, prev, initial_yaw, yaw, prev_yaw, pitch, prev_pitch }
+    }
+}
+
+/// What a controller's structure is kept under: its block, or for a carriage its train and number, because the block a
+/// carriage is drawn by changes every few blocks it runs.
+pub(crate) fn key_of(id: &str, nbt: &crate::compat::Compound, pos: Pos) -> Pos {
+    if id != crate::machines::train_draw::ANCHOR {
+        return pos;
+    }
+    crate::machines::train_draw::carriage_key(nbt).unwrap_or(pos)
 }
 
 /// The block entities that are controllers of a structure, by id.
@@ -81,6 +142,7 @@ pub(crate) fn sample_of(
     entity: &crate::compat::ModBlockEntity,
     anchor: Pos,
     t: f64,
+    side: registry::Side,
 ) -> Option<Sample> {
     use crate::machines::{bearing, elevator, gantry, piston, pulley};
     piston::solid_sample(host, pos, entity, anchor, t)
@@ -88,7 +150,7 @@ pub(crate) fn sample_of(
         .or_else(|| gantry::solid_sample(host, pos, entity, anchor, t))
         .or_else(|| bearing::solid_sample(host, pos, entity, anchor, t))
         .or_else(|| elevator::solid_sample(host, pos, entity, anchor, t))
-        .or_else(|| crate::machines::train_draw::solid_sample(entity, t))
+        .or_else(|| crate::machines::train_draw::solid_sample(entity, t, side))
 }
 
 /// The entity's data without the structure (`Contraption`, the blocks): what a `solid_sample` reads.
@@ -142,6 +204,27 @@ pub(crate) fn world_collide(host: &dyn mod_api::Host, level: mod_api::LevelRef, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn oriented(x: f64, prev: f64, yaw: f32, prev_yaw: f32) -> Sample {
+        Sample::Oriented { now: [x, 0.0, 0.0], prev: [prev, 0.0, 0.0], initial_yaw: 0.0, yaw, prev_yaw, pitch: 0.0, prev_pitch: 0.0 }
+    }
+
+    #[test]
+    fn a_carriage_moves_from_where_it_was_last_reported() {
+        let last = oriented(10.0, 9.6, 90.0, 85.0);
+        // The news corrected it: it moved 0.7 here, whatever its motion says of the last tick.
+        assert_eq!(oriented(10.7, 10.3, 95.0, 91.0).after(&last, 1), oriented(10.7, 10.0, 95.0, 90.0));
+        // Unheard of for a few ticks (its anchor block changed): all the way it went meanwhile.
+        assert_eq!(oriented(12.0, 11.6, 95.0, 91.0).after(&last, 5), oriented(12.0, 10.0, 95.0, 90.0));
+        // Reported again in the same tick.
+        assert_eq!(oriented(10.0, 10.0, 90.0, 90.0).after(&last, 0), last);
+        // Gone for long, or somewhere else at once: nobody is carried along.
+        assert_eq!(oriented(12.0, 11.6, 95.0, 91.0).after(&last, STAY + 1), oriented(12.0, 12.0, 95.0, 95.0));
+        assert_eq!(oriented(90.0, 89.6, 95.0, 91.0).after(&last, 1), oriented(90.0, 90.0, 95.0, 95.0));
+        // The others know their last tick themselves.
+        let slide = Sample::Slide { now: [1.0; 3], prev: [0.5; 3] };
+        assert_eq!(slide.after(&last, 1), slide);
+    }
 
     #[test]
     fn the_controller_ids_are_the_machines_and_the_carriage_anchor() {

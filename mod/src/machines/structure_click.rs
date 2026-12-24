@@ -502,7 +502,8 @@ fn find(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>, game_
     let now = level.game_time(&*host)?;
     let target = [0, 1, 2].map(|i| eye[i] + look[i] * reach);
     let mut best: Option<(Found, Moving)> = None;
-    for (controller, entry) in registry::active(Side::Server, dimension, now) {
+    for (_, entry) in registry::active(Side::Server, dimension, now) {
+        let controller = entry.controller;
         let pose = entry.pose(now);
         let bounds = entry.solid.world_bounds(&pose);
         if (0..3).any(|i| eye[i].max(target[i]) + 1.0 < bounds.min[i] || eye[i].min(target[i]) - 1.0 > bounds.max[i]) {

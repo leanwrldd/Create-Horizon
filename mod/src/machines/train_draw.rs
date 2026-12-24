@@ -13,7 +13,7 @@
 //! no `keep()`, as a moving piston is drawn), so the anchor block itself only changes every few blocks of travel.
 //!
 //! The server sends the pose as news (`Motion`: the position, the velocity, the yaw and pitch and how they are
-//! changing, at a game time) every other tick while the carriage moves and once when it stops; the client runs the
+//! changing, at a game time) every tick while the carriage moves and once when it stops; the client runs the
 //! pose on from the news (`Motion::at`, at most six ticks) so the carriage moves smoothly between updates. The update
 //! tag is the block entity's whole data, structure included (a mod's hook can't tell a chunk being sent from a block
 //! change, and `set_client_update_fields`' one-shot fields only ride on top of that tag), so the anchor's data is
@@ -48,6 +48,8 @@ use crate::compat::{
 
 use super::contraption as engine;
 use super::trains;
+use crate::solid::Sample;
+use crate::solid::registry::Side;
 use crate::util;
 
 pub const ANCHOR: &str = "create:carriage_anchor";
@@ -313,37 +315,42 @@ impl From<&BogeyNews> for BogeyData {
     }
 }
 
-/// The server's latest news of each anchor: its dimension, a number that grows with each news, the encoded news.
+/// The server's latest news of each carriage: its dimension, a number that grows with each news, the encoded news.
 struct Published {
     dimension: String,
     seq: u64,
-    position: [f64; 3],
-    time: i64,
+    motion: Motion,
     bytes: Vec<u8>,
 }
 
 static PUBLISHED: LazyLock<Mutex<HashMap<Pos, Published>>> = LazyLock::new(Mutex::default);
-/// What each player has been sent: anchor to news number.
+/// What each player has been sent: carriage to news number.
 static SENT: LazyLock<Mutex<HashMap<u128, HashMap<Pos, u64>>>> = LazyLock::new(Mutex::default);
 static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-/// The client's latest news of each anchor.
+/// The client's latest news of each carriage.
 static RECEIVED: LazyLock<Mutex<HashMap<Pos, PoseNews>>> = LazyLock::new(Mutex::default);
 
 fn lock<T>(m: &'static LazyLock<Mutex<T>>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The server: a carriage's new pose, for the players near its anchor (sent from their own ticks).
-pub fn publish(dimension: &str, anchor: Pos, motion: &Motion, bogeys: &[BogeyData], derailed: bool) {
-    let news = PoseNews { anchor, motion: *motion, derailed, bogeys: bogeys.iter().map(BogeyNews::from).collect() };
-    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let entry = Published { dimension: dimension.to_owned(), seq, position: motion.position, time: motion.time, bytes: news.encode() };
-    lock(&PUBLISHED).insert(anchor, entry);
+/// The key of the carriage an anchor's data is of: the same whichever block it is drawn by.
+pub fn carriage_key(nbt: &Compound) -> Option<Pos> {
+    let train = util::get(nbt, TRAIN).and_then(trains::tag_uuid)?;
+    Some(trains::seat_key(train, util::int(nbt, CARRIAGE)))
 }
 
-/// The server: an anchor is gone.
-pub fn forget(_dimension: &str, anchor: Pos) {
-    lock(&PUBLISHED).remove(&anchor);
+/// The server: a carriage's new pose, for the players near it (sent from their own ticks).
+pub fn publish(dimension: &str, carriage: Pos, motion: &Motion, bogeys: &[BogeyData], derailed: bool) {
+    let news = PoseNews { carriage, motion: *motion, derailed, bogeys: bogeys.iter().map(BogeyNews::from).collect() };
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let entry = Published { dimension: dimension.to_owned(), seq, motion: *motion, bytes: news.encode() };
+    lock(&PUBLISHED).insert(carriage, entry);
+}
+
+/// The server: a carriage is gone.
+pub fn forget(carriage: Pos) {
+    lock(&PUBLISHED).remove(&carriage);
 }
 
 /// The server, in a player's tick: the news near them they haven't had.
@@ -354,22 +361,22 @@ fn send_news(host: &mut dyn Host) {
     let mut out = Vec::new();
     {
         let mut published = lock(&PUBLISHED);
-        published.retain(|_, p| now - p.time <= NEWS_LIFE);
+        published.retain(|_, p| now - p.motion.time <= NEWS_LIFE);
         if published.is_empty() {
             return;
         }
         let mut sent = lock(&SENT);
         let seen = sent.entry(player.uuid).or_default();
-        seen.retain(|anchor, _| published.contains_key(anchor));
-        for (anchor, p) in published.iter() {
-            if p.dimension != dimension || seen.get(anchor).is_some_and(|s| *s >= p.seq) {
+        seen.retain(|carriage, _| published.contains_key(carriage));
+        for (carriage, p) in published.iter() {
+            if p.dimension != dimension || seen.get(carriage).is_some_and(|s| *s >= p.seq) {
                 continue;
             }
-            let d = [0, 1, 2].map(|i| p.position[i] - player.position[i]);
+            let d = [0, 1, 2].map(|i| p.motion.position[i] - player.position[i]);
             if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > NEWS_RANGE * NEWS_RANGE {
                 continue;
             }
-            seen.insert(*anchor, p.seq);
+            seen.insert(*carriage, p.seq);
             out.push(p.bytes.clone());
         }
     }
@@ -379,10 +386,10 @@ fn send_news(host: &mut dyn Host) {
 }
 
 /// The client: the motion and bogeys to draw an anchor from, the news if it is newer than the block entity's data.
-pub(super) fn latest(pos: Pos, nbt: &Compound) -> Option<(Motion, Vec<BogeyData>)> {
+pub(super) fn latest(nbt: &Compound) -> Option<(Motion, Vec<BogeyData>)> {
     let saved = motion_of(nbt);
     let received = lock(&RECEIVED);
-    match (saved, received.get(&pos)) {
+    match (saved, carriage_key(nbt).and_then(|key| received.get(&key))) {
         (Some(saved), Some(news)) if news.motion.time > saved.time => {
             Some((news.motion, news.bogeys.iter().map(BogeyData::from).collect()))
         }
@@ -395,11 +402,13 @@ pub(super) fn latest(pos: Pos, nbt: &Compound) -> Option<(Motion, Vec<BogeyData>
 fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let nbt = &event.entity.nbt;
     let Some(parsed) = engine::parsed(event.pos, event.entity) else { return };
-    let Some((motion, bogeys)) = latest(event.pos, nbt) else { return };
+    let Some((motion, bogeys)) = latest(nbt) else { return };
     let draw = &mut *event.draw;
-    let now = draw.game_time as f64 + f64::from(draw.partial);
+    // Between its last tick and this one, as an entity is drawn (`Mth.lerp(partialTicks, xOld, getX())`) and so as the
+    // player standing on it is.
+    let now = draw.game_time as f64 + f64::from(draw.partial) - 1.0;
     let at: CarriagePose = motion.at(now);
-    let dt = (now - motion.time as f64).clamp(0.0, pose::LOOKAHEAD);
+    let dt = (now - motion.time as f64).clamp(-1.0, pose::LOOKAHEAD);
     let origin = [0, 1, 2].map(|i| at.position[i] - f64::from(event.pos[i]));
     let initial_yaw = util::float(nbt, INITIAL_YAW).unwrap_or(0.0);
     let spacing = util::int(nbt, "Spacing");
@@ -445,10 +454,23 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     draw.pop();
 }
 
+/// The client: a carriage's news, kept while nothing newer is.
+pub(crate) fn receive(news: PoseNews) {
+    let mut received = lock(&RECEIVED);
+    if received.len() > 1024 {
+        let newest = news.motion.time;
+        received.retain(|_, old| newest - old.motion.time <= NEWS_LIFE);
+    }
+    if received.get(&news.carriage).is_none_or(|old| old.motion.time < news.motion.time) {
+        received.insert(news.carriage, news);
+    }
+}
+
 impl Hooks for Draw {
     /// The server: a player's tick sends them the carriage news near them.
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
         send_news(host);
+        crate::solid::server::send_set_downs(host);
     }
 
     /// The client: a carriage's pose news, kept for its anchor's draw.
@@ -457,14 +479,7 @@ impl Hooks for Draw {
             return;
         }
         let Some(news) = PoseNews::decode(event.data) else { return };
-        let mut received = lock(&RECEIVED);
-        if received.len() > 1024 {
-            let newest = news.motion.time;
-            received.retain(|_, old| newest - old.motion.time <= NEWS_LIFE);
-        }
-        if received.get(&news.anchor).is_none_or(|old| old.motion.time < news.motion.time) {
-            received.insert(news.anchor, news);
-        }
+        receive(news);
     }
 
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
@@ -535,15 +550,39 @@ impl Hooks for Draw {
     }
 }
 
-/// Where the carriage is at game time `t` and a tick before, for the solid module (`OrientedContraptionEntity`).
-pub fn solid_sample(entity: &ModBlockEntity, t: f64) -> Option<crate::solid::Sample> {
+/// Where the carriage is at game time `t` and a tick before, for the solid module (`OrientedContraptionEntity`): from
+/// the pose news, as it is drawn. The anchor's own data has the pose of up to 40 ticks ago.
+pub fn solid_sample(entity: &ModBlockEntity, t: f64, side: Side) -> Option<Sample> {
     if entity.id != ANCHOR {
         return None;
     }
-    let motion = motion_of(&entity.nbt)?;
-    let initial_yaw = util::float(&entity.nbt, INITIAL_YAW).unwrap_or(0.0);
+    let motion = match side {
+        Side::Client => latest(&entity.nbt)?.0,
+        Side::Server => {
+            let news = carriage_key(&entity.nbt).and_then(|key| lock(&PUBLISHED).get(&key).map(|p| p.motion));
+            newest(motion_of(&entity.nbt), news)?
+        }
+    };
+    Some(sample_at(&motion, util::float(&entity.nbt, INITIAL_YAW).unwrap_or(0.0), t))
+}
+
+fn newest(saved: Option<Motion>, news: Option<Motion>) -> Option<Motion> {
+    match (saved, news) {
+        (Some(saved), Some(news)) if news.time <= saved.time => Some(saved),
+        (saved, news) => news.or(saved),
+    }
+}
+
+/// The client: where a carriage without a block to tell of it is at `t`, for the few ticks its anchor block takes to
+/// move. `None` when the news is too old to say.
+pub fn sample_without_anchor(carriage: Pos, initial_yaw: f32, t: f64) -> Option<Sample> {
+    let motion = lock(&RECEIVED).get(&carriage)?.motion;
+    (t - motion.time as f64 <= pose::LOOKAHEAD).then(|| sample_at(&motion, initial_yaw, t))
+}
+
+fn sample_at(motion: &Motion, initial_yaw: f32, t: f64) -> Sample {
     let (now, prev) = (motion.at(t), motion.at(t - 1.0));
-    Some(crate::solid::Sample::Oriented {
+    Sample::Oriented {
         now: now.position,
         prev: prev.position,
         initial_yaw,
@@ -551,7 +590,7 @@ pub fn solid_sample(entity: &ModBlockEntity, t: f64) -> Option<crate::solid::Sam
         prev_yaw: prev.yaw,
         pitch: now.pitch,
         prev_pitch: prev.pitch,
-    })
+    }
 }
 
 /// The cell a block of `pos` is in, as a `Pos`.
