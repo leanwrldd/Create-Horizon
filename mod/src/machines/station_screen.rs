@@ -27,7 +27,7 @@ use super::gui_draw::{blit, blit_all};
 use super::track_station::{EDIT_CHANNEL, OPEN_CHANNEL, VIEW_CHANNEL};
 
 /// The mod's own screens belong to mod `create` (Ponder's and the value board's too: only one is open at a time).
-const MOD: &str = "create";
+const MOD: &str = crate::compat::MOD_ID;
 const SEP: char = '\u{1f}';
 
 struct Screens;
