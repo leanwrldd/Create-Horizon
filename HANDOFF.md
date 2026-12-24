@@ -15,7 +15,7 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 
 **Latest release (2026-12-24): `v0.1.0-beta6`** (mod 0.1.9, tag on `main`'s merge commit `eafa02f`), SHA-256
 `c896ccb9…a434`, for `nightly-2026-12-23-fe2aeab`. The published files were installed into a new instance with launcher
-0.2.112 (5 minutes) and opened a world. The registry still has 0.1.7; the update is horizon-rust/horizon-mods#3872.
+0.2.112 (5 minutes) and opened a world. It is `create_rs` 0.1.9 in the registry (horizon-rust/horizon-mods#3872, merged the same day), and the launcher lists it.
 
 **Released and in the registry (2026-12-20).** `v0.1.0-beta4` (mod 0.1.7, tag on `main`'s merge commit `7bb3073`) was
 the latest GitHub release then: `create_rs.hmod` (4.3 MB, SHA-256 `12640c12…c076`), `install.ps1` and `install.sh`.

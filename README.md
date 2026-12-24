@@ -10,8 +10,8 @@ items keep Create's `create:` ids.
 
 ## Try it (betas)
 
-Betas are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page; the latest is `v0.1.0-beta6`
-(mod 0.1.9). You need the [Horizon Launcher](https://playhorizon.dev) **0.2.112 or newer**, opened once and
+Betas are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page; the latest is `v0.1.0-beta7`
+(mod 0.1.10). You need the [Horizon Launcher](https://playhorizon.dev) **0.2.112 or newer**, opened once and
 signed in with an account that owns Minecraft: Java Edition. **Windows x64 and Linux x64 only for now:** Horizon's
 GitHub organisation is hidden, and only those launchers download from Horizon's own host.
 
