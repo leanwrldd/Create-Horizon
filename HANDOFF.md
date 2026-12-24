@@ -98,8 +98,21 @@ twelve seconds on a turning Mechanical Bearing platform (16 RPM: radius and heig
 on it, its sides pushing the player off a ledge, and a Sticky Mechanical Piston up and down at 16 and 64 RPM. A fall onto the
 platform hurts as in vanilla (3 for 6 blocks, 7 for 10; the mixin's build took one less). **In both builds:** after a fall of
 6 to 10 blocks the player can sink one block into the platform, and can hang on its side for part of a turn.
-Not played: a guest or a dedicated server (the message and the ground flag of the movement reports), a gantry, a train carriage,
-a cart, and a structure set down under the player.
+Not played: a gantry, a train carriage, a cart, and a structure set down under the player.
+
+**Played as a guest** on a local dedicated server (`native-fe2aeab-b6bceee29de2`, 2026-12-24, survival, not an operator,
+`allow-flight` off), beside beta6 with the same script. Riding, walking, jumping and the piston work: the position is steady
+for 40 seconds. Three problems, the same in beta6, all because the server doesn't know the structure is there:
+
+- **Flying kick, default settings:** a guest standing still in the air on a structure, as at the centre of a turning platform,
+  is kicked after 4 seconds ("Flying is not enabled on this server"). One the platform carries around is not (40 seconds).
+- **Flying kick, `[anticheat] enabled = false`:** anyone riding the turning platform is kicked after 4 seconds.
+- **The anticheat, on by default,** drops the ground claim of a guest being carried, about once a second in its log and the
+  operators' chat, so the server's `OnGround` stays 0 and the fall adds up: riding a piston down 5 blocks at 64 RPM hurt 2.
+  With the anticheat off the ground flag holds and the ride down doesn't hurt.
+
+`allow-flight=true` turns the flying check off (read in the source, not played). The mod can't fix these through the API:
+`docs/horizon-requests.md`, 7.
 
 **The launcher must be 0.2.82 or newer.** Older launchers fail the game patch's crate (`horizon_patched`) with
 E0603 on `TryIntoApi` (fixed in horizon-rust/horizon#18509; the report this session filed, #21119, was a false alarm
