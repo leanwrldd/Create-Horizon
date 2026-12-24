@@ -4,15 +4,14 @@ A from-scratch Rust rewrite of [Create](https://github.com/Creators-of-Create/Cr
 [Horizon](https://playhorizon.dev) ([source](https://gitlab.com/horizon-rust/horizon)), the Rust reimplementation of Minecraft: Java Edition 26.4.1.
 Horizon has no Java runtime, so Create's jar cannot run there; this ports its rules to Horizon's native mod API.
 
-It is written on Horizon's **trait API** (named hook points with versioned contracts). One native mixin is left (it
-collides the local player with moving contraptions, which the API can't do yet), so each release is built for one exact
-Horizon build: `nightly-2026-12-23-fe2aeab` at the moment. The mod's id is `create_rs`; its blocks and items keep
-Create's `create:` ids.
+It is written on Horizon's **trait API** (named hook points with versioned contracts), without source mixins. Releases up to
+`v0.1.0-beta6` still had one, so each of those is built for one exact Horizon build. The mod's id is `create_rs`; its blocks and
+items keep Create's `create:` ids.
 
 ## Try it (betas)
 
-Betas are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page; the latest is `v0.1.0-beta6`
-(mod 0.1.9). You need the [Horizon Launcher](https://playhorizon.dev) **0.2.112 or newer**, opened once and
+Betas are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page; the latest is `v0.1.0-beta7`
+(mod 0.1.10). You need the [Horizon Launcher](https://playhorizon.dev) **0.2.112 or newer**, opened once and
 signed in with an account that owns Minecraft: Java Edition. **Windows x64 and Linux x64 only for now:** Horizon's
 GitHub organisation is hidden, and only those launchers download from Horizon's own host.
 

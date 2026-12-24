@@ -22,12 +22,12 @@ launcher compile it. The first time you play, the launcher asks to download Crea
 (`create-1.21.1-6.0.10.jar`, about 19 MB) from Modrinth: say yes. Create's models, textures and sounds come from that
 jar, since they are All Rights Reserved and the mod doesn't carry them. From the command line, `play` takes
 `--allow-jar-downloads` for the same. The mod is Rust source, so it's compiled on your computer: the first build downloads Rust and
-takes about 20 to 30 minutes. It's a native mod, unsandboxed and not reviewed by the Horizon registry; the source is
-this repository.
+takes about 20 to 30 minutes. It's a native mod, unsandboxed: it runs with your rights. The source is this
+repository.
 
-Or by hand. The mod changes some of the game's own code, so it builds only on the exact Horizon it was made for
-(`nightly-2026-12-23-fe2aeab` for the current test builds): an instance on another version leaves it out ("works on another
-version only"). Put an instance on that nightly first:
+Or by hand. The mod is made for `nightly-2026-12-23-fe2aeab`. Since `v0.1.0-beta7` it no longer changes the game's own
+code, so a later Horizon should build it too, but that nightly is the one it's tested on. Releases up to `v0.1.0-beta6`
+build only on the exact Horizon they were made for. Put an instance on that nightly first:
 
 ```sh
 horizon-launcher install nightly-2026-12-23-fe2aeab

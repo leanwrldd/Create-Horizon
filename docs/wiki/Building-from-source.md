@@ -11,7 +11,6 @@ mod/                  the mod: horizon-mod.toml ([native] pins), Cargo.toml, Car
   src/machines/       one module per block or system, on Horizon's mod API
   src/compat/         the compatibility layer older glue goes through
   src/ponder/         Ponder's library, storyboard playback, and client hooks
-  src/mixins/         helpers for the [[native.mixin]] game patches
 content/              Horizon declarations, recipes, loot, and item definitions (generated JSON, no art)
 oracle/              Create 6.0.10 parity oracle (NeoForge probe, scenarios and checked results; no Create JAR)
 tools/

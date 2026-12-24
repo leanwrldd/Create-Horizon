@@ -129,7 +129,7 @@ is cancelled) and works out the heading from the cart's movement; the server wor
 
 | Create | Here |
 |---|---|
-| `ContraptionCollider` on the `OrientedContraptionEntity` | The cart's pose (`Sample::Oriented`, the same as a train carriage's) goes to `solid::registry` every tick on both sides: mobs and items are pushed and carried by the level-tick collider, the local player by the mixin on the local player's tick. The cart and its carrier are left out of the pass. |
+| `ContraptionCollider` on the `OrientedContraptionEntity` | The cart's pose (`Sample::Oriented`, the same as a train carriage's) goes to `solid::registry` every tick on both sides: mobs and items are pushed and carried by the level-tick collider, the local player after its own tick (`solid::client::player_tick_post`). The cart and its carrier are left out of the pass. |
 | Actors on a cart (`tickActors`, `Carrier.Minecart`) | Drills, saws, harvesters, ploughs, deployers, rollers, funnels and the rest run through the same hook as on a piston or a bearing (`actor::tick`, `Pose::Oriented`), as do seats carrying riders. |
 | `MountedStorageManager` | Chests, barrels, shulker boxes and vaults in the structure share storage as on the other controllers; actors drop into it first. |
 | `ROTATE_PAUSED`, `ROTATION_LOCKED` | The actors pause while the structure turns (`rules::actors_tick`); a locked structure keeps its heading. |

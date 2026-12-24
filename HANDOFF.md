@@ -13,8 +13,12 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 
 ## Where it stands
 
-**Released and in the registry (2026-12-20).** `v0.1.0-beta4` (mod 0.1.7, tag on `main`'s merge commit `7bb3073`) is
-the latest GitHub release: `create_rs.hmod` (4.3 MB, SHA-256 `12640c12…c076`), `install.ps1` and `install.sh`.
+**Latest release (2026-12-24): `v0.1.0-beta6`** (mod 0.1.9, tag on `main`'s merge commit `eafa02f`), SHA-256
+`c896ccb9…a434`, for `nightly-2026-12-23-fe2aeab`. The published files were installed into a new instance with launcher
+0.2.112 (5 minutes) and opened a world. It is `create_rs` 0.1.9 in the registry (horizon-rust/horizon-mods#3872, merged the same day), and the launcher lists it.
+
+**Released and in the registry (2026-12-20).** `v0.1.0-beta4` (mod 0.1.7, tag on `main`'s merge commit `7bb3073`) was
+the latest GitHub release then: `create_rs.hmod` (4.3 MB, SHA-256 `12640c12…c076`), `install.ps1` and `install.sh`.
 The same file is `create_rs` 0.1.7 in Horizon's mod registry (horizon-rust/horizon-mods#1934, merged 2026-12-20 after
 the licence block on 0.1.6 was resolved). The registry's own index
 (`https://horizon-rust.github.io/horizon-mods/index.json`) lists it, but the launcher doesn't take that file as it is:
@@ -64,12 +68,11 @@ trains, minecart contraptions (blocked on Horizon) and a few list fields.
 exact: it moves in a pull request of its own (`AGENTS.md`, "The Horizon pin"), and the Horizon checkout the tools use
 must be at the same commit.
 
-**A pin goes stale in about two to three weeks while the mod has a mixin.** The launcher builds a mixin from the pinned
-game's source, and takes that source only if Horizon's signed list
-(`https://dl.playhorizon.dev/dist/releases.json`, `objects`) names it. On 2026-12-24 the list held the three newest
-Nightlies only (Dec 13, 20 and 23), so v0.1.0-beta5, pinned to Dec 6, could no longer be built: `horizon@11cd443… is a
-source Horizon's releases list doesn't pin`. Copies already built are not rebuilt. Until the mixin is gone, move the pin
-and release again before the pinned Nightly leaves the list.
+**The mod has no `[[native.mixin]]` any more** (2026-12-24). `cargo horizon-mod check` calls it portable: "Carries forward
+automatically across Nightlies while the API items it uses stay unchanged". Before that, a pin went stale in two to three
+weeks: the launcher builds a mixin from the pinned game's source, and takes that source only while Horizon's signed list
+(`https://dl.playhorizon.dev/dist/releases.json`, `objects`) names it, which is the three newest Nightlies.
+v0.1.0-beta6 and older still have the mixin and that limit.
 
 **Don't set `HORIZON_SDK_BASE`.** It was needed for launchers up to 0.2.108. With it set, `cargo horizon-mod` reads only a
 releases list it already has, and refuses to download a new SDK ("run once without HORIZON_SDK_BASE").
@@ -83,11 +86,47 @@ a Press works on a Depot, Water Wheel wood, the diving gear under water, Ponder 
 Gearshift, Display Link, Schedule, List Filter and Clipboard screens. Not seen: the Station's screen, and the value board,
 which needs a person: `game_mouse` clicks never reach `mouse_button_post`, only the window's own do.
 
-**What would replace the mixin** (read in `fe2aeab`'s source, not tried): `ClientHost::move_local_player_by`,
-`set_local_player_velocity` and `set_local_player_on_ground` can write the local player. The only hook after the
-player's own move, `player_tick_post`, runs after `remote_send_state` has told the server the position and ground flag,
-so the server would see a player on a moving structure as in the air. It needs a payload that tells the server the
-player is standing on a structure, as Create's `ClientMotionPacket` does.
+**The local player on moving structures, without the mixin:** `solid::client::player_tick_post` runs Create's collider after
+the player's own move, and moves the player with `move_local_player_by`, `set_local_player_velocity` and
+`set_local_player_on_ground`. The server has been told the position and ground flag by then, so the client also says when it
+stands on a structure (`create_rs:client_motion`, Create's `ClientMotionPacket`), and `serverbound_packet_body` sets the ground
+flag of its next movement reports (`rules/client_motion.rs`). In single player the server reads the client's own player, so
+only a guest or a dedicated server uses that half. What the API still lacks: `docs/horizon-requests.md`, 7.
+
+**Played on `native-fe2aeab-cacb8fd40d4e`** (2026-12-24, single player, survival), beside the beta6 build with the same script:
+twelve seconds on a turning Mechanical Bearing platform (16 RPM: radius and height steady, no damage), walking and jumping
+on it, its sides pushing the player off a ledge, and a Sticky Mechanical Piston up and down at 16 and 64 RPM. A fall onto the
+platform hurts as in vanilla (3 for 6 blocks, 7 for 10; the mixin's build took one less). **In both builds:** after a fall of
+6 to 10 blocks the player can sink one block into the platform, and can hang on its side for part of a turn.
+**Gantry, set-down, train and cart**, played on `native-fe2aeab-b6bceee29de2` (2026-12-24, single player, survival) and with the
+same script on beta6. No panic in either log, and nothing differs between the two builds:
+
+- **Gantry carriage: works.** Both ways along 14 shafts at 32 and 128 RPM, with no jitter and no damage; walking works, and a jump at
+  32 RPM lands on it. At 128 RPM (a quarter block a tick) a jumping player isn't carried along and comes down beside a 3x3 deck.
+- **Set down under the player: works.** A bearing's platform three times and the gantry's at each end: the player stays on it.
+- **Train: standing on a moving carriage doesn't work (old bug).** The train itself runs, takes a curve and stops at its station, but
+  it drives out from under the player within a second or two, and the player drops to the track (no damage). Read in the code:
+  since `d4a15f4` a moving carriage's pose goes to the client as `PoseNews`, which only the drawing reads;
+  `train_draw::solid_sample` still takes the pose saved in the anchor, which comes only every 40 ticks or so.
+- **Cart: standing on its structure doesn't work (old bug).** The structure rides round the loop, but it throws the player about
+  and off in under a second, both when it is assembled under them and when they step onto it. No damage; cause not looked into.
+
+Not played: walking on a moving carriage or riding one through a curve (nobody stays on), sitting on a carriage's seat, a train or a
+cart set down under the player, and any of these four as a guest.
+
+**Played as a guest** on a local dedicated server (`native-fe2aeab-b6bceee29de2`, 2026-12-24, survival, not an operator,
+`allow-flight` off), beside beta6 with the same script. Riding, walking, jumping and the piston work: the position is steady
+for 40 seconds. Three problems, the same in beta6, all because the server doesn't know the structure is there:
+
+- **Flying kick, default settings:** a guest standing still in the air on a structure, as at the centre of a turning platform,
+  is kicked after 4 seconds ("Flying is not enabled on this server"). One the platform carries around is not (40 seconds).
+- **Flying kick, `[anticheat] enabled = false`:** anyone riding the turning platform is kicked after 4 seconds.
+- **The anticheat, on by default,** drops the ground claim of a guest being carried, about once a second in its log and the
+  operators' chat, so the server's `OnGround` stays 0 and the fall adds up: riding a piston down 5 blocks at 64 RPM hurt 2.
+  With the anticheat off the ground flag holds and the ride down doesn't hurt.
+
+`allow-flight=true` stops the flying kick (played: 35 seconds riding and 20 standing at the centre, with the anticheat on and off).
+It doesn't stop the damage on the way down. The API has no call for these: `docs/horizon-requests.md`, 7.
 
 **The launcher must be 0.2.82 or newer.** Older launchers fail the game patch's crate (`horizon_patched`) with
 E0603 on `TryIntoApi` (fixed in horizon-rust/horizon#18509; the report this session filed, #21119, was a false alarm
@@ -392,9 +431,7 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
   takes about 20 seconds when warm; the first run compiles the mod API (several minutes).
 - **Lock file:** `mod/Cargo.lock` is committed. Remake it with the launcher's `native-lock`, then
   `python tools/pin_lock.py`.
-- **Game patches:** `[[native.mixin]]` rows in `mod/horizon-mod.toml`, with helpers in `mod/src/mixins/`. Today's
-  only one is `local_player_solid`, a HEAD patch on `Game::remote_send_state` that collides the local player with
-  moving structures.
+- **Game patches:** none. A `[[native.mixin]]` row in `mod/horizon-mod.toml` would make each build fit one exact Nightly again.
 - **Launch for testing:** use the horizon MCP `play` tool on your test instance (`create-new` on the main machine)
   with control on, then `game_wait_ready`. Without the MCP: `horizon-launcher play --instance <name>` with
   `--arg --control-socket --arg <file>`, and drive it with the build's `horizon-ctl`.
@@ -543,7 +580,7 @@ Second round (this branch): solid collision, actors and storage, `ROTATE_PAUSED`
 contraption, the mode value box, Controller Rail comparator, furnace cart.
 - **Solid**: `minecart_run` and `minecart_view` report `Sample::Oriented` (the train carriage's sample) to `solid::registry`
   (`Server` / `Client`) under the carrier's key every tick. Mobs and items: `solid::server::level_tick` as for any controller (the cart
-  and carrier are left out: `minecart_contraption::own_entities`). The local player: the existing mixin's `client::local_player_pass`.
+  and carrier are left out: `minecart_contraption::own_entities`). The local player: `client::player_tick_post`.
   Shapes: `shapes::fill` before the first store; they ride in the synced palette.
 - **Actors / storage**: `actor::tick(.., Pose::Oriented, Carrier::Minecart, Structure::Other)`; chests, barrels and vaults share storage
   through `portable_interface_storage` as on the other controllers; seats carry riders through `seat::carry`. Changes the actors make are

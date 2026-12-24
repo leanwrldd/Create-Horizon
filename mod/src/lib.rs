@@ -889,7 +889,31 @@ impl mod_api::Hooks for Mod {
     }
 
     fn player_tick_pre(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
+        if let mod_api::HostSide::Client(client) = &host {
+            solid::client::player_tick_pre(&**client, event.player);
+        }
         compat::world::player_tick_pre(host, event)
+    }
+
+    fn player_tick_post(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPostEvent) {
+        // Create's `ContraptionHandler.tick` for the client's own player, after its move and its report of it.
+        if let mod_api::HostSide::Client(client) = host {
+            solid::client::player_tick_post(client, event.player);
+        }
+    }
+
+    fn living_fall(&self, _: &dyn mod_api::LoopContext, event: &mut mod_api::LivingFallEvent<'_>) -> mod_api::Flow {
+        solid::client::living_fall(event);
+        mod_api::Flow::Continue
+    }
+
+    fn serverbound_packet_body(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::ServerboundPacketBodyEvent<'_>,
+    ) -> mod_api::Flow {
+        solid::server::movement_report(&*host, event);
+        mod_api::Flow::Continue
     }
 
     fn entity_tick_listened(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityTickListenedEvent) {

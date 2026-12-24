@@ -6,7 +6,7 @@
 //!
 //! The same pose is reported to the solid module (`solid::registry`, `Side::Client`, `Sample::Oriented`), so the local
 //! player stands on and is pushed by the structure as it is by a bearing's (`ContraptionCollider` for
-//! `PlayerType.CLIENT`, run from the mixin on the local player's tick). The shapes ride in the synced palette.
+//! `PlayerType.CLIENT`, run after the local player's tick). The shapes ride in the synced palette.
 //!
 //! Unverified in game: that the pose starts where the structure's anchor should be (`CARRIER_LIFT`), that
 //! `render_living_pre` is heard for a mob that rides, and the sign of the turn.

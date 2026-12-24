@@ -18,7 +18,7 @@ to GitHub, whose contributing guide wants one `mod API: ...` issue per ask, so t
 | 4. Connected textures | [#21566](https://github.com/horizon-rust/horizon/issues/21566) |
 | 5. Real item slots in mod screens | Not filed: mod menu types (`data/<id>/horizon/menu/`) with real slots and a mod `screen` exist now |
 | 6. Moving a playing sound | Not filed: `sound_set_position`, `sound_set_pitch` and `sound_fade` exist now |
-| 7. Moving colliders | Commented on the existing [#18408](https://github.com/horizon-rust/horizon/issues/18408#issuecomment-7598711303) |
+| 7. Moving colliders | Commented on the existing [#18408](https://github.com/horizon-rust/horizon/issues/18408#issuecomment-7598711303); the missing calls: [#27915](https://github.com/horizon-rust/horizon/issues/27915) |
 | 8. Explosions | [#21567](https://github.com/horizon-rust/horizon/issues/21567) |
 | 8. Map decorations with text | [#21568](https://github.com/horizon-rust/horizon/issues/21568) |
 | 8. Another block's slots | Not filed: item capabilities (`level.capability(host, &ITEMS, ..)`) reach other blocks and hoppers |
@@ -93,11 +93,21 @@ drag items in and out of.
 
 ## 7. Moving colliders, in the API
 
-**Now:** players stand on and are pushed by moving structures through one `[[native.mixin]]` patch of
-`Game::remote_send_state` plus server-side velocity changes. It works, but must be checked again at every pin.
+**Now:** players stand on and are pushed by moving structures with `move_local_player_by`, `set_local_player_velocity` and
+`set_local_player_on_ground` in `player_tick_post`, a payload that says so, and `serverbound_packet_body` to put the ground flag
+into the player's movement reports. What is missing for that:
+
+- a client hook between the local player's move and its report to the server (`remote_send_state`), so the server hears the
+  position the structure put the player at, not the one before;
+- a server call that sets a player's ground flag and resets its fall and its "above ground" tick count (Create sets
+  `aboveGroundTickCount = 0`): a guest standing still on a structure in the air is kicked for flying after 80 ticks when
+  `allow-flight` is off, and with the anticheat off any rider is (both seen);
+- a way to tell the server's anticheat that a structure holds the player: its `ground` check drops the ground claim of a
+  guest being carried, so the fall adds up and a fast ride down hurts (seen);
+- on a client, reading the local player's `on_ground` and `fall_distance`, and resetting the latter.
 
 **Ask:** a supported way to register a moving collision shape (oriented boxes with a velocity) that players, mobs and items
-collide with.
+collide with. The missing calls above: [#27915](https://github.com/horizon-rust/horizon/issues/27915).
 
 ## 8. Smaller ones
 

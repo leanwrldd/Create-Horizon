@@ -32,6 +32,7 @@ pub mod chain_drive;
 pub mod chassis;
 pub mod chute;
 pub mod click;
+pub mod client_motion;
 pub mod clipboard;
 pub mod clipboard_screen;
 pub mod clockwork;
