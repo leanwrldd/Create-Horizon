@@ -6,7 +6,7 @@
 #   Start-Process powershell -ArgumentList '-NoExit','-File','tools\native_build.ps1' -PassThru
 param(
     [string]$Instance = "create-new",
-    [string]$Version = "nightly-2026-12-06-11cd443",
+    [string]$Version = "nightly-2026-12-23-fe2aeab",
     [string]$Sdk = ""
 )
 
@@ -26,9 +26,6 @@ if ($LASTEXITCODE -ne 0) { Write-Host "staging failed"; exit 1 }
 # A package takes only the registry lock as a Cargo.lock; `cargo test` leaves others behind.
 Get-ChildItem (Join-Path $root "target\package") -Recurse -Filter Cargo.lock |
     Where-Object { $_.DirectoryName -ne (Join-Path $root "target\package") } | Remove-Item -Force
-# Horizon left GitHub for GitLab (2026-12) and serves its builds' SDKs from dl.playhorizon.dev (the same sdk.json as the
-# old GitHub release, checked 2026-12-08); launcher 0.2.108 still looks on GitHub unless HORIZON_SDK_BASE says otherwise.
-if (-not $env:HORIZON_SDK_BASE) { $env:HORIZON_SDK_BASE = "https://dl.playhorizon.dev" }
 if ($Sdk) { $env:HORIZON_LAUNCHER_DEVELOPER_SDK = $Sdk } else { Remove-Item Env:HORIZON_LAUNCHER_DEVELOPER_SDK -ErrorAction SilentlyContinue }
 $done = Join-Path $root "target\native-build.exit"
 Remove-Item $done -ErrorAction SilentlyContinue

@@ -1,6 +1,6 @@
 # Create for Horizon
 
-Create rewritten from scratch in Rust for Horizon, the Rust reimplementation of Minecraft Java Edition 26.3. Horizon has no Java runtime, so Create's jar can't run there, and every rule is ported by hand from Create 6.0.10's source.
+Create rewritten from scratch in Rust for Horizon, the Rust reimplementation of Minecraft Java Edition 26.4.1. Horizon has no Java runtime, so Create's jar can't run there, and every rule is ported by hand from Create 6.0.10's source.
 
 - **Code layout:** the game logic lives in a pure Rust rules crate, covered by 1,560 unit tests, and a thin layer connects it to Horizon's mod API.
 - **Artwork:** Create's own models, textures and sounds come from your own copy of Create's jar, which the launcher downloads from Modrinth the first time you play. They aren't in this repository or in the release.

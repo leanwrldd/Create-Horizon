@@ -329,7 +329,7 @@ pub fn level_tick(host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
 /// A lang line in the action bar (`displayClientMessage(.., true)`).
 pub fn say(host: &mut dyn Host, uuid: u128, key: &str, args: &[String]) {
     let text = format_message(key, args);
-    host.action_bar(uuid, Text::translate_with_fallback(key, &text, &[]));
+    host.action_bar(uuid, Text::translate_with_fallback(key, &text, vec![]));
 }
 
 /// A lang line in the chat.
