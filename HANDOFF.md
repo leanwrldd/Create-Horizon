@@ -16,7 +16,7 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 **Latest release (2026-12-24): `v0.1.0-beta7`** (mod 0.1.10, tag on `main`'s merge commit `c8e5b0b`), SHA-256
 `f7e3c4b6…ff06`, for `nightly-2026-12-23-fe2aeab`, the first without a mixin. The published files were installed into a new
 instance (3.5 minutes) and opened a world. Its registry update is horizon-rust/horizon-mods#3885. Not tried: building it on
-another Nightly. Next: standing on moving trains and carts (below), which fails in beta6 too.
+another Nightly. Standing on moving trains and carts fails in beta7 and is fixed on `fix/ride-trains-carts` (below).
 
 **Before it (the same day): `v0.1.0-beta6`** (mod 0.1.9, tag on `main`'s merge commit `eafa02f`), SHA-256
 `c896ccb9…a434`, for `nightly-2026-12-23-fe2aeab`. The published files were installed into a new instance with launcher
@@ -109,15 +109,44 @@ same script on beta6. No panic in either log, and nothing differs between the tw
 - **Gantry carriage: works.** Both ways along 14 shafts at 32 and 128 RPM, with no jitter and no damage; walking works, and a jump at
   32 RPM lands on it. At 128 RPM (a quarter block a tick) a jumping player isn't carried along and comes down beside a 3x3 deck.
 - **Set down under the player: works.** A bearing's platform three times and the gantry's at each end: the player stays on it.
-- **Train: standing on a moving carriage doesn't work (old bug).** The train itself runs, takes a curve and stops at its station, but
-  it drives out from under the player within a second or two, and the player drops to the track (no damage). Read in the code:
-  since `d4a15f4` a moving carriage's pose goes to the client as `PoseNews`, which only the drawing reads;
-  `train_draw::solid_sample` still takes the pose saved in the anchor, which comes only every 40 ticks or so.
-- **Cart: standing on its structure doesn't work (old bug).** The structure rides round the loop, but it throws the player about
-  and off in under a second, both when it is assembled under them and when they step onto it. No damage; cause not looked into.
+- **Train and cart: standing on them moving didn't work** (old bug, in beta6 and beta7). Fixed since, next paragraph.
 
-Not played: walking on a moving carriage or riding one through a curve (nobody stays on), sitting on a carriage's seat, a train or a
-cart set down under the player, and any of these four as a guest.
+**Standing on moving trains and carts** (`fix/ride-trains-carts`, played on `native-fe2aeab-dc83eb43a98b`, 2026-12-24, survival).
+What was wrong:
+
+- **Train:** the client's collision read the pose saved in the anchor block, 40 ticks old at worst (up to 11.6 blocks off), while the
+  drawing had newer news. Both now read the same pose (`train_draw`), the news goes out every tick while moving (every other tick
+  shook the player in curves), it is keyed by the carriage and not by its anchor block, and the carriage stays solid while
+  that block changes places.
+- **Cart, thrown off at once:** its pose was reported after the player's pass, so it was a tick old there and carried nobody.
+  The pass now asks for it first (`minecart_view::client_tick`), once a client tick.
+- **Cart, thrown off now and then:** when the server is late, the cart catches up by a block or more a tick and left the player behind.
+  `solid::client::take_along` takes who stands on it along first. The client also counts its own ticks now
+  (`registry::client_now`): the server resets the game time, so two ticks could have the same one.
+- **Set down under the player:** the server says so (`create:set_down`, as `ContraptionDisassemblyPacket`), and the client holds the
+  player until the blocks are there.
+
+Played in single player:
+
+- **Train:** two rides of 50 and 55 s (2 stations, 2 curves), one standing and one walking: never off the ground, height
+  steady, no damage. Set down and built again under the player at B (on a build before the last cart fix).
+- **Cart:** 30 s standing, 5 boardings in a row, 3 set-downs under the player, all without a fall. Walking on the 3x3 deck: 8 rides
+  of 22 s in short steps and 8 of 25 s without a pause, about 830 steps, no fall. Two of 3 walks before those did end with
+  the player on the ground; their place on the deck wasn't logged, and it didn't happen again, so why isn't known.
+- **Cart with the processor overloaded on purpose:** 6 rides of 24 s without a fall (before the fix 3 of 5 fell). Of 18 boardings near the
+  deck's edge there, one fell off, about 1.8 blocks from the middle of a deck that reaches 1.5.
+- **Bearing, gantry and piston** as before.
+
+Played as a guest on a local server (`allow-flight` on, operator for the test's commands): 50 s standing on the train, 3 cart rides
+of 40 s, 5 boardings, 4 walks, 2 set-downs, without a fall. The server's anticheat still logs `claims the ground in the air`, as for
+the other structures (below).
+
+Not played: a train set down at station C, or under a guest; a train of more than one carriage, slopes, portals; sitting on a
+carriage's seat; `allow-flight` off on trains and carts; a server far away (all tests had no delay).
+
+**Known, not ours:** Horizon eases a cart's way unevenly: a plain minecart steps 0.40 0.40 0.53 0.53 0.53 0.00 blocks in six ticks,
+and so does the deck with the player on it. It shows as a slight stutter; to be reported to Horizon. `/station disassemble` says
+nothing and does nothing, while `/station assembly` sets a train down: not looked into.
 
 **Played as a guest** on a local dedicated server (`native-fe2aeab-b6bceee29de2`, 2026-12-24, survival, not an operator,
 `allow-flight` off), beside beta6 with the same script. Riding, walking, jumping and the piston work: the position is steady
@@ -584,7 +613,7 @@ The engine's tables key a cart's structure by `minecart_contraption::key_of(carr
 Second round (this branch): solid collision, actors and storage, `ROTATE_PAUSED` and stalling, coupling through a
 contraption, the mode value box, Controller Rail comparator, furnace cart.
 - **Solid**: `minecart_run` and `minecart_view` report `Sample::Oriented` (the train carriage's sample) to `solid::registry`
-  (`Server` / `Client`) under the carrier's key every tick. Mobs and items: `solid::server::level_tick` as for any controller (the cart
+  (`Server` / `Client`) under the carrier's key every tick, on the client before the local player's pass. Mobs and items: `solid::server::level_tick` as for any controller (the cart
   and carrier are left out: `minecart_contraption::own_entities`). The local player: `client::player_tick_post`.
   Shapes: `shapes::fill` before the first store; they ride in the synced palette.
 - **Actors / storage**: `actor::tick(.., Pose::Oriented, Carrier::Minecart, Structure::Other)`; chests, barrels and vaults share storage
