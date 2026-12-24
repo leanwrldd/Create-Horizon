@@ -130,7 +130,7 @@ pub fn active(side: Side, dimension: &str, now: i64) -> Vec<(Pos, Entry)> {
     out
 }
 
-/// Whether the client has any structure to collide with: one cheap check for the mixin's every tick.
+/// Whether the client has any structure to collide with: one cheap check for the player's every tick.
 pub fn client_any() -> bool {
     table().keys().any(|(side, ..)| *side == Side::Client)
 }

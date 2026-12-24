@@ -93,8 +93,15 @@ drag items in and out of.
 
 ## 7. Moving colliders, in the API
 
-**Now:** players stand on and are pushed by moving structures through one `[[native.mixin]]` patch of
-`Game::remote_send_state` plus server-side velocity changes. It works, but must be checked again at every pin.
+**Now:** players stand on and are pushed by moving structures with `move_local_player_by`, `set_local_player_velocity` and
+`set_local_player_on_ground` in `player_tick_post`, a payload that says so, and `serverbound_packet_body` to put the ground flag
+into the player's movement reports. What is missing for that:
+
+- a client hook between the local player's move and its report to the server (`remote_send_state`), so the server hears the
+  position the structure put the player at, not the one before;
+- a server call that sets a player's ground flag and resets its fall and its "above ground" tick count (Create sets
+  `aboveGroundTickCount = 0`): a guest who rides for 80 ticks can be kicked for flying when `allow-flight` is off;
+- on a client, reading the local player's `on_ground` and `fall_distance`, and resetting the latter.
 
 **Ask:** a supported way to register a moving collision shape (oriented boxes with a velocity) that players, mobs and items
 collide with.

@@ -21,12 +21,13 @@
 //!   It is applied after the tick rather than inside `entity_move`, which takes no host and is told
 //!   neither the entity's position nor its box, only its id and the move it asks for. Create sets
 //!   the entity's position at the end of the level tick too.
-//! - **a client** collides its own player ([`client::local_player_pass`], called from a mixin on the
-//!   end of the local player's simulation tick, `mixins/local_player_solid.rs`): the client moves
-//!   its player itself and the server doesn't predict it, so this is the only place the structure
-//!   can push, carry and hold up the player. The clipping rescue (`safetyLock`) is there too.
+//! - **a client** collides its own player ([`client::player_tick_post`]): the client moves its player itself and the
+//!   server doesn't predict it, so this is the only place the structure can push, carry and hold up the player. The
+//!   clipping rescue (`safetyLock`) is there too. As in Create, it runs after the client told the server where the
+//!   player went, so a message of its own says the player stands on a structure (`ClientMotionPacket`:
+//!   [`server::client_motion`], `rules::client_motion`), or the server would see it fall.
 //!
-//! The rules are `create_kinetics::rules::{collider, collider_obb, solid}`; this is glue.
+//! The rules are `create_kinetics::rules::{collider, collider_obb, client_motion, solid}`; this is glue.
 
 pub mod client;
 pub(crate) mod registry;
@@ -34,7 +35,7 @@ pub(crate) mod server;
 pub(crate) mod shapes;
 
 use create_kinetics::rules::collider_obb::Aabb;
-use create_kinetics::rules::solid::{Solid, SolidBlock};
+use create_kinetics::rules::solid::{Solid, SolidBlock, collide_bounding_box};
 use create_kinetics::{Axis, Pos};
 
 /// Where a structure is at a game time and a tick before it, as a controller reports it.
@@ -116,6 +117,26 @@ pub(crate) fn build_solid(
         .map(|(b, boxes)| SolidBlock { local: b.local, name: &b.state.name, boxes })
         .collect();
     Solid::build(&blocks, turn_axis)
+}
+
+/// `Entity.collideBoundingBox` against the world's blocks.
+pub(crate) fn world_collide(host: &dyn mod_api::Host, level: mod_api::LevelRef, motion: [f64; 3], bb: &Aabb) -> [f64; 3] {
+    let region = bb.expand_towards(motion);
+    let area = [
+        region.min[0] - 1.0E-3,
+        region.min[1] - 1.0E-3,
+        region.min[2] - 1.0E-3,
+        region.max[0] + 1.0E-3,
+        region.max[1] + 1.0E-3,
+        region.max[2] + 1.0E-3,
+    ];
+    let boxes: Vec<Aabb> = level
+        .collision_boxes(host, area)
+        .unwrap_or_default()
+        .iter()
+        .map(|b| Aabb::new([b[0], b[1], b[2]], [b[3], b[4], b[5]]))
+        .collect();
+    collide_bounding_box(motion, bb, &boxes)
 }
 
 #[cfg(test)]

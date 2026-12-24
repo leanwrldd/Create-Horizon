@@ -1,5 +1,6 @@
 //! The server half: reporting each running structure after its controller's tick, and
-//! `ContraptionCollider.collideEntities` for every entity but a player at the end of the level tick.
+//! `ContraptionCollider.collideEntities` for every entity but a player at the end of the level tick. A player's own
+//! client says when it stands on one ([`client_motion`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -7,11 +8,12 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use create_kinetics::Pos;
 use create_kinetics::rules::collider::{ColliderFrame, Colliders, EntityBody, broad_phase_area, can_collide_with, collide_entities};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
-use create_kinetics::rules::solid::{Colliding, collide_bounding_box, entity_facts, moved_on_disassembly};
-use mod_api::{EntityRef, Host, LevelRef, ServerHost};
+use create_kinetics::rules::client_motion::{ClientMotion, REACH, Standing};
+use create_kinetics::rules::solid::{Colliding, entity_facts, moved_on_disassembly};
+use mod_api::{EntityRef, Host, LevelRef, PlayerRef, ServerHost};
 
 use super::registry::{self, Entry, Side};
-use super::{Sample, build_solid, shapes};
+use super::{Sample, build_solid, shapes, world_collide};
 use crate::compat::{Adapter, ModBlockEntity};
 use crate::machines::contraption as engine;
 use crate::util;
@@ -157,26 +159,6 @@ fn candidate(host: &dyn Host, entity: EntityRef) -> Option<EntityBody> {
     Some(body)
 }
 
-/// `Entity.collideBoundingBox` against the world's blocks.
-fn world_collide(host: &dyn Host, level: LevelRef, motion: [f64; 3], bb: &Aabb) -> [f64; 3] {
-    let region = bb.expand_towards(motion);
-    let area = [
-        region.min[0] - 1.0E-3,
-        region.min[1] - 1.0E-3,
-        region.min[2] - 1.0E-3,
-        region.max[0] + 1.0E-3,
-        region.max[1] + 1.0E-3,
-        region.max[2] + 1.0E-3,
-    ];
-    let boxes: Vec<Aabb> = level
-        .collision_boxes(host, area)
-        .unwrap_or_default()
-        .iter()
-        .map(|b| Aabb::new([b[0], b[1], b[2]], [b[3], b[4], b[5]]))
-        .collect();
-    collide_bounding_box(motion, bb, &boxes)
-}
-
 /// One structure's loop over the entities near it.
 fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, entry: &Entry, now: i64) {
     let pose = entry.pose(now);
@@ -233,5 +215,61 @@ fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, e
         if outcome.fall_distance_reset {
             entity.reset_fall_distance(host);
         }
+    }
+}
+
+// --- the players ------------------------------------------------------------------------------------
+
+/// The players whose client says they stand on a structure, by uuid.
+static STANDING: LazyLock<Mutex<HashMap<u128, Standing>>> = LazyLock::new(Mutex::default);
+
+fn standing() -> MutexGuard<'static, HashMap<u128, Standing>> {
+    STANDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `ClientMotionPacket.handle`: the client of `player` says whether it stands on a structure. Kept only where the
+/// server has a structure too, so a client can't call itself grounded (and fall unhurt) anywhere else.
+pub fn client_motion(host: &mut dyn ServerHost, player: PlayerRef, data: &[u8]) {
+    let kept = match ClientMotion::decode(data) {
+        Some(ClientMotion::Standing { ceiling }) => near_structure(&*host, player)
+            .filter(|(y, _)| ceiling <= y + REACH)
+            .map(|(_, now)| Standing { ceiling, since: now }),
+        _ => None,
+    };
+    let mut players = standing();
+    match kept {
+        Some(state) => players.insert(player.uuid(), state),
+        None => players.remove(&player.uuid()),
+    };
+}
+
+/// The player's height and the game time, when it is within [`REACH`] of a structure of the server.
+fn near_structure(host: &dyn Host, player: PlayerRef) -> Option<(f64, i64)> {
+    let dimension = host.dimension();
+    let now = host.level(dimension)?.game_time(host)?;
+    let position = player.entity().position(host)?;
+    registry::active(Side::Server, dimension, now)
+        .iter()
+        .any(|(_, entry)| {
+            let bounds = entry.solid.world_bounds(&entry.pose(now));
+            !entry.solid.is_empty()
+                && (0..3).all(|i| (bounds.min[i] - REACH..=bounds.max[i] + REACH).contains(&position[i]))
+        })
+        .then_some((position[1], now))
+}
+
+/// `serverbound_packet_body`: a movement report of a player on a structure says it is on the ground, before the
+/// server works out its fall from it.
+pub fn movement_report(host: &dyn Host, event: &mut mod_api::ServerboundPacketBodyEvent<'_>) {
+    let id = &event.packet.id;
+    if id.namespace() != "minecraft" || !id.path().starts_with("move_player_") {
+        return;
+    }
+    let Some(state) = standing().get(&event.player).copied() else { return };
+    let now = host.level(host.dimension()).and_then(|level| level.game_time(host));
+    if now.is_some_and(|now| state.holds(now)) {
+        state.correct(id.path(), event.body);
+    } else {
+        standing().remove(&event.player);
     }
 }

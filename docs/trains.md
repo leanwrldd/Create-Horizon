@@ -219,7 +219,7 @@ Content (`tools/content/train_controls.py`): the Train Controls (`create:control
 - **Bogeys** are drawn from their wheel angle with `StandardBogeyRenderer`'s pieces (two shafts, the frame and wheels; the large one with its drive,
   belt, piston and pin), under `translateBogey`'s operations; the bogey blocks themselves are part of the structure.
 - **Solid**: a carriage's anchor is a controller of `solid/` (`Sample::Oriented`, `Rotation::Oriented` of the collider): entities are pushed,
-  carried and held up by it, and the local player's mixin collides with it. Clicks on a carriage's blocks work through the structure click
+  carried and held up by it, and the local player's pass (`solid::client`) collides with it. Clicks on a carriage's blocks work through the structure click
   (`structure_click.rs`: levers, doors, deployers, storage): a click on the Train Controls starts a drive. A click on a seat seats the
   player: the carriage's tick moves the rider's marker with the seat (`trains::carry_riders`, the same `StructurePose` the solid module
   uses; seats keyed by `trains::seat_key`, not the moving anchor), and disassembly puts riders back on the seat blocks it places.

@@ -3,11 +3,11 @@
 //! `PlayerType.CLIENT`, with `saveClientPlayerFromClipping`).
 //!
 //! The client moves its own player and the server doesn't predict it, so the player has to be
-//! collided here. [`local_player_pass`] is called by the mixin `mixins/local_player_solid.rs` right
-//! after the local player's simulation tick (Create runs it at the end of the level tick, after the
-//! player has moved), with the player's state as plain numbers and the game's own block collision
-//! for the part of Create's `collide` that keeps a pushed player out of the world's blocks.
+//! collided here. [`player_tick_post`] runs right after the local player's tick (Create does it at the
+//! end of the level tick, after the player has moved and reported its move), and tells the server when
+//! the player stands on a structure (`ClientMotionPacket`).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -16,13 +16,14 @@ use create_kinetics::rules::collider::{
     ColliderFrame, Colliders, EntityBody, PlayerType, StructurePose, broad_phase, collide_entity,
     save_client_player_from_clipping,
 };
+use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::solid::{Colliding, moved_on_disassembly, ray_boxes};
-use mod_api::{BlockEntityClientTickEvent, ClientHost, Compound, Tag};
+use mod_api::{BlockEntityClientTickEvent, ClientHost, Compound, PlayerRef, Tag};
 
 use super::registry::{self, Entry, Side};
-use super::{Sample, build_solid, shapes};
+use super::{Sample, build_solid, shapes, world_collide};
 use crate::compat::Adapter;
 use crate::machines::contraption::Moving;
 use crate::util;
@@ -220,18 +221,19 @@ pub(crate) fn palette_shapes(contraption: &Compound, key: &str) -> HashMap<Strin
 
 // --- the local player -------------------------------------------------------------------------------
 
-/// The local player as the mixin hands it over: plain numbers, changed in place.
-pub struct LocalPlayer {
-    pub position: [f64; 3],
-    pub velocity: [f64; 3],
-    pub width: f64,
-    pub height: f64,
+/// The local player as the pass takes it: plain numbers, changed in place.
+struct LocalPlayer {
+    position: [f64; 3],
+    velocity: [f64; 3],
+    width: f64,
+    height: f64,
     /// `Entity.maxUpStep` (the step height attribute).
-    pub max_up_step: f32,
-    pub on_ground: bool,
-    pub fall_distance: f64,
+    max_up_step: f32,
+    on_ground: bool,
+    /// Set by the pass: a structure is under the player's feet (`registerColliding`, which also ends its fall).
+    standing: bool,
     /// `isPassenger()`: Create's rescue leaves a rider alone, and a rider isn't collided.
-    pub passenger: bool,
+    passenger: bool,
 }
 
 /// `ContraptionCollider.safetyLock`: the structure the player stood on (dimension, controller) and
@@ -240,10 +242,128 @@ static LOCK: Mutex<Option<(String, Pos, f64)>> = Mutex::new(None);
 /// `packetCooldown`: the rescue counts it down only in multiplayer, for the packet we don't send.
 static COOLDOWN: Mutex<i32> = Mutex::new(0);
 
+/// The message the server reads in [`super::server::client_motion`].
+pub(crate) const MOTION_CHANNEL: &str = "create:client_motion";
+
+/// The local player's ride as its ticks go by.
+#[derive(Default)]
+struct Ride {
+    /// The last message said the player stands on a structure.
+    told: bool,
+    fall: RiddenFall,
+    /// The local player's entity id and height before its move, while its tick runs. In single player the server's
+    /// copy of the player has the same id in the same process, but falls on another thread or outside this tick.
+    ticking: Option<(u32, f64)>,
+}
+
+thread_local! {
+    static RIDE: RefCell<Ride> = RefCell::default();
+}
+
+fn ride<R>(f: impl FnOnce(&mut Ride) -> R) -> R {
+    RIDE.with(|ride| f(&mut ride.borrow_mut()))
+}
+
+/// `player_tick_pre` on the client: the local player's tick begins.
+pub fn player_tick_pre(host: &dyn ClientHost, player: PlayerRef) {
+    if host.local_player() == Some(player) {
+        let y = player.entity().position(host).map(|p| p[1]);
+        ride(|ride| ride.ticking = y.map(|y| (player.entity().id(), y)));
+    }
+}
+
+/// `living_fall` in the local player's own tick: the part of the distance that was a ride is no fall.
+pub fn living_fall(event: &mut mod_api::LivingFallEvent<'_>) {
+    ride(|ride| {
+        if ride.ticking.is_some_and(|(id, _)| id == event.entity) {
+            event.distance = ride.fall.fallen(event.distance);
+        }
+    });
+}
+
+/// `player_tick_post` on the client: the local player moved by itself and reported it. Now the structures move it.
+pub fn player_tick_post(host: &mut dyn ClientHost, player: PlayerRef) {
+    if host.local_player() != Some(player) {
+        return;
+    }
+    let before = ride(|ride| ride.ticking).map(|(_, y)| y);
+    let standing = collide(host, player, before).unwrap_or(false);
+    ride(|ride| ride.ticking = None);
+    // Said each tick it stands, and once when it no longer does.
+    let told = ride(|ride| std::mem::replace(&mut ride.told, standing));
+    if !standing && !told {
+        return;
+    }
+    let message = match player.entity().position(&*host) {
+        Some(at) if standing => {
+            let motion = player.entity().velocity(&*host).unwrap_or([0.0; 3]);
+            ClientMotion::standing(at[1], motion[1])
+        }
+        _ => ClientMotion::Left,
+    };
+    // A server that doesn't take it (one without the mod) has no structures either.
+    let _ = Adapter::ClientMut(host).net_to_server(MOTION_CHANNEL, &message.encode());
+}
+
+/// Runs the pass and moves the player by what it asks. `before` is the player's height before its own move. Whether it
+/// stands on a structure; `None` when there is nothing to do.
+fn collide(host: &mut dyn ClientHost, player: PlayerRef, before: Option<f64>) -> Option<bool> {
+    let set_down = !SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty();
+    if !registry::client_any() && !set_down && ride(|ride| ride.fall.is_empty()) {
+        return None;
+    }
+    if player.is_spectator(&*host)? {
+        return None;
+    }
+    let entity = player.entity();
+    let position = entity.position(&*host)?;
+    let velocity = entity.velocity(&*host)?;
+    let [min, max] = entity.bounding_box(&*host)?;
+    // The player's `onGround` can't be read on a client; its own move has just left it as this flag.
+    let on_ground = player.collision_flags(&*host)?.below;
+    let mut view = LocalPlayer {
+        position,
+        velocity,
+        width: max[0] - min[0],
+        height: max[1] - min[1],
+        max_up_step: 0.6,
+        on_ground,
+        standing: false,
+        passenger: entity.vehicle(&*host).is_some(),
+    };
+    let changed = {
+        let reader: &dyn mod_api::Host = &*host;
+        let level = reader.level(reader.dimension())?;
+        local_player_pass(&mut view, &mut |motion, bb| world_collide(reader, level, motion, bb))
+    };
+    let mut landed = on_ground;
+    let mut dropped = before.map_or(0.0, |before| position[1] - before);
+    if changed {
+        let delta = [0, 1, 2].map(|i| view.position[i] - position[i]);
+        if delta != [0.0; 3] {
+            // `setPos`, as near as the API has it: a move that stops at blocks. The pass already kept the way clear of
+            // them. Off the ground first, or the move would step up and hold a sneaking player back from an edge.
+            host.set_local_player_on_ground(false);
+            let moved = host.move_local_player_by(delta);
+            if let Ok(Some(moved)) = moved {
+                dropped = dropped.min(0.0) + moved[1].min(0.0);
+                landed |= player.collision_flags(&*host).is_some_and(|flags| flags.below);
+            }
+        }
+        // The move wrote both.
+        host.set_local_player_velocity(view.velocity);
+        host.set_local_player_on_ground(view.on_ground);
+    }
+    ride(|ride| ride.fall.tick(dropped, landed, view.standing));
+    Some(view.standing)
+}
+
+/// `Entity.collideBoundingBox` against the world's blocks.
+type WorldCollide<'a> = dyn FnMut([f64; 3], &Aabb) -> [f64; 3] + 'a;
+
 /// `collideEntities` for the local player over every structure of the client, in Create's order,
-/// then `saveClientPlayerFromClipping` on the one the lock is on. `world(motion, box)` is
-/// `Entity.collideBoundingBox` against the world's blocks. Whether the player changed.
-pub fn local_player_pass(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3], [[f64; 3]; 2]) -> [f64; 3]) -> bool {
+/// then `saveClientPlayerFromClipping` on the one the lock is on. Whether the player changed.
+fn local_player_pass(player: &mut LocalPlayer, world: &mut WorldCollide<'_>) -> bool {
     // A structure set down since the last tick first: the shift the blocks' snap asks of the player.
     let shifted = apply_set_downs(player);
     collide_local_player(player, world) || shifted
@@ -291,7 +411,7 @@ fn apply_set_downs(player: &mut LocalPlayer) -> bool {
     !pending.is_empty()
 }
 
-fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3], [[f64; 3]; 2]) -> [f64; 3]) -> bool {
+fn collide_local_player(player: &mut LocalPlayer, world: &mut WorldCollide<'_>) -> bool {
     if player.passenger || !registry::client_any() {
         return false;
     }
@@ -306,7 +426,6 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3]
     body.motion = player.velocity;
     body.max_up_step = player.max_up_step;
     body.on_ground = player.on_ground;
-    body.fall_distance = player.fall_distance;
     let start = body;
     let mut scratch = CollisionList::new();
     let mut lock = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -354,9 +473,10 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3]
             &mut scratch,
             &|p| entry.solid.props_at(p),
             &mut body,
-            &mut |motion, bb| world(motion, [bb.min, bb.max]),
+            world,
         );
         if outcome.registered_colliding {
+            player.standing = true;
             // `contraptionEntity.registerColliding(entity)`.
             colliding().get_or_insert_with(HashMap::new).entry((dimension.clone(), *pos)).or_default().register((), now);
         }
@@ -366,13 +486,11 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3]
     }
     let changed = body.position != start.position
         || body.motion != start.motion
-        || body.on_ground != start.on_ground
-        || body.fall_distance != start.fall_distance;
+        || body.on_ground != start.on_ground;
     if changed {
         player.position = body.position;
         player.velocity = body.motion;
         player.on_ground = body.on_ground;
-        player.fall_distance = body.fall_distance;
     }
     changed
 }

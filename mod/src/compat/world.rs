@@ -326,8 +326,13 @@ impl IPayloadHandler for Net {
         let failed = |e: PayloadContextError| PayloadHandleError::Failed(format!("{e:?}"));
         match context.flow() {
             PayloadDirection::ToServer => {
-                let player = context.player().map_err(failed)?.uuid();
+                let sender = context.player().map_err(failed)?;
+                let player = sender.uuid();
                 let host = context.server_host().map_err(failed)?;
+                if channel == crate::solid::client::MOTION_CHANNEL {
+                    crate::solid::server::client_motion(host, sender, data);
+                    return Ok(());
+                }
                 let mut old = NetFromClientEvent { player, channel, data };
                 create().net_from_client(&mut Adapter::Server(host), &mut old);
             }

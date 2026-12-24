@@ -152,12 +152,7 @@ jobs:
           # The SDK the mod's check fetched, so it isn't fetched again.
           cp -r ../../mod/.horizon .
           cargo horizon-mod check
-          # The tool writes the package, then compiles the mod. It can't compile one with a [[native.mixin]] (only the
-          # launcher does), so that one refusal is accepted and any other failure isn't. The package is checked as made.
-          set -o pipefail
-          if ! cargo horizon-mod build 2>&1 | tee "$RUNNER_TEMP/build.log"; then
-            grep -qF 'uses game-modifying native features ([[native.mixin]])' "$RUNNER_TEMP/build.log"
-          fi
+          cargo horizon-mod build
           cargo horizon-mod check target/horizon-mod/create_rs.hmod
           ls -l target/horizon-mod/
       - name: No file of Create's art in the package (releases)
