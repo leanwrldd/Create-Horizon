@@ -243,7 +243,7 @@ static LOCK: Mutex<Option<(String, Pos, f64)>> = Mutex::new(None);
 static COOLDOWN: Mutex<i32> = Mutex::new(0);
 
 /// The message the server reads in [`super::server::client_motion`].
-pub(crate) const MOTION_CHANNEL: &str = "create:client_motion";
+pub(crate) const MOTION_CHANNEL: &str = "create_rs:client_motion";
 
 /// The local player's ride as its ticks go by.
 #[derive(Default)]

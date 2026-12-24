@@ -89,7 +89,7 @@ which needs a person: `game_mouse` clicks never reach `mouse_button_post`, only 
 **The local player on moving structures, without the mixin:** `solid::client::player_tick_post` runs Create's collider after
 the player's own move, and moves the player with `move_local_player_by`, `set_local_player_velocity` and
 `set_local_player_on_ground`. The server has been told the position and ground flag by then, so the client also says when it
-stands on a structure (`create:client_motion`, Create's `ClientMotionPacket`), and `serverbound_packet_body` sets the ground
+stands on a structure (`create_rs:client_motion`, Create's `ClientMotionPacket`), and `serverbound_packet_body` sets the ground
 flag of its next movement reports (`rules/client_motion.rs`). In single player the server reads the client's own player, so
 only a guest or a dedicated server uses that half. What the API still lacks: `docs/horizon-requests.md`, 7.
 
