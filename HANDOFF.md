@@ -13,7 +13,12 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 
 ## Where it stands
 
-**Latest release (2026-12-24): `v0.1.0-beta6`** (mod 0.1.9, tag on `main`'s merge commit `eafa02f`), SHA-256
+**Latest release (2026-12-24): `v0.1.0-beta7`** (mod 0.1.10, tag on `main`'s merge commit `c8e5b0b`), SHA-256
+`f7e3c4b6…ff06`, for `nightly-2026-12-23-fe2aeab`, the first without a mixin. The published files were installed into a new
+instance (3.5 minutes) and opened a world. Its registry update is horizon-rust/horizon-mods#3885. Not tried: building it on
+another Nightly. Next: standing on moving trains and carts (below), which fails in beta6 too.
+
+**Before it (the same day): `v0.1.0-beta6`** (mod 0.1.9, tag on `main`'s merge commit `eafa02f`), SHA-256
 `c896ccb9…a434`, for `nightly-2026-12-23-fe2aeab`. The published files were installed into a new instance with launcher
 0.2.112 (5 minutes) and opened a world. It is `create_rs` 0.1.9 in the registry (horizon-rust/horizon-mods#3872, merged the same day), and the launcher lists it.
 
