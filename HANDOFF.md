@@ -144,7 +144,13 @@ Played as a guest on a local server (`allow-flight` on, operator for the test's 
 of 40 s, 5 boardings, 4 walks, 2 set-downs, without a fall. The server's anticheat still logs `claims the ground in the air`, as for
 the other structures (below).
 
-Not played: a train set down at station C, or under a guest; a train of more than one carriage, slopes, portals; sitting on a
+Played on 2026-12-26 (`native-fe2aeab-06c8baa083e9`): a train of two carriages down and up a slope of 4 blocks and round a curve, riding on
+it; set down at the far station and built again there. That showed three faults, all fixed: 46 kinds of block entity sent the client no
+data (curved track, station flags and markers, signal lights were invisible; `compat::events::whole_tag` is Create's default now, and a
+test asks every block entity), bogeys hung a block above the rails (`carriage_pose::STYLE_DROP`), and there was no coupling between
+carriages (`carriage_pose::coupling`, `train_draw::draw_couplings`).
+
+Not played: a train set down under a guest; portals; sitting on a
 carriage's seat; `allow-flight` off on trains and carts; a server far away (all tests had no delay).
 
 **Known, not ours:** Horizon eases a cart's way unevenly: a plain minecart steps 0.40 0.40 0.53 0.53 0.53 0.00 blocks in six ticks,

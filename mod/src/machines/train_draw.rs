@@ -28,7 +28,7 @@
 //! The bogey blocks themselves are in the structure and are drawn with it, as Create does.
 //!
 //! Differences from Create: the light is the anchor's, the bogeys' belt texture isn't scrolled (a `shiftUVScrolling`),
-//! no coupling between carriages is drawn (`CarriageCouplingRenderer`), no sounds or smoke, and a carriage further
+//! the coupling between two carriages is drawn while both are, no smoke, and a carriage further
 //! than a block entity is drawn (about 64 blocks) from the viewer isn't drawn.
 
 use std::collections::HashMap;
@@ -61,6 +61,8 @@ pub const TRAIN: &str = "TrainId";
 pub const CARRIAGE: &str = "CarriageId";
 /// The carriage's place in its train (`carriageIndex`), for the sounds.
 pub const INDEX: &str = "Index";
+/// The blocks to the next carriage (`Train.carriageSpacing`), none for the last.
+pub const NEXT: &str = "NextSpacing";
 pub const POSITION: &str = "Pos";
 pub const VELOCITY: &str = "Vel";
 pub const YAW: &str = "Yaw";
@@ -139,6 +141,11 @@ pub fn write_pose(nbt: &mut Compound, motion: &Motion, initial_yaw: f32, spacing
         })
         .collect();
     nbt.insert(BOGEYS.into(), Tag::List(list));
+}
+
+/// Saves how far the next carriage is, 0 for the last one.
+pub fn write_next(nbt: &mut Compound, next: Option<i32>) {
+    nbt.insert(NEXT.into(), Tag::Int(next.unwrap_or(0)));
 }
 
 /// Saves which burners wear the hat; the pose's own write leaves it alone.
@@ -233,6 +240,8 @@ fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::
 
 /// `StandardBogeyRenderer`: the parts under the bogey's own pose.
 fn draw_bogey_parts(host: &dyn Host, draw: &mut BlockEntityDraw, large: bool, wheel_angle: f32) {
+    draw.push();
+    draw.translate([0.0, pose::STYLE_DROP as f32, 0.0]);
     for part in pose::standard_bogey(large, wheel_angle) {
         draw.push();
         match part {
@@ -256,6 +265,66 @@ fn draw_bogey_parts(host: &dyn Host, draw: &mut BlockEntityDraw, large: bool, wh
                 }
                 host.draw_model(draw, model, 0xFF_FFFF);
             }
+        }
+        draw.pop();
+    }
+    draw.pop();
+}
+
+/// A carriage as it was last drawn, for the coupling to its neighbour.
+struct Drawn {
+    /// The time it was drawn for, to tell two carriages of one frame from an old one.
+    now: f64,
+    /// Where couplings hold on to it: its front and its back.
+    anchors: [[f64; 3]; 2],
+    /// The blocks to the next carriage (`Train.carriageSpacing`).
+    next: Option<i32>,
+}
+
+/// The carriages drawn, by train and place in it.
+static DRAWN: LazyLock<Mutex<HashMap<(create_kinetics::rules::trains::graph::Uuid, i32), Drawn>>> = LazyLock::new(Mutex::default);
+
+/// `CarriageCouplingRenderer`: whichever of two neighbours is drawn second in a frame draws the coupling between them.
+fn draw_couplings(host: &dyn Host, draw: &mut BlockEntityDraw, block: Pos, nbt: &Compound, now: f64, at: &CarriagePose, bogeys: &[BogeyData]) {
+    let Some(train) = util::get(nbt, TRAIN).and_then(trains::tag_uuid) else { return };
+    let index = util::int(nbt, INDEX);
+    let spacing = util::int(nbt, "Spacing");
+    let (Some(lead), Some(trail)) = (bogeys.iter().find(|b| b.leading), bogeys.last()) else { return };
+    let offset = bogey::CONNECTOR_ANCHOR_OFFSET;
+    let anchor = |b: &BogeyData, front: bool| {
+        pose::coupling_anchor(at, b.upside_down, lead.upside_down, b.leading, spacing, b.yaw, b.pitch, front, offset)
+    };
+    let own = Drawn { now, anchors: [anchor(lead, true), anchor(trail, false)], next: Some(util::int(nbt, NEXT)).filter(|n| *n > 0) };
+    let mut out = Vec::new();
+    {
+        let mut drawn = lock(&DRAWN);
+        if drawn.len() > 256 {
+            drawn.retain(|_, d| (now - d.now).abs() < 20.0);
+        }
+        let this_frame = |i: i32| drawn.get(&(train, i)).filter(|d| d.now == now);
+        let pairs = [this_frame(index - 1).map(|before| (before, &own)), this_frame(index + 1).map(|after| (&own, after))];
+        for (first, second) in pairs.into_iter().flatten() {
+            if let Some(blocks) = first.next {
+                out.push(pose::coupling([first.anchors[1], second.anchors[0]], blocks, [offset[2]; 2]));
+            }
+        }
+        drawn.insert((train, index), own);
+    }
+    for c in out {
+        for (end, turns) in c.ends.iter().zip(&c.heads) {
+            draw.push();
+            draw.translate([0, 1, 2].map(|i| (end[i] - f64::from(block[i])) as f32));
+            apply(draw, turns, [0.0; 3]);
+            host.draw_model(draw, pose::COUPLING_HEAD, 0xFF_FFFF);
+            draw.pop();
+        }
+        draw.push();
+        draw.translate([0, 1, 2].map(|i| (c.ends[0][i] - f64::from(block[i])) as f32));
+        apply(draw, &c.cable, [0.0; 3]);
+        draw.scale([1.0, 1.0, c.stretch]);
+        for _ in 0..c.pieces {
+            host.draw_model(draw, pose::COUPLING_CABLE, 0xFF_FFFF);
+            draw.translate([0.0, 0.0, 0.25]);
         }
         draw.pop();
     }
@@ -452,6 +521,7 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         draw.pop();
     }
     draw.pop();
+    draw_couplings(host, draw, event.pos, nbt, now, &at, &bogeys);
 }
 
 /// The client: a carriage's news, kept while nothing newer is.
@@ -483,7 +553,7 @@ impl Hooks for Draw {
     }
 
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
-        for model in [pose::FRAME, pose::SMALL_WHEELS, pose::PIN, pose::PISTON, pose::DRIVE, pose::LARGE_WHEELS, pose::BELT] {
+        for model in [pose::FRAME, pose::SMALL_WHEELS, pose::PIN, pose::PISTON, pose::DRIVE, pose::LARGE_WHEELS, pose::BELT, pose::COUPLING_HEAD, pose::COUPLING_CABLE] {
             event.models.push(model.to_owned());
         }
     }

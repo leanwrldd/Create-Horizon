@@ -132,6 +132,8 @@ pub struct CarriageRt {
     pub cargo_silent: bool,
     /// The burners (local positions) that wear the Train Hat now; told to clients in the anchor's data.
     pub hats: Vec<Pos>,
+    /// The blocks to the next carriage, for the coupling drawn between them.
+    pub next_spacing: Option<i32>,
 }
 
 impl CarriageRt {
@@ -166,6 +168,7 @@ impl CarriageRt {
             cargo_at: i64::MIN / 2,
             cargo_silent: false,
             hats: Vec::new(),
+            next_spacing: None,
         }
     }
 
@@ -618,6 +621,7 @@ fn anchor_data(train: Uuid, carriage: i32, index: i32, rt: &CarriageRt, motion: 
     c.insert(draw::CARRIAGE.into(), Tag::Int(carriage));
     draw::write_pose(&mut c, motion, initial_yaw, spacing, index, bogeys, derailed);
     draw::write_hats(&mut c, &rt.hats);
+    draw::write_next(&mut c, rt.next_spacing);
     c
 }
 
@@ -707,10 +711,11 @@ fn update_anchor(
     // when something changed, and every `DATA_EVERY` ticks for players who come into view and for saving.
     draw::publish(dimension, seat_key(train_id, carriage.id), &motion, &bogeys, derailed);
     if !moved || rt.fresh || now - rt.data_at >= DATA_EVERY {
-        let hats = rt.hats.clone();
+        let (hats, next) = (rt.hats.clone(), rt.next_spacing);
         let wrote = host.change_mod_block_entity(anchor, &mut |e| {
             draw::write_pose(&mut e.nbt, &motion, initial_yaw, spacing, index, &bogeys, derailed);
             draw::write_hats(&mut e.nbt, &hats);
+            draw::write_next(&mut e.nbt, next);
         });
         if wrote {
             host.block_entity_sync(anchor);
@@ -983,6 +988,7 @@ fn place_carriages(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, 
                     rt.fresh = true;
                 }
             }
+            rt.next_spacing = train.carriage_spacing.get(i).copied();
             let carriage_copy = carriage.clone();
             update_anchor(host, dimension, *id, &carriage_copy, graph, derailed, spacing_of[i], i as i32, rt, pose_now, now);
             // The cargo is read from the structure, and the doors (actors of the carriage's structure) tick.

@@ -51,6 +51,9 @@ pub struct BogeyType {
     pub connector_anchor_offset: Vec3,
 }
 
+/// `StandardBogeyBlock.getConnectorAnchorOffset`.
+pub const CONNECTOR_ANCHOR_OFFSET: Vec3 = [0.0, 7.0 / 32.0, 1.0];
+
 impl BogeyType {
     /// `StandardBogeyBlock` of a size: spacing 2, radius `(12.5 or 6.5) / 16`, anchor `(0, 7/32f, 1)`.
     pub fn standard(id: &str, size: BogeySize) -> BogeyType {
@@ -62,7 +65,7 @@ impl BogeyType {
             track_type: TRACK_TYPE_STANDARD.to_string(),
             can_be_upside_down: false,
             allows_single_bogey_carriage: true,
-            connector_anchor_offset: [0.0, f64::from(7.0_f32 / 32.0), 1.0],
+            connector_anchor_offset: CONNECTOR_ANCHOR_OFFSET,
         }
     }
 
