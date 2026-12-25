@@ -148,31 +148,36 @@ impl Hooks for Screens {
         if !host.window() {
             return;
         }
+        let shown = shown(&*host);
+        let gone = {
+            let mut c = client();
+            if let Some(open) = c.as_mut()
+                && shown
+                && !open.close
+            {
+                if open.hold > 0 {
+                    open.hold -= 1;
+                    if open.hold == 0
+                        && let Some(view) = open.deferred.take()
+                    {
+                        open.take_view(view);
+                    }
+                }
+                None
+            } else {
+                c.take()
+            }
+        };
+        if gone.is_some() {
+            // The check mark, or another screen in its place: the server forgets the screen, as when Escape closes it.
+            OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(Edit::Close);
+            if shown {
+                host.mod_screen_close(MOD);
+            }
+        }
         let edits = std::mem::take(&mut *OUTBOX.lock().unwrap_or_else(PoisonError::into_inner));
         for edit in edits {
             let _ = host.net_send_to_server(EDIT_CHANNEL, edit.encode().as_bytes());
-        }
-        let mut c = client();
-        let Some(open) = c.as_mut() else { return };
-        if !shown(&*host) {
-            // Another screen took its place.
-            *c = None;
-            OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(Edit::Close);
-            return;
-        }
-        if open.close {
-            *c = None;
-            drop(c);
-            host.mod_screen_close(MOD);
-            return;
-        }
-        if open.hold > 0 {
-            open.hold -= 1;
-            if open.hold == 0
-                && let Some(view) = open.deferred.take()
-            {
-                open.take_view(view);
-            }
         }
     }
 

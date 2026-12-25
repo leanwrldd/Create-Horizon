@@ -743,4 +743,43 @@ mod tests {
         }
         registry::forget(Side::Client, dimension, key);
     }
+
+    #[test]
+    fn a_player_who_falls_on_a_structure_lands_on_it() {
+        let dimension = "test:fall";
+        let _alone = alone(dimension);
+        let (key, solid) = ([20, 64, 20], floor());
+        let mut bad = Vec::new();
+        for tenths in 5..130 {
+            for (dx, dz) in [(0.0, 0.0), (1.7, 0.4), (3.0, 0.2), (2.4, 2.4), (-2.2, 1.1)] {
+                let height = f64::from(tenths) / 10.0;
+                let start = 65.0 + height;
+                let mut rider = player([20.5 + dx, start, 20.5 + dz]);
+                rider.on_ground = false;
+                let mut angle = 0.0f32;
+                let mut lowest = start;
+                for now in 1..=70i64 {
+                    let prev = angle;
+                    angle += 4.8;
+                    let sample = Sample::Turn { axis: create_kinetics::Axis::Y, now: angle, prev };
+                    registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: key, sample, seen: now, token: 0 });
+                    // The player's own move, then gravity and drag, as the game leaves the velocity.
+                    let v = rider.velocity;
+                    for i in 0..3 {
+                        rider.position[i] += v[i];
+                    }
+                    rider.velocity = [v[0] * 0.91, (v[1] - 0.08) * 0.98, v[2] * 0.91];
+                    rider.on_ground = false;
+                    rider.standing = false;
+                    local_player_pass(&mut rider, now, now, &mut |motion, _| motion);
+                    lowest = lowest.min(rider.position[1]);
+                }
+                if lowest < 64.9 || !rider.standing {
+                    bad.push(format!("{height} at {dx},{dz}: lowest {lowest:.3}, ends {:?} standing {}", rider.position, rider.standing));
+                }
+                registry::forget(Side::Client, dimension, key);
+            }
+        }
+        assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
+    }
 }

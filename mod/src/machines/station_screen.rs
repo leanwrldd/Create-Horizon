@@ -104,6 +104,16 @@ impl Open {
         self.assembly = AssemblyScreen::default();
     }
 
+    /// `StationScreen.removed()`: the names typed, and the server forgets the screen.
+    fn removed(&self) {
+        if self.kind == Kind::Station {
+            for message in self.station.closing(&self.name.value(), &self.train_name.value(), self.pos) {
+                send(message);
+            }
+        }
+        send(Message::Closed);
+    }
+
     fn tick(&mut self) {
         match self.kind {
             Kind::Station => {
@@ -181,25 +191,30 @@ impl Hooks for Screens {
         if !host.window() {
             return;
         }
+        let shown = shown(&*host);
+        let gone = {
+            let mut c = client();
+            if let Some(open) = c.as_mut()
+                && shown
+                && !open.close
+            {
+                open.tick();
+                None
+            } else {
+                c.take()
+            }
+        };
+        if let Some(open) = gone {
+            // The check mark, or another screen in its place: the names are sent, as when Escape closes it.
+            open.removed();
+            if shown {
+                host.mod_screen_close(MOD);
+            }
+        }
         let messages = std::mem::take(&mut *OUTBOX.lock().unwrap_or_else(PoisonError::into_inner));
         for message in messages {
             let _ = host.net_send_to_server(EDIT_CHANNEL, message.encode().as_bytes());
         }
-        let mut c = client();
-        let Some(open) = c.as_mut() else { return };
-        if !shown(&*host) {
-            // The screen went without telling us (another screen took its place).
-            *c = None;
-            send(Message::Closed);
-            return;
-        }
-        if open.close {
-            *c = None;
-            drop(c);
-            host.mod_screen_close(MOD);
-            return;
-        }
-        open.tick();
     }
 
     /// `removed()`: what goes to the server when the screen closes.
@@ -208,12 +223,7 @@ impl Hooks for Screens {
             return;
         }
         let Some(open) = client().take() else { return };
-        if open.kind == Kind::Station {
-            for message in open.station.closing(&open.name.value(), &open.train_name.value(), open.pos) {
-                send(message);
-            }
-        }
-        send(Message::Closed);
+        open.removed();
     }
 
     fn screen_render_post(&self, host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
