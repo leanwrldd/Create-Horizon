@@ -602,7 +602,7 @@ Ported: `CartAssemblerBlock` / `CartAssemblerBlockEntity` / `CartAssemblerBlockI
 `rules/controller_rail.rs`), `MinecartAnchorBlock`, `MountedContraption`, `MinecartContraptionItem` and the
 `OrientedContraptionEntity` behaviour (`machines/minecart_contraption.rs` assembly, items, set-down;
 `machines/minecart_run.rs` the server's tick; `machines/minecart_view.rs` the client's drawing, heading and pose). Content in
-`tools/content/cart_assembler.py`. All type-checked and unit-tested only; **nothing was played**.
+`tools/content/cart_assembler.py`. Mostly played on 2026-12-25: see the list at the end of this section.
 
 How it works: Horizon has no mod entity, so the structure is stored in two attachments (`create:cart_contraption`,
 server; `create:cart_contraption_view`, synced, with the collision shapes in its palette) on an inert chicken (the carrier)
@@ -632,43 +632,30 @@ contraption, the mode value box, Controller Rail comparator, furnace cart.
 - **Furnace cart**: `rules::FurnaceFuel` + `actor::take_one` take coal and charcoal from the structure's storage and
   `rules::furnace_push` pushes the cart's velocity. Horizon can't write a minecart's NBT, so `Fuel`, `PushX` and `PushZ` are not set.
 
-Not ported, and why: a chest cart's own chest joined to the structure's storage (no handle on a cart's inventory), clicks on the
-structure's blocks (`MovingInteractionBehaviour`: no entity hitbox), Portable Storage Interfaces holding a cart's structure,
-dispenser and Deployer pick-up, the structure's block animations, couplings across a restart (entity ids).
+- **Clicks** (`structure_click.rs`, 2026-12-25): a seat, chest, lever, trapdoor, Deployer or Contraption Controls on a cart's
+  structure takes a click as on any other structure. `saved_structure` reads the data from the cart (`minecart_run::saved`) and
+  `minecart_run::replace` puts the changed structure back. A use with an entity under the crosshair is heard by
+  `interaction_key_mapping_triggered`, since the hidden carrier sits in the structure's bottom cell.
+- **Loading**: `minecart_contraption::entity_join_level` switches the entity tick on when a carrier loads. (It was a poll on
+  `player_tick`, which the game tells on both sides: depending on the tick count it only ever ran on the client, and a loaded
+  cart's structure then stood still, not solid on the server and deaf to clicks.)
+- **Couplings** are saved by entity uuid and found again after a restart, for coupled carts with and without a structure.
 
-Unit tests (`cargo test` in `mod/src/kinetics`): `rules::cart_assembler::tests` (mode box sides, secondary assembler, coupled orientation,
-`Heading` turn / locked / stalled / coupled, `actors_tick`, `Stall`, `FurnaceFuel`, `furnace_push`),
-`rules::controller_rail::tests::a_comparator_reads_the_rails_power`, `rules::value_box_blocks::tests::the_cart_assembler_has_a_mode_box_across_its_rail`,
-`machines::minecart_run::tests`.
+Not ported, and why: a chest cart's own chest joined to the structure's storage (no handle on a cart's inventory), Portable
+Storage Interfaces holding a cart's structure, dispenser and Deployer pick-up, the structure's block animations.
 
-Test list (in game, `create-new`):
-1. Controller Rail line, power one rail with a lever: `/data get block` shows `power`; a cart on it runs at `power/15` of 0.4;
-   unpowered it stops in the cell's middle; the Wrench turns it and flips it. A comparator beside it reads the power.
-2. Item `create:cart_assembler` on a rail makes an assembler (rail type kept); a rail item swaps the type; the Wrench rotates,
-   sneak picks it up (the rail returns); a right click on the box at either side across the rail (hold, board) sets the mode
-   (check the box is where Create's is, 7 px up, half a block out; `data get block` shows `ScrollValue`).
-3. Cart over a powered regular assembler with a few blocks (chassis, stone, a shaft) above it: they leave the world and appear
-   on the cart. Check the height and orientation (`CARRIER_LIFT` in `minecart_view.rs`, also the collider's), that they turn in curves (not with
-   `ROTATION_LOCKED`), and that no chicken is seen.
-4. Over an unpowered assembler the structure is set down turned to the assembler's direction.
-5. Wrench on the cart or the structure gives `minecart_contraption` (or the furnace or chest one) with the data; a right click
-   on a rail with it puts a cart with the structure back facing you; crafting it gives the plain minecart.
-6. Break the cart with a structure on it: the structure is set down where it stood. Reload while it rides: still on the cart.
-7. Check `latest.log` for a panic from `render_living_pre` or `entity_tick_post`.
-8. Solid: stand on a slab of the structure while the cart runs (carried; no fall damage); stand in front (pushed); a cow on it is
-   carried; an item thrown on it rides. The cart itself is not shoved by its own structure.
-9. Actors: a Mechanical Drill on the front of the structure breaks blocks beside the rail; a Harvester on a farm; a chest in the structure
-   fills with drops (`data get entity` of the carrier, or set it down and look). With the mode `ROTATE_PAUSED` a drill stops in curves.
-   A drill that stalls on hard stone stops the cart and it goes on when the drill is done.
-10. Coupling: two assemblers on one straight line a few blocks apart, a cart on each, the structure spanning both: powered, the carts
-    couple and the structure rides across; a cart passing over the first assembler again assembles nothing; both carts on powered-off
-    assemblers set it down and uncouple.
-11. Furnace cart with coal in a chest on the structure: it takes the coal and pushes along its motion; check it doesn't run away fast
-    (`FURNACE_PUSH_SPEED`) and that the Controller Rail still sets its speed.
+Played on 2026-12-25 (`create-new`, builds up to `native-fe2aeab-980bdcc68a44`), all as Create:
+- the assembler's item, rail swap, Wrench turn and sneak pick-up in survival; the mode box, Rotate and Rotation Locked;
+- assembly, set-down, pick-up by Wrench and placing back in survival; reload while standing, coupled and riding;
+- a Harvester with a chest on a plain cart, a chest cart and a furnace cart (one coal taken, 0.19 blocks a tick);
+- two coupled carts with one structure over two assemblers, standing and moving;
+- a player on a Seat of a moving cart, also through a restart; a chest, a lever and a trapdoor clicked on the cart.
 
-Unverified assumptions: the rail templates (`minecraft:rail`, `minecraft:powered_rail`) make Horizon carts run on the blocks;
-`render_living_pre` is heard for a chicken that rides; a content tag file `minecraft:block/rails` adds to vanilla's; `entity_set_velocity`
-holds a cart still on a rail; the carrier's position follows the cart each tick.
+A structure turns towards where its cart goes, from the assembler's own way (west or north, the other way with
+`backwards`): on a short straight track a tool on its side can end up on the other side. That is Create's rule, not a bug.
+
+Not checked yet: a drill that stalls its cart, `ROTATE_PAUSED` in a curve, a cow or an item carried, a comparator on the
+Controller Rail.
 
 ## Leftovers 2026-12-01: display link, progress, saw input, controller, funnel box
 

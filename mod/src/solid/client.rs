@@ -125,6 +125,11 @@ type ClickBlocks = Arc<Vec<(Pos, String, Arc<[Aabb]>)>>;
 
 static CLICK_BLOCKS: Mutex<Option<HashMap<(String, Pos), (bool, ClickBlocks)>>> = Mutex::new(None);
 
+/// What a click meets of a structure on a cart, whose data arrives on its carrier and not in a controller's update tag.
+pub(crate) fn note_clickable(dimension: &str, key: Pos, moving: &Moving, contraption: &Compound) {
+    remember_blocks(dimension, key, false, moving, &palette_shapes(contraption, "Outline"));
+}
+
 fn remember_blocks(dimension: &str, controller: Pos, elevator: bool, moving: &Moving, outlines: &HashMap<String, Arc<[Aabb]>>) {
     let blocks: Vec<_> = moving
         .blocks

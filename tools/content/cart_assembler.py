@@ -61,6 +61,9 @@ BLOCKS["cart_assembler"]["shapes"] = {"properties": ["shape"], "values": {
 BLOCKS["cart_assembler"]["collision_shapes"] = {"default": []}
 BLOCKS["cart_assembler"]["properties"]["occludes"] = False
 BLOCKS["minecart_anchor"]["properties"]["occludes"] = False
+# `MinecartAnchorBlock.getShape`: empty, so nothing stands on it and clicks go through to the cart.
+BLOCKS["minecart_anchor"]["shapes"] = {"default": []}
+BLOCKS["minecart_anchor"]["collision_shapes"] = {"default": []}
 
 # `pickaxeOnly()` for the Controller Rail; the anchor is in no tool tag and drops nothing.
 PICKAXE_ONLY = {"controller_rail"}

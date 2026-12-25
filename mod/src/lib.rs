@@ -821,6 +821,12 @@ impl mod_api::Hooks for Mod {
         machines::train_overlay::submit_custom_geometry(host, event)
     }
 
+    fn entity_join_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> mod_api::Flow {
+        machines::minecart_contraption::entity_join_level(host, event);
+        machines::seat::entity_join_level(event);
+        mod_api::Flow::Continue
+    }
+
     fn entity_leave_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityLeaveLevelEvent<'_>) {
         machines::coupling::entity_leave_level(host, event)
     }
@@ -907,6 +913,14 @@ impl mod_api::Hooks for Mod {
 
     fn entity_place(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
         compat::world::entity_place(host, event)
+    }
+
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> mod_api::Flow {
+        machines::structure_click::interaction_key(host, event)
     }
 
     fn entity_interact(

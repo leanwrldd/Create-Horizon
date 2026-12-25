@@ -18,12 +18,11 @@
 //! - A mob seated on a moving structure sits without `getCustomEntitySeatOffset`.
 //! - A rider is taken off a seat that was broken or recoloured to nothing within a few ticks; a
 //!   seat whose rider the server can't see (a player missing from `server_players`) keeps its marker
-//!   until the next click on that seat replaces it. A marker saved with the world while someone sits
-//!   there stays in the save (Create's `SeatEntity` is saved the same way, and discards itself
-//!   on its first tick; this one has no tick to do that).
+//!   until the next click on that seat replaces it. A marker is saved with the world while someone sits
+//!   there, as Create's `SeatEntity`; when it loads ([`entity_join_level`]) it is put back on its seat, or on
+//!   the seat of the structure that has one there, and goes if nobody sits on it ([`take_back`]).
 //! - A rider gets off by sneaking, as Create's; they land on the seat, not 0.5 above it.
-//! - `SeatInteractionBehaviour` (clicking a seat that is part of a structure), the seat's
-//!   `ENTITY_NAME` display source and waterlogging are not here.
+//! - Waterlogging is not here. Clicking a seat that is part of a structure is `structure_click.rs`.
 //!
 //! # Riders on moving structures
 //!
@@ -111,12 +110,167 @@ const SETTLE_TICKS: i64 = 20;
 struct Book {
     pending: Vec<Request>,
     seats: Vec<Seat>,
-    made: u64,
+    /// Armor stands that joined a level since the last tick (dimension, entity id): seat markers among them are taken back.
+    joined: Vec<(String, u32)>,
+    /// Markers that loaded with the world and have no seat yet.
+    returned: Vec<Returned>,
     /// The mobs that stood on a seat since the last tick: dimension, seat, entity id.
     landed: Vec<(String, Pos, u32)>,
 }
 
-static BOOK: Mutex<Book> = Mutex::new(Book { pending: Vec::new(), seats: Vec::new(), made: 0, landed: Vec::new() });
+/// A marker that loaded with the world: its dimension, entity id and the game time it was seen.
+#[derive(Clone)]
+struct Returned {
+    dimension: String,
+    id: u32,
+    since: i64,
+}
+
+static BOOK: Mutex<Book> = Mutex::new(Book {
+    pending: Vec::new(),
+    seats: Vec::new(),
+    joined: Vec::new(),
+    returned: Vec::new(),
+    landed: Vec::new(),
+});
+
+/// Notes the armor stands that load with the world ([`take_back`] looks at them in the level's tick).
+pub(crate) fn entity_join_level(event: &mod_api::EntityJoinLevelEvent<'_>) {
+    if event.kind == MARKER
+        && let Ok(mut book) = BOOK.lock()
+    {
+        book.joined.push((event.dimension.to_owned(), event.entity));
+    }
+}
+
+/// Who sits on a marker: their uuid, and their entity id when it is a mob.
+fn rider_of(host: &mut dyn Host, marker: u32) -> Option<(u128, Option<u32>)> {
+    let entity = host.entity(marker)?;
+    let passenger = entity.passengers(host.new_host())?.into_iter().next()?;
+    let player = host.entity_kind(passenger).as_deref() == Some("minecraft:player");
+    let uuid = host.entity_uuid(passenger)?;
+    Some((uuid, (!player).then(|| passenger.id())))
+}
+
+/// The markers saved with the world find their seats again (`SeatEntity` is saved and goes on where it was): one on a
+/// seat block is that block's, one on a structure waits for it ([`carry_points`]), an empty one goes.
+fn take_back(host: &mut dyn Host, dimension: &str, now: i64) {
+    let joined: Vec<u32> = match BOOK.lock() {
+        Ok(mut book) => {
+            if book.joined.is_empty() && book.returned.is_empty() {
+                return;
+            }
+            let (mine, rest): (Vec<_>, Vec<_>) = book.joined.drain(..).partition(|(d, _)| d == dimension);
+            book.joined = rest;
+            // The ones this session made are in the book.
+            mine.into_iter().map(|(_, id)| id).filter(|id| book.seats.iter().all(|s| s.id != *id)).collect()
+        }
+        Err(_) => return,
+    };
+    for id in joined {
+        let tagged = host
+            .entity(id)
+            .and_then(|e| e.tags(host.new_host()))
+            .is_some_and(|tags| tags.iter().any(|t| t == rules::MARKER_TAG));
+        if tagged && let Ok(mut book) = BOOK.lock() {
+            book.returned.retain(|r| r.id != id);
+            book.returned.push(Returned { dimension: dimension.to_owned(), id, since: now });
+        }
+    }
+    let waiting: Vec<Returned> = BOOK
+        .lock()
+        .map(|book| book.returned.iter().filter(|r| r.dimension == dimension).cloned().collect())
+        .unwrap_or_default();
+    for marker in waiting {
+        let at = host.entity(marker.id).and_then(|e| host.entity_position(e));
+        let Some(at) = at else {
+            // Unloaded again: it comes back as a new one.
+            forget_returned(marker.id);
+            continue;
+        };
+        let pos = at.map(|c| c.floor() as i32);
+        let who = rider_of(host, marker.id);
+        let seat = rules::colour_of_block(&host.block(pos)).is_some();
+        let taken = seats_at(dimension, pos).iter().any(|s| s.carry == Carry::No);
+        match rules::returned(now - marker.since, who.is_some(), seat, taken) {
+            rules::Return::Wait => {}
+            rules::Return::Block => {
+                if let Some(who) = who {
+                    adopt(dimension, marker.id, who, pos, Carry::No, at, now);
+                }
+            }
+            rules::Return::Discard => {
+                forget_returned(marker.id);
+                let passenger = host.entity(marker.id).and_then(|e| e.passengers(host.new_host()));
+                for passenger in passenger.into_iter().flatten() {
+                    host.dismount(passenger.id());
+                }
+                host.remove_entity(dimension, marker.id);
+            }
+        }
+    }
+}
+
+fn forget_returned(id: u32) {
+    if let Ok(mut book) = BOOK.lock() {
+        book.returned.retain(|r| r.id != id);
+    }
+}
+
+/// A loaded marker is a seat's again.
+fn adopt(dimension: &str, id: u32, who: (u128, Option<u32>), pos: Pos, carry: Carry, at: [f64; 3], now: i64) {
+    if let Ok(mut book) = BOOK.lock() {
+        book.returned.retain(|r| r.id != id);
+        book.seats.push(Seat {
+            dimension: dimension.to_owned(),
+            pos,
+            player: who.0,
+            mob: who.1,
+            id,
+            made: now,
+            carry,
+            last: at,
+            missing: 0,
+        });
+    }
+}
+
+/// The markers that loaded with the world where this structure has free seats become theirs.
+fn reclaim(host: &mut dyn Host, dimension: &str, controller: Pos, points: &[(Pos, [f64; 3])]) {
+    let (waiting, taken): (Vec<u32>, Vec<Pos>) = match BOOK.lock() {
+        Ok(book) => {
+            let waiting: Vec<u32> = book.returned.iter().filter(|r| r.dimension == dimension).map(|r| r.id).collect();
+            if waiting.is_empty() {
+                return;
+            }
+            let taken = book.seats.iter().filter(|s| s.dimension == dimension);
+            let taken = taken.filter_map(|s| match s.carry {
+                Carry::Moving { controller: c, local } if c == controller => Some(local),
+                _ => None,
+            });
+            (waiting, taken.collect())
+        }
+        Err(_) => return,
+    };
+    let mut markers = Vec::new();
+    for id in waiting {
+        let at = host.entity(id).and_then(|e| host.entity_position(e));
+        if let Some(at) = at
+            && let Some(who) = rider_of(host, id)
+        {
+            markers.push((id, who, at));
+        }
+    }
+    let free: Vec<&(Pos, [f64; 3])> = points.iter().filter(|(local, _)| !taken.contains(local)).collect();
+    let stands: Vec<[f64; 3]> = markers.iter().map(|m| m.2).collect();
+    let wanted: Vec<[f64; 3]> = free.iter().map(|p| p.1).collect();
+    let now = util::game_time(host);
+    for (m, p) in rules::reclaim(&stands, &wanted) {
+        let (id, who, at) = markers[m];
+        let pos = at.map(|c| c.floor() as i32);
+        adopt(dimension, id, who, pos, Carry::Moving { controller, local: free[p].0 }, at, now);
+    }
+}
 
 /// The seat blocks, noted at registration: [`step_on`] is asked for every step of every entity.
 static BLOCKS: OnceLock<Vec<mod_api::BlockKey>> = OnceLock::new();
@@ -333,6 +487,7 @@ impl Hooks for Seats {
         for request in requests {
             sit(host, dimension, &request, now);
         }
+        take_back(host, dimension, now);
         settle_released(host, dimension, now);
         if now % SWEEP != 0 {
             return;
@@ -404,17 +559,10 @@ fn sit(host: &mut dyn Host, dimension: &str, request: &Request, now: i64) {
             book.seats.retain(|s| s.id != id);
         }
     }
-    let n = BOOK
-        .lock()
-        .map(|mut book| {
-            book.made += 1;
-            book.made
-        })
-        .unwrap_or(1);
-    let uuid = rules::marker_uuid(n);
+    let uuid = rules::marker_uuid(util::random());
     let at = request.moving.map_or_else(|| marker_at(&*host, request.pos, request.mob), |(_, _, at)| at);
     let mut nbt = Compound::new();
-    nbt.insert("Tags".into(), Tag::List(vec![Tag::String("create:seat".into())]));
+    nbt.insert("Tags".into(), Tag::List(vec![Tag::String(rules::MARKER_TAG.into())]));
     for flag in rules::SEAT_ENTITY_FLAGS {
         nbt.insert(flag.into(), Tag::Byte(1));
     }
@@ -467,6 +615,7 @@ pub(super) fn carry(host: &mut dyn Host, controller: Pos, anchor: Pos, seats: &[
 /// (`anchor` plus local) when `anchor` is given. Trains key their carriages by `trains::seat_key`, not a block.
 pub(super) fn carry_points(host: &mut dyn Host, controller: Pos, anchor: Option<Pos>, points: &[(Pos, [f64; 3])]) {
     let dimension = host.dimension().to_owned();
+    reclaim(host, &dimension, controller, points);
     for (local, at) in points {
         let cell = anchor.map(|a| [a[0] + local[0], a[1] + local[1], a[2] + local[2]]);
         let found = BOOK.lock().ok().and_then(|book| {

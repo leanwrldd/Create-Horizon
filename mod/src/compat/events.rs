@@ -392,19 +392,13 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut mod_api::ServerTickEve
     create().server_tick(&mut adapter, &mut old);
 }
 
+/// The server's level tick. The game tells a client's too, and in single player both sides share the modules' queues: a
+/// client's tick that got here would take what the server's hooks queued (a seat's rider, an item to shrink) and lose it.
 pub fn level_tick_post(host: HostSide<'_>) {
-    match host {
-        HostSide::Server(host) => {
-            let dimension = host.dimension().to_owned();
-            let mut old = LevelTickPostEvent { dimension: &dimension };
-            create().level_tick_post(&mut Adapter::Server(host), &mut old);
-        }
-        HostSide::Client(host) => {
-            let dimension = host.dimension().to_owned();
-            let mut old = LevelTickPostEvent { dimension: &dimension };
-            create().level_tick_post(&mut Adapter::ClientMut(host), &mut old);
-        }
-    }
+    let HostSide::Server(host) = host else { return };
+    let dimension = host.dimension().to_owned();
+    let mut old = LevelTickPostEvent { dimension: &dimension };
+    create().level_tick_post(&mut Adapter::Server(host), &mut old);
 }
 
 pub fn client_tick_post(host: &mut dyn ClientHost) {
