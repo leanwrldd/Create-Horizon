@@ -12,6 +12,7 @@
 
 mod belt;
 mod compat;
+mod connected_textures;
 mod depot;
 mod draw;
 mod forward;
@@ -705,6 +706,14 @@ impl mod_api::Hooks for Mod {
         if renamed_from_old_id(event.mismatches) {
             event.resolved.push(OLD_ID.to_owned().into());
         }
+    }
+
+    fn register_face_sprite_pickers(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>,
+    ) {
+        connected_textures::register(event)
     }
 
     fn standalone_models(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {

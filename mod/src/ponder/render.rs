@@ -260,7 +260,7 @@ pub fn draw(
         // to avoid a second, static copy in the scene.
         let mut scene_state = state;
         let draws_whole_block = id == crate::belt::ID
-            || crate::Block::of(id).is_some_and(|block| block != crate::Block::Press);
+            || crate::Block::of(id).is_some_and(|block| !matches!(block, crate::Block::Press | crate::Block::Gearbox));
         if draws_whole_block
             && let (Some(entity), Some(proxy)) = (entity.as_mut(), resolved.get(&(PROXY, &[][..])))
         {

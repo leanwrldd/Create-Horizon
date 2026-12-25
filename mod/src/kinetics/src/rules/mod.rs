@@ -56,6 +56,7 @@ pub mod crafter_grid;
 pub mod crafter_recipes;
 pub mod creative_crate;
 pub mod crushing_wheel;
+pub mod ct_blocks;
 pub mod cuckoo_clock;
 pub mod deployer;
 pub mod deployer_items;

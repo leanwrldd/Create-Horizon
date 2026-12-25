@@ -17,8 +17,7 @@
 //!   the tunnel up.
 //! - An empty-hand click on a Brass Tunnel takes the stacks of its group, as Create's does. There
 //!   is no goggle tooltip (the group's held stacks aren't sent to clients), no item handler (a hopper or funnel can't insert into a tunnel, and a
-//!   Smart Observer or comparator doesn't see what it holds), no Display Link support, and no
-//!   connected texture on the top of Brass Tunnels in a group.
+//!   Smart Observer or comparator doesn't see what it holds), and no Display Link support.
 //! - A tunnel is placed on a horizontal belt only and puts a casing on the belt where there is
 //!   none (`BeltTunnelItem`); a tunnel whose belt loses its casing or is broken breaks a few ticks
 //!   later instead of at once. Waterlogging is left out, as elsewhere.
@@ -26,6 +25,7 @@
 //! - Clients are told an item is waiting at a tunnel (`at_tunnel` on the belt's item) rather than
 //!   working it out from the tunnel they can see, so a waiting stack is drawn standing.
 
+use create_kinetics::rules::ct_blocks::TunnelJoin;
 use create_kinetics::rules::tunnel as rules;
 use create_kinetics::rules::tunnel_brass::Mode;
 use create_kinetics::{Axis, Pos};
@@ -120,6 +120,11 @@ fn refresh(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, view: &Vi
                     }
                 });
             }
+        }
+        // What `BrassTunnelCTBehaviour` reads from the block entity, for the top's connected texture.
+        let joined = TunnelJoin::of(world::distributes(&entity.nbt, view.axis), found.left, found.right).name();
+        if host.block_property(pos, "joined").as_deref() != Some(joined) {
+            host.set_block_property(pos, "joined", joined);
         }
     }
     if sync {

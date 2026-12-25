@@ -14,15 +14,20 @@ ORANGE = 15
 COPPER = {"hardness": 3.0, "explosion_resistance": 6.0, "requires_tool": True,
           "sounds": "minecraft:copper_block"}
 
+JOINED = ["joined_north", "joined_south", "joined_west", "joined_east"]
+
 # `FluidTankBlock.Shape`, in its order.
 STATES = {
     "top": {"type": "boolean"},
     "bottom": {"type": "boolean"},
     "shape": {"type": "enum",
               "values": ["plain", "window", "window_nw", "window_sw", "window_ne", "window_se"]},
+    # Ours: which sides belong to the same tank, for the connected textures (`rules::ct_blocks::TANK_SIDES`);
+    # Create reads the block entity.
+    **{side: {"type": "boolean"} for side in JOINED},
 }
 # The constructor's `registerDefaultState`: a lone tank, with a window.
-DEFAULT = {"top": "true", "bottom": "true", "shape": "window"}
+DEFAULT = {"top": "true", "bottom": "true", "shape": "window", **{side: "false" for side in JOINED}}
 
 
 def _tank(map_color, components=None):

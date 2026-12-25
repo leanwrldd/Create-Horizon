@@ -15,8 +15,8 @@
 //! - `CTModel` skips the faces `Block.shouldRenderFace` hides (any full neighbour). [`vault_faces`]
 //!   leaves out only the faces against another block of the same vault; the rest are drawn and
 //!   hidden by whatever stands there.
-//! - `connectsTo` gets the neighbour's offset only (no `primaryOffset`/`secondaryOffset`): none of
-//!   the behaviours ported here reads them.
+//!
+//! Which other blocks have connected textures, and how each decides, is `ct_blocks`.
 
 use crate::rules::item_vault::{self, Axis as VaultAxis};
 use crate::{Axis, Dir, Pos};
@@ -323,6 +323,17 @@ fn offset(a: Dir, sa: i32, b: Dir, sb: i32) -> Pos {
 /// `ConnectedTextureBehaviour.buildContext`: asks `connects` (Create's `connectsTo`) about the block
 /// at each offset from the face's block that `need` names.
 pub fn build_context(face: Dir, frame: Frame, need: Requirement, mut connects: impl FnMut(Pos) -> bool) -> Context {
+    build_context_with(face, frame, need, |at, _| connects(at))
+}
+
+/// [`build_context`] for a behaviour that also reads `connectsTo`'s `primaryOffset` and
+/// `secondaryOffset`: the direction of the step across the face and of the step up or down it.
+pub fn build_context_with(
+    face: Dir,
+    frame: Frame,
+    need: Requirement,
+    mut connects: impl FnMut(Pos, [Option<Dir>; 2]) -> bool,
+) -> Context {
     let positive = face.sign() > 0;
     let mut h = if positive { frame.right.opposite() } else { frame.right };
     let mut v = frame.up;
@@ -332,7 +343,12 @@ pub fn build_context(face: Dir, frame: Frame, need: Requirement, mut connects: i
     }
     let sh = if frame.flip_h { -1 } else { 1 };
     let sv = if frame.flip_v { -1 } else { 1 };
-    let mut test = |dh: i32, dv: i32| connects(offset(h, dh, v, dv));
+    let step = |dir: Dir, sign: i32| match sign {
+        0 => None,
+        1 => Some(dir),
+        _ => Some(dir.opposite()),
+    };
+    let mut test = |dh: i32, dv: i32| connects(offset(h, dh, v, dv), [step(h, dh), step(v, dv)]);
     let mut c = Context::default();
     if need.up {
         c.up = test(0, sv);

@@ -10,8 +10,6 @@ Known differences from Create (for the README):
 - Sliding doors swing. Andesite, brass, copper, train and framed glass doors sit on vanilla's waxed
   copper door (a `DoorBlock` that opens by hand and by redstone), so they hinge like a vanilla door.
   The door and trapdoor open and close sounds are the copper ones, not Create's iron/stone ones.
-- Connected textures (framed glass, windows, pillars, layered stone, copper roofs, scaffolding
-  frames) are drawn by Create's Java at run time: here every block shows its base texture.
 - Copper shingles and tiles never weather and cannot be waxed with honeycomb or scraped with an
   axe: Horizon's weathering and waxing read vanilla block names. The four stages and the waxed
   forms exist as blocks and recipes. The stage blocks sit on the unwaxed vanilla copper templates

@@ -30,7 +30,7 @@ controller while it runs. The chassis, Super Glue, windmill and sails, gantry, R
 differences. The ones worth knowing:
 
 - **Chassis**: the range is the Wrench's stand-in for the scroll value, each chassis keeping its own (Create sets
-  the whole group); the Wrench doesn't turn a chassis; no range outline, no connected textures.
+  the whole group); the Wrench doesn't turn a chassis; no range outline.
 - **Super Glue**: a glue is a box in a level attachment, not an entity, so nothing else can push or kill it; the
   corners come from the block clicked and the selection is shown with dust, not an outline; no glue in the off
   hand placing with a block; only the glue in the main hand is charged; the Depot and other blocks that take any

@@ -98,7 +98,7 @@ Horizon draws a mod fluid as its template; tracked upstream (#6301).
 
 Horizon's docs say it should; looks like a Horizon bug.
 
-### Copper shingles don't weather; no connected textures; metal scaffolding has no collision
+### Copper shingles don't weather; metal scaffolding has no collision
 `gap-weathering` · Palettes · gap · not tested · updated 2026-11-15
 
 ## Written, waiting to be played

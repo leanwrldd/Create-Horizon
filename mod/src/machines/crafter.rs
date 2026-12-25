@@ -21,7 +21,7 @@
 //!   redstone is read every tick.
 //! - Joining uses Create's strip along the edge of a face (`EdgeInteractionHandler`) by the
 //!   player's eye ray and the blocks' collision boxes for `hasBlockSolidSide`; there are no
-//!   connected textures (`CrafterCTBehaviour`) and no outlines.
+//!   outlines.
 //! - Breaking a crafter ejects its grid and parts its group, but a crafter destroyed by an
 //!   explosion or another mod loses what it held. No advancements (`CRAFTER`, `CRAFTER_LAZY`),
 //!   no crit particles, no item particles while crafting, and the "was powered" memory is
@@ -36,6 +36,7 @@
 
 use create_kinetics::rules::crafter::{self as rules, Pointing, Use, UseCase};
 use create_kinetics::rules::crafter_grid::{Crafter, Phase};
+use create_kinetics::rules::ct_blocks::CRAFTER_SIDES;
 use create_kinetics::rules::redstone_link::view_vector;
 use create_kinetics::{Dir, Kind, Node, Pos};
 use crate::compat::{
@@ -56,6 +57,8 @@ use crate::{kinetic, util};
 const MECHANICAL_ARM: &str = "create:mechanical_arm";
 /// `SoundSource.BLOCKS`.
 const BLOCKS: usize = 4;
+/// Ticks between two looks at which neighbours are joined, besides the clicks that change it.
+const SHOW_JOINED: i64 = 40;
 
 struct Crafters;
 
@@ -122,6 +125,10 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let Some(own) = world::read(&*host, pos, event.entity) else {
         return;
     };
+    // A crafter saved before its state said which neighbours are joined, or turned by a contraption.
+    if (now + offset(pos)).rem_euclid(SHOW_JOINED) == 0 {
+        world::show_joined(host, pos, &world::read_input(&event.entity.nbt));
+    }
     let idle_check = own.phase == Phase::Idle
         && own.slot.is_some()
         && (now + offset(pos)).rem_euclid(IDLE_CHECK) == 0;
@@ -408,15 +415,20 @@ impl Hooks for Crafters {
         }
         let clicked = util::dir(context.face);
         let towards_player = create_kinetics::looking(context.yaw, 0.0).opposite();
-        // The state of every crafter, to tell which one the block clicked on is.
-        let state = |facing: Dir, pointing: Pointing| {
-            let facing = level.state_with_property(event.state, "facing", facing.name())?;
-            level.state_with_property(facing, "pointing", pointing.name())
+        let with = |mut state: BlockStateId, facing: Dir, pointing: Pointing| {
+            for key in CRAFTER_SIDES {
+                state = level.state_with_property(state, key, "false")?;
+            }
+            let state = level.state_with_property(state, "facing", facing.name())?;
+            level.state_with_property(state, "pointing", pointing.name())
         };
+        let state = |facing: Dir, pointing: Pointing| with(event.state, facing, pointing);
+        // Whether the block clicked on is a crafter: with every property set alike it is the same state.
         let placed_on = level.block_state(util::add([context.pos.x, context.pos.y, context.pos.z], clicked.opposite().normal()));
-        let behind = [Dir::North, Dir::South, Dir::West, Dir::East].into_iter().find(|facing| {
-            Pointing::ALL.iter().any(|p| state(*facing, *p) == Some(placed_on))
-        });
+        let crafter = with(placed_on, Dir::North, Pointing::Up) == state(Dir::North, Pointing::Up);
+        let behind = [Dir::North, Dir::South, Dir::West, Dir::East]
+            .into_iter()
+            .find(|facing| crafter && level.state_with_property(placed_on, "facing", facing.name()) == Some(placed_on));
         let (facing, pointing) = rules::placement(clicked, towards_player, context.sneaking, behind);
         state(facing, pointing).map(Some)
     }

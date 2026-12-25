@@ -12,7 +12,7 @@
 //! - The range is set with the Wrench, not the scroll value box (see the README's Settings): a
 //!   click on a side steps it by one, 16 back to 1. The group's range isn't set at once
 //!   (`BulkScrollValueBehaviour`): each chassis keeps its own.
-//! - Waterlogging is left out, as elsewhere. No connected textures.
+//! - Waterlogging is left out, as elsewhere.
 
 use crate::rules::contraption::{MAX_CHASSIS_RANGE, State, rotate_dir};
 use crate::{Axis, Dir};

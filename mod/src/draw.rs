@@ -160,7 +160,7 @@ pub fn block(
             host.draw_block(draw, "create:large_cogwheel", &[("axis", axis.name())]);
         }
         Kind::Gearbox(axis) => {
-            host.draw_block(draw, "create:gearbox", &[("axis", axis.name())]);
+            // Its casing is in the chunk mesh (`GearboxRenderer` draws only the shafts).
             for face in Dir::ALL.into_iter().filter(|face| face.axis() != axis) {
                 let sign = face_sign(kind, face);
                 shaft_half(

@@ -25,14 +25,19 @@ SOFT_METAL = {"hardness": 3.0, "explosion_resistance": 6.0, "requires_tool": Tru
               "sounds": "minecraft:gold_block"}
 
 
+JOINED = ["joined_up", "joined_down", "joined_cw", "joined_ccw"]
+
 BLOCKS = {
     # The casing is in the chunk mesh (`block/mechanical_crafter/block`, turned by the
     # blockstate); the block entity draws the cog, the lid, the arrow or the belt, and the items.
     # No shape of its own: a full block.
     "mechanical_crafter": block(
         {**HORIZONTAL_FACING_STATE,
-         "pointing": {"type": "enum", "values": ["up", "left", "down", "right"]}},
-        {"facing": "north", "pointing": "up"}, SOFT_METAL, TERRACOTTA_YELLOW,
+         "pointing": {"type": "enum", "values": ["up", "left", "down", "right"]},
+         # Ours: which neighbours are joined, for the connected textures (`rules::ct_blocks::CRAFTER_SIDES`);
+         # Create reads the block entity.
+         **{side: {"type": "boolean"} for side in JOINED}},
+        {"facing": "north", "pointing": "up", **{side: "false" for side in JOINED}}, SOFT_METAL, TERRACOTTA_YELLOW,
         render_shape="MODEL"),
 }
 # `axeOrPickaxe()`: the default tags (both tools).

@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, VecDeque};
 use create_kinetics::rules::crafter::{self as rules, Input, Inputs, Pointing};
 use create_kinetics::rules::crafter_grid::{Crafter, Effect, Env, Grid, Phase, Sound, World};
 use create_kinetics::rules::crafter_recipes::crafting_remainder;
+use create_kinetics::rules::ct_blocks::crafter_side;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, Tag};
 
@@ -517,6 +518,7 @@ pub fn toggle_connection(host: &mut dyn Host, pos: Pos, other: Pos) {
         .collect();
     let before = inputs.clone();
     rules::toggle(&mut inputs, pos, other);
+    let touched: Vec<Pos> = inputs.keys().copied().collect();
     for (p, input) in inputs {
         if before.get(&p) == Some(&input) {
             continue;
@@ -525,6 +527,32 @@ pub fn toggle_connection(host: &mut dyn Host, pos: Pos, other: Pos) {
             e.nbt.insert(INPUT.into(), input_tag(&input));
         });
         host.block_entity_sync(p);
+    }
+    for p in touched {
+        if let Some(input) = read_one(&*host, p) {
+            show_joined(host, p, &input);
+        }
+    }
+}
+
+/// Keeps the block state's `joined_*` as the crafter's group is (`CrafterHelper.areCraftersConnected` with
+/// each neighbour), which its connected textures read. `own` is its input: a block entity can't be read from
+/// the world in its own tick.
+pub fn show_joined(host: &mut dyn Host, pos: Pos, own: &Input) {
+    let Some(facing) = util::facing(&*host, pos, "facing") else {
+        return;
+    };
+    for dir in Dir::ALL {
+        let Some(key) = crafter_side(facing, dir) else {
+            continue;
+        };
+        let other = util::add(pos, dir.normal());
+        let joined = host.block(other) == ID
+            && host.mod_block_entity(other).is_some_and(|e| rules::same_group((pos, own), (other, &read_input(&e.nbt))));
+        let joined = if joined { "true" } else { "false" };
+        if host.block_property(pos, key).as_deref() != Some(joined) {
+            host.set_block_property(pos, key, joined);
+        }
     }
 }
 
