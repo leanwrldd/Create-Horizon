@@ -119,6 +119,7 @@ pub mod millstone;
 pub mod mixer;
 pub mod nixie_tube;
 pub mod package;
+pub mod package_dangle;
 pub mod packager;
 pub mod piston;
 pub mod placard;

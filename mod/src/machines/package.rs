@@ -36,8 +36,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use create_kinetics::rules::package::{self as rules, Big, Context, Contents, Craft, OrderData};
 use crate::compat::{
-    ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand,
-    PerformCommandEvent, RegisterCommandsEvent, ReleaseUsingEvent, Tag, Text, TooltipEvent,
+    BlockEntityDraw, ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand,
+    PerformCommandEvent, RegisterCommandsEvent, ReleaseUsingEvent, StandaloneModelsEvent, Tag, Text, TooltipEvent,
     UseAnimation, UseAnimationEvent, UseDurationEvent, UseItemEvent, UseItemOnEvent,
 };
 
@@ -143,6 +143,30 @@ pub fn containing(host: &dyn Host, contents: &Contents<ItemStack>) -> ItemStack 
     let mut stack = ItemStack { item: item.into(), count: 1, damage: 0, extra: None };
     let _ = host.set_component(&mut stack, rules::CONTENTS, contents_tag(contents));
     stack
+}
+
+/// The models [`draw`] needs, for a renderer's `standalone_models`.
+pub fn want_models(event: &mut StandaloneModelsEvent<'_>) {
+    for model in rules::STYLES.iter().filter_map(|style| rules::models(style.item)).flatten() {
+        if !event.models.contains(&model) {
+            event.models.push(model);
+        }
+    }
+}
+
+/// Draws a package's box model in the block-sized cell of the current pose, with the ropes it hangs from if `ropes`
+/// (turned round if that says so).
+pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, item: &str, ropes: Option<bool>) {
+    let Some([boxed, rigging]) = rules::models(item) else { return };
+    host.draw_model(draw, &boxed, 0xFF_FFFF);
+    if let Some(turned) = ropes {
+        draw.push();
+        if turned {
+            draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.5; 3]);
+        }
+        host.draw_model(draw, &rigging, 0xFF_FFFF);
+        draw.pop();
+    }
 }
 
 /// `PackageItem.getHookDistance` of an item, in blocks.

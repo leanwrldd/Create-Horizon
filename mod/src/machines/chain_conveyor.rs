@@ -22,8 +22,7 @@
 //! - Create's connection handler and package clicks are client-side (the highlights, the outline
 //!   of the chain you aim at, picking a package off a chain by clicking it, riding the chains with
 //!   a Wrench): none of that is here. A package on a chain can't be taken by hand.
-//! - The chains don't scroll with the speed, and the package hangs from its rigging as an item
-//!   (the box model), without Create's swinging physics (`ChainConveyorPackagePhysicsData`).
+//! - The chains don't scroll with the speed.
 //! - The shape is a full block (Create's interaction shape reaches past the block).
 //! - A conveyor can't be placed within one block (sideways) of another: when it is, it goes
 //!   straight back to the player (a placement hook can't read neighbours).
@@ -35,10 +34,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use create_kinetics::rules::chain_conveyor::{
     self as rules, Candidate, Conveyor, Env, Package, Port, Stats, Target,
 };
+use create_kinetics::rules::package_dangle::{self as dangle, Dangle};
 use create_kinetics::{Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, DestroyBlockEvent, DisplayContext, Flow, Hooks,
+    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, DestroyBlockEvent, Flow, Hooks,
     Host, ItemStack, PlaceBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
 
@@ -55,6 +55,7 @@ const GUARD: &str = "create:block/chain_conveyor/guard";
 const CONNECTIONS: &str = "Connections";
 const TRAVELLING: &str = "TravellingPackages";
 const LOOPING: &str = "LoopingPackages";
+const NET_ID: &str = "NetID";
 /// This port's own: the game time the saved positions are those of.
 const SINCE: &str = "Since";
 
@@ -138,6 +139,9 @@ fn package_tag(boxed: &Package<ItemStack>) -> Tag {
     let mut tag = Compound::new();
     tag.insert("Position".into(), Tag::Float(boxed.position.to_bits()));
     tag.insert("Item".into(), util::stack_tag(&boxed.item));
+    if boxed.net_id != 0 {
+        tag.insert(NET_ID.into(), Tag::Int(boxed.net_id));
+    }
     Tag::Compound(tag)
 }
 
@@ -148,6 +152,10 @@ fn package_of(tag: &Tag) -> Option<Package<ItemStack>> {
         address: super::package::address(&item),
         item,
         just_flipped: false,
+        net_id: match tag.get(NET_ID) {
+            Some(Tag::Int(id)) => *id,
+            _ => 0,
+        },
     })
 }
 
@@ -333,6 +341,8 @@ pub fn export_from_port(host: &mut dyn Host, conveyor: Pos, target: &Target, ite
         address: super::package::address(item),
         item: item.clone(),
         just_flipped: false,
+        // Create counts them from one; a saved box keeps its id here, so a new one mustn't meet it.
+        net_id: util::random() as i32 | 1,
     };
     let taken = with_conveyor(&*host, conveyor, |rt| {
         let others_accept = |rt: &Runtime, connection: Option<Pos>| match connection {
@@ -419,6 +429,7 @@ impl Hooks for Conveyors {
                 event.models.push(model.to_owned());
             }
         }
+        super::package::want_models(event);
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
@@ -590,7 +601,6 @@ impl Hooks for Conveyors {
         let rpm = kinetic::speed(event.entity);
         let conveyor = read(nbt);
         let since = util::long(nbt, SINCE);
-        let now = event.draw.game_time as f64 + f64::from(event.draw.partial);
         let draw = &mut *event.draw;
         const CENTRE: [f32; 3] = [0.5; 3];
         const UP: [f32; 3] = [0.0, 1.0, 0.0];
@@ -617,22 +627,26 @@ impl Hooks for Conveyors {
             draw_chain(host, draw, &stats);
         }
 
-        // The packages, at where their saved position and the speed have taken them.
-        let elapsed = (now - since as f64).max(0.0) as f32;
+        // The packages, at where their saved position and the speed have taken them at a tick.
+        let elapsed = |tick: i64| (tick - since).max(0) as f32;
         let distance_per_tick = speed.abs();
+        let pos = event.pos;
+        let place = |at: [f64; 3]| -> [f64; 3] { std::array::from_fn(|i| f64::from(pos[i]) + at[i]) };
         for boxed in &conveyor.looping {
-            let degrees = rules::wrap_angle(boxed.position + degrees_per_tick * elapsed);
-            let at = rules::loop_position(degrees);
-            let yaw = rules::wrap_angle(degrees) + if reversed { 180.0 } else { 0.0 };
-            draw_box(host, draw, &boxed.item, at, yaw);
+            draw_box(host, draw, pos, boxed, reversed, &|tick| {
+                let degrees = rules::wrap_angle(boxed.position + degrees_per_tick * elapsed(tick));
+                (place(rules::loop_position(degrees)), degrees + if reversed { 180.0 } else { 0.0 })
+            });
         }
         for (connection, boxes) in &conveyor.travelling {
             let stats = rules::connection_stats(*connection, reversed);
             let direction = [stats.end[0] - stats.start[0], stats.end[2] - stats.start[2]];
             let yaw = direction[0].atan2(direction[1]).to_degrees() as f32 - 90.0;
             for boxed in boxes {
-                let along = (boxed.position + distance_per_tick * elapsed).min(stats.chain_length);
-                draw_box(host, draw, &boxed.item, rules::travel_position(&stats, along), yaw);
+                draw_box(host, draw, pos, boxed, reversed, &|tick| {
+                    let along = (boxed.position + distance_per_tick * elapsed(tick)).min(stats.chain_length);
+                    (place(rules::travel_position(&stats, along)), yaw)
+                });
             }
         }
     }
@@ -889,14 +903,45 @@ fn draw_chain(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stats:
     }
 }
 
-/// A package hanging at `at` (block-local, where the chain holds it), turned `yaw` degrees.
-fn draw_box(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, item: &ItemStack, at: [f64; 3], yaw: f32) {
-    let hook = super::package::style_hook(&item.item);
+/// The packages this client sees swing, by their `net_id`.
+static SWINGING: Mutex<BTreeMap<i32, Dangle>> = Mutex::new(BTreeMap::new());
+
+/// `ChainConveyorRenderer.renderBox`: a package and its ropes on the conveyor at `pos`. `held(tick)` is the point the
+/// chain holds it at (in the world) at a tick, and its yaw.
+fn draw_box(
+    host: &dyn Host,
+    draw: &mut crate::compat::BlockEntityDraw,
+    pos: Pos,
+    boxed: &Package<ItemStack>,
+    reversed: bool,
+    held: &dyn Fn(i64) -> ([f64; 3], f32),
+) {
+    let now = draw.game_time;
+    let pose = {
+        let mut swinging = SWINGING.lock().unwrap_or_else(PoisonError::into_inner);
+        swinging.retain(|_, dangle| (now - dangle.tick).abs() <= dangle::EXPIRES);
+        let fresh = || {
+            let (at, yaw) = held(now);
+            Dangle::new(at, yaw, now)
+        };
+        if boxed.net_id == 0 {
+            // Saved before packages had ids: it hangs still.
+            fresh().pose(draw.partial)
+        } else {
+            let dangle = swinging.entry(boxed.net_id).or_insert_with(fresh);
+            dangle.advance(now, held);
+            dangle.pose(draw.partial)
+        }
+    };
+    let hook = super::package::style_hook(&boxed.item.item);
+    let at: [f32; 3] = std::array::from_fn(|i| (pose.at[i] - f64::from(pos[i])) as f32);
     draw.push();
-    draw.translate([at[0] as f32, at[1] as f32 - hook + 7.0 / 16.0 - 0.1, at[2] as f32]);
-    draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.0; 3]);
-    draw.scale([1.49; 3]);
-    host.draw_item(draw, item, DisplayContext::Fixed, None, 0);
+    draw.translate([at[0], at[1] + 10.0 / 16.0, at[2]]);
+    draw.rotate_about([0.0, 1.0, 0.0], pose.yaw, [0.0; 3]);
+    draw.rotate_about([0.0, 0.0, 1.0], pose.z_rot, [0.0; 3]);
+    draw.rotate_about([1.0, 0.0, 0.0], pose.x_rot, [0.0; 3]);
+    draw.translate([-0.5, -0.5 - hook + 7.0 / 16.0, -0.5]);
+    super::package::draw(host, draw, &boxed.item.item, Some(reversed));
     draw.pop();
 }
 
@@ -918,6 +963,7 @@ mod tests {
             address: String::new(),
             item: stack("create:cardboard_package_12x12"),
             just_flipped: false,
+            net_id: 7,
         };
         conveyor.looping.push(boxed(33.5));
         conveyor.travelling.insert([10, 0, 0], vec![boxed(2.25), boxed(4.0)]);
@@ -939,7 +985,7 @@ mod tests {
         let mut item = stack("create:cardboard_package_12x12");
         item.data_mut().set_other("create:package_address", Some(Tag::String("depot".into())));
         let mut conveyor: Conveyor<ItemStack> = Conveyor::default();
-        conveyor.looping.push(Package { position: 10.0, address: "depot".into(), item, just_flipped: false });
+        conveyor.looping.push(Package { position: 10.0, address: "depot".into(), item, just_flipped: false, net_id: 0 });
         let mut nbt = Compound::new();
         for (key, value) in diff(&nbt, &conveyor, 1) {
             util::put(&mut nbt, key, value);
@@ -1034,6 +1080,7 @@ mod tests {
             address: "depot".into(),
             item: stack("create:cardboard_package_12x12"),
             just_flipped: false,
+            net_id: 7,
         };
         let motor_at = [a[0], a[1] - 1, a[2]];
         let node = Node { kind: Kind::Motor(create_kinetics::Dir::Up), generated: rpm, capacity: 16384.0, impact: 0.0 };

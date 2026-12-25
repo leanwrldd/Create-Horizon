@@ -34,7 +34,7 @@ use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
-    DisplayContext, Flow, Hooks, Host, ItemStack, MenuInputClosedEvent, ModBlockEntity, ModContainer, PlaceBlockEvent,
+    Flow, Hooks, Host, ItemStack, MenuInputClosedEvent, ModBlockEntity, ModContainer, PlaceBlockEvent,
     RandomSource,
     RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
@@ -346,6 +346,7 @@ impl Hooks for Frogports {
                 event.models.push(model.to_owned());
             }
         }
+        items::want_models(event);
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
@@ -536,7 +537,7 @@ impl Hooks for Frogports {
         }
         draw.pop();
 
-        // The package on the tongue.
+        // `renderPackage`: the package on the tongue, with the ropes it will hang from while it goes to the chain.
         if let (Some(animation), Some(progress)) = (&port.animation, progress) {
             if let Some(boxed) = &animation.item {
                 if pose.scale >= 0.45 {
@@ -546,11 +547,12 @@ impl Hooks for Frogports {
                     draw.push();
                     draw.translate([
                         0.5 + (diff[0] / norm * along) as f32,
-                        0.5 + 3.0 / 16.0 + (diff[1] / norm * along - lowered) as f32 - 0.2,
+                        0.5 + 3.0 / 16.0 + (diff[1] / norm * along - lowered) as f32,
                         0.5 + (diff[2] / norm * along) as f32,
                     ]);
-                    draw.scale([1.49 * pose.scale; 3]);
-                    host.draw_item(draw, boxed, DisplayContext::Fixed, None, 0);
+                    draw.scale([pose.scale; 3]);
+                    draw.translate([-0.5; 3]);
+                    items::draw(host, draw, &boxed.item, depositing.then_some(false));
                     draw.pop();
                 }
             }

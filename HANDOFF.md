@@ -225,10 +225,10 @@ from launcher 0.2.71 and is closed). With launcher 0.2.108 the mod built on `f1b
 - **Not bugs:** "No structure attached to Bogey 1" was glue that never formed (see the glue note below). The flame
   draws only with a block above, as in Create.
 - **Open:**
-  - **Glue's second click:** after `Applying Glue...` a later repeat of the click selects that block as a new first
-    corner ("First position selected"). `first_click` dedupes for one tick only; at 10 fps the repeat may come later.
+  - **Glue's second click: fixed 2026-12-25.** The held button repeats every four ticks and the repeat picked a new first
+    corner. The glue counts one press on a block as one click now (`util::held_click`); played with the button held.
   - Frames fell to about 10 fps with the fan and glue outlines running (`dust` particles: 95,000 in 22 minutes).
-  - The Chain Conveyor package loop was not re-tested.
+  - The Chain Conveyor package loop: played 2026-12-25, see "Known bugs" below.
 
 **Played in game on the nightly (`create-new`):**
 - **Processing:** the Press making iron sheets on a Depot, the Millstone making flour, and the Mixer making
@@ -251,11 +251,10 @@ Toolbox view bouncing items (`8659866`), the stock network seeing 0 links (`ae10
 failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.log`.
 
 **Known bugs:** see the Port Board.
-- A Depot under a running Press twice lost its whole stack, with no log line. Not found by reading the code;
-  `change_mod_block_entity` now writes slots before data and stops on a refused slot write (6827498), which may or
-  may not be it. Needs a repro in game: watch `data get block` on the depot every few seconds.
-- Packages looping on the first Chain Conveyor wheel: not reproduced by a glue-level two-wheel test. Most likely
-  the Frogport on wheel B never attached (placed by `setblock`): wrench-click it, then check A's routing table.
+- A Depot under a running Press twice lost its whole stack: no longer reproduces (2026-12-25, `native-fe2aeab-18d6a012cef1`).
+  64 ingots taken off and put back 40 times at 256 RPM, and 320 fed by a hopper: every item accounted for each time.
+- Packages looping on the first Chain Conveyor wheel: does not reproduce (2026-12-25). Two wheels 8 blocks apart, two
+  Frogports placed by `setblock` (both attached by themselves): packages went both ways, at 16 and 128 RPM, into the right frog.
 
 **Overnight 2026-11-20/21** (all type-checked and unit-tested; **none of it built or played yet**):
 - **Compat:** `carried_stack`/`carried_items` (Clipboard pages, package addresses, wand), SNBT block entity reads and
@@ -528,7 +527,8 @@ Type-checked and unit-tested only; re-check in game:
   (`host_opt`), and the arm leaves its `SyncTime` out of the first data when the time reads 0. Place an arm in survival and creative; `latest.log` has no "panicked".
 - **Seats never seated**: Horizon's `Game::seat` refuses a `minecraft:marker` as a vehicle (`Marker.couldAcceptPassenger`), so `/ride` failed.
   The seat entity is now a `minecraft:armor_stand` with `Marker`, `Invisible`, `NoGravity`, `Silent`, `Invulnerable`
-  (`rules::seat::SEAT_ENTITY`). Re-check: empty-hand click sits, sneak gets off, mobs and structure seats (carriage, contraption set-down)
+  (`rules::seat::SEAT_ENTITY`). Mobs sit by themselves on a free Seat they step on since 2026-12-25 (`seat::step_on`, played with villagers
+  and an iron golem). Re-check: empty-hand click sits, sneak gets off, mobs and structure seats (carriage, contraption set-down)
   still work, the rider's height is unchanged, and no armor stand is visible or can be hit.
 - **Broken backtank dropped nothing**: the backtank blocks have `item: false`, so the content generator wrote no loot table. Added
   `LOOT` in `tools/content/backtank.py` and the two tables. Air comes back through `loot_drops`, which now also uses the air the tank's
@@ -916,12 +916,14 @@ Known differences from Create:
 - **Fixed after the test (`screen_kit.rs`, not yet built):** a closing screen's message went out one client tick late, so a block clicked again at once
   reached the server first; the late edit then landed on the new session and ended it, and the next edit was dropped. The kit now ticks the screen
   before sending, so the edit leaves in the same tick. Covers every kit screen.
-- **Open, not solved: Stock Link placed by a player ignores its placement rule.** Looking 59 degrees down at a Packager's top gave
-  `face=wall, facing=north` (the default) twice; `setblock ...[face=floor]` works, so the property exists. `stock_link.rs` `state_for_placement`
-  looks right, so either the hook is not reached (an earlier module in `forward.rs` answering for this item, or the hook not called for it) or
-  `state_with_property` fails. Not checked further. Create itself places by the nearest look direction (`canSurvive` is always true), so a shallow
-  look giving a wall link is correct; a steep one is not.
-- Not tested yet: Stock Ticker screens (blocked by the link above), Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
+- **Stock Link placed by a player: right (2026-12-25).** Looking 57 to 59 degrees down at a Packager's top gives `face=floor` and links
+  the Packager; a shallow look gives a wall link, as in Create. The old report no longer reproduces.
+- **Stock Ticker screens: played 2026-12-25 on `native-fe2aeab-7d372f0a4848`.** A villager on a Seat beside the ticker opens the shop. Seen right:
+  the window and its sprites, counts, click / Shift (a stack) / Ctrl (ten) / wheel / right click, the nine-kind order row, the name on hover,
+  `@create` and `#c:ingots` searches, the lock and its tooltip, the remembered address, Send with its banner, the package in the Packager with the
+  right contents and address, the category editor (filter taken, name saved), sorted and folded categories, scrolling by wheel, and the window
+  closing when the player goes away. Not played: dragging the scroll bar, moving and deleting categories, "Configure", a Blaze Burner keeper.
+- Not tested yet: Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
 
 
 ## Encased Fan particles 2026-12-03

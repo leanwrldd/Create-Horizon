@@ -109,6 +109,13 @@ pub fn hook_distance(item: &str) -> f32 {
     style(item).map_or(1.0, |s| s.rigging / 16.0)
 }
 
+/// `AllPartialModels.PACKAGES` and `PACKAGE_RIGGING`: the models of a box and of the ropes it hangs from.
+pub fn models(item: &str) -> Option<[String; 2]> {
+    let style = style(item)?;
+    let name = item.strip_prefix("create:")?;
+    Some([format!("create:item/{name}"), format!("create:item/package/rigging_{}x{}", style.width, style.height)])
+}
+
 // --- addresses -------------------------------------------------------------------------------
 
 /// Java's `Character.isWhitespace`.
@@ -841,6 +848,13 @@ mod tests {
         assert_eq!(width("create:cardboard_package_10x8"), 10.0 / 16.0);
         assert_eq!(height("create:cardboard_package_10x8"), 0.5);
         assert_eq!(hook_distance("create:cardboard_package_12x12"), 23.0 / 16.0);
+        assert_eq!(
+            models("create:cardboard_package_10x8").unwrap(),
+            ["create:item/cardboard_package_10x8", "create:item/package/rigging_10x8"]
+        );
+        // The rare boxes hang from the 12 by 10 ropes.
+        assert_eq!(models("create:rare_simi_package").unwrap()[1], "create:item/package/rigging_12x10");
+        assert_eq!(models("minecraft:stone"), None);
         // One in 7,500 draws a rare box.
         let mut draws = [1u32, 2].into_iter();
         assert_eq!(random_box(|_| draws.next().unwrap()), STYLES[2].item);
