@@ -338,6 +338,10 @@ pub fn movement_necessary(world: &dyn World, state: &State, pos: Pos) -> bool {
     if movable_empty(state) {
         return true;
     }
+    // A Cart Assembler is a full cube to all but carts (`getCollisionShape`); here it has the rail's empty shape.
+    if state.is("create:cart_assembler") {
+        return true;
+    }
     if world.collision_empty(pos) {
         return false;
     }
@@ -1354,6 +1358,20 @@ mod tests {
         let found = search(&grid, &config(None, [0, 0, 0])).expect("found");
         let positions: HashSet<Pos> = found.blocks.iter().map(|(p, _)| *p).collect();
         assert!(positions.contains(&[0, 1, 0]) && positions.contains(&[0, 2, 0]));
+    }
+
+    #[test]
+    fn slime_reaches_a_second_cart_assembler() {
+        let mut grid = Grid::new();
+        grid.set([0, 1, 0], "minecraft:slime_block");
+        grid.set([1, 1, 0], "minecraft:slime_block");
+        grid.set([1, 0, 0], "create:cart_assembler[shape=east_west]");
+        grid.set([2, 0, 0], "minecraft:rail[shape=east_west]");
+        let found = search(&grid, &config(None, [0, 1, 0])).expect("found");
+        let positions: HashSet<Pos> = found.blocks.iter().map(|(p, _)| *p).collect();
+        assert!(positions.contains(&[1, 0, 0]));
+        assert!(!positions.contains(&[2, 0, 0]));
+        assert!(movement_necessary(&grid, &State::parse("create:cart_assembler"), [9, 9, 9]));
     }
 
     #[test]

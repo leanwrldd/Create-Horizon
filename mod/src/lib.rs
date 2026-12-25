@@ -749,6 +749,7 @@ impl mod_api::Hooks for Mod {
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
+        machines::coupling::client_tick(&*host);
         solid::registry::client_tick_over();
         machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
@@ -818,6 +819,14 @@ impl mod_api::Hooks for Mod {
     fn submit_custom_geometry(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         machines::cog_placement::submit_custom_geometry(host, event);
         machines::train_overlay::submit_custom_geometry(host, event)
+    }
+
+    fn entity_leave_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityLeaveLevelEvent<'_>) {
+        machines::coupling::entity_leave_level(host, event)
+    }
+
+    fn render_non_living_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderNonLivingPostEvent<'_>) {
+        machines::coupling::render_non_living_post(host, event)
     }
 
     fn render_living_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> mod_api::Flow {

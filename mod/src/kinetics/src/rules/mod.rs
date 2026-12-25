@@ -52,6 +52,7 @@ pub mod copper_weathering;
 pub mod copycat;
 pub mod copycat_facts;
 pub mod coupling;
+pub mod coupling_draw;
 pub mod crafter;
 pub mod crafter_grid;
 pub mod crafter_recipes;

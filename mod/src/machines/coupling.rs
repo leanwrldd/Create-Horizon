@@ -3,24 +3,33 @@
 //! their distance and pull each other along. The Wrench on a coupled cart removes its couplings
 //! and gives the items back. The rules are `create_kinetics::rules::coupling`; its header lists the
 //! known differences from Create (the couplings are a list saved with the level, only the soft
-//! velocity step runs, they do not survive a restart, a line is drawn between the carts).
+//! velocity step runs). A cart is known by its uuid: its entity id is looked up again after a restart or when
+//! its chunk loads (`entity_by_uuid`), and a coupling goes only when one of its carts is destroyed.
 //!
 //! Horizon lets a server mod set a minecart's velocity (`Host::entity_set_velocity`: carts are in
-//! the entities it simulates), which is all the pull needs; whether the game's own rail movement
-//! keeps the corrected cart on its track is not tried in game.
+//! the entities it simulates), which is all the pull needs; the game's own rail movement keeps the cart
+//! on its track.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use mod_api::AttachmentQueries;
+
 use create_kinetics::rules::coupling::{self as rules, Link};
+use create_kinetics::rules::coupling_draw as ends;
 use crate::compat::{
-    AttachmentCodec, AttachmentType, ClientTickPostEvent, Compound, Flow, Holder, Hooks, Host,
-    InteractEntityEvent, LevelTickPostEvent, Tag, Text, WorldPrimitivesEvent,
+    Adapter, AttachmentCodec, AttachmentType, BlockEntityDraw, Compound, Flow, Holder, Hooks, Host,
+    InteractEntityEvent, LevelTickPostEvent, StandaloneModelsEvent, Tag, Text,
 };
 
 use crate::util;
 
 pub const ID: &str = "create:minecart_coupling";
+
+/// `AllPartialModels.COUPLING_ATTACHMENT`, `COUPLING_RING` and `COUPLING_CONNECTOR`.
+const ATTACHMENT: &str = "create:entity/minecart_coupling/attachment";
+const RING: &str = "create:entity/minecart_coupling/ring";
+const CONNECTOR: &str = "create:entity/minecart_coupling/connector";
 
 /// The level's couplings, saved with it and sent to the clients that draw them.
 static COUPLINGS: AttachmentType<Compound> = AttachmentType {
@@ -42,12 +51,26 @@ const LINKS: &str = "Links";
 struct Saved {
     link: Link,
     uuids: [String; 2],
+    /// `hasContraptionCoupling`: made by a structure that spans the two carts, so it isn't drawn and gives no item.
+    structure: bool,
 }
 
 /// The first cart each player clicked.
 static FIRST: LazyLock<Mutex<HashMap<u128, u32>>> = LazyLock::new(Default::default);
-/// What the client last read of the level's couplings, for drawing.
-static SEEN: LazyLock<Mutex<Vec<Link>>> = LazyLock::new(Default::default);
+/// Where each coupled cart was last seen on the server, for the item a destroyed one's coupling drops.
+static LAST: LazyLock<Mutex<HashMap<u32, [f64; 3]>>> = LazyLock::new(Default::default);
+
+/// What a client knows of the level's couplings.
+#[derive(Default)]
+struct Seen {
+    data: Compound,
+    /// The couplings to draw (`renderAll` leaves out a structure's own).
+    links: Vec<Link>,
+    /// Their carts' positions of the last tick and this one.
+    carts: HashMap<u32, [[f64; 3]; 2]>,
+}
+
+static SEEN: LazyLock<Mutex<Seen>> = LazyLock::new(Default::default);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -86,6 +109,7 @@ fn read(nbt: &Compound) -> Vec<Saved> {
                     length: int(entry, "Length")?,
                 },
                 uuids: [text(entry, "UA"), text(entry, "UB")],
+                structure: matches!(entry.get("Structure"), Some(Tag::Byte(1))),
             })
         })
         .collect()
@@ -101,6 +125,7 @@ fn write(saved: &[Saved]) -> Compound {
             entry.insert("Length".into(), Tag::Int(s.link.length));
             entry.insert("UA".into(), Tag::String(s.uuids[0].as_str().into()));
             entry.insert("UB".into(), Tag::String(s.uuids[1].as_str().into()));
+            entry.insert("Structure".into(), Tag::Byte(i8::from(s.structure) as _));
             Tag::Compound(entry)
         })
         .collect();
@@ -183,7 +208,7 @@ pub(super) fn couple(host: &mut dyn Host, first: u32, second: u32) -> bool {
     match rules::try_couple(&links, first, second, distance, rules::MAX_LENGTH) {
         Ok(link) => {
             let (Some(ua), Some(ub)) = (uuid_of(host, first), uuid_of(host, second)) else { return false };
-            saved.push(Saved { link, uuids: [ua, ub] });
+            saved.push(Saved { link, uuids: [ua, ub], structure: true });
             store(host, &saved);
             true
         }
@@ -212,9 +237,10 @@ impl Hooks for Coupling {
         let mut saved = load(host);
         if wrench {
             // `onWrenchInteractOnMinecart`.
+            // A structure's own coupling gives no item back.
+            let items = saved.iter().filter(|s| !s.structure && (s.link.a == cart || s.link.b == cart)).count();
             let mut links: Vec<Link> = saved.iter().map(|s| s.link).collect();
-            let removed = rules::decouple(&mut links, cart);
-            if removed == 0 {
+            if rules::decouple(&mut links, cart) == 0 {
                 return Flow::Continue;
             }
             if util::click_repeated_anywhere(host, player.uuid) {
@@ -223,8 +249,8 @@ impl Hooks for Coupling {
             util::click_taken(host, player.uuid, [0, 0, 0]);
             saved.retain(|s| links.contains(&s.link));
             store(host, &saved);
-            if player.game_mode != util::CREATIVE {
-                host.give_items(ID, removed as u32);
+            if player.game_mode != util::CREATIVE && items > 0 {
+                host.give_items(ID, items as u32);
             }
             tell(host, "Removed all couplings from minecart");
             return Flow::Cancel;
@@ -259,7 +285,7 @@ impl Hooks for Coupling {
                 if player.game_mode != util::CREATIVE && host.take_items(ID, 1) != 1 {
                     return Flow::Cancel;
                 }
-                saved.push(Saved { link, uuids: [ua, ub] });
+                saved.push(Saved { link, uuids: [ua, ub], structure: false });
                 store(host, &saved);
             }
             Err(refusal) => {
@@ -271,31 +297,23 @@ impl Hooks for Coupling {
         Flow::Cancel
     }
 
-    /// `CouplingPhysics.tick`: pulls each coupled pair together, and drops the couplings of carts
-    /// that are gone.
+    /// `CouplingPhysics.tick`: pulls each coupled pair together. A cart whose chunk isn't loaded keeps its coupling.
     fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
-        let saved = load(host);
+        let mut saved = load(host);
         if saved.is_empty() {
             return;
         }
-        let mut keep: Vec<Saved> = Vec::new();
-        for s in &saved {
-            let carts = [s.link.a, s.link.b].map(|id| {
-                let entity = host.entity(id)?;
-                let kind = host.entity_kind(entity)?;
-                is_minecart(&kind).then_some(entity)
-            });
-            let [Some(a), Some(b)] = carts else {
+        let mut moved = false;
+        let mut last = HashMap::new();
+        for s in &mut saved {
+            let [Some(a), Some(b)] = [resolve(host, s.link.a, &s.uuids[0]), resolve(host, s.link.b, &s.uuids[1])] else {
                 continue;
             };
-            // The ids of a cart that left and came back (or a restart) no longer name the same cart.
-            if [(a, 0), (b, 1)]
-                .iter()
-                .any(|(entity, i)| host.entity_uuid(*entity).map(|u| format!("{u:032x}")).as_deref() != Some(s.uuids[*i].as_str()))
-            {
-                continue;
+            if (s.link.a, s.link.b) != (a.id(), b.id()) {
+                s.link.a = a.id();
+                s.link.b = b.id();
+                moved = true;
             }
-            keep.push(s.clone());
             let (Some(pa), Some(pb), Some(va), Some(vb)) = (
                 host.entity_position(a),
                 host.entity_position(b),
@@ -304,6 +322,8 @@ impl Hooks for Coupling {
             ) else {
                 continue;
             };
+            last.insert(a.id(), pa);
+            last.insert(b.id(), pb);
             let [na, nb] = rules::soft_step([pa, pb], [va, vb], f64::from(s.link.length));
             if na != va {
                 host.entity_set_velocity(a, na);
@@ -312,31 +332,152 @@ impl Hooks for Coupling {
                 host.entity_set_velocity(b, nb);
             }
         }
-        if keep.len() != saved.len() {
-            store(host, &keep);
+        *lock(&LAST) = last;
+        if moved {
+            store(host, &saved);
         }
     }
 
-    /// Reads the couplings the server sent, for drawing.
-    fn client_tick_post(&self, host: &mut dyn Host, _: &mut ClientTickPostEvent) {
-        let links: Vec<Link> = load(host).iter().map(|s| s.link).collect();
-        *lock(&SEEN) = links;
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        for model in [ATTACHMENT, RING, CONNECTOR] {
+            if !event.models.iter().any(|m| m == model) {
+                event.models.push(model.to_owned());
+            }
+        }
     }
+}
 
-    /// `CouplingRenderer`: a line between the two carts.
-    fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
-        let links = lock(&SEEN).clone();
-        for link in links {
-            let ends = [link.a, link.b].map(|id| {
-                let entity = host.entity(id)?;
-                host.entity_position(entity)
-            });
-            let [Some(a), Some(b)] = ends else {
-                continue;
-            };
-            // From the middle of each cart.
-            let up = |p: [f64; 3]| [p[0], p[1] + 0.45, p[2]];
-            event.primitives.line(up(a), up(b), 0xFF4A_3A2A, 3.0);
+/// The cart a coupling's end names: by entity id while that is still the cart with `uuid`, else by the uuid.
+fn resolve(host: &mut dyn Host, id: u32, uuid: &str) -> Option<mod_api::EntityRef> {
+    let wanted = u128::from_str_radix(uuid, 16).ok()?;
+    if let Some(entity) = host.entity(id) {
+        if host.entity_uuid(entity) == Some(wanted) {
+            return Some(entity);
+        }
+    }
+    let dimension = host.dimension().to_owned();
+    let server = host.new_server();
+    server.level(&dimension)?.entity_by_uuid(&*server, mod_api::EntityUuid(wanted))
+}
+
+/// `CapabilityMinecartController.handleKilledMinecart`: a destroyed cart's couplings go, and each drops its item halfway
+/// to the other cart. One that is only unloaded keeps them.
+pub fn entity_leave_level(host: &mut dyn mod_api::ServerHost, event: &mod_api::EntityLeaveLevelEvent<'_>) {
+    if !is_minecart(event.kind) || !event.reason.should_destroy() {
+        return;
+    }
+    let mut adapter = Adapter::Server(host);
+    let host: &mut dyn Host = &mut adapter;
+    let cart = event.entity;
+    let (gone, kept): (Vec<Saved>, Vec<Saved>) =
+        load(host).into_iter().partition(|s| s.link.a == cart || s.link.b == cart);
+    if gone.is_empty() {
+        return;
+    }
+    store(host, &kept);
+    for s in gone.iter().filter(|s| !s.structure) {
+        let ends = {
+            let last = lock(&LAST);
+            last.get(&s.link.a).copied().zip(last.get(&s.link.b).copied())
+        };
+        if let Some((a, b)) = ends {
+            let middle = std::array::from_fn(|i| (a[i] + b[i]) / 2.0);
+            util::spawn_item(host, middle, &crate::compat::ItemStack::new(ID, 1), [0.0; 3], 10);
+        }
+    }
+}
+
+// --- the client: drawing ------------------------------------------------------------------------------------
+
+/// Reads the couplings the server sent and where their carts are, once a client tick.
+pub fn client_tick(host: &dyn mod_api::ClientHost) {
+    let mut seen = lock(&SEEN);
+    let Ok(query) = host.query(&COUPLINGS) else {
+        *seen = Seen::default();
+        return;
+    };
+    let mut found = false;
+    for row in query.iter().flatten() {
+        if !matches!(row.holder, mod_api::AttachmentHolder::Level(_)) {
+            continue;
+        }
+        found = true;
+        if seen.data != *row.value {
+            seen.data = row.value.clone();
+            seen.links = read(row.value).into_iter().filter(|s| !s.structure).map(|s| s.link).collect();
+        }
+    }
+    if !found {
+        *seen = Seen::default();
+        return;
+    }
+    let adapter = Adapter::Client(host);
+    let mut carts = HashMap::new();
+    for id in seen.links.iter().flat_map(|l| [l.a, l.b]) {
+        if let Some(now) = adapter.entity(id).and_then(|e| adapter.entity_position(e)) {
+            let before = seen.carts.get(&id).map_or(now, |at| at[1]);
+            carts.insert(id, [before, now]);
+        }
+    }
+    seen.carts = carts;
+}
+
+/// `CouplingRenderer.renderCoupling`: each cart draws its own end, and the first of the two the bar between them.
+pub fn render_non_living_post(host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderNonLivingPostEvent<'_>) {
+    if !is_minecart(event.kind) {
+        return;
+    }
+    let id = event.entity.id;
+    let partial = f64::from(event.entity.partial);
+    let pairs: Vec<(Link, [[f64; 3]; 2])> = {
+        let seen = lock(&SEEN);
+        let at = |cart: u32| -> Option<[f64; 3]> {
+            let [before, now] = *seen.carts.get(&cart)?;
+            Some(std::array::from_fn(|i| before[i] + (now[i] - before[i]) * partial))
+        };
+        let mine = seen.links.iter().filter(|l| l.a == id || l.b == id);
+        mine.filter_map(|l| Some((*l, [at(l.a)?, at(l.b)?]))).collect()
+    };
+    if pairs.is_empty() {
+        return;
+    }
+    let adapter = Adapter::Client(host);
+    let rail = |pos: [i32; 3]| {
+        let block = Host::block(&adapter, pos);
+        super::minecart_contraption::is_rail(&block).then(|| Host::block_property(&adapter, pos, "shape")).flatten()
+    };
+    let yaw = |cart: u32| adapter.entity(cart).and_then(|e| e.rotation(host)).map_or(0.0, |r| r[0]);
+    // SAFETY: `draw` is dropped before this function returns, inside the borrow of `event.draw`.
+    let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };
+    for (link, at) in pairs {
+        let centre: [f64; 3] = std::array::from_fn(|i| (at[0][i] + at[1][i]) / 2.0);
+        let first = ends::endpoint(at[0], yaw(link.a), centre, &rail);
+        let second = ends::endpoint(at[1], yaw(link.b), centre, &rail);
+        let bar = ends::connector(first.point(), second.point());
+        let (mine, origin) = if link.a == id { (first, at[0]) } else { (second, at[1]) };
+        let local = |p: [f64; 3]| -> [f32; 3] { std::array::from_fn(|i| (p[i] - origin[i]) as f32) };
+        const Y: [f32; 3] = [0.0, 1.0, 0.0];
+        const Z: [f32; 3] = [0.0, 0.0, 1.0];
+        draw.push();
+        draw.translate(local(mine.at));
+        draw.rotate_about(Y, mine.yaw, [0.0; 3]);
+        draw.rotate_about(Z, mine.pitch, [0.0; 3]);
+        draw.translate([mine.offset, 0.0, 0.0]);
+        if mine.flip {
+            draw.rotate_about(Y, 180.0, [0.0; 3]);
+        }
+        adapter.draw_model(&mut draw, ATTACHMENT, 0xFF_FFFF);
+        draw.rotate_about(Y, bar.yaw - mine.yaw, [0.0; 3]);
+        adapter.draw_model(&mut draw, RING, 0xFF_FFFF);
+        draw.pop();
+        if link.a == id {
+            draw.push();
+            draw.translate(local(first.point()));
+            draw.rotate_about(Y, bar.yaw, [0.0; 3]);
+            draw.rotate_about(Z, bar.pitch, [0.0; 3]);
+            draw.scale([bar.length, 1.0, 1.0]);
+            adapter.draw_model(&mut draw, CONNECTOR, 0xFF_FFFF);
+            draw.pop();
         }
     }
 }

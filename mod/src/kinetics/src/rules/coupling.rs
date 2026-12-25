@@ -10,9 +10,7 @@
 //!   corrected so the gap closes (`softCollisionStep`, without the rail shape: the game's own rail
 //!   movement keeps a cart on its track). Create's hard step, which moves a cart's position when the
 //!   soft step wasn't enough, is left out, so a long stretched train eases in rather than snapping.
-//! - A coupling does not survive a restart of the game: minecart entity ids change, so a saved
-//!   coupling whose ids no longer name its carts is dropped (the item is not returned).
-//! - A coupling is drawn as a line between the two carts, not Create's chain model.
+//! - Where a coupling is drawn is `rules/coupling_draw.rs`.
 //! - A Cart Assembler with a second assembler and cart couples them with no player (`machines::coupling::couple`) and the
 //!   structure spans the pair (`minecart_contraption.rs`); a coupled pair doesn't block riders from mounting.
 

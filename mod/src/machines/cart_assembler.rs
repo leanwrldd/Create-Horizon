@@ -216,7 +216,9 @@ impl Hooks for Assemblers {
         for id in host.entities_in(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
             let Some(entity) = host.entity(id) else { continue };
             let Some(kind) = host.entity_kind(entity) else { continue };
-            if is_minecart(&kind) && rules::can_assemble_to(&kind, kind == "minecraft:minecart") {
+            // The search finds every box that touches the cell; the rail a cart is on is the one under its middle.
+            let on_rail = host.entity_position(entity).is_some_and(|at| rules::cart_on(pos, at));
+            if on_rail && is_minecart(&kind) && rules::can_assemble_to(&kind, kind == "minecraft:minecart") {
                 cart = Some(id);
                 break;
             }

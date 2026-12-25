@@ -509,7 +509,7 @@ fn stored_of(stack: &ItemStack) -> Option<Compound> {
     }
 }
 
-fn is_rail(block: &str) -> bool {
+pub(super) fn is_rail(block: &str) -> bool {
     matches!(
         block,
         "minecraft:rail"
@@ -566,6 +566,10 @@ impl Hooks for Carts {
 
     /// The Wrench on a cart that carries a structure, or on the structure's carrier.
     fn interact_entity(&self, host: &mut dyn Host, event: &mut InteractEntityEvent<'_>) -> Flow {
+        // A client fires this too, and knows nothing of the structure's saved data: the server decides.
+        if host.window() {
+            return Flow::Continue;
+        }
         let Some(stack) = event.stack else { return Flow::Continue };
         if &*stack.item != util::WRENCH || !event.main_hand {
             return Flow::Continue;
