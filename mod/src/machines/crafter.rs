@@ -14,8 +14,7 @@
 //! - The inventory of a grid (`getItemHandler`, a `CombinedInvWrapper`) is the one hands, funnels,
 //!   chutes, Deployers and arms fill and the arm empties, one item to each crafter in reading
 //!   order. A hopper or a dropper is Horizon's own container call on one crafter's one slot, so
-//!   it fills only the crafter it is at. An item with components (a named or enchanted item)
-//!   can't be taken from the hand by a click, so such a stack isn't inserted by hand.
+//!   it fills only the crafter it is at.
 //! - A grid starts the moment its last crafter is filled by hand, funnel, chute, arm or Deployer;
 //!   an item a hopper put in is noticed within 4 ticks (Create's `whenContentsChanged`), and
 //!   redstone is read every tick.
@@ -266,11 +265,10 @@ fn click(host: &mut dyn Host, pos: Pos, event_face: [i32; 3]) -> Flow {
         }
         Use::Insert => {
             if let Some(stack) = held {
-                // What goes in is worked out first, so that exactly that is taken from the hand
-                // (a stack with components can't be taken by a click: see the module's list).
+                // What goes in is worked out first, so that exactly that is taken from the hand.
                 let rest = world::handler_insert(host, pos, &stack, true);
                 let going = stack.count - rest.count;
-                if going > 0 && stack.extra.is_none() {
+                if going > 0 {
                     let took = host.take_items(&stack.item, going);
                     if took > 0 {
                         let mut part = stack;

@@ -4,8 +4,6 @@
 //!
 //! Known differences from Create, for the README:
 //! - Create's display link doesn't target a Placard either (nothing names it in `display_link`).
-//! - A click with a stack that carries components can set the held item in Creative only: Horizon
-//!   can take only plain stacks from a hand inside a player's hook.
 
 use crate::Dir;
 

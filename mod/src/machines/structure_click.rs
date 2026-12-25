@@ -837,19 +837,8 @@ fn deployer(
     }
 }
 
-/// Empties the player's main hand of `stack` (`depot::empty_main_hand`: inside a player's hook only
-/// `take_items` works, and only for a plain stack).
+/// Empties the player's main hand of `stack`, as `depot::empty_main_hand`.
 fn take_main_hand(host: &mut dyn Host, who: u128, slot: usize, stack: &ItemStack) -> bool {
     use crate::compat::NativeInventoryKind;
-    if stack.extra.is_none() {
-        let taken = host.take_items(&stack.item, stack.count);
-        if taken == stack.count {
-            return true;
-        }
-        if taken > 0 {
-            host.give_items(&stack.item, taken);
-            return false;
-        }
-    }
     host.set_inventory_slot_typed(who, NativeInventoryKind::Player, slot, Some(stack), None).is_ok()
 }

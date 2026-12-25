@@ -1238,26 +1238,6 @@ impl Hooks for Ejector {
 
 /// `player.setItemInHand(hand, ItemStack.EMPTY)`; as `depot.rs` does it inside a player's own hook.
 fn empty_main_hand(host: &mut dyn Host, player: &NativeServerPlayer, stack: &ItemStack) -> bool {
-    let living = u32::try_from(player.entity_id)
-        .ok()
-        .filter(|id| *id != 0)
-        .and_then(|id| host.entity(id))
-        .and_then(|entity| host.living(entity));
-    if let Some(living) = living
-        && host.living_set_equipment(living, EquipmentSlot::MainHand, None)
-    {
-        return true;
-    }
-    if stack.extra.is_none() {
-        let taken = host.take_items(&stack.item, stack.count);
-        if taken == stack.count {
-            return true;
-        }
-        if taken > 0 {
-            host.give_items(&stack.item, taken);
-            return false;
-        }
-    }
     host.set_inventory_slot_typed(
         player.uuid,
         NativeInventoryKind::Player,

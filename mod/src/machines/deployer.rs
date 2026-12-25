@@ -36,8 +36,7 @@
 //!   against the shape's boxes; redstone is read by polling every tick (`neighborChanged`).
 //! - A swap with the player (right-click on the hand) puts the Deployer's stack in the player's
 //!   first free slot, not necessarily the hand they held: `give_stack` is what works inside the
-//!   click, and it is the only way to give a stack with components. A stack with components can't
-//!   be taken out of the hand there either, so the swap is refused for one.
+//!   click.
 //! - `rules/deployer.rs` and `deployer_use.rs` list the differences of the click, the mining and
 //!   the attack; `deployer_apply.rs` the recipes'.
 
@@ -497,19 +496,8 @@ fn click_along(host: &dyn Host, pos: Pos, facing: Dir) -> Option<f64> {
 }
 
 /// `player.setItemInHand(hand, ItemStack.EMPTY)`; false when the hand could not be emptied, and
-/// then nothing may be swapped. As `depot::empty_main_hand`: inside a player's hook only
-/// `take_items` works, and only for a plain stack.
+/// then nothing may be swapped. As `depot::empty_main_hand`.
 fn empty_main_hand(host: &mut dyn Host, player: &NativeServerPlayer, stack: &ItemStack) -> bool {
-    if stack.extra.is_none() {
-        let taken = host.take_items(&stack.item, stack.count);
-        if taken == stack.count {
-            return true;
-        }
-        if taken > 0 {
-            host.give_items(&stack.item, taken);
-            return false;
-        }
-    }
     host.set_inventory_slot_typed(
         player.uuid,
         NativeInventoryKind::Player,

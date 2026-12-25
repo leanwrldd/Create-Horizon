@@ -1620,8 +1620,14 @@ pub trait Host {
         gap("summon_with_uuid");
         None
     }
+    /// Takes from the acting player's stacks of `item`, the held one first whatever it carries.
     fn take_items(&mut self, item: &str, count: u32) -> u32 {
         gap("take_items");
+        0
+    }
+    /// The same from stacks with no components and no damage only (what `carried_items` counts).
+    fn take_plain_items(&mut self, item: &str, count: u32) -> u32 {
+        gap("take_plain_items");
         0
     }
     fn tell(&mut self, uuid: u128, line: Text) -> bool {

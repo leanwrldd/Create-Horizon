@@ -293,8 +293,8 @@ impl Hooks for Apply {
         }
         let keep = manual.keep_held || player.game_mode == util::CREATIVE;
         if !keep {
-            // `heldItem.shrink(1)`, for what `take_items` can take (a plain stack).
-            if held.extra.is_some() || rules::max_damage(&held.item) > 0 || host.take_items(&held.item, 1) == 0 {
+            // `heldItem.shrink(1)`; a tool would wear instead, which isn't done.
+            if rules::max_damage(&held.item) > 0 || host.take_items(&held.item, 1) == 0 {
                 return Flow::Continue;
             }
         }

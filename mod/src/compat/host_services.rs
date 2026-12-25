@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use create_kinetics::rules::inventory_slots::{Holding, take_plan};
+
 use super::adapter::Adapter;
 use super::*;
 
@@ -153,20 +155,22 @@ pub(super) fn give(host: &mut dyn ServerHost, player: PlayerRef, stack: &ItemSta
     if player.give_stack(host, new).is_ok() { gave } else { 0 }
 }
 
-/// Takes up to `count` plain `item` from the player, the selected slot first.
-pub(super) fn take(host: &mut dyn ServerHost, player: PlayerRef, item: &str, count: u32) -> u32 {
-    let selected = player.selected_slot(&*host).unwrap_or(0) as u32;
-    let mut slots = main_slots(&*host, player);
-    slots.sort_by_key(|(slot, _)| (*slot != selected, *slot));
+/// Takes up to `count` of `item` from the player by `inventory_slots::take_plan`: the held stack first, whatever it
+/// carries, or with `plain_only` nothing but plain stacks.
+pub(super) fn take(host: &mut dyn ServerHost, player: PlayerRef, item: &str, count: u32, plain_only: bool) -> u32 {
+    let selected = (!plain_only).then(|| player.selected_slot(&*host).unwrap_or(0) as u32);
+    let slots: Vec<(u32, ItemStack)> = player
+        .inventory_slots(&*host)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(slot, stack)| Some((slot, events::stack_old(&*host, &stack)?)))
+        .filter(|(_, stack)| &*stack.item == item)
+        .collect();
+    let holding: Vec<Holding> =
+        slots.iter().map(|(slot, stack)| Holding { slot: *slot, count: stack.count, plain: plain(stack) }).collect();
     let mut taken = 0;
-    for (slot, stack) in slots {
-        if taken >= count {
-            break;
-        }
-        if &*stack.item != item || !plain(&stack) {
-            continue;
-        }
-        let take = stack.count.min(count - taken);
+    for (slot, take) in take_plan(&holding, selected, count) {
+        let Some((_, stack)) = slots.iter().find(|(index, _)| *index == slot) else { continue };
         let left = stack.with_count(stack.count - take);
         let new = if left.count == 0 { None } else { events::stack_new(&*host, &left) };
         if player.set_inventory_slot(host, slot, new).is_ok() {

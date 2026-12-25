@@ -478,7 +478,12 @@ impl Host for Adapter<'_> {
     fn take_items(&mut self, item: &str, count: u32) -> u32 {
         let Some(host) = self.server_mut() else { return 0 };
         let Some(player) = host.players().acting_player() else { return 0 };
-        host_services::take(host, player, item, count)
+        host_services::take(host, player, item, count, false)
+    }
+    fn take_plain_items(&mut self, item: &str, count: u32) -> u32 {
+        let Some(host) = self.server_mut() else { return 0 };
+        let Some(player) = host.players().acting_player() else { return 0 };
+        host_services::take(host, player, item, count, true)
     }
     fn give_items(&mut self, item: &str, count: u32) -> u32 {
         let Some(host) = self.server_mut() else { return 0 };

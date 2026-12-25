@@ -14,7 +14,7 @@
 //! - Recipes come from vanilla's shaped and shapeless crafting recipes (`Host::recipes_of_type`,
 //!   data packs included), the same ones the Mechanical Crafter matches through `recipe_for`.
 //!   Special recipes (dyeing, fireworks...) have no fixed ingredients and are not offered.
-//! - Crafting takes the ingredients with `Host::take_items`, which takes plain stacks only (no
+//! - Crafting takes the ingredients with `Host::take_plain_items`, which takes plain stacks only (no
 //!   components) from the carried inventory: an ingredient with components isn't used.
 //! - There is no overlay (`BlueprintOverlayRenderer`) listing what the player has; the action bar
 //!   names the first missing ingredient.
