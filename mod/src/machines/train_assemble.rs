@@ -190,7 +190,12 @@ pub(super) fn disassemble(host: &mut dyn Host, uuid: Option<u128>, station_pos: 
         }
         return false;
     };
-    let Some(assembly) = station::refresh(&*host, &target, station_pos) else { return false };
+    let Some(assembly) = station::refresh(&*host, &target, station_pos) else {
+        if let Some(uuid) = uuid {
+            net::tell(host, uuid, "The train can't be disassembled: the station has no straight track");
+        }
+        return false;
+    };
     let above = [assembly.target[0] + assembly.up[0], assembly.target[1] + assembly.up[1], assembly.target[2] + assembly.up[2]];
     // `(pitch, yaw)` of each carriage, as `canDisassemble` asks.
     let poses: BTreeMap<i32, (f32, f32)> = trains::carriage_poses(dimension, train_id);
