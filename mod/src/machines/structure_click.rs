@@ -325,7 +325,7 @@ fn client_view(host: &dyn mod_api::ClientHost) -> Option<View> {
         return None;
     }
     let camera = host.camera()?;
-    let eye = [camera.position[0], camera.position[1] + f64::from(camera.eye_height), camera.position[2]];
+    let eye = crate::compat::player_eye(host)?;
     let reach = host
         .camera_entity()
         .and_then(|entity| host.living(entity))

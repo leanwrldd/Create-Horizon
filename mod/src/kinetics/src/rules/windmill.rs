@@ -9,8 +9,6 @@
 //! No game types: the glue is `native/api/src/machines/windmill.rs` and `bearing.rs`.
 //!
 //! Known differences from Create:
-//! - The rotation direction (`ScrollOptionBehaviour`) is toggled with the Wrench on a side of the
-//!   bearing (see the README's Settings); a click on its front or back turns it as usual.
 //! - The structure turns at the network's speed at the bearing, which is the windmill's own
 //!   output unless a faster source drives the network (Create always turns it at its own).
 //! - A Copycat Panel counts as a sail by its material in Create (`getSailBlock`); here it doesn't.
@@ -61,13 +59,6 @@ impl Rotation {
         }
     }
 
-    pub fn toggled(self) -> Self {
-        match self {
-            Rotation::Clockwise => Rotation::CounterClockwise,
-            Rotation::CounterClockwise => Rotation::Clockwise,
-        }
-    }
-
     /// `getAngleSpeedDirection`.
     pub fn sign(self) -> f32 {
         match self {
@@ -110,18 +101,6 @@ pub fn count_sails<'a>(states: impl IntoIterator<Item = &'a State>) -> i32 {
 /// `BearingContraption.assemble`: a windmill with too few sails doesn't assemble.
 pub fn check_sails(sails: i32) -> Result<(), Fail> {
     if sails < MINIMUM_SAILS { Err(Fail::NotEnoughSails(sails)) } else { Ok(()) }
-}
-
-/// What a Wrench click on the bearing does: a side toggles the rotation direction (the stand-in
-/// for the value box on a side, `getMovementModeSlot`), the ends turn it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wrench {
-    ToggleDirection,
-    Turn,
-}
-
-pub fn wrench(facing: Dir, clicked: Dir) -> Wrench {
-    if clicked.axis() == facing.axis() { Wrench::Turn } else { Wrench::ToggleDirection }
 }
 
 // --- the sails ------------------------------------------------------------------------------------
@@ -268,7 +247,7 @@ mod tests {
         assert_eq!(generated_speed(true, 40, Rotation::CounterClockwise), -5.0);
         // A windmill that isn't running makes nothing.
         assert_eq!(generated_speed(false, 100, r), 0.0);
-        assert_eq!(Rotation::from_value(1).toggled(), Rotation::Clockwise);
+        assert_eq!(Rotation::from_value(1), Rotation::CounterClockwise);
         assert_eq!(Rotation::from_value(0).value(), 0);
     }
 
@@ -289,13 +268,6 @@ mod tests {
         assert_eq!(check_sails(7), Err(Fail::NotEnoughSails(7)));
         assert_eq!(check_sails(8), Ok(()));
         assert!(Fail::NotEnoughSails(7).message().contains("minimum of 8"));
-    }
-
-    #[test]
-    fn a_side_click_toggles_the_direction_and_an_end_turns_it() {
-        assert_eq!(wrench(Dir::Up, Dir::North), Wrench::ToggleDirection);
-        assert_eq!(wrench(Dir::Up, Dir::Up), Wrench::Turn);
-        assert_eq!(wrench(Dir::Up, Dir::Down), Wrench::Turn);
     }
 
     #[test]

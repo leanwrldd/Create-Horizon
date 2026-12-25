@@ -9,9 +9,7 @@
 //! No game types: the glue is `native/api/src/machines/chassis.rs`.
 //!
 //! Known differences from Create:
-//! - The range is set with the Wrench, not the scroll value box (see the README's Settings): a
-//!   click on a side steps it by one, 16 back to 1. The group's range isn't set at once
-//!   (`BulkScrollValueBehaviour`): each chassis keeps its own.
+//! - Each chassis keeps its own range: the group's isn't set at once (`BulkScrollValueBehaviour`).
 //! - Waterlogging is left out, as elsewhere.
 
 use crate::rules::contraption::{MAX_CHASSIS_RANGE, State, rotate_dir};
@@ -36,12 +34,6 @@ pub fn is_chassis(name: &str) -> bool {
 
 pub fn is_linear(name: &str) -> bool {
     matches!(name, LINEAR | SECONDARY)
-}
-
-/// The Wrench's stand-in for the value box: the range one more, 16 wrapping round to 1
-/// (`range.between(1, max)`).
-pub fn step_range(range: i32) -> i32 {
-    if range >= MAX_CHASSIS_RANGE || range < 1 { 1 } else { range + 1 }
 }
 
 /// `getGlueableSide`: the `sticky_*` property that says whether `face` of a chassis turned about
@@ -211,11 +203,8 @@ mod tests {
     }
 
     #[test]
-    fn the_range_steps_and_wraps() {
+    fn the_range_starts_at_half() {
         assert_eq!(DEFAULT_RANGE, 8);
-        assert_eq!(step_range(8), 9);
-        assert_eq!(step_range(16), 1);
-        assert_eq!(step_range(0), 1);
     }
 
     #[test]

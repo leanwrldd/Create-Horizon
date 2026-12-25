@@ -521,6 +521,14 @@ pub struct NativeFakeUse {
     pub other: Vec<ItemStack>,
 }
 
+/// The block under the crosshair, with the point and the face of its outline the look meets (`BlockHitResult`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CrosshairBlock {
+    pub pos: [i32; 3],
+    pub point: [f64; 3],
+    pub face: [i32; 3],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativeHit {
     pub block_x: i32,
@@ -724,11 +732,14 @@ pub struct Corners {
 }
 
 /// The old per-frame world drawing handle. It collects lines and quads for one `render_level_stage` call
-/// (`compat::client::render_level_stage` sends them to the `WorldDrawContext`). World text has no counterpart: dropped.
+/// (`compat::client::render_level_stage` sends them to the `WorldDrawContext`). Text lying on
+/// a block is made of glyph models (`rules::value_box_face`): `WorldDrawContext::text` turns to face the camera.
 #[derive(Default)]
 pub struct WorldPrimitives {
     pub(crate) lines: Vec<mod_api::WorldLine>,
     pub(crate) quads: Vec<mod_api::WorldQuad>,
+    /// Copies of standalone models, by the model's name.
+    pub(crate) models: Vec<(String, mod_api::ModelInstance)>,
 }
 
 // --- block states --------------------------------------------------------------------------------------
@@ -982,8 +993,17 @@ impl WorldPrimitives {
             self.quads.push(mod_api::WorldQuad::new(corners, argb, mod_api::WorldDepth::Tested));
         }
     }
-    /// No text in the world on the new API (`WorldDrawContext` draws lines and quads): dropped.
-    pub fn text(&mut self, _at: [f64; 3], _text: impl AsRef<str>, _argb: u32, _scale: f32) {}
+    /// A full-bright copy of the standalone model `name`, moved by the row-major 3x4 `transform` and then to `origin`.
+    pub fn model(&mut self, name: String, origin: [f64; 3], transform: [f32; 12], argb: u32) {
+        let copy = mod_api::ModelInstance::new(
+            origin,
+            transform,
+            0xFFFF_FFFF,
+            mod_api::LightCoords::FULL_BRIGHT,
+            mod_api::Overlay::NONE,
+        );
+        self.models.push((name, copy.with_color(argb)));
+    }
 }
 
 impl ItemStack {

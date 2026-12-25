@@ -1674,6 +1674,21 @@ pub trait Host {
         gap("vehicle_of");
         None
     }
+    /// The block under the crosshair (`mc.hitResult`), on a client.
+    fn crosshair_block(&self) -> Option<CrosshairBlock> {
+        gap("crosshair_block");
+        None
+    }
+    /// Whether the player holds the use button (`mc.options.keyUse.isDown()`), on a client.
+    fn use_held(&self) -> bool {
+        gap("use_held");
+        false
+    }
+    /// The item in the main hand of the player this client shows, on a client.
+    fn own_main_hand(&self) -> Option<String> {
+        gap("own_main_hand");
+        None
+    }
     fn view_hit(&self) -> Option<(f32, NativeHit)> {
         gap("view_hit");
         None

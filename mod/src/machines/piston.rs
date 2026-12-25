@@ -11,8 +11,6 @@
 //! rotation stops. A Sticky Piston pulls the block in front of its head back as well.
 //!
 //! Known differences from Create:
-//! - Always `MovementMode.MOVE_PLACE`: the structure is set down where the piston stops; the
-//!   "move, never place" and "place only when returned" modes are not offered.
 //! - A piston that is stopped is set down once the rotation has been absent for half a second
 //!   (`QUIET_TICKS`, so that a reload or a network being solved again doesn't drop it), not at
 //!   once.
@@ -50,6 +48,8 @@ const STICKY: &str = "create:sticky_mechanical_piston";
 // Saved as `LinearActuatorBlockEntity.write` and `MechanicalPistonBlockEntity.write` name them.
 const OFFSET: &str = "Offset";
 const EXTENSION_LENGTH: &str = "ExtensionLength";
+/// `PistonContraption.initialExtensionProgress`, which Create saves in the contraption (`InitialLength`).
+const INITIAL_LENGTH: &str = "InitialLength";
 
 struct Piston;
 
@@ -216,6 +216,7 @@ fn assemble(
         .nbt
         .insert(EXTENSION_LENGTH.into(), Tag::Int(collected.extension_length));
     util::set_float(&mut entity.nbt, OFFSET, collected.initial as f32);
+    entity.nbt.insert(INITIAL_LENGTH.into(), Tag::Int(collected.initial));
     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
     engine::store_exception(entity, None);
     host.block_entity_sync(pos);
@@ -257,10 +258,29 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, offset: 
 fn stop(entity: &mut ModBlockEntity, settled: i32, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
     entity.nbt.remove(&psi_motion::STALLED.into());
+    entity.nbt.remove(&psi_motion::WAITING.into());
     entity.nbt.remove(&CONTRAPTION.into());
     util::set_float(&mut entity.nbt, OFFSET, settled as f32);
     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
     put(entity, ASSEMBLE, flag(false));
+}
+
+/// `LinearActuatorBlockEntity.tryDisassemble` at `offset`: the structure is set down, or waits there for the speed to
+/// change, as the movement mode says.
+fn try_set_down(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: Dir, offset: f32, range: i32, now: i64) {
+    let mode = piston_rules::MovementMode::from_value(util::int(&entity.nbt, super::value_box::SCROLL_VALUE));
+    if !mode.sets_down(offset, util::int(&entity.nbt, INITIAL_LENGTH)) {
+        util::set_float(&mut entity.nbt, OFFSET, offset);
+        entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
+        entity.nbt.insert(psi_motion::WAITING.into(), flag(true));
+        put(entity, ASSEMBLE, flag(false));
+        host.block_entity_sync(pos);
+        return;
+    }
+    if let Some(settled) = set_down(host, pos, &entity.nbt.clone(), facing, offset, range) {
+        stop(entity, settled, now);
+        host.block_entity_sync(pos);
+    }
 }
 
 fn new_entity() -> Compound {
@@ -326,6 +346,7 @@ impl Hooks for Piston {
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 state.offset = offset;
                 state.time = now;
+                put(entity, psi_motion::WAITING, flag(false));
             }
             if !state.assemble {
                 entity.nbt.insert(ASSEMBLE.into(), flag(true));
@@ -334,20 +355,18 @@ impl Hooks for Piston {
             host.block_entity_sync(pos);
         }
 
-        // `assembleNextTick`.
-        if state.assemble {
+        // `assembleNextTick`, which a waiting structure doesn't look at.
+        let waiting = psi_motion::is_waiting(&entity.nbt);
+        if state.assemble && !waiting {
             if state.running {
                 if rpm != 0.0 {
                     put(entity, ASSEMBLE, flag(false));
                     state.assemble = false;
                 } else if quiet >= engine::QUIET_TICKS {
-                    // The rotation is gone: set the structure down where it is.
+                    // The rotation is gone: set the structure down where it is, if the mode wants that.
                     let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, previous), facing);
                     let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
-                    if let Some(settled) = set_down(host, pos, &entity.nbt.clone(), facing, offset, state.range) {
-                        stop(entity, settled, now);
-                        host.block_entity_sync(pos);
-                    }
+                    try_set_down(host, pos, entity, facing, offset, state.range, now);
                     return;
                 }
             } else {
@@ -368,7 +387,8 @@ impl Hooks for Piston {
             // A structure that can't be read: nothing to move.
             return;
         };
-        if rpm == 0.0 {
+        // One that has just lost its rotation waits for that to last.
+        if rpm == 0.0 && state.assemble && !waiting {
             return;
         }
         // Where the structure is this tick, and whether it has reached an end or something in
@@ -401,7 +421,10 @@ impl Hooks for Piston {
         let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, rpm), facing);
         let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
         let next = piston_rules::offset_at(state.offset, state.time, velocity, (now + 1) as f64, state.range);
-        let at_end = (velocity > 0.0 && next >= state.range as f32) || (velocity < 0.0 && next <= 0.0);
+        // At rest it is at an end only when its mode was changed there.
+        let rests = rpm == 0.0 && !waiting && !psi_motion::is_stalled(&entity.nbt);
+        let at_end = ((velocity > 0.0 || rests) && next >= state.range as f32)
+            || ((velocity < 0.0 || rests) && next <= 0.0);
         let mut settle_at = None;
         if velocity != 0.0 {
             let movement = if velocity > 0.0 { facing } else { facing.opposite() };
@@ -413,17 +436,14 @@ impl Hooks for Piston {
             });
             if blocked {
                 // `collided`: back to the grid cell the structure left.
-                settle_at = Some(offset);
+                settle_at = Some(piston_rules::grid_offset(offset, state.range) as f32);
             }
         }
         if settle_at.is_none() && at_end {
             settle_at = Some(next);
         }
         if let Some(offset) = settle_at {
-            if let Some(settled) = set_down(host, pos, &entity.nbt.clone(), facing, offset, state.range) {
-                stop(entity, settled, now);
-                host.block_entity_sync(pos);
-            }
+            try_set_down(host, pos, entity, facing, offset, state.range, now);
         }
     }
 
@@ -446,6 +466,7 @@ impl Hooks for Piston {
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
         tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        tag.insert(psi_motion::WAITING.into(), flag(psi_motion::is_waiting(&entity.nbt)));
         Some(tag)
     }
 

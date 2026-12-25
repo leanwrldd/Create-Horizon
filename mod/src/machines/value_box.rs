@@ -13,8 +13,8 @@
 //! - A **filter slot with an amount** (a Smart Chute that pulls, a Brass Funnel that extracts), a **scroll value**
 //!   (the Creative Motor's speed, the Rotation Speed Controller's target) and a **scroll option** (a Brass Tunnel's
 //!   distribution, the Mechanical Arm's selection mode): click and hold the right button on the box. Let go within
-//!   a quarter of a second and it is a short click (a filter is set or cleared as above; a number or option does
-//!   nothing); hold on and the value board opens: slide along the bar (or use the mouse wheel, Shift for the marked
+//!   a quarter of a second and it is a short click (a filter is set or cleared as above; a brass diode is inverted and a
+//!   Valve Handle turned; any other number or option does nothing); hold on and the value board opens: slide along the bar (or use the mouse wheel, Shift for the marked
 //!   steps) and let go of the button to set it. Escape leaves it as it was.
 //! - Sneaking, or being in adventure or spectator mode, leaves the box alone (`ValueSettingsInputHandler.canInteract`).
 //!
@@ -43,7 +43,7 @@ use crate::compat::{
     PlayerTickEvent, RightClickBlockEvent, Tag,
 };
 
-use super::{chute_inv, filter, smart_fluid_pipe, tunnel_distribute, tunnel_world};
+use super::{chute_inv, filter, portable_interface_motion, smart_fluid_pipe, tunnel_distribute, tunnel_world};
 use crate::{int, util};
 
 /// `Player.blockInteractionRange` plus a little for lag: how far a box may be from the player's eyes.
@@ -123,6 +123,12 @@ fn fact_of(host: &dyn Host, pos: Pos, block: &str, nbt: Option<&Compound>, fact:
         }
         // `FunnelBlockEntity.supportsAmountOnFilter`: `BeltHelper.getSegmentBE(level, pos.below())`.
         "belt_below" => flag(host.block(util::add(pos, Dir::Down.normal())) == "create:belt"),
+        // `EjectorBlockEntity.state != State.CHARGED`.
+        "lid_up" => flag(!super::weighted_ejector::is_charged(nbt?)),
+        // `PoweredShaftBlockEntity.hasSource` of the Steam Engine's shaft.
+        "shaft_driven" => flag(super::steam_engine::shaft_driven(host, pos)),
+        // `HandCrankBlockEntity.inUse` of a Valve Handle.
+        "in_use" => flag(int(nbt?, "InUse") > 0),
         // `BrassTunnelBlockEntity.hasDistributionBehaviour`.
         "distribution" => {
             let axis = host.block_property(pos, "axis").as_deref().and_then(Axis::from_name).unwrap_or(Axis::X);
@@ -164,12 +170,17 @@ pub fn hit_of(host: &dyn Host, eye: Vec3, look: Vec3, pos: Pos, face: Pos) -> Op
 
 /// Whether a click at the world point `point` on the face `face` of the block at `pos` is on one of its boxes: it is the
 /// box's then, whatever is in the hand. For the client's half of the click, which has no player to ask for the eye ray.
-pub fn box_at(host: &dyn Host, pos: Pos, block: &str, point: Vec3, face: Pos) -> bool {
+pub fn box_at(host: &dyn Host, pos: Pos, block: &str, point: Vec3, face: Pos, wrench: bool) -> bool {
     let Some(side) = table::has_boxes(block).then(|| Dir::from_normal(face)).flatten() else {
         return false;
     };
     let local = [0, 1, 2].map(|i| point[i] - f64::from(pos[i]));
-    with_props(host, pos, block, |p, _| table::hit_box(block, p, side, local).is_some())
+    with_props(host, pos, block, |p, _| table::hit_box(block, p, side, local, wrench).is_some())
+}
+
+/// Whether the player holds a Wrench in the main hand, which the boxes of a chassis want (`requiresWrench`).
+fn holds_wrench(host: &dyn Host, uuid: u128) -> bool {
+    host.held_stack(uuid).is_some_and(|stack| &*stack.item == util::WRENCH)
 }
 
 fn eye_of(player: &NativeServerPlayer) -> (Vec3, Vec3) {
@@ -228,6 +239,10 @@ fn write_scroll(host: &mut dyn Host, pos: Pos, block: &str, value: i32) {
         if int(&entity.nbt, SCROLL_VALUE) != value || !util::has(&entity.nbt, SCROLL_VALUE) {
             entity.nbt.insert(SCROLL_VALUE.into(), Tag::Int(value));
         }
+        // `LinearActuatorBlockEntity.movementMode.withCallback`: a waiting structure looks at the new mode.
+        if portable_interface_motion::is_waiting(&entity.nbt) {
+            entity.nbt.insert(portable_interface_motion::WAITING.into(), Tag::Byte(0));
+        }
     });
     // `ScrollOptionBehaviour` callbacks: a Brass Tunnel passes its mode to the tunnels beside it.
     if block == "create:brass_tunnel" {
@@ -237,6 +252,8 @@ fn write_scroll(host: &mut dyn Host, pos: Pos, block: &str, value: i32) {
     if block == "create:mechanical_roller" {
         super::roller::share_to_adjacent(host, pos);
     }
+    // `BrassDiodeBlockEntity.onMaxDelayChanged`.
+    super::diodes::delay_changed(host, pos, block, value);
     host.block_entity_sync(pos);
 }
 
@@ -384,8 +401,9 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     let Some(hit) = hit_of(&*host, eye, look, pos, event.face) else {
         return Flow::Continue;
     };
+    let wrench = holds_wrench(&*host, player.uuid);
     let found = with_props(&*host, pos, &block, |p, nbt| {
-        let def = table::hit_box(&block, p, hit.side, hit.local)?;
+        let def = table::hit_box(&block, p, hit.side, hit.local, wrench)?;
         let board = nbt.is_some_and(|nbt| takes_board(def, p, &values_of(&*host, nbt, def, hit.side)));
         Some((def, board))
     });
@@ -425,8 +443,11 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
         return;
     }
     let block = host.block(pos);
+    let wrench = holds_wrench(&*host, player.uuid);
     let found = with_props(&*host, pos, &block, |p, nbt| {
-        let def = table::boxes(&block).iter().find(|d| d.net_id == net_id && (d.active)(p) && d.slot.exists(p, side))?;
+        let def = table::boxes(&block).iter().find(|d| {
+            d.net_id == net_id && (d.active)(p) && (wrench || !d.needs_wrench) && d.slot.exists(p, side)
+        })?;
         Some((def, takes_board(def, p, &values_of(&*host, nbt?, def, side))))
     });
     let Some((def, board)) = found else {
@@ -434,7 +455,12 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
     };
     match settings {
         None if def.is_filter() => short_click(host, player, pos, def, side),
-        None => {}
+        // `onShortInteract` of the two scroll values that pass the click on to their block.
+        None => {
+            if !super::diodes::short_click(host, player, pos, &block) {
+                super::fluid_valve_handle::short_click(host, player, pos, &block);
+            }
+        }
         Some(settings) if board => apply_settings(host, pos, &block, def, side, settings),
         Some(_) => {}
     }

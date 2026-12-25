@@ -274,6 +274,12 @@ pub fn icon_cursor(x: f32, y: f32) -> Blit {
     VALUE_SETTINGS_CURSOR_ICON.render(x as i32 - width / 2 - 2, y as i32 - 7 - 3)
 }
 
+/// The option's icon on that cursor, at (1, -1) from its corner.
+pub fn option_icon(x: f32, y: f32, column: i32, row: i32) -> Blit {
+    let width = (16 / 2) * 2 + 3;
+    icon(column, row).render(x as i32 - width / 2 + 1, y as i32 - 7 - 1)
+}
+
 
 // --- the Schedule editor and the Display Link screen (`AllGuiTextures`, `AllIcons`) ---------------------------------
 

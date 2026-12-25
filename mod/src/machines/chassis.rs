@@ -6,13 +6,11 @@
 //! writes what they say.
 //!
 //! A slime ball (or Super Glue) on a side makes it sticky, a sneaking empty hand removes the glue
-//! (`AbstractChassisBlock.useItemOn`). The Wrench steps the range.
+//! (`AbstractChassisBlock.useItemOn`). The range is a value box that shows with a Wrench in hand.
 //!
 //! Known differences from Create, for the README:
-//! - The range is set with the Wrench, not the scroll value box: a click steps it by one, 16 back
-//!   to 1, and the new value shows on the action bar. Each chassis keeps its own range
-//!   (`BulkScrollValueBehaviour` sets the whole group at once). The range outline
-//!   (`ChassisRangeDisplay`) isn't drawn.
+//! - Each chassis keeps its own range: Ctrl doesn't set the whole group at once (`BulkScrollValueBehaviour`). The
+//!   range outline (`ChassisRangeDisplay`) isn't drawn.
 //! - The Wrench doesn't turn a chassis (`IWrenchable` default): pick one up and place it again;
 //!   it is placed along the look or the neighbour (`LinearChassisBlock.getStateForPlacement`).
 //! - No waterlogging.
@@ -23,7 +21,7 @@ use create_kinetics::rules::funnel::nearest_looking;
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost, LevelTicksHost,
-    RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UpdateShapeEvent, UseItemOnEvent,
+    RightClickBlockEvent, StateForPlacementEvent, Tag, UpdateShapeEvent, UseItemOnEvent,
 };
 
 use crate::util;
@@ -186,7 +184,7 @@ impl Hooks for Chassis {
         level.state_with_property(own, property, "false")
     }
 
-    /// A slime ball or Super Glue on a side, and the Wrench stepping the range.
+    /// A slime ball or Super Glue on a side.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         let pos = event.pos;
         if !rules::is_chassis(&host.block(pos)) {
@@ -197,16 +195,7 @@ impl Hooks for Chassis {
             return Flow::Continue;
         };
         if item == util::WRENCH {
-            return util::wrench(host, pos, |host| {
-                let Some(current) = range_at(host, pos) else { return };
-                let next = rules::step_range(current);
-                host.change_mod_block_entity(pos, &mut |entity| {
-                    entity.nbt.insert(RANGE_KEY.into(), Tag::Int(next));
-                });
-                let radial = host.block(pos) == rules::RADIAL;
-                let line = format!("{}: {next}", if radial { "Radius when Sticky" } else { "Range of Sticky Sides" });
-                host.action_bar(player.uuid, Text::literal(line));
-            });
+            return util::wrench(host, pos, |_| {});
         }
         if item != rules::SLIME_BALL && item != rules::SUPER_GLUE {
             return Flow::Continue;

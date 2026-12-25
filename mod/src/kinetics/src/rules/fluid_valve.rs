@@ -8,9 +8,6 @@
 //! (`CStress.setCapacity(8.0)`).
 //!
 //! Known differences from Create:
-//! - The handle's angle (`ScrollValueBehaviour`, -180 to 180 in steps of 45, 45 by default) has no
-//!   value box here: a Wrench click steps it through [`ANGLES`] (the Creative Motor does the same
-//!   with its speed).
 //! - The valve's pointer is chased from the current speed on every tick, where Create's
 //!   `LerpedFloat` is told once when the speed changes; the result is the same unless a speed
 //!   changes while the pointer is moving.
@@ -85,15 +82,6 @@ pub const CAPACITY: f32 = 8.0;
 pub const COOLDOWN: i32 = 4;
 /// `ValveHandleScrollValueBehaviour.between(-180, 180)`, the default `angleInput.setValue(45)`.
 pub const DEFAULT_ANGLE: i32 = 45;
-/// What a Wrench click steps the angle through (the value box's 45-degree steps, both ways).
-pub const ANGLES: [i32; 8] = [45, 90, 135, 180, -45, -90, -135, -180];
-
-/// The angle after a Wrench click.
-pub fn next_angle(angle: i32) -> i32 {
-    let at = ANGLES.iter().position(|a| *a == angle);
-    ANGLES[at.map_or(0, |i| (i + 1) % ANGLES.len())]
-}
-
 /// `FluidValveBlockEntity.getChaseSpeed`: how far the pointer moves each tick.
 pub fn chase_speed(rpm: f32) -> f32 {
     (rpm.abs() / 16.0 / 20.0).clamp(0.0, 1.0)
@@ -327,14 +315,6 @@ mod tests {
         }
         assert_eq!(handle.cooldown, 0);
         assert!(handle.activate(0.0, false));
-    }
-
-    #[test]
-    fn the_angle_steps_round_both_ways() {
-        assert_eq!(next_angle(45), 90);
-        assert_eq!(next_angle(180), -45);
-        assert_eq!(next_angle(-180), 45);
-        assert_eq!(next_angle(7), 45);
     }
 
     #[test]

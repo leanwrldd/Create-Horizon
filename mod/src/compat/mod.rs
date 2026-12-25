@@ -26,6 +26,7 @@ pub use host_services::{add_client_particle, register_particles};
 pub mod events;
 pub mod items;
 pub mod client;
+pub(crate) use client::player_eye;
 pub mod containers;
 pub mod world;
 pub mod menu_input;

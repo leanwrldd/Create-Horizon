@@ -155,6 +155,11 @@ fn read(nbt: &Compound) -> Data {
     }
 }
 
+/// Whether an ejector with this data has its lid down (`State.CHARGED`), from its save or its update tag.
+pub(super) fn is_charged(nbt: &Compound) -> bool {
+    read(nbt).state == State::Charged
+}
+
 fn launcher(data: &Data) -> Launcher {
     let mut launcher = Launcher::new(data.horizontal, data.vertical);
     launcher.clamp(rules::MAX_DISTANCE);

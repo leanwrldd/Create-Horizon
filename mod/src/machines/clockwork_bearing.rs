@@ -13,8 +13,6 @@
 //!
 //! Known differences from Create:
 //! - The hands are never held still (`isStalled`): actors on a hand (drills, harvesters) aren't run.
-//! - The scroll value (`ClockHands`) is a sneaking click with an empty hand that steps the mode and
-//!   tells it on the action bar; it is saved as `ScrollValue`.
 //! - The day time on a client is the game time plus the offset the last snapshot carried: with the
 //!   daylight cycle off, or after `/time set`, the dial drifts until the next snapshot (at most 5 s).
 //! - A dimension is natural when it is the Overworld (`dimensionType().natural()`); the Nether and the
@@ -32,7 +30,7 @@ use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks,
     Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
-    Text, UseItemOnEvent,
+    UseItemOnEvent,
 };
 
 use super::contraption::{
@@ -446,35 +444,20 @@ impl Hooks for Clockwork {
         })
     }
 
-    /// `ClockworkBearingBlock.useItemOn`: an empty hand starts or ends the assembly; sneaking with
-    /// an empty hand steps the clock hands setting.
+    /// `ClockworkBearingBlock.useItemOn`: an empty hand starts or ends the assembly.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else { return Flow::Continue };
-        if player.game_mode == util::SPECTATOR || player.game_mode == 2 {
+        if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
         if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
             return Flow::Continue;
         }
         if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        if player.sneaking {
-            let mut next = Hands::HourFirst;
-            host.change_mod_block_entity(pos, &mut |entity| {
-                next = Hands::from_value(util::int(&entity.nbt, MODE)).next();
-                entity.nbt.insert(MODE.into(), Tag::Int(next.value()));
-            });
-            host.block_entity_sync(pos);
-            let (key, english) = next.label();
-            let line = Text::translate_with_fallback("create.contraptions.clockwork.clock_hands", "Clock Hand Arrangement", vec![])
-                .append(Text::literal(": "))
-                .append(Text::translate_with_fallback(key, english, vec![]));
-            host.action_bar(player.uuid, line);
             return Flow::Cancel;
         }
         host.change_mod_block_entity(pos, &mut |entity| {

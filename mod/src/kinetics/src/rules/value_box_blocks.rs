@@ -10,7 +10,7 @@
 //! screens (`SequencedGearshiftScreen`, `DisplayLinkScreen`, `ThresholdSwitchScreen`), not value boxes: only the
 //! Stockpile Switch's filter slot is one. Those screens keep their stand-ins (see the README).
 
-use super::value_box::{Props, Slot, Vec3};
+use super::value_box::{Props, Sides, Slot, Vec3};
 use super::value_box_board::Behaviour;
 use crate::Dir;
 
@@ -62,6 +62,8 @@ pub struct BoxDef {
     pub kind: Kind,
     /// `isActive` (`onlyActiveWhen`): whether the box is there at all in this state.
     pub active: fn(&Props) -> bool,
+    /// `requiresWrench`: the box is there only for a player with a Wrench in hand.
+    pub needs_wrench: bool,
 }
 
 impl BoxDef {
@@ -146,7 +148,12 @@ pub const ARM_MODES: &[&str] = &[
 const SPEED: Behaviour = Behaviour::Kinetic { min: -256, max: 256, default: 16 };
 
 const fn filter(slot: Slot, kind: FilterKind, count: fn(&Props) -> bool, active: fn(&Props) -> bool) -> BoxDef {
-    BoxDef { net_id: 1, slot, kind: Kind::Filter { kind, count }, active }
+    BoxDef { net_id: 1, slot, kind: Kind::Filter { kind, count }, active, needs_wrench: false }
+}
+
+/// A scroll value or option that is always there.
+const fn value(slot: Slot, label: &'static str, behaviour: Behaviour) -> BoxDef {
+    BoxDef { net_id: 0, slot, kind: Kind::Value { label, behaviour }, active: always, needs_wrench: false }
 }
 
 static SMART_CHUTE: [BoxDef; 1] = [filter(Slot::SmartChute, FilterKind::Items, smart_chute_extracts, always)];
@@ -162,6 +169,7 @@ static BRASS_TUNNEL: [BoxDef; 2] = [
             behaviour: Behaviour::Options { options: TUNNEL_MODES },
         },
         active: tunnel_distributes,
+        needs_wrench: false,
     },
     // `BrassTunnelBlockEntity.filtering`: a `SidedFilteringBehaviour`, one filter for each open side.
     filter(Slot::BrassTunnelFilter, FilterKind::Items, never, always),
@@ -172,12 +180,14 @@ static MOTOR: [BoxDef; 1] = [BoxDef {
     slot: Slot::Motor,
     kind: Kind::Value { label: "create.kinetics.creative_motor.rotation_speed", behaviour: SPEED },
     active: always,
+    needs_wrench: false,
 }];
 static SPEED_CONTROLLER: [BoxDef; 1] = [BoxDef {
     net_id: 0,
     slot: Slot::SpeedController,
     kind: Kind::Value { label: "create.kinetics.speed_controller.rotation_speed", behaviour: SPEED },
     active: always,
+    needs_wrench: false,
 }];
 static ARM: [BoxDef; 1] = [BoxDef {
     net_id: 0,
@@ -187,6 +197,7 @@ static ARM: [BoxDef; 1] = [BoxDef {
         behaviour: Behaviour::Options { options: ARM_MODES },
     },
     active: always,
+    needs_wrench: false,
 }];
 // `CartAssemblerBlockEntity.movementMode`: a `ScrollOptionBehaviour<CartMovementMode>`.
 static CART_ASSEMBLER: [BoxDef; 1] = [BoxDef {
@@ -197,6 +208,7 @@ static CART_ASSEMBLER: [BoxDef; 1] = [BoxDef {
         behaviour: Behaviour::Options { options: &super::cart_assembler::MODE_KEYS },
     },
     active: always,
+    needs_wrench: false,
 }];
 static DEPLOYER: [BoxDef; 1] = [filter(Slot::Deployer, FilterKind::Items, never, always)];
 static OBSERVER: [BoxDef; 1] = [filter(Slot::FilteredDetector { bottom: false }, FilterKind::Items, never, always)];
@@ -215,6 +227,7 @@ static ROLLER: [BoxDef; 2] = [
             behaviour: Behaviour::Options { options: &super::roller::MODE_KEYS },
         },
         active: always,
+        needs_wrench: false,
     },
 ];
 
@@ -222,6 +235,133 @@ static ROLLER: [BoxDef; 2] = [
 static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Cargo, never, always)];
 // `CreativeCrateBlockEntity.addBehaviours`.
 static CREATIVE_CRATE: [BoxDef; 1] = [filter(Slot::CreativeCrate, FilterKind::Supply, never, always)];
+
+/// `WindmillBearingBlockEntity.RotationDirection` (the Steam Engine's too).
+pub const DIRECTIONS: &[&str] = &["create.generic.clockwise", "create.generic.counter_clockwise"];
+
+/// `ClockworkBearingBlockEntity.ClockHands`.
+pub const CLOCK_HANDS: &[&str] = &[
+    "create.contraptions.clockwork.hour_first",
+    "create.contraptions.clockwork.minute_first",
+    "create.contraptions.clockwork.hour_first_24",
+];
+
+/// `IControlContraption.RotationMode`.
+pub const ROTATION_MODES: &[&str] = &[
+    "create.contraptions.movement_mode.rotate_place",
+    "create.contraptions.movement_mode.rotate_place_returned",
+    "create.contraptions.movement_mode.rotate_never_place",
+];
+
+/// `IControlContraption.MovementMode`.
+pub const MOVEMENT_MODES: &[&str] = &[
+    "create.contraptions.movement_mode.move_place",
+    "create.contraptions.movement_mode.move_place_returned",
+    "create.contraptions.movement_mode.move_never_place",
+];
+
+static BEARING: [BoxDef; 1] = [value(
+    Slot::Extender { shaft: false },
+    "create.contraptions.movement_mode",
+    Behaviour::Options { options: ROTATION_MODES },
+)];
+static PISTON: [BoxDef; 1] = [value(
+    Slot::Extender { shaft: true },
+    "create.contraptions.movement_mode",
+    Behaviour::Options { options: MOVEMENT_MODES },
+)];
+// `PulleyBlockEntity.getMovementModeSlot`: on top.
+static ROPE_PULLEY: [BoxDef; 1] = [value(
+    Slot::Centered(Sides::Top),
+    "create.contraptions.movement_mode",
+    Behaviour::Options { options: MOVEMENT_MODES },
+)];
+// `WindmillBearingBlockEntity.movementDirection`, in place of the bearing's movement mode.
+static WINDMILL: [BoxDef; 1] = [value(
+    Slot::Extender { shaft: false },
+    "create.contraptions.windmill.rotation_direction",
+    Behaviour::Options { options: DIRECTIONS },
+)];
+static CLOCKWORK: [BoxDef; 1] = [value(
+    Slot::Extender { shaft: false },
+    "create.contraptions.clockwork.clock_hands",
+    Behaviour::Options { options: CLOCK_HANDS },
+)];
+/// `SteamEngineBlockEntity.movementDirection.onlyActiveWhen`: no shaft, or one that nothing else turns.
+fn engine_free(p: &Props) -> bool {
+    !p.flag("fact:shaft_driven")
+}
+static STEAM_ENGINE: [BoxDef; 1] = [BoxDef {
+    active: engine_free,
+    ..value(
+        Slot::SteamEngine,
+        "create.contraptions.windmill.rotation_direction",
+        Behaviour::Options { options: DIRECTIONS },
+    )
+}];
+// `EjectorBlockEntity.maxStackSize`.
+static EJECTOR: [BoxDef; 1] =
+    [value(Slot::Ejector, "create.weighted_ejector.stack_size", Behaviour::Size { max: 64 })];
+// `BrassDiodeBlockEntity.maxState`: the Pulse Timer starts at a second (`defaultValue`).
+static BRASS_DIODE: [BoxDef; 1] =
+    [value(Slot::BrassDiode, "create.logistics.redstone_interval", Behaviour::Interval { default: 2 })];
+static PULSE_TIMER: [BoxDef; 1] =
+    [value(Slot::BrassDiode, "create.logistics.redstone_interval", Behaviour::Interval { default: 20 })];
+/// `ValveHandleBlockEntity.showValue`: not while it turns.
+fn handle_rests(p: &Props) -> bool {
+    !p.flag("fact:in_use")
+}
+static VALVE_HANDLE: [BoxDef; 1] = [BoxDef {
+    active: handle_rests,
+    ..value(Slot::ValveHandle, "create.kinetics.valve_handle.rotated_angle", Behaviour::Angle { default: 45 })
+}];
+// `ChassisBlockEntity.range`; `initialize` words a Radial Chassis' its own way.
+const RANGE: Behaviour =
+    Behaviour::Range { max: super::contraption::MAX_CHASSIS_RANGE, default: super::chassis::DEFAULT_RANGE };
+static LINEAR_CHASSIS: [BoxDef; 1] =
+    [BoxDef { needs_wrench: true, ..value(Slot::Centered(Sides::Any), "create.contraptions.chassis.range", RANGE) }];
+static RADIAL_CHASSIS: [BoxDef; 1] =
+    [BoxDef { needs_wrench: true, ..value(Slot::Centered(Sides::Any), "create.contraptions.chassis.radius", RANGE) }];
+
+/// Every block with boxes, by one id of each kind.
+const BLOCKS: &[&str] = &[
+    "create:smart_chute",
+    "create:brass_funnel",
+    "create:brass_tunnel",
+    "create:mechanical_saw",
+    "create:creative_motor",
+    "create:rotation_speed_controller",
+    "create:mechanical_arm",
+    "create:cart_assembler",
+    "create:deployer",
+    "create:content_observer",
+    "create:stockpile_switch",
+    "create:smart_fluid_pipe",
+    "create:mechanical_roller",
+    "create:track_observer",
+    "create:creative_crate",
+    "create:mechanical_bearing",
+    "create:mechanical_piston",
+    "create:rope_pulley",
+    "create:windmill_bearing",
+    "create:clockwork_bearing",
+    "create:steam_engine",
+    "create:weighted_ejector",
+    "create:pulse_repeater",
+    "create:pulse_timer",
+    "create:copper_valve_handle",
+    "create:linear_chassis",
+    "create:radial_chassis",
+];
+
+/// The language keys of every option a box here can show.
+pub fn option_keys() -> impl Iterator<Item = &'static str> {
+    BLOCKS.iter().flat_map(|block| boxes(block)).flat_map(|def| match def.kind {
+        Kind::Value { behaviour: Behaviour::Options { options }, .. } => options,
+        _ => &[],
+    })
+    .copied()
+}
 
 /// The value boxes of block `block`, none for a block without any.
 pub fn boxes(block: &str) -> &'static [BoxDef] {
@@ -241,6 +381,19 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:mechanical_roller" => &ROLLER,
         "create:track_observer" => &TRACK_OBSERVER,
         "create:creative_crate" => &CREATIVE_CRATE,
+        "create:mechanical_bearing" => &BEARING,
+        "create:mechanical_piston" | "create:sticky_mechanical_piston" => &PISTON,
+        "create:rope_pulley" => &ROPE_PULLEY,
+        "create:windmill_bearing" => &WINDMILL,
+        "create:clockwork_bearing" => &CLOCKWORK,
+        "create:steam_engine" => &STEAM_ENGINE,
+        "create:weighted_ejector" => &EJECTOR,
+        "create:pulse_repeater" | "create:pulse_extender" => &BRASS_DIODE,
+        "create:pulse_timer" => &PULSE_TIMER,
+        "create:linear_chassis" | "create:secondary_linear_chassis" => &LINEAR_CHASSIS,
+        "create:radial_chassis" => &RADIAL_CHASSIS,
+        // The copper one and the sixteen dyed ones.
+        name if name.starts_with("create:") && name.ends_with("_valve_handle") => &VALVE_HANDLE,
         _ => &[],
     }
 }
@@ -251,9 +404,12 @@ pub fn has_boxes(block: &str) -> bool {
 }
 
 /// The first of the block's boxes that `local_hit` (on the face `side`) lands on and that is active
-/// (`ValueSettingsInputHandler.onBlockActivated`: the behaviours in order, the first that is active and hit).
-pub fn hit_box(block: &str, p: &Props, side: Dir, local_hit: Vec3) -> Option<&'static BoxDef> {
-    boxes(block).iter().find(|def| (def.active)(p) && def.slot.test_hit(p, side, local_hit))
+/// (`ValueSettingsInputHandler.onBlockActivated`: the behaviours in order, the first that is active and hit). `wrench`:
+/// the player holds one.
+pub fn hit_box(block: &str, p: &Props, side: Dir, local_hit: Vec3, wrench: bool) -> Option<&'static BoxDef> {
+    boxes(block)
+        .iter()
+        .find(|def| (def.active)(p) && (wrench || !def.needs_wrench) && def.slot.test_hit(p, side, local_hit))
 }
 
 /// `BlockState.canBeReplaced` for the blocks that matter to `SmartChuteBlockEntity.isExtracting`: air, fluids and the
@@ -272,9 +428,15 @@ pub fn is_replaceable(block: &str) -> bool {
 /// sets it).
 pub fn default_value(def: &BoxDef) -> i32 {
     match def.kind {
-        Kind::Value { behaviour: Behaviour::Scroll { default, .. } | Behaviour::Kinetic { default, .. }, .. } => {
-            default
-        }
+        Kind::Value {
+            behaviour:
+                Behaviour::Scroll { default, .. }
+                | Behaviour::Kinetic { default, .. }
+                | Behaviour::Interval { default }
+                | Behaviour::Angle { default }
+                | Behaviour::Range { default, .. },
+            ..
+        } => default,
         _ => 0,
     }
 }
@@ -317,13 +479,13 @@ mod tests {
     fn the_creative_crate_takes_its_item_in_the_middle_of_its_lid() {
         let none = |_: &str| None;
         let p = props("create:creative_crate", &none);
-        let hit = |at| hit_box("create:creative_crate", &p, Dir::Up, at);
+        let hit = |at| hit_box("create:creative_crate", &p, Dir::Up, at, false);
         let def = hit([0.5, 0.875, 0.5]).expect("the slot");
         assert_eq!(def.label(), "create.logistics.creative_crate.supply");
         assert!(def.is_filter() && !def.shows_count(&p));
         // The rest of the lid, and the sides, let a block be placed against the crate.
         assert!(hit([0.1, 0.875, 0.1]).is_none());
-        assert!(hit_box("create:creative_crate", &p, Dir::North, [0.5, 0.5, 0.0625]).is_none());
+        assert!(hit_box("create:creative_crate", &p, Dir::North, [0.5, 0.5, 0.0625], false).is_none());
     }
 
     #[test]
@@ -389,11 +551,11 @@ mod tests {
     fn the_roller_boxes_are_hit_on_top_whatever_face_the_ray_names() {
         let get = |key: &str| (key == "facing").then(|| "north".to_owned());
         let p = props("create:mechanical_roller", &get);
-        let filter = hit_box("create:mechanical_roller", &p, Dir::Up, [11.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]).unwrap();
+        let filter = hit_box("create:mechanical_roller", &p, Dir::Up, [11.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0], false).unwrap();
         assert_eq!(filter.net_id, 1);
-        let mode = hit_box("create:mechanical_roller", &p, Dir::Up, [5.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]).unwrap();
+        let mode = hit_box("create:mechanical_roller", &p, Dir::Up, [5.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0], false).unwrap();
         assert_eq!(mode.net_id, 0);
-        assert!(hit_box("create:mechanical_roller", &p, Dir::Up, [0.5, 15.5 / 16.0, 0.5]).is_none());
+        assert!(hit_box("create:mechanical_roller", &p, Dir::Up, [0.5, 15.5 / 16.0, 0.5], false).is_none());
     }
 
     #[test]
@@ -436,16 +598,16 @@ mod tests {
             _ => None,
         };
         let p = props("create:brass_tunnel", &get);
-        let top = hit_box("create:brass_tunnel", &p, Dir::Up, [0.5, 1.0, 0.5]).unwrap();
+        let top = hit_box("create:brass_tunnel", &p, Dir::Up, [0.5, 1.0, 0.5], false).unwrap();
         assert_eq!(top.net_id, 0);
-        let south = hit_box("create:brass_tunnel", &p, Dir::South, [0.5, 13.0 / 16.0, 1.0]).unwrap();
+        let south = hit_box("create:brass_tunnel", &p, Dir::South, [0.5, 13.0 / 16.0, 1.0], false).unwrap();
         assert_eq!(south.net_id, 1);
         // No opening on the west: no filter box there.
-        assert!(hit_box("create:brass_tunnel", &p, Dir::West, [0.0, 13.0 / 16.0, 0.5]).is_none());
+        assert!(hit_box("create:brass_tunnel", &p, Dir::West, [0.0, 13.0 / 16.0, 0.5], false).is_none());
         // Without a distribution the mode box is inactive.
         let none = |_: &str| None;
         let p = props("create:brass_tunnel", &none);
-        assert!(hit_box("create:brass_tunnel", &p, Dir::Up, [0.5, 1.0, 0.5]).is_none());
+        assert!(hit_box("create:brass_tunnel", &p, Dir::Up, [0.5, 1.0, 0.5], false).is_none());
     }
 
     #[test]
@@ -464,5 +626,79 @@ mod tests {
         assert!(def.shows_count(&props("create:smart_chute", &yes)));
         let no = |_: &str| None;
         assert!(!def.shows_count(&props("create:smart_chute", &no)));
+    }
+
+    fn props_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |key| pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| (*v).to_owned())
+    }
+
+    #[test]
+    fn a_bearing_shows_its_option_on_the_four_sides_near_the_front() {
+        let get = props_of(&[("facing", "up")]);
+        let p = Props::new("create:windmill_bearing", &get);
+        // Two pixels back from the centre, away from the way it faces.
+        let def = hit_box("create:windmill_bearing", &p, Dir::South, [0.5, 6.0 / 16.0, 15.5 / 16.0], false).unwrap();
+        assert_eq!(def.label(), "create.contraptions.windmill.rotation_direction");
+        assert!(hit_box("create:windmill_bearing", &p, Dir::Up, [0.5, 1.0, 0.5], false).is_none());
+    }
+
+    #[test]
+    fn a_chassis_box_wants_a_wrench() {
+        let get = props_of(&[("axis", "y")]);
+        let p = Props::new("create:linear_chassis", &get);
+        let at = [0.5, 0.5, 15.5 / 16.0];
+        assert!(hit_box("create:linear_chassis", &p, Dir::South, at, false).is_none());
+        assert!(hit_box("create:linear_chassis", &p, Dir::South, at, true).is_some());
+    }
+
+    #[test]
+    fn a_resting_valve_handle_has_its_box_in_front() {
+        let get = props_of(&[("facing", "north")]);
+        let p = Props::new("create:red_valve_handle", &get);
+        assert!(hit_box("create:red_valve_handle", &p, Dir::North, [0.5, 0.5, 11.5 / 16.0], false).is_some());
+        assert!(hit_box("create:red_valve_handle", &p, Dir::South, [0.5, 0.5, 11.5 / 16.0], false).is_none());
+        let get = props_of(&[("facing", "north"), ("fact:in_use", "true")]);
+        let p = Props::new("create:red_valve_handle", &get);
+        assert!(hit_box("create:red_valve_handle", &p, Dir::North, [0.5, 0.5, 11.5 / 16.0], false).is_none());
+    }
+
+    #[test]
+    fn an_ejector_shows_its_box_on_top_only_with_the_lid_up() {
+        let get = props_of(&[("facing", "north")]);
+        let p = Props::new("create:weighted_ejector", &get);
+        let def = &boxes("create:weighted_ejector")[0];
+        assert!(def.slot.exists(&p, Dir::North) && def.slot.exists(&p, Dir::South));
+        assert!(!def.slot.exists(&p, Dir::East) && !def.slot.exists(&p, Dir::Up));
+        let get = props_of(&[("facing", "north"), ("fact:lid_up", "true")]);
+        assert!(def.slot.exists(&Props::new("create:weighted_ejector", &get), Dir::Up));
+    }
+
+    #[test]
+    fn a_steam_engine_shows_its_box_on_two_opposite_sides() {
+        let def = &boxes("create:steam_engine")[0];
+        for (face, facing, sides) in [
+            ("wall", "north", [Dir::West, Dir::East]),
+            ("wall", "east", [Dir::North, Dir::South]),
+            ("floor", "north", [Dir::West, Dir::East]),
+            ("floor", "east", [Dir::North, Dir::South]),
+            ("ceiling", "north", [Dir::West, Dir::East]),
+        ] {
+            let get = |key: &str| match key {
+                "face" => Some(face.to_owned()),
+                "facing" => Some(facing.to_owned()),
+                _ => None,
+            };
+            let p = Props::new("create:steam_engine", &get);
+            for side in Dir::ALL {
+                assert_eq!(def.slot.exists(&p, side), sides.contains(&side), "{face} {facing} {side:?}");
+                if sides.contains(&side) {
+                    // The box lies on the side it is shown on.
+                    let at = def.slot.pose(&p, side).unwrap().offset;
+                    let n = side.normal();
+                    let out: f64 = (0..3).map(|i| (at[i] - 0.5) * f64::from(n[i])).sum();
+                    assert!(out > 0.3, "{face} {facing} {side:?} {at:?}");
+                }
+            }
+        }
     }
 }

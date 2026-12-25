@@ -266,12 +266,29 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, offset: f32, initial:
 fn stop(entity: &mut ModBlockEntity, grid: i32, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
     entity.nbt.remove(&psi_motion::STALLED.into());
+    entity.nbt.remove(&psi_motion::WAITING.into());
     entity.nbt.remove(&CONTRAPTION.into());
     util::set_float(&mut entity.nbt, OFFSET, grid as f32);
     entity.nbt.insert(INITIAL_OFFSET.into(), Tag::Int(0));
     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
     put(entity, ASSEMBLE, flag(false));
     put(entity, DISASSEMBLE, flag(false));
+}
+
+/// `LinearActuatorBlockEntity.tryDisassemble` at `offset`: the structure is set down, or waits there for the speed to
+/// change, as the movement mode says.
+fn try_set_down(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, offset: f32, initial: i32, now: i64) {
+    let mode = piston_rules::MovementMode::from_value(util::int(&entity.nbt, super::value_box::SCROLL_VALUE));
+    if mode.sets_down(offset, initial) {
+        let grid = set_down(host, pos, &entity.nbt.clone(), offset, initial);
+        stop(entity, grid, now);
+    } else {
+        util::set_float(&mut entity.nbt, OFFSET, offset);
+        entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
+        entity.nbt.insert(psi_motion::WAITING.into(), flag(true));
+        put(entity, ASSEMBLE, flag(false));
+    }
+    host.block_entity_sync(pos);
 }
 
 impl Hooks for Pulley {
@@ -333,6 +350,7 @@ impl Hooks for Pulley {
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 state.offset = offset;
                 state.time = now;
+                put(entity, psi_motion::WAITING, flag(false));
             }
             if !state.assemble {
                 entity.nbt.insert(ASSEMBLE.into(), flag(true));
@@ -351,8 +369,9 @@ impl Hooks for Pulley {
             return;
         }
 
-        // `assembleNextTick`.
-        if state.assemble {
+        // `assembleNextTick`, which a waiting structure doesn't look at.
+        let waiting = psi_motion::is_waiting(&entity.nbt);
+        if state.assemble && !waiting {
             if state.running {
                 if rpm != 0.0 {
                     put(entity, ASSEMBLE, flag(false));
@@ -360,9 +379,7 @@ impl Hooks for Pulley {
                 } else if quiet >= engine::QUIET_TICKS {
                     let moved = psi_motion::moving_rpm(entity, previous);
                     let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
-                    let grid = set_down(host, pos, &entity.nbt.clone(), offset, state.initial);
-                    stop(entity, grid, now);
-                    host.block_entity_sync(pos);
+                    try_set_down(host, pos, entity, offset, state.initial, now);
                     return;
                 }
             } else {
@@ -374,7 +391,8 @@ impl Hooks for Pulley {
             }
         }
 
-        if !state.running || rpm == 0.0 {
+        // One that has just lost its rotation waits for that to last.
+        if !state.running || rpm == 0.0 && state.assemble && !waiting {
             return;
         }
         // `LinearActuatorBlockEntity.tick`.
@@ -432,7 +450,7 @@ impl Hooks for Pulley {
                 let blocked = HostWorld::new(&*host)
                     .is_some_and(|world| colliders.iter().any(|c| rules::blocked_by(&world, add(*c, cell))));
                 if blocked {
-                    settle_at = Some(offset);
+                    settle_at = Some(pulley_rules::grid_offset(offset, range) as f32);
                 }
             }
         } else if speed > 0.0 && (next as i32) != (offset as i32) {
@@ -450,13 +468,15 @@ impl Hooks for Pulley {
                 return;
             }
         }
-        if settle_at.is_none() && ((speed > 0.0 && next >= range as f32) || (speed < 0.0 && next <= 0.0)) {
+        // At rest it is at an end only when its mode was changed there.
+        let rests = rpm == 0.0 && !waiting && !psi_motion::is_stalled(&entity.nbt);
+        if settle_at.is_none()
+            && (((speed > 0.0 || rests) && next >= range as f32) || ((speed < 0.0 || rests) && next <= 0.0))
+        {
             settle_at = Some(next);
         }
         if let Some(offset) = settle_at {
-            let grid = set_down(host, pos, &entity.nbt.clone(), offset, state.initial);
-            stop(entity, grid, now);
-            host.block_entity_sync(pos);
+            try_set_down(host, pos, entity, offset, state.initial, now);
         }
     }
 
@@ -478,6 +498,7 @@ impl Hooks for Pulley {
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
         tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        tag.insert(psi_motion::WAITING.into(), flag(psi_motion::is_waiting(&entity.nbt)));
         Some(tag)
     }
 

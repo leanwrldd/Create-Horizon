@@ -26,6 +26,11 @@ pub(crate) fn right_click_block(
 ) -> mod_api::Flow {
     let mod_api::HostSide::Client(host) = host else { return mod_api::Flow::Continue };
     let host: &dyn mod_api::ClientHost = &**host;
+    // A box with a board waits for the button to be held (`ValueSettingsInputHandler`: `startInteractionWith`).
+    if super::value_box_screen::click(&Adapter::Client(host)) {
+        *event.cancellation_result = mod_api::InteractionResult::Success;
+        return mod_api::Flow::Cancel;
+    }
     if taken(host, event.click).unwrap_or(false) {
         *event.cancellation_result = mod_api::InteractionResult::Success;
         return mod_api::Flow::Cancel;
@@ -46,6 +51,6 @@ fn taken(host: &dyn mod_api::ClientHost, click: &mod_api::BlockClick<'_>) -> Opt
     let hit = &click.hit;
     Some(
         block_takes(&block, &item, Dir::from_normal(hit.face))
-            || super::value_box::box_at(&Adapter::Client(host), click.pos, &block, hit.point, hit.face),
+            || super::value_box::box_at(&Adapter::Client(host), click.pos, &block, hit.point, hit.face, item == crate::util::WRENCH),
     )
 }

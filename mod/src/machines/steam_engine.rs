@@ -236,6 +236,23 @@ fn can_power(entity: &ModBlockEntity, shaft: Pos, source: Pos) -> bool {
     rules::can_be_powered_by(driven.warmup, driven.engine, source, shaft)
 }
 
+/// `KineticBlockEntity.hasSource` of a Powered Shaft: it turns with something besides its own engine.
+fn has_source(shaft: &ModBlockEntity) -> bool {
+    let driven = read_driven(&shaft.nbt);
+    let speed = kinetic::speed(shaft);
+    let own = rules::generated_speed(driven.direction, driven.power, ENGINE_CAPACITY);
+    speed != 0.0
+        && (own == 0.0 || (own > 0.0) != (speed > 0.0) || (own.abs() - speed.abs()).abs() > 1e-3)
+}
+
+/// Whether something else turns the shaft of the Steam Engine at `pos`: its direction can't be set then
+/// (`movementDirection.onlyActiveWhen`).
+pub(super) fn shaft_driven(host: &dyn Host, pos: Pos) -> bool {
+    let Some(connected) = engine_at(host, pos) else { return false };
+    let shaft = add(pos, scaled(connected, 2));
+    host.block(shaft) == POWERED_SHAFT && host.mod_block_entity(shaft).is_some_and(|shaft| has_source(&shaft))
+}
+
 fn counter_clockwise(nbt: &Compound) -> bool {
     util::int(nbt, SCROLL) == 1
 }
@@ -308,11 +325,7 @@ fn tick_engine(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
     // The shaft already turns with another source the other way: follow it.
     let shaft_speed = kinetic::speed(&shaft);
-    let own = rules::generated_speed(driven.direction, driven.power, ENGINE_CAPACITY);
-    let has_source = shaft_speed != 0.0
-        && (own == 0.0
-            || (own > 0.0) != (shaft_speed > 0.0)
-            || (own.abs() - shaft_speed.abs()).abs() > 1e-3);
+    let has_source = has_source(&shaft);
     if rules::must_flip(has_source, shaft_speed, conveyed) {
         let flipped = 1 - util::int(&event.entity.nbt, SCROLL);
         event.entity.nbt.insert(SCROLL.into(), Tag::Int(flipped));

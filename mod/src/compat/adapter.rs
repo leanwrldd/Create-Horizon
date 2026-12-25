@@ -908,6 +908,27 @@ impl Host for Adapter<'_> {
             block: hit.block.id(host),
         })
     }
+    fn crosshair_block(&self) -> Option<CrosshairBlock> {
+        let host: &dyn ClientHost = match self {
+            Adapter::Client(host) => *host,
+            Adapter::ClientMut(host) => &**host,
+            _ => return None,
+        };
+        match host.crosshair_target()? {
+            mod_api::CrosshairTarget::Block { pos, hit, .. } => {
+                Some(CrosshairBlock { pos: [pos.x, pos.y, pos.z], point: hit.point, face: hit.face })
+            }
+            _ => None,
+        }
+    }
+    fn use_held(&self) -> bool {
+        self.client_host().and_then(|host| host.mapping("key.use").ok().flatten()).is_some_and(|key| key.down)
+    }
+    fn own_main_hand(&self) -> Option<String> {
+        let host = self.client_host()?;
+        let living = host.living(host.camera_entity()?)?;
+        Some(living.equipment(host, mod_api::EquipmentSlot::MainHand)?.item().id(host).to_string())
+    }
     fn view_hit(&self) -> Option<(f32, NativeHit)> {
         let (distance, hit) = match self {
             Adapter::Client(host) => host.view_hit()?,
@@ -1261,9 +1282,7 @@ impl Host for Adapter<'_> {
             gui_size: super::types::gui_size(),
             logged_in: host.camera_entity().is_some(),
             world_partial_tick: camera.as_ref().map_or(0.0, |c| f64::from(c.partial_tick)),
-            eye_position: camera
-                .as_ref()
-                .map(|c| [c.position[0], c.position[1] + f64::from(c.eye_height), c.position[2]]),
+            eye_position: super::client::player_eye(host),
             yaw: camera.as_ref().map_or(0.0, |c| c.yaw),
             pitch: camera.as_ref().map_or(0.0, |c| c.pitch),
             menu_blur: host.menu_blur_radius(),

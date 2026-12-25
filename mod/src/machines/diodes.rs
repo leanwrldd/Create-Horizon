@@ -9,11 +9,6 @@
 //!   none in Create) that polls its input every tick and counts the delay (2 ticks for the brass
 //!   diodes, 1 for the latches) itself; the saved `Pending` is that count. A change is seen up to a
 //!   tick later than a neighbour update would announce it, and `TickPriority` is not used.
-//! - There is no scroll-value box: a Wrench clicked on a side of a Pulse Repeater, Extender or Timer
-//!   steps its delay through 2, 3, 4, 5, 10, 20 ticks, 2, 3, 5, 10 seconds, 30 seconds, 1, 5, 10, 30
-//!   and 60 minutes (the range of Create's box is 2 ticks to an hour: `diodes::STEPS`), coming round
-//!   to 2 after an hour. The action bar shows the interval. A Wrench on the top still turns the
-//!   block (`IWrenchable.getRotatedBlockState`); sneaking with it picks the block up.
 //! - A redstone wire beside a diode connects to every side of it (no `canConnectRedstone`
 //!   hook): the signal a diode reads is still only the one from its back, and a Powered Latch's
 //!   sides, as in Create.
@@ -35,7 +30,7 @@ use crate::compat::{
     AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound,
     CubeFace, Flow, HasAnalogOutputEvent, Hooks, Host, IsSignalSourceEvent, LevelHost,
-    ModBlockEntity, PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag,
+    ModBlockEntity, NativeServerPlayer, PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
 
@@ -178,6 +173,36 @@ fn interval(nbt: &Compound, brass: Brass) -> i32 {
         int(nbt, SCROLL_VALUE).clamp(diodes::MIN_VALUE, diodes::MAX_VALUE)
     } else {
         default_value(brass)
+    }
+}
+
+/// `BrassDiodeBlock.toggle`.
+fn invert(host: &mut dyn Host, pos: Pos) {
+    let inverted = flag(host, pos, "inverted");
+    set(host, pos, "inverted", !inverted);
+    signal::lever_click(host, pos, 0.3, diodes::click_pitch(inverted));
+}
+
+/// `BrassDiodeScrollValueBehaviour.onShortInteract`: a short click on the value box is a click on the diode. Answers
+/// whether `block` is one.
+pub(super) fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, block: &str) -> bool {
+    if !matches!(kind_of(block), Some(Kind::Brass(_))) {
+        return false;
+    }
+    if signal::may_build(player.game_mode) && !signal::holds_wrench(host) {
+        invert(host, pos);
+        let dimension = host.dimension();
+        host.update_signal_neighbors(dimension, pos);
+    }
+    true
+}
+
+/// `BrassDiodeBlockEntity.onMaxDelayChanged`: a shorter interval cuts the count that runs.
+pub(super) fn delay_changed(host: &mut dyn Host, pos: Pos, block: &str, value: i32) {
+    if matches!(kind_of(block), Some(Kind::Brass(_)))
+        && let Some(entity) = host.mod_block_entity(pos)
+    {
+        write(host, pos, STATE, diodes::clamp_state(int(&entity.nbt, STATE), value));
     }
 }
 
@@ -439,9 +464,7 @@ impl Hooks for Diodes {
         match kind {
             Kind::Brass(_) => {
                 util::click_taken(host, player.uuid, pos);
-                let inverted = flag(host, pos, "inverted");
-                set(host, pos, "inverted", !inverted);
-                signal::lever_click(host, pos, 0.3, diodes::click_pitch(inverted));
+                invert(host, pos);
             }
             Kind::Toggle => {
                 util::click_taken(host, player.uuid, pos);
@@ -467,38 +490,22 @@ impl Hooks for Diodes {
         Flow::Cancel
     }
 
-    /// The Wrench: on the top it turns the diode (`IWrenchable.getRotatedBlockState`); on a side of
-    /// a brass diode it steps the interval (the stand-in for the scroll value box). Sneaking picks
-    /// the block up.
+    /// The Wrench: on the top it turns the diode (`IWrenchable.getRotatedBlockState`). Sneaking picks the block up.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         if &*event.stack.item != util::WRENCH {
             return Flow::Continue;
         }
         let pos = event.pos;
-        let Some(kind) = kind_of(&host.block(pos)) else {
+        if kind_of(&host.block(pos)).is_none() {
             return Flow::Continue;
-        };
+        }
         let face = Dir::from_normal(event.face);
         util::wrench(host, pos, |host| {
             if face.is_some_and(|f| f.axis() == Axis::Y) {
                 if let Some(facing) = util::facing(host, pos, "facing") {
                     host.set_block_property(pos, "facing", diodes::clockwise(facing).name());
                 }
-                return;
             }
-            let Kind::Brass(brass) = kind else {
-                return;
-            };
-            let Some(entity) = host.mod_block_entity(pos) else {
-                return;
-            };
-            let next = diodes::next_step(interval(&entity.nbt, brass));
-            write(host, pos, SCROLL_VALUE, next);
-            // `BrassDiodeBlockEntity.onMaxDelayChanged`.
-            let state = diodes::clamp_state(int(&entity.nbt, STATE), next);
-            write(host, pos, STATE, state);
-            host.block_entity_sync(pos);
-            signal::tell(host, &format!("Redstone Interval: {}", diodes::format(next)));
         })
     }
 }

@@ -3,8 +3,7 @@
 //! `HandCrankBlockEntity`): a hand crank that turns a shaft behind it a set angle at 32 RPM when
 //! clicked, for a Fluid Valve to open or close. The numbers are `create_kinetics::rules::fluid_valve`.
 //!
-//! Known differences from Create: see `rules/fluid_valve.rs` (the angle is stepped by a Wrench click,
-//! not a value box). Also:
+//! Known differences from Create:
 //! - The handle lines up with a shaft beside it only through `place_block` of the hand crank
 //!   (not done here): it faces away from the face clicked (`HandCrankBlock.getStateForPlacement`
 //!   without `getPreferredFacing`).
@@ -17,8 +16,8 @@ use create_kinetics::rules::fluid_valve::{self as rules, Handle};
 use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, EquipmentSlot, Flow, Hooks, Host, LevelHost,
-    RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, EquipmentSlot, Flow, Hooks, Host, LevelHost, NativeServerPlayer,
+    RightClickBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use crate::{int, kinetic, util};
@@ -148,6 +147,14 @@ fn clicked(host: &mut dyn Host, pos: [i32; 3], block: &str, held: Option<&str>, 
     });
     with_cooldowns(|all| all.insert(key.clone(), handle.cooldown.max(rules::COOLDOWN)));
     host.block_entity_sync(pos);
+}
+
+/// `ValveHandleScrollValueBehaviour.onShortInteract`: a short click on the value box is a click on the handle.
+pub(super) fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: [i32; 3], block: &str) {
+    if is_handle(block) {
+        let held = host.held_stack(player.uuid).map(|stack| stack.item.to_string());
+        clicked(host, pos, block, held.as_deref(), player.sneaking);
+    }
 }
 
 impl Hooks for Handles {
@@ -281,8 +288,8 @@ impl Hooks for Handles {
         }
         let held = host.player_equipment(player.uuid, EquipmentSlot::MainHand);
         let item = held.as_ref().map(|s| s.item.to_string());
-        // The Wrench steps the angle (and picks the handle up when sneaking).
-        if item.as_deref() == Some(util::WRENCH) {
+        // A sneaking Wrench picks the handle up.
+        if item.as_deref() == Some(util::WRENCH) && player.sneaking {
             return Flow::Continue;
         }
         if util::first_click(host, player.uuid, pos) {
@@ -291,32 +298,12 @@ impl Hooks for Handles {
         Flow::Cancel
     }
 
-    /// The Wrench: sneak-click picks the handle up; a click steps the angle it turns by, standing in
-    /// for the value box (`ValveHandleScrollValueBehaviour`, -180 to 180 in steps of 45).
+    /// The Wrench: a sneaking click picks the handle up (`ValveHandleBlock.onSneakWrenched`).
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         if &*event.stack.item != util::WRENCH || !is_handle(&host.block(event.pos)) {
             return Flow::Continue;
         }
-        let pos = event.pos;
-        util::wrench(host, pos, |host| {
-            let Some(entity) = host.mod_block_entity(pos) else {
-                return;
-            };
-            let mut handle = read(&entity.nbt);
-            handle.angle = rules::next_angle(handle.angle);
-            let angle = handle.angle;
-            host.change_mod_block_entity(pos, &mut |entity| {
-                write(&mut entity.nbt, &handle);
-            });
-            host.block_entity_sync(pos);
-            if let Some(player) = host.acting_player() {
-                let direction = if angle < 0 { "counterclockwise" } else { "clockwise" };
-                host.action_bar(
-                    player.uuid,
-                    Text::literal(format!("Rotation when used: {}\u{b0} {direction}", angle.abs())),
-                );
-            }
-        })
+        util::wrench(host, event.pos, |_| {})
     }
 }
 

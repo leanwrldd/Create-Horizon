@@ -45,15 +45,6 @@ impl Hands {
         }
     }
 
-    /// The next of the three (the stand-in for scrolling).
-    pub const fn next(self) -> Hands {
-        match self {
-            Hands::HourFirst => Hands::MinuteFirst,
-            Hands::MinuteFirst => Hands::HourFirst24,
-            Hands::HourFirst24 => Hands::HourFirst,
-        }
-    }
-
     /// `create.contraptions.clockwork.*` and its English.
     pub const fn label(self) -> (&'static str, &'static str) {
         match self {
@@ -340,7 +331,6 @@ mod tests {
 
     #[test]
     fn the_modes_cycle() {
-        assert_eq!(Hands::HourFirst.next().next().next(), Hands::HourFirst);
         assert_eq!(Hands::from_value(Hands::MinuteFirst.value()), Hands::MinuteFirst);
     }
 }
