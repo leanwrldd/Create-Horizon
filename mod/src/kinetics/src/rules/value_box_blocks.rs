@@ -24,6 +24,8 @@ pub enum FilterKind {
     Paving,
     /// `TrackObserverBlockEntity`'s filter: the cargo to look for.
     Cargo,
+    /// `CreativeCrateBlockEntity`'s filter: the item it gives without end.
+    Supply,
 }
 
 impl FilterKind {
@@ -35,6 +37,7 @@ impl FilterKind {
             FilterKind::Fluids => "create.logistics.fluid_filter",
             FilterKind::Paving => super::roller::FILTER_LABEL,
             FilterKind::Cargo => "create.logistics.train_observer.cargo_filter",
+            FilterKind::Supply => "create.logistics.creative_crate.supply",
         }
     }
 }
@@ -217,6 +220,8 @@ static ROLLER: [BoxDef; 2] = [
 
 // `TrackObserverBlockEntity.addBehaviours`: the cargo filter (`logistics.train_observer.cargo_filter`), on top.
 static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Cargo, never, always)];
+// `CreativeCrateBlockEntity.addBehaviours`.
+static CREATIVE_CRATE: [BoxDef; 1] = [filter(Slot::CreativeCrate, FilterKind::Supply, never, always)];
 
 /// The value boxes of block `block`, none for a block without any.
 pub fn boxes(block: &str) -> &'static [BoxDef] {
@@ -235,6 +240,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:smart_fluid_pipe" => &SMART_FLUID_PIPE,
         "create:mechanical_roller" => &ROLLER,
         "create:track_observer" => &TRACK_OBSERVER,
+        "create:creative_crate" => &CREATIVE_CRATE,
         _ => &[],
     }
 }
@@ -299,11 +305,25 @@ mod tests {
             "create:smart_fluid_pipe",
             "create:mechanical_roller",
             "create:track_observer",
+            "create:creative_crate",
         ] {
             assert!(has_boxes(block), "{block}");
         }
         assert!(!has_boxes("create:andesite_funnel"));
         assert!(!has_boxes("create:shaft"));
+    }
+
+    #[test]
+    fn the_creative_crate_takes_its_item_in_the_middle_of_its_lid() {
+        let none = |_: &str| None;
+        let p = props("create:creative_crate", &none);
+        let hit = |at| hit_box("create:creative_crate", &p, Dir::Up, at);
+        let def = hit([0.5, 0.875, 0.5]).expect("the slot");
+        assert_eq!(def.label(), "create.logistics.creative_crate.supply");
+        assert!(def.is_filter() && !def.shows_count(&p));
+        // The rest of the lid, and the sides, let a block be placed against the crate.
+        assert!(hit([0.1, 0.875, 0.1]).is_none());
+        assert!(hit_box("create:creative_crate", &p, Dir::North, [0.5, 0.5, 0.0625]).is_none());
     }
 
     #[test]

@@ -181,6 +181,8 @@ pub enum Slot {
     /// `TrackObserverBlockEntity.createFilter`'s transform: the middle of the top face (`(0.5, 15.5 / 16, 0.5)`), turned
     /// 90 degrees about x. Not sided.
     TrackObserver,
+    /// `CreativeCrateBlockEntity.createFilter`'s transform: the same on the crate's lower lid (`(0.5, 13.5 / 16, 0.5)`).
+    CreativeCrate,
     /// `CenteredSideValueBoxTransform(allowed)`, with the plain default of (8, 8, 15.5).
     Centered(Sides),
     /// `CartAssemblerBlockEntity.CartAssemblerValueBoxTransform`: the two sides across the rail, at (8, 7, 17.5).
@@ -207,7 +209,7 @@ fn sided_rotation(side: Dir) -> Vec<(Axis, f64)> {
 impl Slot {
     /// Whether the box depends on the face of the block that was looked at (`ValueBoxTransform.Sided`).
     pub fn sided(self) -> bool {
-        !matches!(self, Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver)
+        !matches!(self, Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver | Slot::CreativeCrate)
     }
 
     /// `ValueBoxTransform.getScale`.
@@ -260,7 +262,7 @@ impl Slot {
                 let shape = p.text("shape").unwrap_or_default();
                 super::cart_assembler::mode_box_on_side(&shape, side)
             }
-            Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver => true,
+            Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver | Slot::CreativeCrate => true,
             Slot::Deployer => {
                 let Some(facing) = p.dir("facing") else {
                     return false;
@@ -360,6 +362,7 @@ impl Slot {
             }
             Slot::FilteredDetector { .. } => Some(sided_offset(voxel_space(8.0, 8.0, 15.5), side)),
             Slot::TrackObserver => Some(voxel_space(8.0, 15.5, 8.0)),
+            Slot::CreativeCrate => Some(voxel_space(8.0, 13.5, 8.0)),
             Slot::Roller { h_offset } => {
                 let angle = horizontal_angle(p.dir("facing")?) + 180.0;
                 Some(rotate_centered(voxel_space(8.0 + f64::from(h_offset), 15.5, 11.0), angle, Axis::Y))
@@ -413,7 +416,7 @@ impl Slot {
                 }
                 turns
             }
-            Slot::TrackObserver => vec![(Axis::X, 90.0)],
+            Slot::TrackObserver | Slot::CreativeCrate => vec![(Axis::X, 90.0)],
             Slot::Roller { .. } => {
                 // `RollerValueBox.rotate`: `rotateYDegrees(horizontalAngle(facing) + 180).rotateXDegrees(90)`.
                 let angle = horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0;

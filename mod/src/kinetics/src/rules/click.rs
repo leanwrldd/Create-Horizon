@@ -8,8 +8,8 @@
 //!
 //! No Create counterpart: Create's click is consumed on the first hand.
 
-use super::{encased, wheel_material};
-use crate::Pos;
+use super::{copycat, encased, wheel_material};
+use crate::{Dir, Pos};
 
 /// Ticks after a taken click in which the same click, heard again, is its repeat. The two calls
 /// of one click arrive together; the client's own repeat while the button is held is four ticks.
@@ -61,16 +61,31 @@ pub fn item_use_reaches_old_hook(sneaking: bool, clicked_block: &str) -> bool {
 }
 
 /// Whether the block `block` takes a click with the block item `item` instead of letting it be placed (`useItemOn`), for a
-/// player who isn't sneaking: planks on a Water Wheel, a casing on a shaft, cogwheel, belt or pipe. A client asks it, so it
-/// doesn't show the item placed and one fewer in the hand; the server still decides, and may place the item after all
-/// (planks of the wood the wheel already is).
-pub fn block_takes(block: &str, item: &str) -> bool {
+/// player who isn't sneaking and clicks its side `face`: planks on a Water Wheel, a casing on a shaft, cogwheel, belt or
+/// pipe, anything on top of a Depot. A client asks it, so it doesn't show the item placed and one fewer in the hand; the
+/// server still decides, and may place the item after all (planks of the wood the wheel already is, a block on a Copycat
+/// that has its material). The value boxes, which take any item too, are `value_box_blocks::hit_box`.
+pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
     match block {
+        // `DepotBlock` and `EjectorBlock`: `SharedDepotBlockMethods.onUse`. The Arm picks them as its targets.
+        "create:depot" | "create:weighted_ejector" => face == Some(Dir::Up) && item != "create:mechanical_arm",
+        // `PlacardBlock.useItemOn` and `PackagerBlock.useItemOn` let nothing through but what goes on a packager.
+        "create:placard" => true,
+        "create:packager" | "create:repackager" => {
+            !matches!(item, "create:stock_link" | "create:factory_gauge" | "create:package_frogport")
+        }
+        "create:copycat_panel" | "create:copycat_step" => copycat::accepted(item, face, block == "create:copycat_panel").is_some(),
         "create:water_wheel" | "create:large_water_wheel" | "create:water_wheel_structure" => wheel_material::wood_of(item).is_some(),
         "create:belt" => matches!(item, "create:andesite_casing" | "create:brass_casing"),
         "create:fluid_pipe" => item == "create:copper_casing",
         _ => encased::encased_by(item, block).is_some(),
     }
+}
+
+/// `BracketBlockItem.useOn`: a Bracket goes on a shaft, a cogwheel or a pipe and is never placed as a block, sneaking or
+/// not.
+pub fn never_placed(item: &str) -> bool {
+    matches!(item, "create:wooden_bracket" | "create:metal_bracket")
 }
 
 #[cfg(test)]
@@ -179,16 +194,27 @@ mod tests {
             ("create:large_cogwheel", "create:brass_casing"),
             ("create:belt", "create:brass_casing"),
             ("create:fluid_pipe", "create:copper_casing"),
+            ("create:depot", "minecraft:stone"),
+            ("create:weighted_ejector", "minecraft:stone"),
+            ("create:placard", "minecraft:stone"),
+            ("create:packager", "minecraft:stone"),
+            ("create:copycat_step", "minecraft:stone"),
         ] {
-            assert!(block_takes(block, item), "{item} on {block}");
+            assert!(block_takes(block, item, Some(Dir::Up)), "{item} on {block}");
         }
+        // Against the side of a Depot a block is placed.
+        assert!(!block_takes("create:depot", "minecraft:stone", Some(Dir::North)));
         for (block, item) in [
             ("create:water_wheel", "minecraft:oak_log"),
             ("create:shaft", "minecraft:oak_planks"),
             ("create:shaft", "create:copper_casing"),
             ("minecraft:stone", "create:andesite_casing"),
+            ("create:depot", "create:mechanical_arm"),
+            ("create:packager", "create:stock_link"),
+            ("create:copycat_step", "minecraft:chest"),
         ] {
-            assert!(!block_takes(block, item), "{item} on {block}");
+            assert!(!block_takes(block, item, Some(Dir::Up)), "{item} on {block}");
         }
+        assert!(never_placed("create:metal_bracket") && !never_placed("create:shaft"));
     }
 }

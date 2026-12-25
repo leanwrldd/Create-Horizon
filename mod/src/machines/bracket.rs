@@ -21,9 +21,6 @@
 //!   where the block was when a player or an explosion breaks the block; a block removed another
 //!   way (a piston, a replaced block, a contraption) loses the bracket.
 //! - Brackets are not carried by contraptions (`transformBracket`).
-//! - The bracket item places nothing anywhere else: a click that doesn't fit takes no item, as
-//!   `BracketBlockItem.useOn` does, but the client may briefly show the bracket block placed (the
-//!   known placement-prediction gap).
 //! - The sound is `scaffolding` or `netherite_block`'s place sound, played at 0.75 volume.
 
 use create_kinetics::rules::bracket::{self as rules, Bracket, Type};

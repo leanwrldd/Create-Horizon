@@ -162,6 +162,16 @@ pub fn hit_of(host: &dyn Host, eye: Vec3, look: Vec3, pos: Pos, face: Pos) -> Op
     Some(Hit { side, local: [at[0] - f64::from(pos[0]), at[1] - f64::from(pos[1]), at[2] - f64::from(pos[2])] })
 }
 
+/// Whether a click at the world point `point` on the face `face` of the block at `pos` is on one of its boxes: it is the
+/// box's then, whatever is in the hand. For the client's half of the click, which has no player to ask for the eye ray.
+pub fn box_at(host: &dyn Host, pos: Pos, block: &str, point: Vec3, face: Pos) -> bool {
+    let Some(side) = table::has_boxes(block).then(|| Dir::from_normal(face)).flatten() else {
+        return false;
+    };
+    let local = [0, 1, 2].map(|i| point[i] - f64::from(pos[i]));
+    with_props(host, pos, block, |p, _| table::hit_box(block, p, side, local).is_some())
+}
+
 fn eye_of(player: &NativeServerPlayer) -> (Vec3, Vec3) {
     let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
     (eye, geo::view_vector(f64::from(player.yaw), f64::from(player.pitch)))
