@@ -150,6 +150,14 @@ data (curved track, station flags and markers, signal lights were invisible; `co
 test asks every block entity), bogeys hung a block above the rails (`carriage_pose::STYLE_DROP`), and there was no coupling between
 carriages (`carriage_pose::coupling`, `train_draw::draw_couplings`).
 
+
+Played on 2026-12-26 (`native-fe2aeab-06c8baa083e9`, then `-a3d5c63b8459`): two signals on both sides of one track split it into two blocks; a train
+waits before the red one while another stands in the block ahead, goes on when that train is gone, and the Track Observer pulses as it passes.
+Driving by hand from either end: the click takes the controls clicked (before: the nearest carriage's first ones, so W and S swapped),
+the schedule pauses, W/A/S/D, Space approaches a station (the bar turns from yellow to green), the wheel sets the throttle and leaves the
+hotbar alone, Shift lets go; the driver's display (`train_hud.rs`) and the levers are new. `horizon-ctl scroll-at` turns the wheel in play;
+window messages don't reach it.
+
 Not played: a train set down under a guest; portals; sitting on a
 carriage's seat; `allow-flight` off on trains and carts; a server far away (all tests had no delay).
 

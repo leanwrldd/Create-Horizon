@@ -8,7 +8,7 @@
 //! (`ControlsServerHandler.ManuallyPressedKey`) and runs [`control`] each tick with the keys alive. The prompts of
 //! Java's `TrainPromptPacket` come back as [`Prompt`]s.
 //!
-//! Left out: `backwardsDriver` (the honk's owner), the HUD packet (`TrainHUDUpdatePacket`), honking.
+//! The driver's display is `train_hud`. Left out: `backwardsDriver` (the honk's owner), honking.
 
 use super::graph::Uuid;
 use super::network::RailNetworks;
@@ -42,6 +42,16 @@ pub const PACKET_RATE: i32 = 5;
 pub const TIMEOUT: i32 = 30;
 /// How far a player may be from the controls (`canInteractWithBlock(.., 8)`).
 pub const RANGE: f64 = 8.0;
+/// A player's own reach and eye height, which `canInteractWithBlock` adds to and measures from.
+const REACH: f64 = 4.5;
+const EYES: f64 = 1.62;
+
+/// `canInteractWithBlock(player, controls, 8)`: the player's feet and the middle of the Controls block.
+pub fn in_range(player: [f64; 3], controls: [f64; 3]) -> bool {
+    let eye = [player[0], player[1] + EYES, player[2]];
+    (0..3).map(|i| (eye[i] - controls[i]).powi(2)).sum::<f64>().sqrt() <= RANGE + REACH
+}
+
 /// `TrainHUD`'s prompt bar is this many ticks long.
 pub const PROGRESS_BARS: i32 = 30;
 
@@ -435,6 +445,12 @@ mod tests {
         assert_eq!(status_text(&info("no_match", vec!["Home".into()]), &|d| d.to_string()), "No station on graph matches 'Home'");
         let crash = StatusMessage::Crash { locations: vec![(0, [1, 2, 3])] };
         assert_eq!(status_text(&crash, &|_| "overworld".into()), "Collision with other Train; In overworld near [1, 2, 3]");
+    }
+
+    #[test]
+    fn a_driver_stays_near_the_controls_not_the_carriages_middle() {
+        assert!(in_range([0.0, 0.0, 0.0], [12.0, 1.5, 0.0]));
+        assert!(!in_range([0.0, 0.0, 0.0], [13.0, 1.5, 0.0]));
     }
 
     #[test]

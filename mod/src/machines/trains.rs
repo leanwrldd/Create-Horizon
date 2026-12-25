@@ -51,6 +51,7 @@ use create_kinetics::rules::trains::schedule::Schedule;
 use create_kinetics::rules::trains::train::{StatusMessage, TrainEvent, TrainWorld};
 use create_kinetics::rules::trains::schedule_hand::RuntimeView;
 use create_kinetics::rules::trains::train_controls as drive;
+use create_kinetics::rules::trains::train_hud as hud;
 use create_kinetics::rules::trains::train_doors::{DoorControl, DoorData};
 use create_kinetics::rules::trains::train_passengers::{self as passengers, Passenger};
 use create_kinetics::rules::trains::train_nbt;
@@ -194,6 +195,8 @@ struct Drive {
     controls: Pos,
     keys: drive::HeldKeys,
     driver: drive::Driver,
+    /// `hudPacketCooldown`.
+    news_in: i32,
 }
 
 #[derive(Default)]
@@ -1068,10 +1071,26 @@ pub const CONTROLS_CHANNEL: &str = "create:train_controls";
 /// The keys a player sent, to be taken in the next tick.
 pub static INBOX: LazyLock<Mutex<HashMap<u128, Vec<(Vec<i32>, bool)>>>> = LazyLock::new(Mutex::default);
 
+/// The throttle each driver asked for last (`TrainHUDUpdatePacket.Serverbound`), to be taken in the next tick.
+pub static THROTTLES: LazyLock<Mutex<HashMap<u128, f32>>> = LazyLock::new(Mutex::default);
+
+/// One of `train_controls.rs`'s messages to a driver.
+fn tell_driver(host: &mut dyn Host, uuid: u128, kind: u8, data: &[u8]) {
+    let mut packet = vec![kind];
+    packet.extend(data);
+    let _ = host.net_send_to_player(uuid, CONTROLS_CHANNEL, &packet);
+}
+
+/// The middle of a carriage's block in the world.
+fn block_centre(at: &CarriagePose, rt: &CarriageRt, local: Pos) -> [f64; 3] {
+    structure_pose(at, pose::initial_yaw(horizontal_step(rt.direction))).to_global_vector(local.map(|v| f64::from(v) + 0.5), 1.0, false)
+}
+
 fn drive_players(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, rails: &mut Railways, now: i64) {
     let _ = now;
     let players = host.server_players();
     let inbox = std::mem::take(&mut *lock(&INBOX));
+    let throttles = std::mem::take(&mut *lock(&THROTTLES));
     let mut stops: Vec<u128> = Vec::new();
     let uuids: Vec<u128> = dim.drives.keys().copied().collect();
     for uuid in uuids {
@@ -1092,13 +1111,7 @@ fn drive_players(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, ra
             stops.push(uuid);
             continue;
         };
-        // `canInteractWithBlock(player, controls, 8)`: near the carriage's middle, allowing for its length.
-        let near = rt.last_pose.is_some_and(|p| {
-            let dx = p.position[0] - player.position[0];
-            let dy = p.position[1] - player.position[1];
-            let dz = p.position[2] - player.position[2];
-            (dx * dx + dy * dy + dz * dz).sqrt() <= drive::RANGE + 6.0
-        });
+        let near = rt.last_pose.is_some_and(|p| drive::in_range(player.position, block_centre(&p, rt, d.controls)));
         if !near {
             stops.push(uuid);
             continue;
@@ -1112,10 +1125,23 @@ fn drive_players(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, ra
         };
         let index = train.carriages.iter().position(|c| c.id == d.carriage).unwrap_or(0);
         let on_turn = drive::on_turn(&train, index, nets);
+        if let Some(throttle) = throttles.get(&uuid) {
+            train.throttle = f64::from(*throttle);
+        }
+        d.news_in -= 1;
+        if d.news_in < 0 {
+            d.news_in = hud::PACKET_COOLDOWN;
+            let news = hud::News {
+                speed: train.speed_before_stall.unwrap_or(train.speed) as f32,
+                top: (train.max_speed() * f64::from(train.config.manual_train_speed_modifier)) as f32,
+                throttle: train.throttle as f32,
+            };
+            tell_driver(host, uuid, super::train_controls::NEWS, &news.encode());
+        }
         let outcome = drive::control(&mut train, nets, trains, &held, side, &mut d.driver, on_turn);
         trains.insert(d.train, train);
         if let Some(prompt) = &outcome.prompt {
-            host.action_bar(uuid, Text::literal(prompt_text(prompt)));
+            tell_driver(host, uuid, super::train_controls::PROMPT, &hud::line(prompt).encode());
         } else if outcome.clear_prompt {
             host.action_bar(uuid, Text::literal(String::new()));
         }
@@ -1128,46 +1154,37 @@ fn drive_players(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, ra
     }
 }
 
-fn prompt_text(prompt: &drive::Prompt) -> String {
-    match prompt {
-        drive::Prompt::ArrivedAt(name) => format!("Arrived at {name}"),
-        drive::Prompt::DepartingFrom(name) => format!("Departing from {name}"),
-        drive::Prompt::ApproachStation(name) => format!("Hold [Space] to approach {name}"),
-        drive::Prompt::Progress { progress, .. } => {
-            let progress = (*progress).clamp(0, drive::PROGRESS_BARS) as usize;
-            format!("{}{}", "|".repeat(drive::PROGRESS_BARS as usize - progress), "|".repeat(progress))
-        }
-    }
-}
-
 fn stop_driving(host: &mut dyn Host, dim: &mut Dim, uuid: u128) {
     if dim.drives.remove(&uuid).is_some() {
-        let _ = host.net_send_to_player(uuid, CONTROLS_CHANNEL, &[0]);
+        tell_driver(host, uuid, super::train_controls::STOPPED, &[]);
         host.action_bar(uuid, Text::literal("Stopped controlling contraption".to_owned()));
     }
 }
 
-/// A player starts driving the nearest carriage with controls (`ControlsInteractionBehaviour`, `startControlling`).
-pub fn start_driving(host: &mut dyn Host, uuid: u128) -> Result<String, String> {
+/// A player starts driving with the controls `clicked` (`ControlsInteractionBehaviour`, `startControlling`), or, with no click
+/// (`/train drive`), with the nearest ones.
+pub fn start_driving(host: &mut dyn Host, uuid: u128, clicked: Option<(Key, Pos)>) -> Result<String, String> {
     let dimension = host.dimension();
     let player = host.server_players().into_iter().find(|p| p.uuid == uuid).ok_or("No player")?;
     let mut dim = lock(&DIMS).remove(dimension).ok_or("No trains here")?;
-    let result = (|| -> Result<String, String> {
-        // The carriage nearest to the player that has controls, within a few blocks.
-        let best = dim
-            .carriages
-            .iter()
-            .filter(|(_, rt)| !rt.controls.is_empty())
-            .filter_map(|(key, rt)| {
-                let p = rt.last_pose?;
-                let d = (0..3).map(|i| (p.position[i] - player.position[i]).powi(2)).sum::<f64>().sqrt();
-                (d <= drive::RANGE + 4.0).then_some((d, *key))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+    let mut stopped = Vec::new();
+    let result = (|| -> Result<(String, hud::Seat), String> {
+        let nearest = || {
+            dim.carriages
+                .iter()
+                .filter_map(|(key, rt)| rt.last_pose.map(|p| (key, rt, p)))
+                .flat_map(|(key, rt, p)| rt.controls.iter().map(move |(local, _)| (block_centre(&p, rt, *local), *key, *local)))
+                .filter(|(at, _, _)| drive::in_range(player.position, *at))
+                .map(|(at, key, local)| ((0..3).map(|i| (at[i] - player.position[i]).powi(2)).sum::<f64>(), key, local))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, key, local)| (key, local))
+        };
+        let (key, controls) = clicked
+            .or_else(nearest)
             .ok_or_else(|| "Stand within a few blocks of a carriage with Train Controls".to_owned())?;
-        let key = best.1;
         let rt = dim.carriages.get(&key).ok_or("Carriage lost")?;
-        let controls = rt.controls.first().map(|(p, _)| *p).ok_or("No controls")?;
+        let facing = rt.controls.iter().find(|(p, _)| *p == controls).map(|(_, f)| *f).ok_or("No controls")?;
+        let side = drive::controls_side(horizontal_step(facing), horizontal_step(rt.direction));
         let name = world::with_railways(dimension, |rails| {
             let Railways { nets, trains, .. } = rails;
             let train = trains.get_mut(&key.0)?;
@@ -1178,31 +1195,36 @@ pub fn start_driving(host: &mut dyn Host, uuid: u128) -> Result<String, String> 
         })
         .flatten()
         .ok_or_else(|| "The train can't be driven (it's derailed)".to_owned())?;
-        dim.drives.retain(|_, d| d.train != key.0);
-        dim.drives.insert(uuid, Drive { train: key.0, carriage: key.1, controls, keys: drive::HeldKeys::default(), driver: drive::Driver::default() });
-        Ok(name)
+        stopped.extend(dim.drives.iter().filter(|(who, d)| **who != uuid && d.train == key.0).map(|(who, _)| *who));
+        dim.drives.retain(|who, d| *who == uuid || d.train != key.0);
+        let drive = Drive { train: key.0, carriage: key.1, controls, keys: drive::HeldKeys::default(), driver: drive::Driver::default(), news_in: 0 };
+        dim.drives.insert(uuid, drive);
+        Ok((name, hud::Seat { carriage: seat_key(key.0, key.1), controls, inverted: side.inverted }))
     })();
     lock(&DIMS).insert(dimension.to_owned(), dim);
-    let name = result?;
-    let _ = host.net_send_to_player(uuid, CONTROLS_CHANNEL, &[1]);
+    let (name, seat) = result?;
+    // Whoever drove it before lets go (`stopControlling`).
+    for other in stopped {
+        tell_driver(host, other, super::train_controls::STOPPED, &[]);
+        host.action_bar(other, Text::literal("Stopped controlling contraption".to_owned()));
+    }
+    tell_driver(host, uuid, super::train_controls::STARTED, &seat.encode());
     Ok(format!("Now controlling: {name}"))
 }
 
 /// A click on a carriage's Train Controls (`ControlsInteractionBehaviour`): the player starts driving it, or stops.
-/// `controller` is the anchor's position.
-pub fn click_controls(host: &mut dyn Host, dimension: &str, controller: Pos, uuid: u128) -> bool {
-    let train = host.mod_block_entity(controller).and_then(|e| util::get(&e.nbt, draw::TRAIN).and_then(tag_uuid));
-    let Some(train) = train else { return false };
+/// `controller` is the anchor's position, `local` the block's in the carriage.
+pub fn click_controls(host: &mut dyn Host, dimension: &str, controller: Pos, local: Pos, uuid: u128) -> bool {
+    let Some(carriage) = carriage_of_anchor(&*host, controller) else { return false };
     if is_driving(dimension, uuid) {
         if let Some(d) = lock(&DIMS).get_mut(dimension) {
             d.drives.remove(&uuid);
         }
-        let _ = host.net_send_to_player(uuid, CONTROLS_CHANNEL, &[0]);
+        tell_driver(host, uuid, super::train_controls::STOPPED, &[]);
         host.action_bar(uuid, Text::literal("Stopped controlling contraption".to_owned()));
         return true;
     }
-    let _ = train;
-    match start_driving(host, uuid) {
+    match start_driving(host, uuid, Some((carriage, local))) {
         Ok(line) => host.action_bar(uuid, Text::literal(line)),
         Err(line) => host.action_bar(uuid, Text::literal(line)),
     };
@@ -1464,7 +1486,7 @@ fn command(host: &mut dyn Host, uuid: u128, rest: &str) {
     let Some(player) = host.server_players().into_iter().find(|p| p.uuid == uuid) else { return };
     let mut words = rest.split_whitespace();
     match words.next().unwrap_or("info") {
-        "drive" => match start_driving(host, uuid) {
+        "drive" => match start_driving(host, uuid, None) {
             Ok(line) => say(host, uuid, line),
             Err(line) => say(host, uuid, line),
         },

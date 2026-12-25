@@ -208,7 +208,7 @@ fn f32s(v: [f64; 3]) -> [f32; 3] {
 }
 
 /// Applies Java's `PoseStack` calls in order: the first is the outermost.
-fn apply(draw: &mut BlockEntityDraw, ops: &[Op], pivot: [f32; 3]) {
+pub(super) fn apply(draw: &mut BlockEntityDraw, ops: &[Op], pivot: [f32; 3]) {
     for op in ops {
         match *op {
             Op::Translate(by) => draw.translate(f32s(by)),
@@ -219,7 +219,14 @@ fn apply(draw: &mut BlockEntityDraw, ops: &[Op], pivot: [f32; 3]) {
     }
 }
 
-fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::Parsed, hats: &[Pos], aim: Option<&super::burner::Aim>) {
+fn draw_structure(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    parsed: &engine::Parsed,
+    carriage: Option<Pos>,
+    hats: &[Pos],
+    aim: Option<&super::burner::Aim>,
+) {
     for block in &parsed.moving.blocks {
         draw.push();
         draw.translate([block.local[0] as f32, block.local[1] as f32, block.local[2] as f32]);
@@ -228,6 +235,8 @@ fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::
             let mut open: State = block.state.clone();
             open.set("open", "true");
             engine::draw_state(host, draw, &open);
+            let facing = block.state.get("facing").and_then(create_kinetics::Dir::from_name).unwrap_or(create_kinetics::Dir::North);
+            super::train_controls::draw_levers(host, draw, carriage, block.local, facing);
         } else {
             engine::draw_state(host, draw, &block.state);
         }
@@ -499,7 +508,11 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
             owner: event.pos,
         }
     });
-    draw_structure(host, draw, &parsed, &hats_of(nbt), aim.as_ref());
+    let carriage = carriage_key(nbt);
+    if let Some(carriage) = carriage {
+        super::train_controls::drawn(carriage, at.yaw);
+    }
+    draw_structure(host, draw, &parsed, carriage, &hats_of(nbt), aim.as_ref());
     draw.pop();
     // The bogeys (`translateBogey`) from the entity's position.
     let leading_upside_down = bogeys.iter().find(|b| b.leading).is_some_and(|b| b.upside_down);

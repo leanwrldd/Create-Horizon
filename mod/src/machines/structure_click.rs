@@ -662,7 +662,7 @@ fn behave(
         Interaction::Deployer => deployer(host, dimension, found, moving, who, held, wrench),
         Interaction::Controls => controls(host, dimension, found, moving, who),
         // `ControlsInteractionBehaviour.handlePlayerInteraction` (a wrench click is the Wrench's).
-        Interaction::TrainControls => !wrench && super::trains::click_controls(&mut Adapter::Server(host), dimension, found.controller, who),
+        Interaction::TrainControls => !wrench && super::trains::click_controls(&mut Adapter::Server(host), dimension, found.controller, local, who),
     }
 }
 

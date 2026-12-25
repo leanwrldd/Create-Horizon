@@ -225,7 +225,11 @@ Content (`tools/content/train_controls.py`): the Train Controls (`create:control
   uses; seats keyed by `trains::seat_key`, not the moving anchor), and disassembly puts riders back on the seat blocks it places.
 - **Controls**: a click on the Train Controls of a carriage, or `/train drive` near it, starts driving; the client takes the movement keys and
   sends the six keys (`create:train_controls`, a keepalive every 5 ticks), the server holds each key 30 ticks (`HeldKeys`) and runs
-  `train_controls::control` each tick; sneaking stops it. Prompts (`Arrived at`, `Departing from`, the approach bar) are the action bar.
+  `train_controls::control` each tick; sneaking stops it. The click takes the
+  controls clicked, the command the nearest ones. The driver's display (`rules/trains/train_hud.rs`, `TrainHUD`): the speed bar, the throttle
+  the scroll wheel sets, the prompts (`Arrived at`, `Departing from`, the approach bar) and the arrow for the forward key, drawn over the
+  experience bar's layer (`gui_layer_post`); the levers of the controls held move (`ControlsRenderer`). The arrow's picture is Ponder's, which
+  isn't in Create's own assets: ours is a plain arrow of the same size.
 - **Schedules**: `/train schedule` gives the held Schedule to the nearest train, a Schedule right-clicked into the station (empty hand while
   sneaking takes it out) is the auto-schedule slot and starts `ScheduleRuntime` on a train that arrives (`applyAutoSchedule`);
   `/train conductor` says a driver is aboard (Create's seated villager or blaze burner: no mob can sit on a seat here).

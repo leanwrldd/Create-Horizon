@@ -795,6 +795,10 @@ impl mod_api::Hooks for Mod {
     }
 
     fn mouse_scrolling(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
+        // Create's order (`InputEvents.onMouseScrolled`): a driver's throttle first.
+        if machines::train_controls::scroll(event.scroll[1]) {
+            return mod_api::Flow::Cancel;
+        }
         machines::structure_click::mouse_scrolling(host, event)
     }
 
@@ -814,6 +818,10 @@ impl mod_api::Hooks for Mod {
     fn render_gui_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderGuiPostEvent<'_>) {
         machines::cog_placement::render_gui_post(host, event);
         compat::client::render_gui_post(host, event)
+    }
+
+    fn gui_layer_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPostEvent<'_>) {
+        machines::train_controls::gui_layer_post(host, event)
     }
 
     fn submit_custom_geometry(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
