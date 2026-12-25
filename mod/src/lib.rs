@@ -684,6 +684,12 @@ impl mod_api::Hooks for Mod {
             r.block_part(key, parts::CreateBlock { id: full });
             compat::containers::register_block(r, full);
         }
+        machines::seat::note_blocks(
+            create_kinetics::rules::seat::COLOURS
+                .iter()
+                .map(|colour| r.block_key(&create_kinetics::rules::seat::block_of(colour)))
+                .collect(),
+        );
         for &id in parts_gen::ITEMS {
             let full: &'static str = Box::leak(format!("create:{id}").into_boxed_str());
             let key = r.item_key(full);
@@ -800,6 +806,7 @@ impl mod_api::Hooks for Mod {
     }
 
     fn block_step_on(&self, event: &mut mod_api::BlockStepOnEvent<'_>) {
+        machines::seat::step_on(event);
         compat::events::block_step_on(event)
     }
 

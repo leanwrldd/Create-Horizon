@@ -73,6 +73,28 @@ pub fn click(sneaking: bool, held: Option<&str>, seat_colour: &str, occupied: bo
     Click::Sit
 }
 
+/// `SeatEntity.getCustomEntitySeatOffset`: how much higher a mob of this kind sits. (Create names classes: a magma cube
+/// is a slime and a cave spider a spider, but a stray is no `Skeleton` and an ocelot no `Cat`.)
+pub fn custom_offset(kind: &str) -> f64 {
+    match kind {
+        "minecraft:parrot" | "minecraft:cat" => 1.0 / 12.0,
+        "minecraft:skeleton" | "minecraft:spider" | "minecraft:cave_spider" => 1.0 / 8.0,
+        "minecraft:wolf" => 1.0 / 16.0,
+        "minecraft:frog" => 1.5 / 16.0,
+        _ => 0.0,
+    }
+}
+
+/// `SeatBlock.fallOn` halves the distance fallen: the damage for half of `distance`, given the damage for all of it.
+/// What a fall may measure before it hurts is `distance - damage` in whole blocks (3, more with Jump Boost).
+pub fn fall_damage(distance: f64, damage: f32) -> f32 {
+    if damage <= 0.0 {
+        return damage;
+    }
+    let harmless = distance.floor() - f64::from(damage);
+    ((distance * 0.5).floor() - harmless).clamp(0.0, f64::from(damage)) as f32
+}
+
 /// The seat's place on `pos`: the centre of the block, `MARKER_HEIGHT` up.
 pub fn marker_position(pos: [i32; 3]) -> [f64; 3] {
     [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + MARKER_HEIGHT, f64::from(pos[2]) + 0.5]
@@ -162,6 +184,25 @@ mod tests {
         assert_eq!(colour_of_block("minecraft:red_seat"), None);
         assert_eq!(dye_colour("minecraft:lime_dye"), Some("lime"));
         assert_eq!(dye_colour("minecraft:bone_meal"), None);
+    }
+
+    #[test]
+    fn some_animals_sit_higher() {
+        assert_eq!(custom_offset("minecraft:cat"), 1.0 / 12.0);
+        assert_eq!(custom_offset("minecraft:cave_spider"), 0.125);
+        assert_eq!(custom_offset("minecraft:villager"), 0.0);
+        assert_eq!(custom_offset("minecraft:slime"), 0.0);
+    }
+
+    #[test]
+    fn a_seat_halves_the_fall() {
+        // 20 blocks hurt for 17; 10 for 7.
+        assert_eq!(fall_damage(20.0, 17.0), 7.0);
+        assert_eq!(fall_damage(20.6, 17.0), 7.0);
+        assert_eq!(fall_damage(5.0, 2.0), 0.0);
+        assert_eq!(fall_damage(2.0, 0.0), 0.0);
+        // Jump Boost II: five harmless blocks.
+        assert_eq!(fall_damage(20.0, 15.0), 5.0);
     }
 
     #[test]

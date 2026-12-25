@@ -41,7 +41,7 @@ fn attached_packager(host: &dyn Host, pos: Pos) -> Option<Pos> {
 }
 
 /// `PackagerBlockEntity.recheckIfLinksPresent`: the Packager is `linked` while a Stock Link is attached to one of its faces.
-fn recheck(host: &mut dyn Host, packager: Pos, ignoring: Option<Pos>) {
+pub(super) fn recheck(host: &mut dyn Host, packager: Pos, ignoring: Option<Pos>) {
     if host.block(packager) != PACKAGER {
         return;
     }

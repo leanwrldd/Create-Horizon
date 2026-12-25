@@ -61,6 +61,13 @@ impl BlockPart for CreateBlock {
         }
         events::tick_block(level, event)
     }
+    /// Seats soften a fall (`machines/seat.rs`).
+    fn fall_on(&self, _level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::FallOnEvent<'_>) {
+        crate::machines::seat::fall_on(event);
+    }
+    fn block_path_type(&self, _host: &dyn Host, event: &mut mod_api::BlockPathTypeEvent) -> Option<mod_api::PathType> {
+        crate::machines::seat::path_type(event)
+    }
     /// Copper shingles and tiles weather (`machines/copper_weathering.rs`).
     fn random_tick(&self, level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) -> Flow {
         crate::machines::copper_weathering::random_tick(level, event)
