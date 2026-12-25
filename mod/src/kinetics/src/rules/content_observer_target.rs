@@ -163,11 +163,11 @@ mod tests {
         // On a top or bottom face it turns the facing.
         assert_eq!(rotated(Target::Wall, Dir::North, Dir::Up), (Target::Wall, Dir::East));
         assert_eq!(rotated(Target::Floor, Dir::North, Dir::Up), (Target::Floor, Dir::East));
-        // On an east face (a positive x axis): looking north goes up; looking up goes south.
-        assert_eq!(rotated(Target::Wall, Dir::North, Dir::East), (Target::Ceiling, Dir::North));
-        assert_eq!(rotated(Target::Ceiling, Dir::North, Dir::East), (Target::Wall, Dir::South));
+        // On an east face (a positive x axis): looking north goes down; looking up goes north.
+        assert_eq!(rotated(Target::Wall, Dir::North, Dir::East), (Target::Floor, Dir::North));
+        assert_eq!(rotated(Target::Ceiling, Dir::North, Dir::East), (Target::Wall, Dir::North));
         // On the west face (a negative one) it turns the other way.
-        assert_eq!(rotated(Target::Wall, Dir::North, Dir::West), (Target::Floor, Dir::North));
+        assert_eq!(rotated(Target::Wall, Dir::North, Dir::West), (Target::Ceiling, Dir::North));
         // Along the click's own axis a wall block just looks the same way.
         assert_eq!(rotated(Target::Wall, Dir::East, Dir::East), (Target::Wall, Dir::East));
     }

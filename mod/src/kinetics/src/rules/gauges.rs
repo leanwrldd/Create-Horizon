@@ -101,7 +101,7 @@ pub fn horizontal(yaw: f32) -> Dir {
     }
 }
 
-/// `Direction.getClockWise(axis)` (`Dir::clockwise_about`: X up to south, not north).
+/// `Direction.getClockWise(axis)` (`Dir::clockwise_about`).
 pub fn clockwise(dir: Dir, about: Axis) -> Dir {
     dir.clockwise_about(about)
 }
@@ -364,17 +364,17 @@ mod tests {
                 along_first: false
             }
         );
-        // `getClockWiseX`: north to up (this once said down, the mirror of vanilla's).
-        assert_eq!(wrenched(state, Axis::X).facing, Dir::Up);
+        // `getClockWiseX`: north to down.
+        assert_eq!(wrenched(state, Axis::X).facing, Dir::Down);
         assert_eq!(clockwise(Dir::Up, Axis::Z), Dir::East);
     }
 
     #[test]
-    fn a_wrench_click_on_the_x_faces_turns_up_to_south_as_vanilla_does() {
+    fn a_wrench_click_on_the_x_faces_turns_up_to_north_as_vanilla_does() {
         // `IWrenchable.getRotatedBlockState` -> `Direction.getClockWise(X)` = `getClockWiseX`:
-        // up, south, down, north.
+        // up, north, down, south.
         let up = Placing { facing: Dir::Up, along_first: true };
-        assert_eq!(wrenched(up, Axis::X).facing, Dir::South);
+        assert_eq!(wrenched(up, Axis::X).facing, Dir::North);
         let mut d = Dir::Up;
         let seen: Vec<Dir> = (0..4)
             .map(|_| {
@@ -382,7 +382,7 @@ mod tests {
                 d
             })
             .collect();
-        assert_eq!(seen, [Dir::South, Dir::Down, Dir::North, Dir::Up]);
+        assert_eq!(seen, [Dir::North, Dir::Down, Dir::South, Dir::Up]);
         // The same table as the drill's, the wheel's and the fan's.
         for facing in Dir::ALL {
             for axis in Axis::ALL {

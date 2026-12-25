@@ -102,8 +102,8 @@ pub fn structure(axis: Axis) -> Vec<(Pos, Dir)> {
 /// `Direction.getClockWise(axis)`: turning `side` a quarter clockwise seen from the positive end of
 /// `axis`.
 pub fn clockwise(side: Dir, axis: Axis) -> Dir {
-    // Seen from +Y looking down: north -> east -> south -> west. From +X: up -> south -> down ->
-    // north. From +Z: up -> east -> down -> west (`Dir::clockwise_about`). A side along the axis
+    // Seen from +Y looking down: north -> east -> south -> west. From +X: up -> north -> down ->
+    // south. From +Z: up -> east -> down -> west (`Dir::clockwise_about`). A side along the axis
     // never turns here (the wheel skips those).
     side.clockwise_about(axis)
 }
@@ -215,7 +215,7 @@ mod tests {
     fn clockwise_is_the_next_side_seen_from_the_positive_end() {
         assert_eq!(clockwise(Dir::North, Axis::Y), Dir::East);
         assert_eq!(clockwise(Dir::West, Axis::Y), Dir::North);
-        assert_eq!(clockwise(Dir::Up, Axis::X), Dir::South);
+        assert_eq!(clockwise(Dir::Up, Axis::X), Dir::North);
         assert_eq!(clockwise(Dir::Up, Axis::Z), Dir::East);
         // Four turns come back.
         let mut d = Dir::Up;

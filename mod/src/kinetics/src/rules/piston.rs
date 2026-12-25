@@ -8,9 +8,6 @@
 //! No game types: the glue is `native/api/src/machines/piston.rs`.
 //!
 //! Known differences from Create:
-//! - Only `MovementMode.MOVE_PLACE` (the scroll value's default): the piston always sets its
-//!   structure down where it stops; "move, never place" and "place only when returned" are not
-//!   offered.
 //! - `ServerSpeedProvider` (the client slowing with the server's tick rate) is not modelled; a
 //!   client estimates the offset from the game time it reads.
 
@@ -28,6 +25,34 @@ pub const IMPACT: f32 = 4.0;
 /// `KineticBlockEntity.convertToLinear`: RPM to blocks a tick, before the clamp.
 pub fn convert_to_linear(rpm: f32) -> f32 {
     rpm / 512.0
+}
+
+/// `IControlContraption.MovementMode`, the scroll option of the pistons and the Rope Pulley.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MovementMode {
+    Place,
+    PlaceReturned,
+    NeverPlace,
+}
+
+impl MovementMode {
+    pub const fn from_value(value: i32) -> Self {
+        match value {
+            1 => MovementMode::PlaceReturned,
+            2 => MovementMode::NeverPlace,
+            _ => MovementMode::Place,
+        }
+    }
+
+    /// `LinearActuatorBlockEntity.tryDisassemble`: whether a structure that stopped at `offset` is set down. One that
+    /// isn't waits for the speed to change; `initial` is the offset it started from (`getInitialOffset`).
+    pub fn sets_down(self, offset: f32, initial: i32) -> bool {
+        match self {
+            MovementMode::Place => true,
+            MovementMode::PlaceReturned => (offset + 0.5) as i32 == initial,
+            MovementMode::NeverPlace => false,
+        }
+    }
 }
 
 /// The poles, the head and the geometry `collectExtensions` finds.
@@ -547,7 +572,15 @@ mod tests {
         // A click on its own axis flips the shaft's axis; another turns it round that face.
         assert_eq!(wrench(Dir::Up, false, Dir::Up), (Dir::Up, true));
         assert_eq!(wrench(Dir::North, false, Dir::Up), (Dir::East, true));
-        assert_eq!(wrench(Dir::North, false, Dir::East), (Dir::Up, false));
+        assert_eq!(wrench(Dir::North, false, Dir::East), (Dir::Down, false));
+    }
+
+    #[test]
+    fn the_movement_mode_says_where_a_structure_is_set_down() {
+        assert!(MovementMode::from_value(0).sets_down(2.3, 0));
+        let returned = MovementMode::from_value(1);
+        assert!(returned.sets_down(0.4, 0) && !returned.sets_down(0.5, 0) && returned.sets_down(2.6, 3));
+        assert!(!MovementMode::from_value(2).sets_down(0.0, 0));
     }
 
     #[test]

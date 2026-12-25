@@ -409,7 +409,7 @@ mod tests {
     fn the_wrench_turns_the_drill_round_the_clicked_face() {
         assert_eq!(wrench_facing(Dir::North, Dir::Up), Dir::East);
         assert_eq!(wrench_facing(Dir::West, Dir::Up), Dir::North);
-        assert_eq!(wrench_facing(Dir::Up, Dir::East), Dir::South);
+        assert_eq!(wrench_facing(Dir::Up, Dir::East), Dir::North);
         assert_eq!(wrench_facing(Dir::Up, Dir::Up), Dir::Up);
         let mut f = Dir::North;
         for _ in 0..4 {

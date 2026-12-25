@@ -642,7 +642,7 @@ mod tests {
     fn the_wrench_turns_the_fan_round_the_clicked_face() {
         assert_eq!(wrench_facing(Dir::North, Dir::Up), Dir::East);
         assert_eq!(wrench_facing(Dir::West, Dir::Up), Dir::North);
-        assert_eq!(wrench_facing(Dir::Up, Dir::East), Dir::South);
+        assert_eq!(wrench_facing(Dir::Up, Dir::East), Dir::North);
         assert_eq!(wrench_facing(Dir::Up, Dir::Up), Dir::Up);
         assert_eq!(wrench_facing(Dir::East, Dir::South), Dir::Down);
         let mut f = Dir::North;

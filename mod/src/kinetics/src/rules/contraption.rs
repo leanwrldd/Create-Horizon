@@ -799,8 +799,7 @@ pub fn clockwise(dir: Dir) -> Dir {
     }
 }
 
-/// `Direction.getClockWise(axis)` (`Dir::clockwise_about`): vanilla's tables, which are not one
-/// handedness about every axis (X turns up to south).
+/// `Direction.getClockWise(axis)` (`Dir::clockwise_about`).
 pub fn clockwise_about(dir: Dir, axis: Axis) -> Dir {
     dir.clockwise_about(axis)
 }

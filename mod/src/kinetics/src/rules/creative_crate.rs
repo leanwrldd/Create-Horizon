@@ -69,7 +69,7 @@ mod tests {
         assert_eq!(placement_facing(Dir::Down), Dir::Down);
         assert_eq!(wrenched(Dir::North, Axis::Y), Dir::East);
         assert_eq!(wrenched(Dir::Up, Axis::Y), Dir::Up);
-        assert_eq!(wrenched(Dir::Up, Axis::X), Dir::South);
+        assert_eq!(wrenched(Dir::Up, Axis::X), Dir::North);
         assert_eq!(wrenched(Dir::East, Axis::X), Dir::East);
     }
 }
