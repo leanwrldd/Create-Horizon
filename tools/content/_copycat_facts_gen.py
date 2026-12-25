@@ -70,7 +70,7 @@ def main():
             accepted.add(name)
 
     # This mod's plain cubes: a declaration on an accepted template with no shape, state or block
-    # entity of its own (but `axis`, which a pillar has).
+    # entity of its own (but `axis` and the joined sides, which a pillar has).
     import gen_content
 
     collected = gen_content.collect()
@@ -79,7 +79,7 @@ def main():
         props = decl.get("properties", {})
         if not decl.get("item", True) or "shapes" in decl or props.get("render_shape") == "ENTITYBLOCK_ANIMATED":
             continue
-        if set(decl.get("state_properties", {})) - {"axis"}:
+        if set(decl.get("state_properties", {})) - {"axis", "north", "south", "east", "west"}:
             continue
         if template == "minecraft:glass" and "render_shape" in props:
             continue

@@ -14,11 +14,9 @@ Known differences from Create (for the README):
   axe: Horizon's weathering and waxing read vanilla block names. The four stages and the waxed
   forms exist as blocks and recipes. The stage blocks sit on the unwaxed vanilla copper templates
   so a native hook can advance them later; until then they stay as placed.
-- Metal scaffolding is a plain climbable block with an empty collision box (you walk into it and
-  climb with the climbable tag), not vanilla's `ScaffoldingBlock`: Horizon's scaffolding rules count
-  only vanilla scaffolding for stability, so a Create scaffold would fall where it meets its own
-  kind. It is never "bottom" (always the full model), outline is a full block, and it does not
-  have waterlogging, a standable top or Create's stacking item.
+- Metal scaffolding is the glass template with `scaffolding_collision` (stand on top, climb, sneak down), not
+  vanilla's `ScaffoldingBlock`, whose stability rules count only vanilla scaffolding, so a Create scaffold would
+  fall where it meets its own kind. machines/palettes.rs keeps `bottom` and stacks it; its header has the differences.
 - Metal ladders follow vanilla's ladder (Create lets one hang from another ladder above it) and
   have no placement-assist extension.
 - Wrench pick-up, the `quark:non_double_door` tag and Create's biome stone veins (the custom
@@ -180,7 +178,9 @@ for metal, ingredient, color in METALS:
 # lets players pass through; here a plain block on the glass template stands in for it (see header).
 for metal, ingredient, color in METALS:
     add(f"{metal}_scaffolding", "minecraft:glass", tool_props(0.0, 0.0, False, S_COPPER, color),
-        shapes={"default": [[0, 0, 0, 1, 1, 1]]}, collision_shapes={"default": []})
+        state_properties={"bottom": {"type": "boolean"}}, default_state={"bottom": "false"},
+        shapes={"properties": ["bottom"], "values": {"false": [[0, 0, 0, 1, 1, 1]], "true": [[0, 0.5, 0, 1, 1, 1]]}},
+        scaffolding_collision=True)
     tag("minecraft:block/climbable", f"create:{metal}_scaffolding")
     stonecut(f"{metal}_scaffolding", ingredient, 2)
 
@@ -424,7 +424,10 @@ for stone, (hardness, resistance, sound, color), cube, family in STONE_TYPES:
     for pattern, namer, partials in PATTERNS:
         block = namer(stone)
         template = "minecraft:quartz_pillar" if pattern == "pillar" else cube
-        add(block, template, props)
+        # ConnectedPillarBlock's states, kept by machines/palettes.rs.
+        extra = {"state_properties": {side: {"type": "boolean"} for side in ("north", "south", "east", "west")},
+                 "default_state": {side: "false" for side in ("north", "south", "east", "west")}}
+        add(block, template, props, **(extra if pattern == "pillar" else {}))
         members.append(f"create:{block}")
         stonecut(block, material, 1, key=f"{block}_from_stone_types_{stone}_stonecutting")
         if pattern == "layered":

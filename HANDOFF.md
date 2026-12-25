@@ -998,8 +998,11 @@ side by side with Create in Java.
   a block with `render_shape: ENTITYBLOCK_ANIMATED` can't use it; the gearbox's casing moved to the chunk mesh for that.
 - **A picker can't read block entities**, and a change of their data doesn't rebuild the mesh. Tanks and crafters have `joined_*` states and
   the Brass Tunnel a `joined` one, which their ticks keep right; blocks from older saves get them within two seconds.
-- **Not done:** pillars placed by hand don't get the `north/south/east/west` states their sheet reads (`ConnectedPillarBlock.updateColumn`),
-  and scaffolding has no `bottom` state. The vault still draws itself (below).
+- **Pillars and metal scaffolding** (`machines/palettes.rs`, `rules/connected_pillar.rs`, `rules/metal_scaffolding.rs`) keep Create's states
+  through `state_for_placement`, `update_shape`, `on_place` and `tick_block`. Scaffolding can be stood on, climbed and sneaked through
+  (`scaffolding_collision` in its declaration), and stacks when clicked with its own item. Played in survival
+  (`native-fe2aeab-3b0c6c631732`). Pillars from older saves join once a pillar in their column changes.
+- **Not done:** the vault still draws itself (below).
 
 ## Connected textures 2026-12-03: Item Vault
 

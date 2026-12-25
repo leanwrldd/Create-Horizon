@@ -7,5 +7,25 @@
     "requires_tool": true,
     "sounds": "minecraft:andesite",
     "map_color": 11
+  },
+  "state_properties": {
+    "north": {
+      "type": "boolean"
+    },
+    "south": {
+      "type": "boolean"
+    },
+    "east": {
+      "type": "boolean"
+    },
+    "west": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "north": "false",
+    "south": "false",
+    "east": "false",
+    "west": "false"
   }
 }

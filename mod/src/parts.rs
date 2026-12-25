@@ -5,7 +5,7 @@ use mod_api::{
     AnalogOutputEvent, BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockPart, BlockSignalEvent, BlockState, CanSurviveEvent,
     ClientHost, Compound, Flow, HasAnalogOutputEvent, Host, HostSide, InteractionResult, ItemPart, IsSignalSourceEvent, LevelHost,
-    LevelSide, LevelTicksHost, LevelWriteHost, NeighborChangedEvent, ServerHost, StateForPlacementEvent,
+    LevelSide, LevelTicksHost, LevelWriteHost, NeighborChangedEvent, OnPlaceEvent, ServerHost, StateForPlacementEvent,
     RandomTickEvent, TickBlockEvent, UpdateShapeEvent, UseItemOnEvent,
 };
 
@@ -26,13 +26,23 @@ impl BlockPart for CreateBlock {
         if let Some(answer) = crate::machines::cog_placement::state_for_placement(level, event) {
             return Some(answer);
         }
+        if let Some(answer) = crate::machines::palettes::state_for_placement(level, event) {
+            return Some(answer);
+        }
         events::state_for_placement(self.id, level, event)
     }
     fn can_survive(&self, level: &dyn LevelHost, event: &mut CanSurviveEvent) -> Option<bool> {
         events::can_survive(level, event)
     }
     fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
+        if let Some(state) = crate::machines::palettes::update_shape(&*level, event) {
+            return Some(state);
+        }
         events::update_shape(level, event)
+    }
+    fn on_place(&self, level: &mut dyn LevelWriteHost, event: &mut OnPlaceEvent) -> Flow {
+        crate::machines::palettes::on_place(level, event);
+        Flow::Continue
     }
     fn neighbor_changed(&self, level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
         // `neighborChanged`: tells the block entity at `pos`, if it reads redstone, to read again (signals.rs).
@@ -46,6 +56,9 @@ impl BlockPart for CreateBlock {
         events::neighbor_changed(level, event)
     }
     fn tick_block(&self, level: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> Flow {
+        if crate::machines::palettes::tick_block(level, event) {
+            return Flow::Cancel;
+        }
         events::tick_block(level, event)
     }
     /// Copper shingles and tiles weather (`machines/copper_weathering.rs`).
