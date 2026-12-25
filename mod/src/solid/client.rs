@@ -16,7 +16,7 @@ use create_kinetics::rules::collider::{
     ColliderFrame, Colliders, EntityBody, PlayerType, StructurePose, broad_phase, collide_entity,
     save_client_player_from_clipping,
 };
-use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall};
+use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall, kept_footing};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::solid::{
@@ -263,6 +263,8 @@ struct Ride {
     /// The local player's entity id and height before its move, while its tick runs. In single player the server's
     /// copy of the player has the same id in the same process, but falls on another thread or outside this tick.
     ticking: Option<(u32, f64)>,
+    /// The vertical speed the last tick left the player with, when it stood on a structure.
+    left: Option<f64>,
 }
 
 thread_local! {
@@ -274,10 +276,21 @@ fn ride<R>(f: impl FnOnce(&mut Ride) -> R) -> R {
 }
 
 /// `player_tick_pre` on the client: the local player's tick begins.
-pub fn player_tick_pre(host: &dyn ClientHost, player: PlayerRef) {
-    if host.local_player() == Some(player) {
-        let y = player.entity().position(host).map(|p| p[1]);
-        ride(|ride| ride.ticking = y.map(|y| (player.entity().id(), y)));
+pub fn player_tick_pre(host: &mut dyn ClientHost, player: PlayerRef) {
+    if host.local_player() != Some(player) {
+        return;
+    }
+    let entity = player.entity();
+    let y = entity.position(&*host).map(|p| p[1]);
+    let left = ride(|ride| {
+        ride.ticking = y.map(|y| (entity.id(), y));
+        ride.left.take()
+    });
+    if let Some(left) = left
+        && let Some([x, y, z]) = entity.velocity(&*host)
+        && let Some(y) = kept_footing(left, y)
+    {
+        host.set_local_player_velocity([x, y, z]);
     }
 }
 
@@ -299,7 +312,11 @@ pub fn player_tick_post(host: &mut dyn ClientHost, player: PlayerRef) {
     crate::machines::minecart_view::client_tick(&*host);
     let before = ride(|ride| ride.ticking).map(|(_, y)| y);
     let standing = collide(host, player, before).unwrap_or(false);
-    ride(|ride| ride.ticking = None);
+    let left = if standing { player.entity().velocity(&*host).map(|v| v[1]) } else { None };
+    ride(|ride| {
+        ride.ticking = None;
+        ride.left = left;
+    });
     // Said each tick it stands, and once when it no longer does.
     let told = ride(|ride| std::mem::replace(&mut ride.told, standing));
     if !standing && !told {

@@ -88,8 +88,8 @@ Ponder (K) and one machine's screen in game: the type-check and the tests don't 
 
 **Played on `fe2aeab`** (`native-fe2aeab-bee45a2c8822`, 2026-12-24): a turning Mechanical Bearing platform carries the player,
 a Press works on a Depot, Water Wheel wood, the diving gear under water, Ponder (library, category, scene), and the Sequenced
-Gearshift, Display Link, Schedule, List Filter and Clipboard screens. Not seen: the Station's screen, and the value board,
-which needs a person: `game_mouse` clicks never reach `mouse_button_post`, only the window's own do.
+Gearshift, Display Link, Schedule, List Filter and Clipboard screens. The Station's screen (name, door setting) and the value
+board were played on 2026-12-26 and 25.
 
 **The local player on moving structures, without the mixin:** `solid::client::player_tick_post` runs Create's collider after
 the player's own move, and moves the player with `move_local_player_by`, `set_local_player_velocity` and
@@ -101,8 +101,11 @@ only a guest or a dedicated server uses that half. What the API still lacks: `do
 **Played on `native-fe2aeab-cacb8fd40d4e`** (2026-12-24, single player, survival), beside the beta6 build with the same script:
 twelve seconds on a turning Mechanical Bearing platform (16 RPM: radius and height steady, no damage), walking and jumping
 on it, its sides pushing the player off a ledge, and a Sticky Mechanical Piston up and down at 16 and 64 RPM. A fall onto the
-platform hurts as in vanilla (3 for 6 blocks, 7 for 10; the mixin's build took one less). **In both builds:** after a fall of
-6 to 10 blocks the player can sink one block into the platform, and can hang on its side for part of a turn.
+platform hurts as in vanilla (3 for 6 blocks, 7 for 10; the mixin's build took one less). After a fall
+that hurt, the player sank one block into the platform. **Fixed on 2026-12-26:** the hurt makes the server send the player a
+velocity, in single player still the fall's, and the player's own move took it through the structure, which is no block to it.
+`solid::client::player_tick_pre` puts back the speed the collider left (`client_motion::kept_footing`). 50 falls of 4 to 10 blocks
+at 16 and 64 RPM: only three at the platform's outermost corner missed it.
 **Gantry, set-down, train and cart**, played on `native-fe2aeab-b6bceee29de2` (2026-12-24, single player, survival) and with the
 same script on beta6. No panic in either log, and nothing differs between the two builds:
 
@@ -660,8 +663,11 @@ Controller Rail.
 ## Leftovers 2026-12-01: display link, progress, saw input, controller, funnel box
 
 Type-checked and unit-tested only, **not built or played**.
-- **Display Link to Nixie Tubes (cause still not proven):** the whole path was read against Create (`DisplayLinkBlockEntity`, `KineticSpeedDisplaySource`, `NixieTubeDisplayTarget`): offset, source, reading, text, `display_text`, update tag (`HasText`, `CustomText`, `CustomTextIndex`) and the draw all agree. The two places a link can end up with no target (so it never writes) are hardened: `display_link_select::place_block` took the target only from `acting_player()` (a single selection is now used when the host names none) and `display_link::aim` dropped the offset silently when the link's block entity was not there yet (it is now remembered and applied in the link's first tick). Re-check: select the tube with the link in hand, place the link on the Speedometer (action bar "Successfully bound"), right-click it (action bar "Speedometer: Rotation Speed (RPM) -> Nixie Tube"); the tube should read "16", then " R", "PM" along a row. If it still shows redstone digits, `/data get block` on the link (`TargetOffset` not 0,0,0? `Source` present?) and on the tube (`CustomText`). A red "Link has no valid target" message means the offset is 0.
-- **Saw belt input:** any facing, any side but down (`belt_input::saw_takes_from`: `SawBlockEntity` has the plain behaviour and its item capability refuses `DOWN`). A sideways saw takes one item and holds it unprocessed, as Create. A chute or funnel above an upright saw no longer hands it items through the belt entry (an item moving down); items still fall on it and the blade's scan takes them. Re-check a belt, funnel and tunnel into saws of each facing, and a chute over an upright saw.
+- **Display Link to Nixie Tubes: solved and played on 2026-12-26.** The screen's check mark closed it without sending its settings (only
+  Escape did), so the link never got a source. The Schedule, Station and Filter screens had the same fault. The tubes' letters were
+  unreadable too: Horizon draws text from both sides, so a glyph and its mirrored back copy lay over each other
+  (`nixie_tube::seen_from_front` picks one).
+- **Saw belt input:** any facing, any side but down (`belt_input::saw_takes_from`: `SawBlockEntity` has the plain behaviour and its item capability refuses `DOWN`). A sideways saw takes one item and holds it unprocessed, as Create. A chute or funnel above an upright saw no longer hands it items through the belt entry (an item moving down); items still fall on it and the blade's scan takes them. Played on 2026-12-26: a belt into an upright saw, which takes one log at a time and hands it to a depot behind. Not yet: a sideways saw, a funnel, a tunnel, a chute.
 - **Crushing Wheel Controller refusing a half-filled slot 0 is Create's rule** (`ProcessingInventory.isItemValid` is `slot == 0 && isEmpty()`, so there is no overflow into slot 1 and nothing is lost either way). Only the comment and tests changed.
 - **Brass Funnel value box:** offsets, turns and active sides match `FunnelFilterSlotPositioning` for all four facings (new test). Nothing wrong was found there; if no frame shows in game, find out whether `host.raycast` is None on the funnel or `hit.side` is not the facing (`value_box_draw::looked_at`) before touching the transform.
 - `tools/progress.py` counts dyed lists by their white member, leaves out `fake_track` and the two backtank placeables (internal), and maps `crushed_osmium` to `crushed_raw_osmium`: 246 features became 243, all declared.

@@ -97,6 +97,14 @@ impl Standing {
     }
 }
 
+/// The vertical speed a player who stands on a structure goes on with, when it isn't the one it has. `left` is what the
+/// collider left it at the end of its last tick, `now` what it has as the next begins. A fall that hurts makes the server
+/// send the player a velocity, and in single player that is still the fall's: a floor of blocks stops it, but a structure
+/// is none, and the player would go a block into it. Nothing else pulls a standing player down between two ticks.
+pub fn kept_footing(left: f64, now: f64) -> Option<f64> {
+    (now < left - RISE).then_some(left)
+}
+
 /// The fall the client's own copy of the player counts while it rides. The game adds each tick's drop onto the
 /// structure to `fallDistance` and a client mod can't reset it (Create sets it to 0), so the first real landing after a
 /// ride would sound like a long fall. This follows the same count to know how much of it was no fall.
@@ -149,6 +157,16 @@ mod tests {
     fn standing(y: f64, motion_y: f64) -> Standing {
         let ClientMotion::Standing { ceiling } = ClientMotion::standing(y, motion_y) else { unreachable!() };
         Standing { ceiling, since: 100 }
+    }
+
+    #[test]
+    fn a_landing_that_hurts_does_not_push_the_player_into_the_structure() {
+        assert_eq!(kept_footing(0.0, -0.97), Some(0.0));
+        // A lift on its way down.
+        assert_eq!(kept_footing(-0.25, -1.1), Some(-0.25));
+        // Untouched, or thrown up by a hit.
+        assert_eq!(kept_footing(-0.25, -0.25), None);
+        assert_eq!(kept_footing(0.0, 0.4), None);
     }
 
     #[test]

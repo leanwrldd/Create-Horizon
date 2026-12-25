@@ -899,6 +899,28 @@ impl StationScreen {
     }
 }
 
+/// The name a box last took from the world. A name changed elsewhere (a command, a Name Tag) shows in the box as long as
+/// nobody has typed in it; what was typed stays, also when the box loses the focus, and goes to the server when the screen
+/// closes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NameSeen(String);
+
+impl NameSeen {
+    pub fn new(name: &str) -> Self {
+        NameSeen(name.to_owned())
+    }
+
+    /// Whether the box, showing `shown`, is to take over the world's name `now`.
+    pub fn takes(&mut self, shown: &str, focused: bool, now: &str) -> bool {
+        if self.0 == now {
+            return false;
+        }
+        let untouched = !focused && shown == self.0;
+        now.clone_into(&mut self.0);
+        untouched
+    }
+}
+
 // --- AssemblyScreen ----------------------------------------------------------------------------------------------------------
 
 /// What `AssemblyScreen.tick` decides.
@@ -974,6 +996,21 @@ pub fn assembly_body(view: &StationView, measure: &dyn Fn(&str) -> f32) -> Vec<L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_name_stays_and_an_untouched_one_follows_the_world() {
+        let mut seen = NameSeen::new("Track Station");
+        assert!(!seen.takes("Track Station", false, "Track Station"));
+        assert!(!seen.takes("Alpha", true, "Track Station"), "being typed");
+        assert!(!seen.takes("Alpha", false, "Track Station"), "typed, and clicked elsewhere");
+        // Sent with Enter: the world has it now, and from then on the box follows again.
+        assert!(!seen.takes("Alpha", false, "Alpha"));
+        assert!(seen.takes("Alpha", false, "Beta"));
+        assert!(!seen.takes("Beta", false, "Beta"));
+        // Changed elsewhere while something else is typed here: what is typed stays.
+        assert!(!seen.takes("Mine", false, "Gamma"));
+        assert!(!seen.takes("Mine", false, "Gamma"));
+    }
 
     fn train(spacings: &[i32]) -> TrainInfo {
         TrainInfo {

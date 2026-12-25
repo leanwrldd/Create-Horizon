@@ -931,9 +931,9 @@ impl mod_api::Hooks for Mod {
         compat::world::entity_interact(host, event)
     }
 
-    fn player_tick_pre(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
-        if let mod_api::HostSide::Client(client) = &host {
-            solid::client::player_tick_pre(&**client, event.player);
+    fn player_tick_pre(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
+        if let mod_api::HostSide::Client(client) = &mut host {
+            solid::client::player_tick_pre(&mut **client, event.player);
         }
         compat::world::player_tick_pre(host, event)
     }
