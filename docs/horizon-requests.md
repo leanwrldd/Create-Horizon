@@ -68,7 +68,9 @@ with tinted boxes.
 **Create:** casings, Item Vaults, Fluid Tank windows, Copper Shingles and the glass and framed windows join their textures
 across neighbours.
 
-**Now:** each block draws on its own, so large vaults and tanks show a grid.
+**Now (2026-12-25): answered.** `Hooks::register_face_sprite_pickers` picks a face's sprite and UVs from its neighbours, and every
+block but the Item Vault uses it. Still missing: a picker can't read a block entity's data, so what a tank, crafter or tunnel is
+joined to is carried in block states of ours.
 
 **Ask:** a client hook that picks a block face's sprite (or UVs) from its neighbours, or edit access to a block's baked quads per
 position. `BakedQuadChange` on `main` may cover part of this: is it per position or per model?

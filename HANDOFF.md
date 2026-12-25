@@ -145,8 +145,10 @@ Not played: a train set down at station C, or under a guest; a train of more tha
 carriage's seat; `allow-flight` off on trains and carts; a server far away (all tests had no delay).
 
 **Known, not ours:** Horizon eases a cart's way unevenly: a plain minecart steps 0.40 0.40 0.53 0.53 0.53 0.00 blocks in six ticks,
-and so does the deck with the player on it. It shows as a slight stutter; to be reported to Horizon. `/station disassemble` says
-nothing and does nothing, while `/station assembly` sets a train down: not looked into.
+and so does the deck with the player on it. It shows as a slight stutter; to be reported to Horizon.
+
+**`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule
+for the screen's packet, which only acts in assembly mode. It sets the train down now, and every command says what it did or why not.
 
 **Played as a guest** on a local dedicated server (`native-fe2aeab-b6bceee29de2`, 2026-12-24, survival, not an operator,
 `allow-flight` off), beside beta6 with the same script. Riding, walking, jumping and the piston work: the position is steady
@@ -559,8 +561,9 @@ Type-checked and unit-tested only; re-check in game:
    - A block that takes a click with a block item (planks, casings) showed one fewer in a survival player's hand until the
      inventory was next sent: the client predicted the item placed. `machines/click_client.rs` answers the click on the
      client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel, pipe and belt.
-     A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
-     the gap.
+     A new block that takes a block item needs a line in that rule. The Bracket, Depot, Placard and value boxes
+     (`value_box::box_at`) were added on 2026-12-25 and seen right (`native-fe2aeab-d58376125fe0`, `760312722ac5`); the
+     Packager and copycats have their line but weren't played. The Creative Crate has Create's filter slot now.
    - The Hand Crank's wind-up and run-down and the Sand Paper's first-person pose (#14) were seen right in game on the beta5 build
      (`native-11cd443-29c5e6ee75b9`).
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
@@ -983,13 +986,27 @@ Differences and what to check in game:
   and the flame texture scrolls under the basin (faster when hotter); lit burners smoke, crackle and spit lava (soul ones souls); crackle every few seconds
   near a burner.
 
+## Connected textures 2026-12-25: every other block
+
+Casings and what is encased in them, glass, windows and panes, layered stone and pillars, copper roofs, scaffolding, girders, chassis,
+gearboxes, Mechanical Crafters, Brass Tunnels and Fluid Tanks join. All were seen in game (`native-fe2aeab-9ab5f2f06885`), not compared
+side by side with Create in Java.
+
+- **Rules:** `rules/ct_blocks.rs`: the blocks, the sheet of each face, and what counts as joined. A new block with a connected
+  texture needs a line in its table.
+- **Glue:** `connected_textures.rs`, one `FaceSpritePicker` (`Hooks::register_face_sprite_pickers`). It only sees faces in the chunk mesh, so
+  a block with `render_shape: ENTITYBLOCK_ANIMATED` can't use it; the gearbox's casing moved to the chunk mesh for that.
+- **A picker can't read block entities**, and a change of their data doesn't rebuild the mesh. Tanks and crafters have `joined_*` states and
+  the Brass Tunnel a `joined` one, which their ticks keep right; blocks from older saves get them within two seconds.
+- **Not done:** pillars placed by hand don't get the `north/south/east/west` states their sheet reads (`ConnectedPillarBlock.updateColumn`),
+  and scaffolding has no `bottom` state. The vault still draws itself (below).
+
 ## Connected textures 2026-12-03: Item Vault
 
 Seen in game on 2026-12-22 (`native-11cd443-0ac8b34aed1b`, daylight): a single vault, 1x1x3, 2x2x4 and 3x3x5 along z and 3x3x5 along x join and are lit.
 Breaking the front centre block of a 3x3x5 splits it into smaller vaults that draw as such; two side by side keep their borders; at night
 they are dim, not black. Not tried: the Wrench, and a comparison with Create in Java. A play-test found that a merged 3x3 Item Vault looked like nine separate
-blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`); casings, chassis and the
-Mechanical Crafter still don't (next steps below).
+blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`).
 
 - **Rules:** `rules/connected_textures.rs` ports `ConnectedTextureBehaviour.buildContext` (up/right directions, UV reversal), every
   `AllCTTypes` type (sheet size, requirement, `getTextureIndex`), `CTSpriteShiftEntry.getTargetU/V`, and what `CTModel` does to a quad
