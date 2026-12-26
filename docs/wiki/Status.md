@@ -40,7 +40,6 @@ The gaps that belong to one area are on its page.
   for, and `HANDOFF.md` has the later play-tests by date. Redstone is polled every tick rather than heard.
 - A network only includes loaded, ticking blocks: the part of a line in an unloaded chunk drops out.
 - A speed change takes one tick to reach each block, and is not eased.
-- The vertical gearbox item and waterlogging are missing.
 
 All seven kinetic blocks rendered in `create-dev` on the native build. The Creative Motor, Hand Crank and
 Water Wheel each drove a connected shaft in the in-game MCP test. See [HANDOFF.md](https://github.com/leanwrldd/Create-Horizon/blob/main/HANDOFF.md) for the results.

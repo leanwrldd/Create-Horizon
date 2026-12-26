@@ -10,8 +10,10 @@ the jar), `recipe/crafting/kinetics/chain_conveyor` (two from one). The behaviou
 from gen_content import ANDESITE, PODZOL, block
 
 FULL = [0, 0, 0, 1, 1, 1]
-# `AllShapes.CHAIN_CONVEYOR_INTERACTION`: the wheel reaches past the block; what is walked into is the block alone.
-WHEEL = [[-0.625, 0.125, 0, 1.625, 0.875, 1], [0, 0.125, -0.625, 1, 0.875, 1.625],
+# `AllShapes.CHAIN_CONVEYOR_INTERACTION`: the wheel reaches past the block; what is walked into is the block alone. Create's
+# wheel goes 10 texels past; the server refuses a click more than a block from the centre (`handleUseItemOn`; Create's
+# `BigOutlines` moves the point in), so it goes 8 here.
+WHEEL = [[-0.5, 0.125, 0, 1.5, 0.875, 1], [0, 0.125, -0.5, 1, 0.875, 1.5],
          [-0.3125, 0.125, -0.3125, 1.3125, 0.875, 1.3125], FULL]
 
 BLOCKS = {

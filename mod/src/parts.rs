@@ -9,7 +9,26 @@ use mod_api::{
     RandomTickEvent, TickBlockEvent, UpdateShapeEvent, UseItemOnEvent,
 };
 
+use create_kinetics::rules::waterlogging;
+
 use crate::compat::{events, items, world};
+
+/// `Fluids.WATER.getTickDelay`.
+const WATER_TICKS: i32 = 5;
+
+/// `ProperWaterloggedBlock.withWater`: `state` holding the water source it is placed into, where it can hold one.
+fn with_water(level: &dyn LevelHost, state: BlockState, pos: mod_api::BlockPos) -> BlockState {
+    if level.state_property(state, waterlogging::WATERLOGGED).is_none() {
+        return state;
+    }
+    let source = level.block_state([pos.x, pos.y, pos.z]).is_some_and(|there| {
+        let own = |key| level.state_property(there, key);
+        level
+            .state_block(there)
+            .is_some_and(|block| waterlogging::holds_source(block, own("level"), own(waterlogging::WATERLOGGED)))
+    });
+    level.state_with_property(state, waterlogging::WATERLOGGED, if source { "true" } else { "false" }).unwrap_or(state)
+}
 
 /// A Create block's `BlockPart`. `id` is the block's name without the namespace (`shaft`).
 pub(crate) struct CreateBlock {
@@ -23,31 +42,26 @@ impl BlockPart for CreateBlock {
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
-        if let Some(answer) = crate::machines::cog_placement::state_for_placement(level, event) {
-            return Some(answer);
-        }
-        if let Some(answer) = crate::machines::palettes::state_for_placement(level, event) {
-            return Some(answer);
-        }
-        if let Some(answer) = crate::machines::standing::state_for_placement(level, event) {
-            return Some(answer);
-        }
-        events::state_for_placement(self.id, level, event)
+        let answer = crate::machines::cog_placement::state_for_placement(level, event)
+            .or_else(|| crate::machines::palettes::state_for_placement(level, event))
+            .or_else(|| crate::machines::standing::state_for_placement(level, event))
+            .or_else(|| events::state_for_placement(self.id, level, event))?;
+        // An answer goes past the engine's own `place_with_waterlogged`.
+        Some(answer.map(|state| with_water(level, state, event.context.pos)))
     }
     fn can_survive(&self, level: &dyn LevelHost, event: &mut CanSurviveEvent) -> Option<bool> {
         crate::machines::standing::can_survive(level, event).or_else(|| events::can_survive(level, event))
     }
     fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
-        if let Some(state) = crate::machines::palettes::update_shape(&*level, event) {
-            return Some(state);
+        let answer = crate::machines::palettes::update_shape(&*level, event)
+            .or_else(|| crate::machines::bell::update_shape(&*level, event))
+            .or_else(|| crate::machines::standing::update_shape(&*level, event))
+            .or_else(|| events::update_shape(level, event))?;
+        // `updateWater`: an answer goes past the engine's own water tick too.
+        if level.state_property(event.state, waterlogging::WATERLOGGED) == Some("true") {
+            level.schedule_fluid_tick([event.pos.x, event.pos.y, event.pos.z], waterlogging::WATER, WATER_TICKS);
         }
-        if let Some(state) = crate::machines::bell::update_shape(&*level, event) {
-            return Some(state);
-        }
-        if let Some(state) = crate::machines::standing::update_shape(&*level, event) {
-            return Some(state);
-        }
-        events::update_shape(level, event)
+        Some(answer)
     }
     fn on_place(&self, level: &mut dyn LevelWriteHost, event: &mut OnPlaceEvent) -> Flow {
         crate::machines::palettes::on_place(level, event);
@@ -181,6 +195,10 @@ impl ItemPart for CreateItem {
     fn use_on(&self, mut host: HostSide, event: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
         // The Press, Mixer, Spout and Deployer go two up over a depot, basin, ejector or flat belt.
         if let Some(result) = crate::machines::assembly_operator::use_on(&mut host, event) {
+            return Some(result);
+        }
+        // The Roller goes one up over a full floor.
+        if let Some(result) = crate::machines::placement_helpers::use_on(&mut host, event) {
             return Some(result);
         }
         items::use_on(host, event)

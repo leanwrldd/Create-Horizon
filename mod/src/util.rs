@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 
+use create_kinetics::rules::waterlogging;
 use create_kinetics::{Dir, Pos};
 use crate::compat::item_data::{decode_components, encode_components};
 use crate::compat::{Compound, Direction, Flow, Host, ItemStack, Tag};
@@ -22,6 +23,18 @@ pub const CREATIVE: i32 = 1;
 pub const SPECTATOR: i32 = 3;
 /// `Block.UPDATE_ALL`, the flags for `Host::set_block`.
 pub const UPDATE_ALL: i32 = 3;
+
+/// Whether the block at `pos` holds a source of water (`getFluidState(pos).getType() == Fluids.WATER`).
+pub fn holds_water(host: &dyn Host, pos: Pos) -> bool {
+    let own = |key| host.block_property(pos, key);
+    waterlogging::holds_source(&host.block(pos), own("level").as_deref(), own(waterlogging::WATERLOGGED).as_deref())
+}
+
+/// `Level.removeBlock`: the block at `pos` goes without drops, and the water it held stays (`withWater` for air).
+pub fn clear_block(host: &mut dyn Host, dimension: &str, pos: Pos, flags: i32) -> bool {
+    let left = waterlogging::left_behind(host.block_property(pos, waterlogging::WATERLOGGED).as_deref());
+    host.default_state(left).is_some_and(|state| host.set_block(dimension, pos, state, flags))
+}
 
 pub fn get<'m, K: Ord + for<'a> From<&'a str>>(
     nbt: &'m BTreeMap<K, Tag>,
@@ -327,7 +340,10 @@ pub fn wrench(host: &mut dyn Host, pos: Pos, turn: impl FnOnce(&mut dyn Host)) -
         && player.sneaking
     {
         if matches!(player.game_mode, SURVIVAL | CREATIVE) {
+            // `IWrenchable.onSneakWrenched` removes the one block: `playerWillDestroy` doesn't run.
+            PICKING_UP.set(true);
             host.player_break_block(player.uuid, pos, true);
+            PICKING_UP.set(false);
             wrench_remove_sound(host, pos);
         }
         return Flow::Cancel;
@@ -339,6 +355,15 @@ pub fn wrench(host: &mut dyn Host, pos: Pos, turn: impl FnOnce(&mut dyn Host)) -
         wrench_rotate_sound(host, pos);
     }
     Flow::Cancel
+}
+
+std::thread_local! {
+    static PICKING_UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the block that breaks now is one a sneaking Wrench picks up.
+pub fn picking_up() -> bool {
+    PICKING_UP.get()
 }
 
 /// The properties a Wrench turns, to tell whether a click changed the block (`level.getBlockState(pos) != state`).

@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:glass",
+  "template": "minecraft:waxed_copper_grate",
   "item": false,
   "properties": {
     "hardness": 0.0,
@@ -9,6 +9,9 @@
     "map_color": 26,
     "render_shape": "MODEL",
     "occludes": false
+  },
+  "default_state": {
+    "waterlogged": "false"
   },
   "shapes": {
     "default": [

@@ -36,9 +36,13 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEve
 /// `ItemPart::on_block_placed_by`: the block is in the world (the old `place_block` ran after placing, and the
 /// modules read and change the placed block), with the pre-shrink stack.
 pub fn on_block_placed_by(host: &mut dyn ServerHost, event: &mut mod_api::OnBlockPlacedByEvent<'_>) {
-    let Some(stack) = stack_old(&*host, event.stack) else { return };
-    let placer = event.placer.map(|placer| placer.uuid());
-    let mut old = PlaceBlockEvent { stack: &stack, pos: event.pos, state: event.state.into() };
+    placed(host, event.stack, event.pos, event.state, event.placer.map(|placer| placer.uuid()));
+}
+
+/// The same for a block the mod placed for a player itself (`PlayerRef::place_block` tells no item part).
+pub fn placed(host: &mut dyn ServerHost, stack: &mod_api::ItemStack, pos: [i32; 3], state: mod_api::BlockState, placer: Option<u128>) {
+    let Some(stack) = stack_old(&*host, stack) else { return };
+    let mut old = PlaceBlockEvent { stack: &stack, pos, state: state.into() };
     let host = &mut Adapter::Server(host);
     create().place_block(host, &mut old);
     if let Some(placer) = placer {

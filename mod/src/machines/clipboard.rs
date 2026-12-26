@@ -8,7 +8,7 @@
 //! - Entries are text and a checkbox: the item icon of an entry (`ClipboardEntry.icon`) is kept when
 //!   present but there is no way to set it; the text is saved as a plain string (a valid text
 //!   component). A line of text starting with `[x]` is added ticked.
-//! - No address-box completion, no waterlogging.
+//! - No address-box completion.
 //! - Copying settings from block to block (`ClipboardValueSettingsHandler`) is `clipboard_values.rs`.
 //! - The recipe that clears a clipboard (`clipboard_clear`) is Create's: one clipboard in a crafting
 //!   grid makes a fresh one.
@@ -477,10 +477,7 @@ fn collect(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
         let _ = host.set_component(&mut stack, rules::COMPONENT, Tag::Compound(tag.clone()));
     }
     let dimension = host.dimension();
-    let Some(air) = host.default_state("minecraft:air") else {
-        return;
-    };
-    if !host.set_block(dimension, pos, air, util::UPDATE_ALL) {
+    if !util::clear_block(host, dimension, pos, util::UPDATE_ALL) {
         return;
     }
     host.play_sound("minecraft:block.wood.break", util::centre(pos), 4, 1.0, 1.0);

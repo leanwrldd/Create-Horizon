@@ -32,7 +32,7 @@
 //! - Smart Chute filter: Create's filter slot (a value box, `machines/value_box.rs`): right-click it with an
 //!   item or an empty hand; hold for the amount while the chute pulls from an inventory.
 //!   Goggles show the chute's fans, direction and item (`goggles.rs`).
-//! - No air particles, no package handling (`PackageEntity`), no waterlogging.
+//! - No air particles, no package handling (`PackageEntity`).
 //! - Collision boxes are cut to the block's own cell.
 //! - A chute is not drawn carrying its item except through a window or over a fan's pull; the
 //!   item moves smoothly there as Create's does, but a blocked item is told to clients with one

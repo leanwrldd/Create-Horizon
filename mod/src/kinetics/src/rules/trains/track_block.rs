@@ -9,7 +9,7 @@
 //! `BezierConnection.spawnItems`' drop points ([`drop_points`]), `getRequiredItems` for the curve cost.
 //!
 //! Known differences: the slope smoothing of `TrackBlockEntityTilt` is `track_tilt.rs`; a straight block's tilt comes in as
-//! [`TrackView::y_offset`]; `getBlockPathType`, waterlogging and `AllPortalTracks` are left out; `TrackMaterial` is the
+//! [`TrackView::y_offset`]; `getBlockPathType` and `AllPortalTracks` are left out; `TrackMaterial` is the
 //! andesite one only.
 
 use super::bezier::BezierConnection;

@@ -26,11 +26,9 @@
 //!   (`Items`); the held item is slot 0 (and is saved as `HeldItem` too, as Create does, for
 //!   clients). `Inventory` (the fake player's own inventory) and `Owner` are not saved: there is
 //!   no fake player, and nothing reads the owner.
-//! - No particles (`player.spawnedItemEffects`, `SandPaperItem.spawnParticles`), no comparator and no waterlogging.
-//! - A placed Deployer isn't lined up with a shaft beside it (`prefersConnectionTo`), isn't set
-//!   facing down over a belt or a depot (`AssemblyOperatorBlockItem`), and right-clicking a
-//!   Deployer with a Deployer doesn't place another beside it (`PlacementHelper`): Horizon's
-//!   placement hook can't read neighbours.
+//! - No particles (`player.spawnedItemEffects`, `SandPaperItem.spawnParticles`) and no comparator.
+//! - A placed Deployer isn't lined up with a shaft beside it (`prefersConnectionTo`) and isn't set
+//!   facing down over a belt or a depot (`AssemblyOperatorBlockItem`).
 //! - The hit of a click on the hand is found from the player's eye ray (the hook doesn't give it),
 //!   against the shape's boxes; redstone is read by polling every tick (`neighborChanged`).
 //! - A swap with the player (right-click on the hand) puts the Deployer's stack in the player's

@@ -9,6 +9,7 @@
 //! and the Steam Whistle (their placement picks a tank), the Cart Assembler (its item only clicks rails) and the doors (vanilla's rule).
 
 use super::cog_placement::{Cell, Piece, World, is_valid_cogwheel_position};
+use super::placement_helpers::is_metal_ladder;
 use super::steam_engine::nearest_looking_directions;
 use crate::{Axis, Dir, Pos};
 
@@ -201,6 +202,14 @@ pub fn survives(block: &str, own: &dyn Fn(&str) -> Option<String>, pos: Pos, aro
         return Some(around.block(support).is_none() || !around.collision(support).is_empty());
     }
     Some(match block {
+        // `MetalLadderBlock.canSurvive`: a wall, or it hangs from the same ladder above.
+        _ if is_metal_ladder(block) => {
+            let facing = dir("facing")?;
+            let (support, above) = (behind(facing), beside(pos, Dir::Up));
+            around.block(support).is_none()
+                || around.sturdy(support, facing)
+                || (is(above, block) && around.property(above, "facing").as_deref() == Some(facing.name()))
+        }
         "create:redstone_link" => {
             let support = behind(dir("facing")?);
             around.block(support).is_none() || !around.replaceable(support)
@@ -267,6 +276,18 @@ pub fn survives(block: &str, own: &dyn Fn(&str) -> Option<String>, pos: Pos, aro
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_metal_ladder_hangs_from_the_one_above() {
+        let own = |key: &str| (key == "facing").then(|| "south".to_owned());
+        let survives = |blocks: &Blocks| survives("create:brass_ladder", &own, HERE, blocks);
+        assert_eq!(survives(&Blocks::default()), Some(false));
+        assert_eq!(survives(&Blocks::default().with([0, 0, -1], "minecraft:stone", &[])), Some(true));
+        let hung = |block, facing| survives(&Blocks::default().with([0, 1, 0], block, &[("facing", facing)]));
+        assert_eq!(hung("create:brass_ladder", "south"), Some(true));
+        assert_eq!(hung("create:brass_ladder", "north"), Some(false));
+        assert_eq!(hung("create:copper_ladder", "south"), Some(false));
+    }
 
     const HERE: Pos = [0, 0, 0];
     const FULL: [f64; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];

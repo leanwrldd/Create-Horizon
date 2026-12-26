@@ -8,7 +8,7 @@ in Create's jar turns `block/nixie_tube` by both) and the datagen recipe
 `crafting/kinetics/nixie_tube` (two Electron Tubes make four). The behaviour is
 `native/api/src/machines/nixie_tube.rs`.
 
-Known differences from Create: no waterlogging, and no tube-shaped hit box (a declared shape can
+Known differences from Create: no tube-shaped hit box (a declared shape can
 follow one property only; the block is a full cube to the game's hit tests).
 """
 from gen_content import block

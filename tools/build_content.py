@@ -15,7 +15,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from gen_content import ROOT, generate, write
+from gen_content import ROOT, WET_GLASS, generate, write
 from gui_assets import import_gui
 from ponder_assets import import_ponder
 from wheel_woods import WHEEL_WOODS, textures as wheel_textures
@@ -109,7 +109,7 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
             variants = state["variants"]
             state = {"variants": {f"axis={axis}": variants[f"facing={face}"]
                                   for axis, face in {"x": "east", "y": "up", "z": "south"}.items()}}
-        elif name not in c.base_blocks and declaration.get("template") == "minecraft:glass":
+        elif name not in c.base_blocks and declaration.get("template") in ("minecraft:glass", WET_GLASS):
             # A `block()` declaration has only the states it declares. A block on any other
             # template (a door, a slab, a ladder) has its template's states, as Create's has.
             state = fit_blockstate(state, set(declaration.get("state_properties", {})))

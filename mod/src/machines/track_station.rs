@@ -24,7 +24,6 @@
 //! - The door control (`DoorControlBehaviour`) is `/station doors <all|north|east|south|west|none>` (saved as `DoorControl`; the
 //!   carriages' doors read it, `train_doors.rs`). No real depot behaviour (the slot holds one Schedule), no map markers (`StationMarker`), no computer
 //!   behaviour, no display sources, no package ports (`attachPackagePort`).
-//! - Waterlogging is left out, as elsewhere.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};

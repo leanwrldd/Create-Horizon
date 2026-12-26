@@ -14,8 +14,7 @@
 //!   its lazy tick and when the block above changes).
 //! - The block under a large cogwheel is turned across it when placed, in `place_block` rather than in
 //!   `getStateForPlacement` (a placement hook can't read the block above by name).
-//! - Create's `PlacementHelper` (right-clicking the controller with a large cogwheel places it above) and
-//!   the ComputerCraft peripheral aren't here.
+//! - The ComputerCraft peripheral isn't here.
 
 use create_kinetics::rules::speed_controller::{self as rules, DEFAULT_SPEED};
 use create_kinetics::{Axis, Kind, Node, Pos, looking};

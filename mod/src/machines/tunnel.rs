@@ -20,7 +20,7 @@
 //!   Smart Observer or comparator doesn't see what it holds), and no Display Link support.
 //! - A tunnel is placed on a horizontal belt only and puts a casing on the belt where there is
 //!   none (`BeltTunnelItem`); a tunnel whose belt loses its casing or is broken breaks a few ticks
-//!   later instead of at once. Waterlogging is left out, as elsewhere.
+//!   later instead of at once.
 //! - The flaps are drawn swinging out and settling as `FlapStuffs` moves them; no sound.
 //! - Clients are told an item is waiting at a tunnel (`at_tunnel` on the belt's item) rather than
 //!   working it out from the tunnel they can see, so a waiting stack is drawn standing.

@@ -14,7 +14,7 @@
 //! Known differences from Create, for the README:
 //! - A list's purchases key a cloth by `BlockPos` with the Y value "pixel perfect (x16)":
 //!   [`Purchase::cloth`] is whatever position the caller keys its cloths by.
-//! - The cloth's placement helper (placing the next cloth beside it, `PlacementHelper`),
+//! - The cloth's placement helper is `placement_helpers.rs`'s,
 //!   its occlusion and shape, and the render lists are the glue's.
 //! - The client's `getStockLevelForTrade` (a snapshot the ticker last sent, refreshed when 15
 //!   ticks old) is the caller's: [`stock_level_for_trade`] takes the summary it was given.

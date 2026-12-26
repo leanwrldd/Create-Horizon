@@ -77,6 +77,5 @@ played on 2026-12-26 (the Sequenced Gearshift: a 90 degree turn on a pulse).
   also lets a driven cogwheel power the controller's shaft); the cogwheel is one more generator in its network, so a
   faster motor on the output side wins and two against each other jam. The output side's stress comes out of the
   input's capacity and, if it is more, stops both sides. The bracket and the axis under a cogwheel are fixed from the
-  server's tick and the placement hook, and Create's `PlacementHelper` (right-click the controller with a large cogwheel)
-  is not here.
-- **Contraption Controls**: no waterlogging, no `open` or `virtual` states.
+  server's tick and the placement hook.
+- **Contraption Controls**: no `open` or `virtual` states.

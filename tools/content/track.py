@@ -4,7 +4,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.TRACK` (`TrackMaterial.ANDESITE::cr
 `SharedProperties.stone` then `mapColor(METAL)`, `strength(0.8F)`, `SoundType.METAL`, `noOcclusion`,
 `forceSolidOn`, `pickaxeOnly`, tags `create:tracks`, `create:girdable_tracks` and `c:relocation_not_supported`,
 `TrackBlockItem`, item tag `create:tracks`, a generated item model), `TrackBlock` (`shape`: `TrackShape`, `turn`
-(the `HAS_BE` property: the block has a block entity for its curves), waterlogging left out as elsewhere),
+(the `HAS_BE` property: the block has a block entity for its curves)),
 `recipe/sequenced_assembly/track` (Create's datagen file), `data/create/tags/*/tracks`, `girdable_tracks`, `sleepers`.
 
 The straight track is the chunk model (Create's blockstate, imported from the player's jar: `TrackBlockStateGenerator`);

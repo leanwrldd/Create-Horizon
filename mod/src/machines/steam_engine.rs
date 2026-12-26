@@ -21,8 +21,8 @@
 //! - Whether the shaft "has a source" (`KineticBlockEntity.hasSource`) is guessed from its speed
 //!   against what it makes itself; a network stopped by overstress isn't counted as a source.
 //! - Placing a Shaft by clicking the engine replaces air and fluids only (not every replaceable
-//!   block), and plays the stone sound. The placement helper's ghost outline isn't shown.
-//! - The steam particles (`SteamJetParticle`) are not done, and the hiss at each stroke (`BoilerData.sound`) plays once a turn of the shaft from the engine, not from the piston's drawn angle through a per-side sound pool; no Powerhouse advancement and no waterlogging.
+//!   block), and plays the stone sound.
+//! - The steam particles (`SteamJetParticle`) are not done, and the hiss at each stroke (`BoilerData.sound`) plays once a turn of the shaft from the engine, not from the piston's drawn angle through a per-side sound pool; no Powerhouse advancement.
 //!   Goggles on an engine or its Powered
 //!   Shaft show the capacity it provides (`goggles.rs`).
 //! - A Powered Shaft can't take Shafts beside it by clicking (`PoweredShaftBlock.useItemOn`).

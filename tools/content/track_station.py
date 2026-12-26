@@ -2,8 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.TRACK_STATION` (`StationBlock`; `SharedProperties.softMetal`,
 `MapColor.PODZOL`, `SoundType.NETHERITE_BLOCK`, `pickaxeOnly`, a `TrackTargetingBlockItem` of
-`EdgePointType.STATION` with a custom item model), `StationBlock` (`assembling`; `waterlogged` left out as
-elsewhere; `getShape` is `AllShapes.STATION`), `AllShapes.STATION = shape(0, 0, 0, 16, 2, 16).add(1, 0, 1, 15, 13,
+`EdgePointType.STATION` with a custom item model), `StationBlock` (`assembling`; `getShape` is `AllShapes.STATION`), `AllShapes.STATION = shape(0, 0, 0, 16, 2, 16).add(1, 0, 1, 15, 13,
 15)`, `recipe/crafting/kinetics/track_station` (Create's datagen file).
 
 The block's model is Create's blockstate from the player's jar (`create:block/track_station/block`); the flag the

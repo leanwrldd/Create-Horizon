@@ -12,7 +12,7 @@
 //!   on updates: a broken wheel's blocks can stand up to a second.
 //! - Planks clicked on a wheel, this one (or its structure blocks) or the small one, change its wood
 //!   (`applyMaterialIfValid`), for vanilla's woods only; `Material` is saved as the plank block's id,
-//!   not as a block state. No waterlogging.
+//!   not as a block state.
 //! - Placing it needs all eight blocks round it free (`canBeReplaced`, from the baked table of
 //!   `contraption_facts`), at the clicked place or one block further out along the clicked face
 //!   (`LargeWaterWheelBlockItem.place`); the click that fails says so on the action bar and outlines

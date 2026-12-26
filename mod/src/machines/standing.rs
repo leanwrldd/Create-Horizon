@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::deployer::horizontal_direction;
+use create_kinetics::rules::placement_helpers::is_metal_ladder;
 use create_kinetics::rules::standing::{self as rules, Around};
 use create_kinetics::{Dir, Pos};
 use mod_api::{BlockFace, BlockState, LevelHost, SupportType};
@@ -32,7 +33,7 @@ fn at(pos: mod_api::BlockPos) -> Pos {
     [pos.x, pos.y, pos.z]
 }
 
-fn face_of(side: Dir) -> BlockFace {
+pub(super) fn face_of(side: Dir) -> BlockFace {
     match side {
         Dir::Down => BlockFace::Down,
         Dir::Up => BlockFace::Up,
@@ -123,9 +124,19 @@ pub(crate) fn can_survive(level: &dyn LevelHost, event: &mod_api::CanSurviveEven
     rules::survives(block, &own, at(event.pos), &Reader(level))
 }
 
+/// `MetalLadderBlock.updateShape`: air as soon as nothing holds it, whichever neighbour changed.
+fn ladder_shape(level: &dyn LevelHost, event: &mod_api::UpdateShapeEvent) -> Option<BlockState> {
+    let block = level.state_block(event.state).filter(|block| is_metal_ladder(block))?;
+    let own = |key: &str| level.state_property(event.state, key).map(str::to_owned);
+    (rules::survives(block, &own, at(event.pos), &Reader(level)) == Some(false)).then(|| level.block_state_id("minecraft:air")).flatten()
+}
+
 /// `FaceAttachedHorizontalDirectionalBlock.updateShape`: air, which breaks the block with its drops, once what it is
 /// fixed to no longer holds it.
 pub(crate) fn update_shape(level: &dyn LevelHost, event: &mod_api::UpdateShapeEvent) -> Option<BlockState> {
+    if let Some(gone) = ladder_shape(level, event) {
+        return Some(gone);
+    }
     let block = level.state_block(event.state).filter(|block| rules::falls(block))?;
     let own = |key: &str| level.state_property(event.state, key).map(str::to_owned);
     let connected = rules::connected(&own("face")?, Dir::from_name(&own("facing")?)?);

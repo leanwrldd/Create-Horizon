@@ -841,6 +841,9 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::cog_placement::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
+        if let mod_api::Flow::Cancel = machines::placement_helpers::right_click_block(&mut host, event) {
+            return mod_api::Flow::Cancel;
+        }
         if let mod_api::Flow::Cancel = machines::palettes::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }

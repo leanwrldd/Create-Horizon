@@ -99,6 +99,10 @@ impl Hooks for BeltsII {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
+        if wrench && player.sneaking {
+            // `useItemOn` passes, and `WrenchItem.useOn` picks the belt up (`onSneakWrenched`).
+            return util::wrench(host, pos, |_| {});
+        }
         if !value_box::can_interact(&player) {
             return Flow::Continue;
         }

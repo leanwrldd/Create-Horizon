@@ -22,7 +22,7 @@
 //!   there, as Create's `SeatEntity`; when it loads ([`entity_join_level`]) it is put back on its seat, or on
 //!   the seat of the structure that has one there, and goes if nobody sits on it ([`take_back`]).
 //! - A rider gets off by sneaking, as Create's; they land on the seat, not 0.5 above it.
-//! - Waterlogging is not here. Clicking a seat that is part of a structure is `structure_click.rs`.
+//! - Clicking a seat that is part of a structure is `structure_click.rs`.
 //!
 //! # Riders on moving structures
 //!

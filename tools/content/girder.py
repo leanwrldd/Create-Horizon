@@ -12,8 +12,7 @@ the datagen recipe `crafting/kinetics/metal_girder` and the loot tables. Create'
 The encased shaft has no item in Create (`METAL_GIRDER_ENCASED_SHAFT` has no `.item()`): it is made
 by clicking a girder with a Shaft or a shaft with a girder, and drops a girder and a shaft.
 
-Known differences from Create: waterlogging is left out; see `rules/girder.rs` and
-`machines/girder.rs` for the rest.
+Known differences from Create: see `rules/girder.rs` and `machines/girder.rs`.
 """
 
 from gen_content import AXES, GRAY, block

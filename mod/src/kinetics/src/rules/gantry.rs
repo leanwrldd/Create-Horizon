@@ -18,7 +18,7 @@
 //!   entity): that shaft can't be moved, and one shaft runs one carriage at a time. It stops where
 //!   the shaft says it can't go on, a block is in its way, the shaft behind it is gone or
 //!   powered, or the rotation stops.
-//! - The shaft placement assist (`PoleHelper`) and Sequenced Gearshift limits are not here.
+//! - Sequenced Gearshift limits are not here.
 //! - Powering (`neighborChanged`) and a carriage breaking without its shaft (`canSurvive`) are
 //!   polled from the shaft's and the carriage's ticks, not driven by block updates.
 

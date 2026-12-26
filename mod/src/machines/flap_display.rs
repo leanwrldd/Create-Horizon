@@ -14,7 +14,7 @@
 //!   block is placed (Create reacts to `updateShape`, `onPlace` and `onRemove`), so a board takes
 //!   up to half a second to join or split. The state keeps Create's `up` and `down`.
 //! - A board placed against another does not take its facing (`getStateForPlacement`'s helper):
-//!   it faces the player. There is no placement helper (`PlacementHelpers`) and no waterlogging.
+//!   it faces the player. (Clicked with another board it does: `placement_helpers.rs`.)
 //! - The text is plain and drawn with the game's font in one colour per line, 85% opaque in Create
 //!   and fully opaque here; glowing lines are full bright.
 //! - A line of one flap (the fluid unit) spins by dimming. The clatter plays on the server, from the

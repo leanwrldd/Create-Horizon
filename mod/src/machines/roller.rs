@@ -1,13 +1,10 @@
 //! The Mechanical Roller as a block: its wheel and frame, its placement and the sharing of its settings along a line
 //! of rollers (`RollerBlock`, `RollerBlockEntity`, `RollerRenderer`). What it does on a moving structure is
 //! `roller_actor.rs`; the rules are `create_kinetics::rules::roller`. The filter and the mode are value boxes
-//! (`value_box.rs`, the rows in `rules::value_box_blocks`), saved as `Filter` and `ScrollValue`.
+//! (`value_box.rs`, the rows in `rules::value_box_blocks`), saved as `Filter` and `ScrollValue`. Going one up over a full floor
+//! (`RollerBlockItem`) and the next of a line on a click are `placement_helpers.rs`.
 //!
 //! Known differences from Create:
-//! - `RollerBlockItem.place` (a roller put on a block with a full top face goes one up) isn't ported: the host's
-//!   placement event has no way to move the block.
-//! - `RollerBlock.PlacementHelper` (the pole helper that extends a line of rollers on a click) isn't ported.
-//! - `AttachedActorBlock`'s waterlogging is left out, as everywhere.
 //! - `RollerBlockEntity.isValidMaterial` asks vanilla blocks from the baked list in `roller_facts.rs`; another
 //!   mod's block is taken as valid.
 //! - The stationary wheel stands still (`getAnimatedSpeed` is a Ponder detail).
@@ -68,8 +65,8 @@ pub(super) fn draw_frame(host: &dyn Host, draw: &mut BlockEntityDraw, facing: Di
 
 // --- settings shared along a line ------------------------------------------------------------------------------
 
-/// Whether `at` holds a roller in the same state as the one at `pos` (`level.getBlockState(pos) != blockState`;
-/// the waterlogging isn't kept here) with a block entity.
+/// Whether `at` holds a roller in the same state as the one at `pos` (`level.getBlockState(pos) != blockState`)
+/// with a block entity.
 fn same_roller(host: &dyn Host, pos: Pos, at: Pos) -> bool {
     host.block(at) == ROLLER
         && util::facing(host, at, "facing") == util::facing(host, pos, "facing")

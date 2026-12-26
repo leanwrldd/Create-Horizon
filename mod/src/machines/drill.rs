@@ -19,8 +19,7 @@
 //! - A drill is not told when a neighbour changes (`neighborChanged` -> `destroyNextTick`): a
 //!   wait between two crack stages runs out first. The crack of a drill that is broken or
 //!   unloaded mid-way fades by itself after 20 seconds.
-//! - A placed drill does not line up with a shaft beside it (`getPreferredFacing`), and keeps no
-//!   placement helper (`PlacementHelpers`: right-clicking a drill with a drill).
+//! - A placed drill does not line up with a shaft beside it (`getPreferredFacing`).
 
 use create_kinetics::rules::drill::{
     self as rules, Breaker, DAMAGE_SCAN, DROP_SPREAD, PICKUP_DELAY, Step, Target,

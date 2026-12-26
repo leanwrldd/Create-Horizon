@@ -8,7 +8,7 @@
 //! - The encased pipe's sides are kept as they were when it was encased and are never refreshed from
 //!   its neighbours (`EncasedPipeBlock` has no `updateShape`), as Create's.
 //! - Structure rotation and mirroring (`FluidPipeBlockRotation`) are not ported (nothing places
-//!   structures), and no waterlogging.
+//!   structures).
 
 use create_kinetics::Dir;
 use crate::compat::{Flow, Hooks, Host, UseItemOnEvent};

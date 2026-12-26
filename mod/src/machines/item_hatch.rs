@@ -11,7 +11,7 @@
 //! - The filter slot under the lid (a value box, `machines/value_box.rs`) lets only what passes it in.
 //!
 //! Known differences from Create:
-//! - No waterlogging, and the Wrench only picks it up.
+//! - The Wrench only picks it up.
 
 use create_kinetics::Pos;
 use create_kinetics::rules::item_hatch as rules;

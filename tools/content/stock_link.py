@@ -2,7 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.STOCK_LINK` (`SharedProperties.softMetal`, `MapColor.TERRACOTTA_BLUE`,
 `SoundType.NETHERITE_BLOCK`, `pickaxeOnly`, a `LogisticallyLinkedBlockItem`), `PackagerLinkBlock`
-(`FaceAttachedHorizontalDirectionalBlock`: `face`, `facing`, and `powered`; waterlogging left out as elsewhere),
+(`FaceAttachedHorizontalDirectionalBlock`: `face`, `facing`, and `powered`),
 `AllShapes.STOCK_LINK` (`shape(1, 0, 1, 15, 5, 15).forDirectional()`, looked up by the connected direction),
 `PackagerLinkGenerator` (the blockstate: `block_vertical[_powered]` and `block_horizontal[_powered]`, in Create's jar),
 `data/create/recipe/crafting/logistics/stock_link`. The `_clear` recipe (it resets a tuned item) isn't declared: the item

@@ -8,7 +8,7 @@ of the block model), `DeskBellBlock` (`facing`, `powered`, `waterlogged`),
 (`create:desk_bell`, in the jar's `sounds.json`). The bell is in the chunk mesh from Create's
 blockstate file (the powered model has only the base); the block entity draws the plunger and the
 bell while it rings (`AllPartialModels.DESK_BELL_PLUNGER`, `DESK_BELL_BELL`). The behaviour is
-`native/api/src/machines/desk_bell.rs`; waterlogging is left out, as everywhere.
+`native/api/src/machines/desk_bell.rs`.
 """
 from gen_content import FACING_STATE, block, facing_shapes
 

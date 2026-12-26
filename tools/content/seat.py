@@ -8,7 +8,7 @@ Create's blockstates and models are imported from the player's jar.
 
 In Create's creative tab only the red seat shows (`makeVisibilityFunc`: the others are search-only);
 Horizon's tab has no search-only entries, so all sixteen are listed, as the valve handles are.
-Waterlogging is left out. See `machines/seat.rs` for how sitting works.
+See `machines/seat.rs` for how sitting works.
 """
 
 from gen_content import WOODEN, block

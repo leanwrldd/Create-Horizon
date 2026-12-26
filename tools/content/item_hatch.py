@@ -2,7 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.ITEM_HATCH` (`SharedProperties.softMetal`, `MapColor.TERRACOTTA_BLUE`,
 `SoundType.NETHERITE_BLOCK`, `pickaxeOnly`, `cutoutMipped`, blockstate `horizontalBlock` with the partial models
-`block_open` / `block_closed`), `ItemHatchBlock` (`facing`, `open`; waterlogging left out as elsewhere), `AllShapes.ITEM_HATCH`
+`block_open` / `block_closed`), `ItemHatchBlock` (`facing`, `open`), `AllShapes.ITEM_HATCH`
 (`shape(1, 0, 0, 15, 16, 2).add(2, 2, 0, 14, 13, 3.8).add(2, 4, 0, 14, 11, 5.8).add(2, 6, 0, 14, 9, 7.8).forHorizontal(SOUTH)`,
 looked up by the opposite of `facing`), `data/create/recipe/crafting/logistics/item_hatch`. The behaviour is
 `mod/src/machines/item_hatch.rs`.

@@ -1194,9 +1194,9 @@ impl Hooks for Contraptions {
             .map(Some)
     }
 
-    /// The Wrench turns a pole (`WrenchableDirectionalBlock`) and picks it up.
+    /// The Wrench turns a pole or a head (`WrenchableDirectionalBlock`) and picks it up.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
-        if &*event.stack.item != util::WRENCH || host.block(event.pos) != POLE {
+        if &*event.stack.item != util::WRENCH || ![POLE, HEAD].contains(&&*host.block(event.pos)) {
             return Flow::Continue;
         }
         let (pos, clicked) = (event.pos, Dir::from_normal(event.face));

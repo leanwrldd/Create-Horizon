@@ -15,7 +15,7 @@
 //! - Create sets the filter in a value box (the item's name shows beside it); here an item that
 //!   is in the `create:contraption_controlled` tag, right-clicked on the block, sets it (a
 //!   sneaking empty hand clears it).
-//! - No waterlogging, and the button's spring is the same exponential ease from where it was
+//! - The button's spring is the same exponential ease from where it was
 //!   pressed, worked out from the game time of the click.
 //! - The comparator doesn't read it: Create's block has no analogue output either.
 

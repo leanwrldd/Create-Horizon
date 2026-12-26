@@ -125,7 +125,7 @@ def block(extra_states, default, base, map_color, shapes=None, sounds=None,
 AXIS_STATE = {"axis": {"type": "enum", "values": AXES}}
 FACING_STATE = {"facing": {"type": "enum", "values": FACINGS}}
 HORIZONTAL_FACING_STATE = {"facing": {"type": "enum", "values": ["north", "south", "west", "east"]}}
-# `BeltBlock`: HORIZONTAL_FACING, SLOPE, PART and CASING (waterlogging left out, as elsewhere).
+# `BeltBlock`: HORIZONTAL_FACING, SLOPE, PART and CASING.
 BELT_STATES = {
     **HORIZONTAL_FACING_STATE,
     "slope": {"type": "enum",
@@ -164,7 +164,7 @@ BLOCKS = {
     # Create gives the wheel no shape of its own: a full block.
     "water_wheel": block(AXIS_STATE, {"axis": "z"}, WOODEN, DIRT),
     # `AllShapes.CASING_13PX` facing up. Its model sits in the chunk mesh; the block entity
-    # draws only the stack on top. No waterlogging yet, as for the other blocks.
+    # draws only the stack on top.
     "depot": block({}, {}, ANDESITE, GRAY, {"default": [[0, 0, 0, 1, 13 / 16, 1]]},
                    render_shape="MODEL"),
     # `AllShapes.CASING_14PX` facing down, what players meet (`MechanicalPressBlock.getShape`);
@@ -413,6 +413,37 @@ def others_wip(owner):
     return names
 
 
+# Create's `ProperWaterloggedBlock`s and `SimpleWaterloggedBlock`s, but for the blocks whose template holds water by
+# itself (rails, ladders, bars, slabs...). The dyed ones are named by what follows the colour.
+WATERLOGGED = set("""
+    andesite_belt_funnel andesite_funnel andesite_scaffolding belt brass_belt_funnel brass_funnel brass_scaffolding chute
+    clipboard cogwheel contraption_controls controls copper_backtank copper_scaffolding copper_valve_handle copycat_panel
+    copycat_step depot desk_bell display_board factory_gauge fluid_pipe fluid_valve glass_fluid_pipe hand_crank item_hatch
+    large_bogey large_cogwheel mechanical_drill mechanical_harvester mechanical_piston_head mechanical_plough mechanical_pump
+    mechanical_roller metal_girder metal_girder_encased_shaft netherite_backtank nixie_tube piston_extension_pole placard
+    powered_shaft pulley_magnet rope shaft small_bogey smart_fluid_pipe steam_engine stock_link track track_station
+    weighted_ejector
+""".split())
+WET_GLASS = "minecraft:waxed_copper_grate"
+WATERLOGGED_DYED = ("_nixie_tube", "_postbox", "_seat", "_toolbox", "_valve_handle")
+
+
+def add_waterlogged(blocks):
+    """Gives every block that has `waterlogged` in Create a template that has it: a copper grate is glass that holds
+    water. Horizon does the rest: the source of water, buckets, light, and the water's tick when a neighbour changes.
+    (Declaring the property in `state_properties` makes the block a source of lava: Horizon writes water's old fluid
+    number, which is lava's now. See `docs/horizon-requests.md`.)"""
+    missing = WATERLOGGED - blocks.keys()
+    if missing:
+        raise SystemExit(f"WATERLOGGED names no block: {', '.join(sorted(missing))}")
+    for name, value in blocks.items():
+        if name in WATERLOGGED or name.endswith(WATERLOGGED_DYED):
+            if value["template"] != "minecraft:glass":
+                raise SystemExit(f"{name}: a block that holds water copies glass, not {value['template']}")
+            value["template"] = WET_GLASS
+            value["default_state"] = {**value.get("default_state", {}), "waterlogged": "false"}
+
+
 def collect(owner=None):
     """Everything the mod declares: this file's own tables with every plugin's merged in.
     With an `owner`, the plugins other owners are still writing (tools/wip.txt) are left out."""
@@ -460,6 +491,8 @@ def collect(owner=None):
                               if name not in c.palettes_tab)
         c.pickaxe_only.update(getattr(module, "PICKAXE_ONLY", ()))
         c.models.extend(getattr(module, "MODELS", []))
+    if owner is None:
+        add_waterlogged(c.blocks)
     # The wrench is the right tool for every block of the mod that needs one.
     c.items["wrench"]["components"]["minecraft:tool"]["rules"][0]["blocks"] = [
         f"create:{name}" for name, value in c.blocks.items()

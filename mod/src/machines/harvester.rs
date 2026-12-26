@@ -1,10 +1,10 @@
 //! The Mechanical Harvester and the placement the three attached actors share (`HarvesterBlock`,
 //! `PloughBlock`, `RollerBlock`: `AttachedActorBlock`; `HarvesterBlockEntity`, `HarvesterRenderer`).
 //! On their own they are blocks you place against a wall; what they do is done on a moving
-//! structure (`actor.rs`, `actor_tools.rs`). The rules are `create_kinetics::rules::harvester`.
+//! structure (`actor.rs`, `actor_tools.rs`). The rules are `create_kinetics::rules::harvester`,
+//! and where one may stand is `standing.rs`'s.
 //!
 //! Known differences from Create:
-//! - `AttachedActorBlock`'s waterlogging is not ported. (Where one may stand is `standing.rs`'s.)
 //! - The Wrench only picks them up (`onWrenched` fails in Create, too).
 //! - The stationary Harvester's blade stands still (`getAnimatedSpeed` is a Ponder detail: a scene sets it, see
 //!   `ponder::ANIMATED_SPEED`).

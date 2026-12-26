@@ -1,8 +1,7 @@
 """The Mechanical Drill: `create:mechanical_drill`.
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.MECHANICAL_DRILL` (`SharedProperties.stone`,
-`MapColor.PODZOL`, axe or pickaxe, `CStress.setImpact(4.0)`), `DrillBlock` (the `facing` state;
-`waterlogged` is left out, as elsewhere), `AllShapes.CASING_12PX`, `recipe/crafting/kinetics/
+`MapColor.PODZOL`, axe or pickaxe, `CStress.setImpact(4.0)`), `DrillBlock` (the `facing` state), `AllShapes.CASING_12PX`, `recipe/crafting/kinetics/
 mechanical_drill`, `data/create/damage_type/mechanical_drill`, `CreateDamageSources.drill`.
 """
 

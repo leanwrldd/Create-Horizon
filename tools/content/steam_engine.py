@@ -7,7 +7,6 @@ no item), `AllShapes.STEAM_ENGINE`, `STEAM_ENGINE_CEILING`, `STEAM_ENGINE_WALL` 
 `EIGHT_VOXEL_POLE`, `recipe/crafting/kinetics/steam_engine`. The engine's block model is in the
 chunk mesh; its block entity draws the piston, linkage and crank connector
 (`AllPartialModels.ENGINE_*`). The Powered Shaft is drawn by its block entity.
-Waterlogging is left out, as for the other blocks.
 """
 
 from gen_content import ANDESITE, AXIS_STATE, METAL, axis_shapes, block

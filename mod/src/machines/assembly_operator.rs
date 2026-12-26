@@ -12,8 +12,7 @@
 //! - The state is worked out here, not by the block's `getStateForPlacement` with Create's adjusted context: the
 //!   press faces the player (it doesn't line up with a shaft beside it, as at its ordinary placement here), the
 //!   Deployer follows its own look rule, the Mixer and Spout take their default state.
-//! - `BlockItem.canPlace` (entities in the way) is left to `place_block`; the placed-block trigger and statistic and
-//!   waterlogging are left out.
+//! - The placed-block trigger and statistic are left out.
 
 use create_kinetics::rules::assembly_operator::{self as rules, Outcome};
 use create_kinetics::rules::deployer as deployer_rules;
@@ -104,25 +103,9 @@ fn place_on_server(
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     let rotation = player.entity().rotation(&*host).unwrap_or([0.0; 2]);
     let state = state_of(&*host, &item, rotation, sneaking)?;
+    // `BlockItem.canPlace`: nobody stands in the way.
     let level = host.level(host.dimension())?;
-    if player.place_block(host, level, at, state, true).is_err() {
-        return Some(mod_api::InteractionResult::Fail);
-    }
-    // `BlockItem.place`: the place sound at `(volume + 1) / 2` and `pitch * 0.8`, `SoundSource.BLOCKS`.
-    if let Some(sound) = host.block_states().sound(state) {
-        let centre = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
-        level.play_sound(host, &sound.place, centre, mod_api::SoundSource::Blocks, (sound.volume + 1.0) / 2.0, sound.pitch * 0.8);
-    }
-    // `itemstack.consume(1, player)`: nothing taken in creative.
-    if player.game_mode(&*host) != Some(mod_api::GameMode::Creative) {
-        let slot = match event.hand {
-            mod_api::Hand::Main => mod_api::EquipmentSlot::MainHand,
-            mod_api::Hand::Off => mod_api::EquipmentSlot::OffHand,
-        };
-        if let Some(living) = host.living(player.entity()) {
-            let rest = living.equipment(&*host, slot).and_then(|held| held.shrink(1));
-            let _ = living.set_equipment(host, slot, rest);
-        }
-    }
-    Some(mod_api::InteractionResult::Success)
+    let placed = level.is_unobstructed(&*host, at, state) != Ok(false)
+        && super::cog_placement::place_for(host, event.hand, event.stack, player, at, state);
+    Some(if placed { mod_api::InteractionResult::Success } else { mod_api::InteractionResult::Fail })
 }

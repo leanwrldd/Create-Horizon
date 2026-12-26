@@ -28,6 +28,9 @@ impl LevelHost for Level<'_> {
     fn is_client_side(&self) -> bool {
         false /* the new LevelHost can't say which side it is (gap) */
     }
+    fn state_block(&self, state: BlockStateId) -> Option<String> {
+        self.inner.state_block(state.state()?).map(str::to_owned)
+    }
     fn state_with_property(&self, state: BlockStateId, key: &str, value: &str) -> Option<BlockStateId> {
         self.inner.state_with_property(state.state()?, key, value).map(Into::into)
     }
@@ -46,6 +49,10 @@ impl LevelHost for LevelTicks<'_> {
     fn is_client_side(&self) -> bool {
         let level: &dyn mod_api::LevelHost = &*self.inner;
         false /* gap: see Level::is_client_side */
+    }
+    fn state_block(&self, state: BlockStateId) -> Option<String> {
+        let level: &dyn mod_api::LevelHost = &*self.inner;
+        level.state_block(state.state()?).map(str::to_owned)
     }
     fn state_with_property(&self, state: BlockStateId, key: &str, value: &str) -> Option<BlockStateId> {
         let level: &dyn mod_api::LevelHost = &*self.inner;

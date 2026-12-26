@@ -24,6 +24,10 @@ to GitHub, whose contributing guide wants one `mod API: ...` issue per ask, so t
 | 8. Another block's slots | Not filed: item capabilities (`level.capability(host, &ITEMS, ..)`) reach other blocks and hoppers |
 | 8. Mod log output | Not filed: a mod logs with the `log` crate (`log::warn!`), as the modding book does |
 | 8. `/give` with mod components | Not filed: not re-checked on `main` |
+| 9. A declared `waterlogged` counts as lava (a bug) | Not filed yet: found 2026-12-26 |
+
+**Answers (checked 2026-12-26).** Done, and in the port's pin: #21564, #21565, #21566, #21567 (`explode`), #21568. #27915 was merged
+on 2026-12-25, after the pin. #18408 is open.
 
 The sections below are the original list from 2026-12-08.
 
@@ -120,6 +124,17 @@ collide with. The missing calls above: [#27915](https://github.com/horizon-rust/
 - **Mod log output:** `eprintln!` from a native mod doesn't reach `latest.log`, which makes testers' bug reports miss our
   warnings. Is there a logger a mod should use?
 - **`/give` with mod components:** `Unknown item component 'create:schematic'`.
+
+## 9. A content block that declares `waterlogged` counts as lava (a bug)
+
+**Seen (`fe2aeab`; the code is the same on `main`, 2026-12-26):** a block whose `state_properties` declare a boolean `waterlogged` is a
+lava source while it's `true`. Breaking it leaves lava, it spreads lava, and water beside it turns to obsidian.
+
+**Why:** `water_fluid_ordinal()` (`horizon-client/src/mod_content/block_rules.rs`) gives water's place in `FluidKind::ALL`, 2.
+`exported_fluid` (`horizon-world/src/level/data.rs`) reads the game's registry ids, where 1 is water and 2 is lava. The test in
+`mod_content_shapes_tests.rs` expects the 2. `FluidKind::Water.registry_id()` would be right.
+
+**Now:** the port's blocks take their `waterlogged` from a template that has one (`minecraft:waxed_copper_grate`) instead of declaring it.
 
 ## Already in Horizon (for the port to use; not asks)
 

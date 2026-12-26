@@ -24,7 +24,7 @@
 //!   an empty hand clears it, hold for the amount where the funnel extracts. Andesite funnels move one item
 //!   at a time and take anything.
 //! - The flaps are drawn (swinging out and settling as `FlapStuffs` moves them) and play `FUNNEL_FLAP`; no contraption
-//!   movement behaviour (`FunnelMovementBehaviour`), no waterlogging.
+//!   movement behaviour (`FunnelMovementBehaviour`).
 //! - Funnels on an upright saw (`SawBlockEntity` allows belt funnels) are not belt funnels.
 //! - Collision boxes are cut to the block's own cell.
 

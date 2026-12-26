@@ -10,8 +10,7 @@
 //!
 //! Known differences from Create:
 //! - No mirrored pulleys (`mirrorParent`, several pulleys on one structure): each runs its own.
-//! - The rope isn't waterlogged where it passes through water (no waterlogging, as elsewhere), and
-//!   a world's lowest block is taken as -64 in the Overworld and 0 elsewhere.
+//! - A world's lowest block is taken as -64 in the Overworld and 0 elsewhere.
 //! - The coil's texture doesn't scroll in a Ponder scene.
 
 use std::collections::HashSet;

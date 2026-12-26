@@ -171,12 +171,11 @@ fn below(pos: Pos, i: i32) -> Pos {
 /// `PulleyBlockEntity.removeRopes`: the rope blocks and the magnet leave the world.
 fn remove_ropes(host: &mut dyn Host, pos: Pos, length: i32) {
     let dimension = host.dimension();
-    let Some(air) = host.default_state("minecraft:air") else { return };
     for i in 1..=length {
         let at = below(pos, i);
         let block = host.block(at);
         if block == ROPE || block == MAGNET {
-            host.set_block(dimension, at, air, util::UPDATE_ALL);
+            util::clear_block(host, dimension, at, util::UPDATE_ALL);
         }
     }
 }
@@ -193,10 +192,12 @@ fn make_ropes(host: &mut dyn Host, pos: Pos, length: i32) {
         if hardness(&existing) < 0.0 {
             continue;
         }
+        let wet = util::holds_water(&*host, at);
         if !rules::State::new(&existing).is_air() {
             host.destroy_block(at, None, false);
         }
-        let state = rules::State::new(if i == length { MAGNET } else { ROPE });
+        let mut state = rules::State::new(if i == length { MAGNET } else { ROPE });
+        state.set("waterlogged", if wet { "true" } else { "false" });
         engine::place_state(host, at, &state);
     }
 }

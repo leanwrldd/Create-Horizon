@@ -13,7 +13,7 @@
 //!   by choice), because Horizon can't change a player's slots from their own click. The radial menu does deposit it.
 //! - Breaking: a left click picks the toolbox up at once with its contents, as `ToolboxBlock.attack`
 //!   does, creative included. An explosion's drops get the contents too (`removed::data_of`).
-//! - No waterlogging, and no `TOOLBOX_UUID` (nothing here tells two boxes apart by it). The dyeing recipe is
+//! - No `TOOLBOX_UUID` (nothing here tells two boxes apart by it). The dyeing recipe is
 //!   `minecraft:crafting_transmute`, which keeps the components, in place of Create's `create:toolbox_dyeing`.
 //! - A name with colours or styles is shown as plain text; the item keeps it whole.
 //! - Whether items with components (enchantments) tell apart, and tools (`isDamageableItem`),
@@ -387,14 +387,11 @@ impl Hooks for Toolboxes {
         let dimension = host.dimension();
         let mut stack = ItemStack { item: block.as_str().into(), count: 1, damage: 0, extra: None };
         carry(&*host, &mut stack, &entity.nbt);
-        let Some(air) = host.default_state("minecraft:air") else {
-            return Flow::Continue;
-        };
         // `ToolboxBlockEntity.unequipTracked`: the links to this box end.
         for links in state().links.values_mut() {
             links.retain(|_, link| !(link.pos == pos && link.dimension == dimension));
         }
-        if !host.set_block(dimension, pos, air, util::UPDATE_ALL) {
+        if !util::clear_block(host, dimension, pos, util::UPDATE_ALL) {
             return Flow::Continue;
         }
         host.play_sound("minecraft:block.wood.break", util::centre(pos), BLOCKS, 1.0, 0.8);
