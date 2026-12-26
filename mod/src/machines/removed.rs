@@ -38,6 +38,8 @@ struct Waiting {
     dimension: String,
     pos: Pos,
     stacks: Vec<ItemStack>,
+    /// The chains of a Chain Conveyor: the other end, and where their items fall.
+    chains: Vec<(Pos, Vec<[f64; 3]>)>,
 }
 
 static WAITING: Mutex<Vec<Waiting>> = Mutex::new(Vec::new());
@@ -101,9 +103,10 @@ fn inside(block: &str, nbt: &Compound) -> Vec<ItemStack> {
 /// `BlockEntity.preRemoveSideEffects` of one of Create's blocks, from the block entity's Part.
 pub fn removed(block: &str, pos: Pos, nbt: &Compound, min_y: i32) {
     let stacks = inside(block, nbt);
-    if !stacks.is_empty() {
+    let chains = if block == chain_conveyor::ID { chain_conveyor::loose_chains(pos, nbt) } else { Vec::new() };
+    if !stacks.is_empty() || !chains.is_empty() {
         let dimension = level_of(&lock(&DIMENSION), min_y);
-        lock(&WAITING).push(Waiting { dimension, pos, stacks });
+        lock(&WAITING).push(Waiting { dimension, pos, stacks, chains });
     }
 }
 
@@ -127,8 +130,16 @@ impl Hooks for Removed {
             }
             waiting.extract_if(.., |gone| gone.dimension == event.dimension).collect()
         };
+        // Two conveyors gone at once drop the chain between them once.
+        let mut fallen: Vec<[Pos; 2]> = Vec::new();
         for gone in here {
             drop_all(host, gone.pos, &gone.stacks);
+            for (other, points) in gone.chains {
+                if !fallen.contains(&[other, gone.pos]) {
+                    chain_conveyor::drop_chain(host, gone.pos, other, &points);
+                    fallen.push([gone.pos, other]);
+                }
+            }
         }
     }
 }

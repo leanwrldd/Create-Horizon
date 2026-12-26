@@ -20,10 +20,8 @@
 //!   saved position and the speed say it has reached.
 //!
 //! Known differences from Create:
-//! - The shape is a full block (Create's interaction shape reaches past the block).
 //! - A conveyor can't be placed within one block (sideways) of another: when it is, it goes
 //!   straight back to the player (a placement hook can't read neighbours).
-//! - Chains drop where the conveyor stood, not spread along the chain.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -161,6 +159,27 @@ fn package_of(tag: &Tag) -> Option<Package<ItemStack>> {
 }
 
 /// `ChainConveyorBlockEntity.read`.
+/// The conveyors one at `pos` is joined to, and where the chains between them fall when it goes (`chainDestroyed`), one
+/// item each.
+pub(super) fn loose_chains(pos: Pos, nbt: &Compound) -> Vec<(Pos, Vec<[f64; 3]>)> {
+    let reversed = matches!(util::get(nbt, kinetic::SPEED), Some(Tag::Float(bits)) if f32::from_bits(*bits) < 0.0);
+    connections_of(nbt)
+        .into_iter()
+        .map(|connection| {
+            let points = rules::chain_points(connection, reversed, rules::chain_cost(connection));
+            (offset_pos(pos, connection), points.into_iter().map(|at| [0, 1, 2].map(|i| at[i] + f64::from(pos[i]))).collect())
+        })
+        .collect()
+}
+
+/// A chain falls: its items, and `other` lets go of the conveyor at `pos`.
+pub(super) fn drop_chain(host: &mut dyn Host, pos: Pos, other: Pos, points: &[[f64; 3]]) {
+    for at in points {
+        util::spawn_item(host, *at, &ItemStack::new(CHAIN, 1), [0.0; 3], 0);
+    }
+    remove_connection_at(host, other, [0, 1, 2].map(|i| pos[i] - other[i]));
+}
+
 pub fn read(nbt: &Compound) -> Conveyor<ItemStack> {
     let mut conveyor = Conveyor::default();
     if let Some(Tag::List(list)) = util::get(nbt, CONNECTIONS) {
@@ -777,16 +796,11 @@ impl Hooks for Conveyors {
         host.change_mod_block_entity(pos, &mut |entity| {
             util::remove(&mut entity.nbt, LOOPING);
             util::remove(&mut entity.nbt, TRAVELLING);
+            util::remove(&mut entity.nbt, CONNECTIONS);
         });
-        for connection in &conveyor.connections {
-            let other = offset_pos(pos, *connection);
-            // `chainDestroyed` (the cost comes back as chains) and `removeConnectionTo` on the other end.
-            let cost = rules::chain_cost(*connection);
-            if !creative {
-                let chains = ItemStack { item: CHAIN.into(), count: cost as u32, damage: 0, extra: None };
-                util::spawn_item(host, at, &chains, [0.0; 3], 0);
-            }
-            remove_connection_at(host, other, [-connection[0], -connection[1], -connection[2]]);
+        // The cost of each connection comes back as chains, spread along it.
+        for (other, points) in loose_chains(pos, &entity.nbt) {
+            drop_chain(host, pos, other, if creative { &[] } else { &points });
         }
         Flow::Continue
     }

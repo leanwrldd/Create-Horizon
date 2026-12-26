@@ -9,9 +9,14 @@ the jar), `recipe/crafting/kinetics/chain_conveyor` (two from one). The behaviou
 """
 from gen_content import ANDESITE, PODZOL, block
 
+FULL = [0, 0, 0, 1, 1, 1]
+# `AllShapes.CHAIN_CONVEYOR_INTERACTION`: the wheel reaches past the block; what is walked into is the block alone.
+WHEEL = [[-0.625, 0.125, 0, 1.625, 0.875, 1], [0, 0.125, -0.625, 1, 0.875, 1.625],
+         [-0.3125, 0.125, -0.3125, 1.3125, 0.875, 1.3125], FULL]
+
 BLOCKS = {
-    # `AllShapes.CHAIN_CONVEYOR_INTERACTION` reaches past the block; the shape here is the block.
-    "chain_conveyor": block(None, None, ANDESITE, PODZOL, render_shape="MODEL"),
+    "chain_conveyor": {**block(None, None, ANDESITE, PODZOL, {"default": WHEEL}, render_shape="MODEL"),
+                       "collision_shapes": {"default": [FULL]}},
 }
 
 MODELS = ["block/chain_conveyor/shaft", "block/chain_conveyor/wheel", "block/chain_conveyor/guard"]
