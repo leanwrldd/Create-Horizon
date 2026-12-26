@@ -1022,6 +1022,18 @@ pub trait Host {
         gap("draw_block");
         false
     }
+    /// Draws the block entity `entity` of a block that isn't in the world (one a structure carries at `at`) under the
+    /// pose in force, by its own `block_entity_submit`. Not its model. False if it drew nothing.
+    fn draw_block_entity(
+        &self,
+        draw: &mut BlockEntityDraw,
+        state: BlockStateId,
+        entity: &mod_api::SceneBlockEntity,
+        at: [i32; 3],
+    ) -> bool {
+        gap("draw_block_entity");
+        false
+    }
     fn draw_cube(
         &self,
         draw: &mut BlockEntityDraw,

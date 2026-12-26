@@ -99,16 +99,18 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use create_kinetics::rules::contraption::{
     self as rules, Fail, State, Transform, World, pack, unpack,
 };
+use create_kinetics::rules::carried_block;
+use create_kinetics::rules::ct_faces::Drawn;
 use create_kinetics::rules::super_glue::GlueBox;
 use create_kinetics::rules::drill::hardness;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
-    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, DisplayContext,
+    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DisplayContext,
     Flow, Hooks, Host, ItemStack, LevelDimension, LevelHost, LevelRef, ModBlockEntity,
     StateForPlacementEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
@@ -197,6 +199,19 @@ impl World for HostWorld<'_> {
         super::super_glue::glued(self.host, pos, face)
     }
 
+    fn one_container(&self, a: Pos, b: Pos) -> bool {
+        let controller = |pos: Pos| {
+            let entity = self.host.mod_block_entity(pos)?;
+            let at = match util::get(&entity.nbt, "Controller") {
+                Some(Tag::IntArray(c)) if c.len() == 3 => [c[0], c[1], c[2]],
+                _ => pos,
+            };
+            Some((entity.id.to_string(), at))
+        };
+        let one = controller(a);
+        one.is_some() && one == controller(b)
+    }
+
     fn chassis(&self, pos: Pos) -> Option<rules::ChassisInfo> {
         chassis_hook(self.host, pos)
     }
@@ -218,7 +233,7 @@ pub(crate) fn chassis_hook(host: &dyn Host, pos: Pos) -> Option<rules::ChassisIn
 pub fn solid(state: &State) -> bool {
     !state.is_air()
         && !rules::replaceable(state)
-        && !rules::is_brittle_name(state)
+        && (!rules::is_brittle_name(state) || rules::brittle_but_solid(state))
         && !rules::movable_empty(state)
 }
 
@@ -275,8 +290,10 @@ impl Moving {
             let mut entry = Compound::new();
             entry.insert("Pos".into(), Tag::Long(pack(block.local)));
             entry.insert("State".into(), Tag::Int(id as i32));
-            if let (false, Some(data)) = (for_client, &block.data) {
-                entry.insert("Data".into(), Tag::Compound(data.clone()));
+            // For a client the update tag is the data (`writeBlocksCompound`'s `spawnPacket`).
+            let data = if for_client { carried_tag(block) } else { block.data.clone() };
+            if let Some(data) = data {
+                entry.insert("Data".into(), Tag::Compound(data));
             }
             list.push(Tag::Compound(entry));
         }
@@ -501,6 +518,35 @@ pub fn globalise_controller(data: &mut Compound, transform: &Transform) {
         _ => return,
     };
     data.insert("Controller".into(), Tag::IntArray(transform.apply(local).to_vec()));
+}
+
+/// What a client is told of a carried block entity (`Contraption.addBlock`'s `be.getUpdateTag`), with a kinetic one's
+/// speed at 0 (`ClientContraption.postprocessReadBlockEntity`). `None` for a block that isn't drawn by one.
+fn carried_tag(block: &MovedBlock) -> Option<Compound> {
+    let data = block.data.as_ref().filter(|_| carried_block::sends_data(&block.state.name))?;
+    let mut nbt = data.clone();
+    let mut items: Vec<Option<crate::compat::ItemStack>> = Vec::new();
+    if let Some(Tag::List(list)) = util::remove(&mut nbt, "Items") {
+        for entry in &list {
+            let Some(slot) = compound(entry).map(|e| util::int(e, "Slot")).and_then(|s| usize::try_from(s).ok()) else {
+                continue;
+            };
+            if slot < 256 {
+                items.resize(items.len().max(slot + 1), None);
+                items[slot] = util::stack_of(entry);
+            }
+        }
+    }
+    for key in ["id", "x", "y", "z"] {
+        util::remove(&mut nbt, key);
+    }
+    let entity = ModBlockEntity { id: block.state.name.clone(), nbt, items, data: Vec::new() };
+    let mut event = BlockEntityUpdateTagEvent { pos: block.local, entity: &entity };
+    let mut tag = crate::create().block_entity_update_tag(&mut event).unwrap_or(entity.nbt);
+    if util::has(&tag, "Speed") {
+        crate::set_float(&mut tag, "Speed", 0.0);
+    }
+    Some(tag)
 }
 
 /// What `Contraption.capture` changes in a state as it is taken: a button or pressure plate is
@@ -793,6 +839,72 @@ pub fn client_contraption(entity: &ModBlockEntity) -> Tag {
 pub struct Parsed {
     pub moving: Moving,
     pub extent: [i32; 6],
+    /// The carried block entities to draw, by the block's index in `moving.blocks`, made at their first draw.
+    entities: OnceLock<Vec<Option<(BlockStateId, crate::compat::SceneBlockEntity)>>>,
+    /// What the blocks whose textures join draw instead of their model, the same way.
+    joined: OnceLock<Vec<Option<Vec<Drawn>>>>,
+}
+
+impl Parsed {
+    pub fn new(moving: Moving) -> Self {
+        Parsed { extent: moving.extent(), moving, entities: OnceLock::new(), joined: OnceLock::new() }
+    }
+
+    /// Whether a part of it turns on its own while it moves (a Drill's head).
+    pub fn has_turning_part(&self) -> bool {
+        self.moving.blocks.iter().any(|block| carried_block::has_turning_part(&block.state.name))
+    }
+
+    fn entity(&self, host: &dyn Host, index: usize) -> Option<&(BlockStateId, crate::compat::SceneBlockEntity)> {
+        let made = self.entities.get_or_init(|| {
+            self.moving
+                .blocks
+                .iter()
+                .map(|block| {
+                    let nbt = block.data.as_ref().filter(|_| carried_block::draws_entity(&block.state.name))?;
+                    Some((host.default_state(&block.state.text())?, crate::compat::client::scene_entity(&block.state.name, nbt)?))
+                })
+                .collect()
+        });
+        made.get(index)?.as_ref()
+    }
+
+    fn joined(&self, index: usize) -> Option<&Vec<Drawn>> {
+        let made = self.joined.get_or_init(|| {
+            let blocks: HashMap<Pos, &State> = self.moving.blocks.iter().map(|b| (b.local, &b.state)).collect();
+            let at = |pos: Pos| blocks.get(&pos).copied();
+            self.moving.blocks.iter().map(|b| crate::connected_textures::on_structure(&at, b.local)).collect()
+        });
+        made.get(index)?.as_ref()
+    }
+
+    /// The model of the block at `index`, with its textures joined to its neighbours' in the structure.
+    fn draw_model(&self, host: &dyn Host, draw: &mut BlockEntityDraw, index: usize, state: &State) {
+        match self.joined(index) {
+            Some(faces) => {
+                for face in faces {
+                    crate::connected_textures::draw_face(host, draw, face);
+                }
+            }
+            None => draw_state(host, draw, state),
+        }
+    }
+}
+
+/// Draws the block at `index` of a structure under the pose in force: its model, then what its block entity draws
+/// (`ContraptionEntityRenderer`). `state` is the block's own, or what it shows as (the open Train Controls).
+pub fn draw_carried(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, index: usize, state: &State) {
+    let Some(block) = parsed.moving.blocks.get(index) else { return };
+    let entity = parsed.entity(host, index);
+    let whole = carried_block::entity_is_whole(&state.name);
+    if !(whole && entity.is_some()) {
+        parsed.draw_model(host, draw, index, state);
+    }
+    if let Some((id, entity)) = entity {
+        if !host.draw_block_entity(draw, *id, entity, block.local) && whole {
+            draw_state(host, draw, state);
+        }
+    }
 }
 
 static PARSED: LazyLock<Mutex<HashMap<Pos, (Option<Compound>, Option<Arc<Parsed>>)>>> =
@@ -823,10 +935,7 @@ pub fn parsed_with(pos: Pos, entity: &ModBlockEntity, key_in_nbt: &str) -> Optio
         }
     }
     let parsed = saved.and_then(Moving::from_nbt).map(|moving| {
-        Arc::new(Parsed {
-            extent: moving.extent(),
-            moving,
-        })
+        Arc::new(Parsed::new(moving))
     });
     if cache.len() > 512 {
         cache.clear();
@@ -906,25 +1015,31 @@ pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Pars
         let camera = [0, 1, 2].map(|i| eye[i] - f64::from(pos[i]) - f64::from(base[i]));
         Some(super::burner::Aim { camera: Some(camera), motion: None, initial_along_x: false, owner: pos })
     });
-    for block in &parsed.moving.blocks {
+    for (index, block) in parsed.moving.blocks.iter().enumerate() {
         draw.push();
         draw.translate([
             base[0] + block.local[0] as f32,
             base[1] + block.local[1] as f32,
             base[2] + block.local[2] as f32,
         ]);
-        draw_state(host, draw, &block.state);
+        super::portable_interface_motion::at_block(block.local);
+        draw_carried(host, draw, parsed, index, &block.state);
         // `BlazeBurnerMovementBehaviour.renderInContraption`: the burner's head (the block entity doesn't render here).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
         super::burner::draw_in_structure(host, draw, &block.state, block.local, false, goggles, aim.as_ref());
         super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
         draw.pop();
     }
+    super::portable_interface_motion::end_reach();
 }
 
 // --- the hooks of the two blocks without a machine -----------------------------------------------------
 
 impl Hooks for Contraptions {
+    fn standalone_models(&self, event: &mut crate::compat::StandaloneModelsEvent<'_>) {
+        event.models.push(create_kinetics::rules::ct_faces::UNIT_FACE.to_owned());
+    }
+
     fn block_entity(
         &self,
         _: &mut dyn Host,
@@ -1022,6 +1137,27 @@ mod tests {
         let empty = Moving { disabled: Some(Vec::new()), ..sample() };
         assert_eq!(Moving::from_nbt(&empty.to_nbt(false)).expect("reads back").disabled, Some(Vec::new()));
         assert_eq!(Moving::from_nbt(&sample().to_nbt(true)).expect("reads back").disabled, None);
+    }
+
+    /// `writeBlocksCompound(true)`: a client gets a carried block entity's update tag, at rest; the server keeps it all.
+    #[test]
+    fn a_client_gets_the_carried_block_entities_at_rest() {
+        let mut data = Compound::new();
+        data.insert("Speed".into(), Tag::Float(64.0f32.to_bits()));
+        data.insert("id".into(), Tag::String("create:cogwheel".into()));
+        let cog = MovedBlock {
+            local: [0, 1, 0],
+            state: State::parse("create:cogwheel[axis=y]"),
+            data: Some(data.clone()),
+        };
+        let moving = Moving { blocks: [sample().blocks, vec![cog]].concat(), ..sample() };
+        let client = Moving::from_nbt(&moving.to_nbt(true)).expect("reads back");
+        assert_eq!(client.blocks[2].data, None, "a chest isn't drawn by Create");
+        let shown = client.blocks[4].data.as_ref().expect("the cogwheel's");
+        assert_eq!(util::float(shown, "Speed"), Some(0.0));
+        assert!(!util::has(shown, "id"));
+        let server = Moving::from_nbt(&moving.to_nbt(false)).expect("reads back");
+        assert_eq!(server.blocks[4].data.as_ref(), Some(&data));
     }
 
     #[test]

@@ -82,14 +82,7 @@ impl Adapter<'_> {
             .iter()
             .filter_map(|block| {
                 let entity = match block.entity {
-                    Some(entity) => Some(mod_api::SceneBlockEntity::new(
-                        Identifier::parse(&entity.id).ok()?,
-                        mod_api::item::containers::ModBlockEntityFields {
-                            nbt: entity.nbt.clone(),
-                            items: Vec::new(),
-                            data: entity.data.clone(),
-                        },
-                    )),
+                    Some(entity) => Some(scene_entity_with(&entity.id, &entity.nbt, &entity.data)?),
                     None => None,
                 };
                 Some(mod_api::SceneBlock::new(block.pos, block.state.state()?, entity))
@@ -359,4 +352,15 @@ impl Adapter<'_> {
             host.mod_screen_close(mod_id);
         }
     }
+}
+
+/// A block entity to draw where no world holds it, from what a client knows of it.
+pub fn scene_entity(id: &str, nbt: &Compound) -> Option<mod_api::SceneBlockEntity> {
+    scene_entity_with(id, nbt, &[])
+}
+
+fn scene_entity_with(id: &str, nbt: &Compound, data: &[i32]) -> Option<mod_api::SceneBlockEntity> {
+    let fields =
+        mod_api::item::containers::ModBlockEntityFields { nbt: nbt.clone(), items: Vec::new(), data: data.to_vec() };
+    Some(mod_api::SceneBlockEntity::new(Identifier::parse(id).ok()?, fields))
 }

@@ -26,6 +26,7 @@
 //! fewer than `minimumWindmillSails` sails. Known differences are listed in `rules::windmill`.
 
 use create_kinetics::rules::bearing as bearing_rules;
+use create_kinetics::rules::carried_block;
 use create_kinetics::rules::windmill as windmill_rules;
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
@@ -225,7 +226,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, angle: f
 
 fn stop(entity: &mut ModBlockEntity, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
-    entity.nbt.remove(&psi_motion::STALLED.into());
+    psi_motion::clear(&mut entity.nbt);
     entity.nbt.remove(&CONTRAPTION.into());
     util::set_float(&mut entity.nbt, ANGLE, 0.0);
     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
@@ -367,7 +368,7 @@ impl Hooks for Bearing {
                     let at = angle_at(state.angle, state.time, spin, now as f64);
                     util::set_float(&mut entity.nbt, ANGLE, at);
                     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
-                    psi_motion::set_stalled(entity, want);
+                    psi_motion::set_stalled(&*host, pos, entity, want, now);
                     host.block_entity_sync(pos);
                 }
             }
@@ -390,7 +391,7 @@ impl Hooks for Bearing {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        psi_motion::add_to_tag(&mut tag, &entity.nbt);
         Some(tag)
     }
 
@@ -413,18 +414,20 @@ impl Hooks for Bearing {
 
         let axis = facing.axis().unit();
         let parsed = engine::parsed(event.pos, event.entity);
-        // The turn is the game's: `degrees * game_time + phase`, with the snapshot's angle
-        // worked back to game time 0 (in f64, then reduced: an f32 phase would lose it).
+        // The turn is the game's, by the client's animation clock (`spin_phase`). It turns one thing at a time, so a
+        // structure with a part that turns on its own (a Drill's head) is turned by the pose instead, frame by frame.
         let rate = f64::from(bearing_rules::convert_to_angular(psi_motion::moving_rpm(event.entity, rpm)));
-        let turning = parsed.is_some() && rate != 0.0;
-        let phase = if parsed.is_some() {
-            (f64::from(state.angle) - rate * state.time as f64).rem_euclid(360.0) as f32
-        } else {
-            0.0
-        };
+        let by_frame = parsed.as_ref().is_some_and(|parsed| parsed.has_turning_part());
+        let turning = parsed.is_some() && rate != 0.0 && !by_frame;
+        let now = draw.game_time as f64 + f64::from(draw.partial);
+        let phase = carried_block::spin_phase(f64::from(state.angle), rate, state.time, now, draw.animation);
         // A Ponder scene's `rotateBearing` turns the top by itself (`rules::ponder_anim`).
         let scripted = crate::float(&event.entity.nbt, crate::ponder::ANIMATED);
-        let still_angle = if parsed.is_some() { state.angle } else { scripted.unwrap_or(0.0) };
+        let still_angle = if parsed.is_some() {
+            carried_block::turned(f64::from(state.angle), rate, now - state.time as f64)
+        } else {
+            scripted.unwrap_or(0.0)
+        };
         // `still` ends a spin only: a turn at rest is undone by `pop`.
         draw.push();
         if turning {
@@ -442,6 +445,7 @@ impl Hooks for Bearing {
         draw.still();
         draw.pop();
 
+        let mut reaches = false;
         if let Some(parsed) = parsed {
             let n = facing.normal();
             let pivot = [0, 1, 2].map(|i| n[i] as f32 + 0.5);
@@ -453,6 +457,7 @@ impl Hooks for Bearing {
             }
             let anchor = parsed.moving.anchor;
             let base = [0, 1, 2].map(|i| (anchor[i] - event.pos[i]) as f32);
+            reaches = psi_motion::set_reach(&event.entity.nbt, draw);
             actor_draw::set_motion(if psi_motion::is_stalled(&event.entity.nbt) {
                 actor_draw::Motion::Stalled
             } else {
@@ -464,7 +469,7 @@ impl Hooks for Bearing {
         }
         // Geometry that turns by itself through `spin` is kept: a new speed arrives as a new
         // update tag. (A scene's scripted angle changes every frame.)
-        if scripted.is_none() {
+        if scripted.is_none() && !(by_frame && rate != 0.0) && !reaches {
             draw.keep();
         }
     }

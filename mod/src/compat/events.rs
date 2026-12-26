@@ -372,6 +372,25 @@ fn blank(value: &Tag) -> Tag {
     }
 }
 
+thread_local! {
+    /// The block entity being drawn is carried by a structure: its place in it, and whether that is in a Ponder scene.
+    static CARRIED: std::cell::Cell<Option<([i32; 3], bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `draw`, a draw of one carried block entity: the game hands its hook the position of the block entity that
+/// carries it, and Create's stand at their places in the structure (which a multi-block's `Controller` counts in).
+pub(crate) fn carried(at: [i32; 3], in_scene: bool, draw: impl FnOnce() -> bool) -> bool {
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            CARRIED.set(None);
+        }
+    }
+    CARRIED.set(Some((at, in_scene)));
+    let _done = Done;
+    draw()
+}
+
 pub fn block_entity_submit(host: &dyn ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
     let old = ModBlockEntity {
         id: event.entity.id().to_owned(),
@@ -381,10 +400,12 @@ pub fn block_entity_submit(host: &dyn ClientHost, event: &mut mod_api::BlockEnti
     };
     // SAFETY: `draw` is dropped at the end of this function, inside the borrow of `event.draw`.
     let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };
-    draw.in_scene = old.nbt.contains_key(&crate::ponder::ANGLE.into());
+    let carried = CARRIED.get();
+    draw.in_scene =
+        old.nbt.contains_key(&crate::ponder::ANGLE.into()) || carried.is_some_and(|(_, in_scene)| in_scene);
     let mut adapter = Adapter::Client(host);
     let mut e = BlockEntitySubmitEvent {
-        pos: event.pos,
+        pos: carried.map_or(event.pos, |(at, _)| at),
         block: event.block,
         state: event.state.into(),
         entity: &old,

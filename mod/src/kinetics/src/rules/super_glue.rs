@@ -200,7 +200,7 @@ impl GlueSet {
 /// `SuperGlueEntity.isValidFace`: glue can hold this face of a block.
 pub fn is_valid_face(world: &dyn World, pos: Pos, face: Dir) -> bool {
     let Some(state) = world.state(pos) else { return false };
-    if attached_towards(world, &state, face) {
+    if attached_towards(world, &state, pos, face) {
         return true;
     }
     if !movement_necessary(world, &state, pos) {

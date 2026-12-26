@@ -265,7 +265,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, offset: f32, initial:
 
 fn stop(entity: &mut ModBlockEntity, grid: i32, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
-    entity.nbt.remove(&psi_motion::STALLED.into());
+    psi_motion::clear(&mut entity.nbt);
     entity.nbt.remove(&psi_motion::WAITING.into());
     entity.nbt.remove(&CONTRAPTION.into());
     util::set_float(&mut entity.nbt, OFFSET, grid as f32);
@@ -425,7 +425,7 @@ impl Hooks for Pulley {
                 let at_now = pulley_rules::offset_at(from, at, spin, now as f64, range);
                 util::set_float(&mut entity.nbt, OFFSET, at_now);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
-                psi_motion::set_stalled(entity, want);
+                psi_motion::set_stalled(&*host, pos, entity, want, now);
                 state.offset = at_now;
                 state.time = now;
                 host.block_entity_sync(pos);
@@ -497,7 +497,7 @@ impl Hooks for Pulley {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        psi_motion::add_to_tag(&mut tag, &entity.nbt);
         tag.insert(psi_motion::WAITING.into(), flag(psi_motion::is_waiting(&entity.nbt)));
         Some(tag)
     }
@@ -570,6 +570,7 @@ impl Hooks for Pulley {
             (anchor[2] - event.pos[2]) as f32,
         ];
         // How it moves, for the actors' heads.
+        psi_motion::set_reach(&event.entity.nbt, draw);
         actor_draw::set_motion(if psi_motion::is_stalled(&event.entity.nbt) {
             actor_draw::Motion::Stalled
         } else {

@@ -49,6 +49,8 @@ struct Shown {
     partner: Option<u32>,
     anchor: create_kinetics::Pos,
     prev: Option<[f64; 3]>,
+    /// Blocks it went in the last tick, for its actors' heads.
+    speed: f32,
 }
 
 #[derive(Default)]
@@ -111,6 +113,7 @@ pub fn client_tick(host: &dyn mod_api::ClientHost) {
         }
         let prev = shown.prev.unwrap_or(at);
         shown.prev = Some(at);
+        shown.speed = (0..3).map(|i| (at[i] - prev[i]).powi(2)).sum::<f64>().sqrt() as f32;
         let h = shown.heading;
         let sample = Sample::Oriented {
             now: at,
@@ -184,7 +187,7 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State, now: i64) {
                 data: row.value.clone(),
                 width: (extent[3] - extent[0] + 1) as f32,
                 anchor: carried.moving.anchor,
-                parsed: Arc::new(Parsed { extent, moving: carried.moving }),
+                parsed: Arc::new(Parsed::new(carried.moving)),
                 solid,
                 initial_yaw: carried.initial_yaw as f32,
                 mode: carried.mode,
@@ -192,6 +195,7 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State, now: i64) {
                 coupled: carried.coupled,
                 partner,
                 prev,
+                speed: 0.0,
             },
         );
     }
@@ -209,14 +213,14 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
     if event.entity.kind != CARRIER {
         return mod_api::Flow::Continue;
     }
-    let (parsed, outer, pitch, initial) = {
+    let (parsed, outer, pitch, initial, speed) = {
         let state = lock();
         let Some(shown) = state.shown.get(&event.entity.id) else { return mod_api::Flow::Continue };
         // The pose is turned with the carrier's body (R(-body)); the structure wants, in Create's order, the initial
         // yaw, then the pitch about z, then -yaw: undo the body's turn in the outermost one.
         let yaw = shown.heading.view_yaw(event.entity.partial);
         let pitch = shown.heading.prev_pitch + (shown.heading.pitch - shown.heading.prev_pitch) * event.entity.partial;
-        (shown.parsed.clone(), event.entity.body_yaw - yaw, pitch, shown.initial_yaw)
+        (shown.parsed.clone(), event.entity.body_yaw - yaw, pitch, shown.initial_yaw, shown.speed)
     };
     // SAFETY: `draw` is dropped before this function returns, inside the borrow of `event.draw`.
     let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };
@@ -228,6 +232,7 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
         draw.rotate_about([0.0, 0.0, 1.0], pitch, [0.0; 3]);
     }
     draw.rotate_about([0.0, 1.0, 0.0], initial, [0.0; 3]);
+    super::actor_draw::set_motion(super::actor_draw::Motion::Slide(speed));
     engine::draw_blocks(&adapter, &mut draw, &parsed, [-0.5, 0.0, -0.5]);
     draw.pop();
     mod_api::Flow::Cancel

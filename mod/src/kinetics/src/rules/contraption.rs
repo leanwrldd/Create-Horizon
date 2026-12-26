@@ -178,6 +178,10 @@ pub trait World {
     fn running(&self, _pos: Pos) -> bool {
         false
     }
+    /// `ConnectivityHandler.isConnected`: the blocks at `a` and `b` belong to one Fluid Tank or Item Vault.
+    fn one_container(&self, _a: Pos, _b: Pos) -> bool {
+        false
+    }
     /// The chassis at `pos` (`ChassisBlockEntity`), if it is one.
     fn chassis(&self, _pos: Pos) -> Option<ChassisInfo> {
         None
@@ -258,6 +262,24 @@ pub fn is_brittle(world: &dyn World, state: &State) -> bool {
     is_brittle_name(state) || world.in_tag(&state.name, "create:brittle")
 }
 
+/// Create's blocks that are `DiodeBlock`s.
+fn is_diode(path: &str) -> bool {
+    matches!(path, "powered_latch" | "powered_toggle_latch" | "pulse_extender" | "pulse_repeater")
+}
+
+/// Create's blocks that are `FaceAttachedHorizontalDirectionalBlock`s.
+fn is_face_attached(path: &str) -> bool {
+    matches!(
+        path,
+        "analog_lever" | "clipboard" | "factory_gauge" | "placard" | "smart_fluid_pipe" | "steam_engine" | "stock_link"
+    )
+}
+
+/// `SailBlock`: a sail of any colour, or its frame.
+fn is_sail(path: &str) -> bool {
+    path == "sail_frame" || path.ends_with("_sail")
+}
+
 /// [`is_brittle`] without the tag the world may add.
 pub fn is_brittle_name(state: &State) -> bool {
     let path = state.path();
@@ -312,11 +334,20 @@ pub fn is_brittle_name(state: &State) -> bool {
         }
         return false;
     }
-    // Create's own: the whistle, its extension, belt funnels and the blocks tagged
-    // `create:brittle` (`NozzleBlock`, `HandCrankBlock`).
+    // Create's own: the whistle, its extension, belt funnels, the blocks tagged `create:brittle`
+    // (doors among them), and the ladders, rails, diodes and face-attached blocks by their class.
+    if path.ends_with("_ladder") || path.ends_with("_valve_handle") || path.ends_with("_door") {
+        return true;
+    }
+    if is_diode(path) || (is_face_attached(path) && path != "stock_link") {
+        return true;
+    }
     matches!(
         path,
         "steam_whistle"
+            | "controller_rail"
+            | "peculiar_bell"
+            | "haunted_bell"
             | "steam_whistle_extension"
             | "andesite_belt_funnel"
             | "brass_belt_funnel"
@@ -326,6 +357,14 @@ pub fn is_brittle_name(state: &State) -> bool {
             | "pulley_magnet"
             | "redstone_link"
     )
+}
+
+/// Create's brittle blocks that things still bump into.
+pub fn brittle_but_solid(state: &State) -> bool {
+    let path = state.path();
+    state.name.starts_with("create:")
+        && (path.ends_with("_door")
+            || matches!(path, "smart_fluid_pipe" | "steam_engine" | "peculiar_bell" | "haunted_bell"))
 }
 
 /// `BlockMovementChecksImpl.isMovementNecessaryFallback`.
@@ -409,19 +448,24 @@ pub fn movement_allowed(world: &dyn World, state: &State, pos: Pos) -> bool {
     if create && matches!(path, "mechanical_piston" | "sticky_mechanical_piston") {
         return state.get("state") != Some("moving");
     }
-    if create && matches!(path, "mechanical_bearing" | "windmill_bearing" | "gantry_shaft") {
+    if create
+        && matches!(path, "mechanical_bearing" | "windmill_bearing" | "clockwork_bearing" | "gantry_shaft" | "rope_pulley")
+    {
         return !world.running(pos);
     }
     if state.is("minecraft:grindstone") {
         return true;
     }
+    // `ITrackBlock`, `StationBlock`.
+    if create && matches!(path, "track" | "track_station") {
+        return false;
+    }
     !listed(BLOCKS_PUSH, &state.name)
 }
 
 /// `BlockMovementChecksImpl.isBlockAttachedTowardsFallback`: whether this block hangs on the block
-/// in `direction` (towards the block the search came from).
-pub fn attached_towards(world: &dyn World, state: &State, direction: Dir) -> bool {
-    let _ = world;
+/// in `direction` (towards the block the search came from). `pos` is where this block is.
+pub fn attached_towards(world: &dyn World, state: &State, pos: Pos, direction: Dir) -> bool {
     let path = state.path();
     let vanilla = state.name.starts_with("minecraft:");
     let facing = state.dir("facing");
@@ -462,12 +506,7 @@ pub fn attached_towards(world: &dyn World, state: &State, direction: Dir) -> boo
         }
         // Levers and buttons: `FaceAttachedHorizontalDirectionalBlock`.
         if path == "lever" || path.ends_with("_button") {
-            return match state.get("face") {
-                Some("ceiling") => direction == Dir::Up,
-                Some("floor") => direction == Dir::Down,
-                Some("wall") => Some(direction.opposite()) == facing,
-                _ => false,
-            };
+            return face_attached_towards(state, direction);
         }
         if let Some(hanging) = state.get("hanging") {
             return direction == if hanging == "true" { Dir::Up } else { Dir::Down };
@@ -476,17 +515,35 @@ pub fn attached_towards(world: &dyn World, state: &State, direction: Dir) -> boo
             return direction == Dir::Down;
         }
         if path == "bell" {
-            return match state.get("attachment") {
-                Some("floor") => direction == Dir::Down,
-                Some("ceiling") => direction == Dir::Up,
-                _ => Some(direction) == facing,
-            };
+            return bell_attached_towards(state, direction);
         }
         return false;
     }
     // Create's own blocks.
+    if is_sail(path) {
+        // Sails hold on to each other, and to what is beside them, in their own plane.
+        return facing.is_some_and(|f| f.axis() != direction.axis());
+    }
+    if is_face_attached(path) {
+        return face_attached_towards(state, direction);
+    }
+    if is_diode(path) || matches!(path, "controller_rail" | "cart_assembler") {
+        return direction == Dir::Down;
+    }
+    if path.ends_with("_door") {
+        return direction == Dir::Down || (direction == Dir::Up && state.get("half") == Some("lower"));
+    }
+    if path.ends_with("_ladder") || path.ends_with("_valve_handle") {
+        return facing == Some(direction.opposite());
+    }
     match path {
-        "hand_crank" | "nozzle" => facing == Some(direction.opposite()),
+        // `AttachedActorBlock`, `HandCrankBlock`, `NozzleBlock`, `RedstoneLinkBlock`.
+        "mechanical_harvester" | "mechanical_plough" | "mechanical_roller" | "hand_crank" | "nozzle"
+        | "redstone_link" => facing == Some(direction.opposite()),
+        "peculiar_bell" | "haunted_bell" => bell_attached_towards(state, direction),
+        "fluid_tank" | "creative_fluid_tank" | "item_vault" => {
+            world.one_container(pos, relative(pos, direction, 1))
+        }
         "steam_whistle" => {
             direction
                 == if state.flag("wall") {
@@ -500,15 +557,39 @@ pub fn attached_towards(world: &dyn World, state: &State, direction: Dir) -> boo
     }
 }
 
+/// `FaceAttachedHorizontalDirectionalBlock` in `isBlockAttachedTowardsFallback`.
+fn face_attached_towards(state: &State, direction: Dir) -> bool {
+    match state.get("face") {
+        Some("ceiling") => direction == Dir::Up,
+        Some("floor") => direction == Dir::Down,
+        Some("wall") => Some(direction.opposite()) == state.dir("facing"),
+        _ => false,
+    }
+}
+
+/// `BellBlock` in `isBlockAttachedTowardsFallback`.
+fn bell_attached_towards(state: &State, direction: Dir) -> bool {
+    match state.get("attachment") {
+        Some("floor") => direction == Dir::Down,
+        Some("ceiling") => direction == Dir::Up,
+        _ => Some(direction) == state.dir("facing"),
+    }
+}
+
 /// `BlockMovementChecksImpl.isNotSupportiveFallback`: a block nothing can be attached to on the
 /// face `facing`.
 pub fn not_supportive(world: &dyn World, state: &State, facing: Dir) -> bool {
     let path = state.path();
     if state.name.starts_with("create:") {
         match path {
-            "mechanical_drill" | "mechanical_bearing" | "mechanical_saw" => {
+            "mechanical_drill" | "mechanical_bearing" | "mechanical_saw" | "portable_storage_interface"
+            | "mechanical_harvester" | "mechanical_plough" => {
                 return state.dir("facing") == Some(facing);
             }
+            "cart_assembler" | "rope_pulley" => return facing == Dir::Down,
+            _ if is_sail(path) => return state.dir("facing").map(Dir::axis) == Some(facing.axis()),
+            // `SlidingDoorBlock`.
+            _ if path.ends_with("_door") => return false,
             "piston_extension_pole" | "mechanical_piston_head" => {
                 return state.dir("facing").map(Dir::axis) != Some(facing.axis());
             }
@@ -747,7 +828,7 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
                 && neighbour.flag("extended")
                 && neighbour.dir("facing") == Some(offset.opposite())
                 && !not_supportive(world, &state, offset);
-            let attached = stuck_on || attached_towards(world, &neighbour, offset.opposite());
+            let attached = stuck_on || attached_towards(world, &neighbour, offset_pos, offset.opposite());
             let brittle = is_brittle(world, &neighbour);
             let mut can_stick = !brittle && can_stick_to(&state, &neighbour);
             if can_stick {
@@ -1256,6 +1337,8 @@ mod tests {
     struct Grid {
         blocks: HashMap<Pos, State>,
         glue: HashSet<(Pos, Dir)>,
+        /// Cells of one Fluid Tank or Item Vault.
+        container: HashSet<Pos>,
     }
 
     impl Grid {
@@ -1263,6 +1346,7 @@ mod tests {
             Grid {
                 blocks: HashMap::new(),
                 glue: HashSet::new(),
+                container: HashSet::new(),
             }
         }
 
@@ -1294,6 +1378,9 @@ mod tests {
         fn glued(&self, pos: Pos, face: Dir) -> bool {
             self.glue.contains(&(pos, face))
                 || self.glue.contains(&(relative(pos, face, 1), face.opposite()))
+        }
+        fn one_container(&self, a: Pos, b: Pos) -> bool {
+            self.container.contains(&a) && self.container.contains(&b)
         }
     }
 
@@ -1394,6 +1481,75 @@ mod tests {
         assert_eq!(found.blocks.len(), 1);
         let found = search(&grid, &config(None, [1, 0, 0])).expect("found");
         assert!(!found.blocks.iter().any(|(p, _)| *p == [0, 0, 0]));
+    }
+
+    /// What a search from `start` takes, sorted.
+    fn taken(grid: &Grid, start: Pos) -> Vec<Pos> {
+        let mut found: Vec<Pos> =
+            search(grid, &config(None, start)).expect("found").blocks.iter().map(|(p, _)| *p).collect();
+        found.sort_unstable();
+        found
+    }
+
+    #[test]
+    fn sails_hold_on_to_each_other_in_their_plane() {
+        let mut grid = Grid::new();
+        grid.fill([0, 0, 0], [4, 4, 0], "create:white_sail[facing=south]");
+        grid.set([5, 0, 0], "create:sail_frame[facing=north]");
+        grid.set([2, 2, 1], "create:red_sail[facing=south]"); // in front of the plane
+        grid.set([2, 5, 0], "minecraft:stone"); // a sail doesn't pull anything else along
+        assert_eq!(taken(&grid, [2, 2, 0]).len(), 26);
+        // But a sail beside a block of the structure comes along with its whole plane.
+        assert_eq!(taken(&grid, [2, 5, 0]).len(), 27);
+    }
+
+    #[test]
+    fn creates_own_blocks_follow_what_they_hang_on() {
+        let around = |block: &str, at: Pos| {
+            let mut grid = Grid::new();
+            grid.set([0, 0, 0], "minecraft:stone");
+            grid.set(at, block);
+            taken(&grid, [0, 0, 0]).len() == 2
+        };
+        for (block, at) in [
+            ("create:mechanical_harvester[facing=east]", [1, 0, 0]),
+            ("create:mechanical_plough[facing=north]", [0, 0, -1]),
+            ("create:mechanical_roller[facing=west]", [-1, 0, 0]),
+            ("create:red_valve_handle[facing=up]", [0, 1, 0]),
+            ("create:redstone_link[facing=down]", [0, -1, 0]),
+            ("create:analog_lever[face=wall,facing=south]", [0, 0, 1]),
+            ("create:placard[face=floor,facing=south]", [0, 1, 0]),
+            ("create:pulse_repeater[facing=south]", [0, 1, 0]),
+            ("create:brass_door[half=lower]", [0, 1, 0]),
+            ("create:andesite_ladder[facing=east]", [1, 0, 0]),
+            ("create:peculiar_bell[attachment=ceiling,facing=east]", [0, -1, 0]),
+        ] {
+            assert!(around(block, at), "{block} at {at:?}");
+        }
+        // Turned the other way, or merely standing beside it, they stay.
+        for (block, at) in [
+            ("create:mechanical_harvester[facing=west]", [1, 0, 0]),
+            ("create:redstone_link[facing=up]", [0, -1, 0]),
+            ("create:pulse_repeater[facing=south]", [1, 0, 0]),
+            ("create:brass_door[half=lower]", [1, 0, 0]),
+        ] {
+            assert!(!around(block, at), "{block} at {at:?}");
+        }
+    }
+
+    #[test]
+    fn a_tank_moves_whole() {
+        let mut grid = Grid::new();
+        grid.fill([0, 0, 0], [1, 2, 1], "create:fluid_tank");
+        grid.set([2, 0, 0], "create:fluid_tank"); // another tank beside it
+        for x in 0..2 {
+            for y in 0..3 {
+                for z in 0..2 {
+                    grid.container.insert([x, y, z]);
+                }
+            }
+        }
+        assert_eq!(taken(&grid, [0, 0, 0]).len(), 12);
     }
 
     #[test]

@@ -72,6 +72,15 @@ fn animation_speed(motion: Motion, local: Pos) -> f32 {
     }
 }
 
+/// How far a part that turns `rate` degrees a tick has turned on this frame (`AnimationTickHolder.getRenderTime`).
+///
+/// Turned by the pose, not by the game's `spin`: that takes one turn at a time, about a point of the *controller's* cell
+/// whatever the pose, so a head on a structure circled the controller, and `still` after it ended the bearing's own turn
+/// for every block that came later. What draws it is drawn again each frame (`Parsed::has_turning_part`).
+pub(super) fn turned(draw: &BlockEntityDraw, rate: f32) -> f32 {
+    create_kinetics::rules::carried_block::turned(0.0, f64::from(rate), draw.animation)
+}
+
 const CENTRE: [f32; 3] = [0.5; 3];
 const BLADE: &str = "create:block/mechanical_harvester/blade";
 /// `HarvesterRenderer.PIVOT` in pixels.
@@ -87,11 +96,8 @@ pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, state: &St
     match kind {
         actor::Kind::Drill => {
             draw.push();
-            if rate != 0.0 {
-                draw.spin(facing.axis().unit(), CENTRE, rate * 1.0, 0.0);
-            }
+            draw.rotate_about(facing.axis().unit(), turned(draw, rate), CENTRE);
             super::drill::draw_facing(host, draw, super::drill::HEAD, facing);
-            draw.still();
             draw.pop();
         }
         actor::Kind::Saw => {
@@ -129,11 +135,8 @@ pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, state: &St
 pub(super) fn draw_blade(host: &dyn Host, draw: &mut BlockEntityDraw, facing: Dir, rate: f32) {
     draw.push();
     crate::draw::face_south(draw, facing);
-    if rate != 0.0 {
-        // About `Direction.WEST`.
-        draw.spin([-1.0, 0.0, 0.0], HARVESTER_PIVOT, rate, 0.0);
-    }
+    // About `Direction.WEST`.
+    draw.rotate_about([-1.0, 0.0, 0.0], turned(draw, rate), HARVESTER_PIVOT);
     host.draw_model(draw, BLADE, 0xFF_FFFF);
-    draw.still();
     draw.pop();
 }

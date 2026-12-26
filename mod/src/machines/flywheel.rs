@@ -13,6 +13,7 @@
 //! - The Wrench turns a Flywheel about the face clicked as it does any pillar; placement lines it up
 //!   with a shaft beside it as the other axis blocks do (`encased.rs`).
 
+use create_kinetics::rules::carried_block;
 use create_kinetics::rules::flywheel::Wheel;
 use create_kinetics::{Axis, Dir, Node, Kind};
 use crate::compat::{
@@ -150,6 +151,9 @@ impl Hooks for Flywheel {
         if settled {
             // At speed: an ordinary steady turn.
             let (degrees, phase) = wheel.steady();
+            // Its phase counts from game time 0, the game's `spin` by the client's own clock.
+            let frame = now as f64 + f64::from(draw.partial);
+            let phase = carried_block::spin_phase(f64::from(phase), f64::from(degrees), 0, frame, draw.animation);
             draw.spin(axis.unit(), CENTRE, degrees, phase);
         } else {
             // Speeding up or down: the angle is worked out for this frame.

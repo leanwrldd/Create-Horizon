@@ -193,6 +193,21 @@ pub fn extension(progress: f32, distance: f32) -> f32 {
     progress * progress * distance / 2.0
 }
 
+/// How fast a moving interface reaches out, in blocks a tick (`getAnimation(context).chase(.., 0.25f, LINEAR)`).
+const REACH_SPEED: f32 = 0.25;
+
+/// `PortableStorageInterfaceMovement.getAnimation`: how far a moving interface has come out, `ticks` after its
+/// structure stopped (`out`) or went on, for a link of `distance`. Half of it: the stationary one comes the rest.
+pub fn reach(distance: f32, out: bool, ticks: f32) -> f32 {
+    let (whole, moved) = (distance / 2.0, (ticks * REACH_SPEED).max(0.0));
+    if out { moved.min(whole) } else { (whole - moved).max(0.0) }
+}
+
+/// Whether [`reach`] stands still by then: the middle is lit (`animation.settled()`, so at rest too).
+pub fn reach_settled(distance: f32, ticks: f32) -> bool {
+    ticks * REACH_SPEED >= distance / 2.0
+}
+
 /// `PortableStorageInterfaceRenderer.render`: how far the middle and the top are moved from the base
 /// along the interface's facing (blocks), the middle half as far plus 3/8.
 pub fn middle_and_top(extension: f32) -> (f32, f32) {
@@ -608,6 +623,18 @@ mod tests {
         Inventory {
             slots: (0..slots).map(|i| Slot { block: [0, 0, 0], index: i, stack: None }).collect(),
         }
+    }
+
+    #[test]
+    fn a_moving_interface_comes_half_the_way() {
+        assert_eq!(reach(2.0, true, 0.0), 0.0);
+        assert_eq!(reach(2.0, true, 2.0), 0.5);
+        assert_eq!(reach(2.0, true, 40.0), 1.0);
+        assert_eq!(reach(2.0, false, 1.0), 0.75);
+        assert_eq!(reach(2.0, false, 40.0), 0.0);
+        assert!(!reach_settled(2.0, 3.0) && reach_settled(2.0, 4.0));
+        // At rest, never linked: settled, so lit, as Create draws it.
+        assert!(reach_settled(0.0, 0.0));
     }
 
     #[test]
