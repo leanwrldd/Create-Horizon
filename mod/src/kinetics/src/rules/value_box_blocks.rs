@@ -240,6 +240,9 @@ static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Ca
 // `CreativeCrateBlockEntity.addBehaviours`.
 static CREATIVE_CRATE: [BoxDef; 1] = [filter(Slot::CreativeCrate, FilterKind::Supply, never, always)];
 
+// `ItemHatchBlockEntity.addBehaviours`.
+static ITEM_HATCH: [BoxDef; 1] = [filter(Slot::Hatch, FilterKind::Items, never, always)];
+
 /// `FactoryPanelBlockEntity.addBehaviours`: a box for each panel that is there.
 const fn panel(slot: u8, active: fn(&Props) -> bool) -> BoxDef {
     BoxDef { net_id: super::gauge_box::FIRST_NET_ID + slot, ..filter(Slot::Panel(slot), FilterKind::Panel, always, active) }
@@ -368,6 +371,7 @@ const BLOCKS: &[&str] = &[
     "create:linear_chassis",
     "create:radial_chassis",
     "create:factory_gauge",
+    "create:item_hatch",
 ];
 
 /// The language keys of every option a box here can show.
@@ -409,6 +413,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:linear_chassis" | "create:secondary_linear_chassis" => &LINEAR_CHASSIS,
         "create:radial_chassis" => &RADIAL_CHASSIS,
         "create:factory_gauge" => &FACTORY_GAUGE,
+        "create:item_hatch" => &ITEM_HATCH,
         // The copper one and the sixteen dyed ones.
         name if name.starts_with("create:") && name.ends_with("_valve_handle") => &VALVE_HANDLE,
         _ => &[],
@@ -490,6 +495,18 @@ mod tests {
         }
         assert!(!has_boxes("create:andesite_funnel"));
         assert!(!has_boxes("create:shaft"));
+    }
+
+    #[test]
+    fn the_item_hatch_takes_its_filter_under_the_lid() {
+        // Facing south, the hatch is on the south wall and its lid slopes north, towards the player.
+        let south = |key: &str| (key == "facing").then(|| "south".to_owned());
+        let p = props("create:item_hatch", &south);
+        let hit = |at| hit_box("create:item_hatch", &p, Dir::North, at, false).is_some();
+        assert!(hit([0.5, 0.25, 0.6375]) && !hit([0.5, 0.8, 0.875]) && !hit([0.2, 0.25, 0.6375]));
+        let east = |key: &str| (key == "facing").then(|| "east".to_owned());
+        let at = Slot::Hatch.offset(&props("create:item_hatch", &east), Dir::West).expect("a place");
+        assert!((at[0] - 9.5 / 16.0).abs() < 1e-6 && (at[2] - 0.5).abs() < 1e-6, "{at:?}");
     }
 
     #[test]

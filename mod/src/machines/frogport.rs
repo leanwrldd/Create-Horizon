@@ -340,6 +340,11 @@ fn try_push(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity, port: &mut P
     }
 }
 
+/// The box in the middle of the port's animation.
+pub(super) fn animated(nbt: &Compound) -> Option<ItemStack> {
+    (util::has(nbt, START) && util::long(nbt, START) >= 0).then(|| util::get(nbt, ANIMATED).and_then(util::stack_of)).flatten()
+}
+
 fn drop_box(host: &mut dyn Host, pos: Pos, boxed: &ItemStack) {
     util::spawn_item(host, util::centre(pos), boxed, [0.0; 3], 10);
 }
@@ -596,8 +601,8 @@ impl Hooks for Frogports {
         }
     }
 
-    /// A broken port drops its packages (the container's items drop on their own) and tells its
-    /// conveyor it is gone.
+    /// A broken port tells its conveyor it is gone. Its packages drop with the container, and the one on its tongue in
+    /// `removed.rs`.
     fn destroy_block(&self, host: &mut dyn Host, event: &mut crate::compat::DestroyBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -607,12 +612,6 @@ impl Hooks for Frogports {
             if let (Some(target), Some(filter)) = (target_of(&entity.nbt), filter_of(&entity.nbt)) {
                 let offset = [-target.relative_pos[0], -target.relative_pos[1], -target.relative_pos[2]];
                 super::chain_conveyor::deregister_port(&*host, conveyor_of(pos, &target), offset, &filter);
-            }
-            // A box in the middle of the animation.
-            if let Some(animation) = read(&entity).animation {
-                if let Some(boxed) = animation.item {
-                    drop_box(host, pos, &boxed);
-                }
             }
         }
         Flow::Continue

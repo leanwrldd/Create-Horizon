@@ -45,5 +45,5 @@ only: none has been played yet.
 **Filter items** are accepted by: the Smart Chute, Brass Funnel and Brass Belt Funnel, Brass Tunnel (per side),
 Deployer, Smart Observer, Threshold Switch, Mechanical Arm's funnel check, the Display Link's item count, the
 Smart Fluid Pipe (a List Filter passes the fluids its buckets hold; an Attribute Filter passes none, as in Create)
-and the Placard. Where a belt or depot calls the test while holding the world (a Smart Chute over a belt, a Smart
-Observer over a belt), the attributes that ask the game (tags, recipes, placeable) don't match.
+and the Placard. Where a belt or depot calls the test while holding the world (a Smart Chute over a belt), the attributes
+that ask the game (tags, recipes, placeable) don't match.

@@ -2,8 +2,8 @@
 //! `DirectedDirectionalBlock`): a block that looks at the block it is attached to and lights up,
 //! giving a redstone signal on every side but the one it looks at, while that block holds
 //! something that passes its filter. It reads an inventory (any item, or the filtered one), a belt
-//! or a depot (an item passing the middle of a block), a fluid tank (any fluid, or the filtered
-//! one) and the block itself (a filter that is that block's item). The rules are
+//! or a depot (an item in the middle of the block), a fluid tank or a pipe (any fluid, or the filtered
+//! one), the packages going round a Chain Conveyor, what a funnel moves and the block itself (a filter that is that block's item). The rules are
 //! `create_kinetics::rules::content_observer` and `content_observer_target`; the shared glue is
 //! `content_observer_target.rs`.
 //!
@@ -11,11 +11,7 @@
 //! - The filter slot is Create's value box (`machines/value_box.rs`). A bucket or bottle of a fluid is a filter
 //!   for that fluid. The block entity keeps Create's keys (`Filter`, `FilterAmount`, `UpTo`, `TurnOff`).
 //! - An inventory is looked at every other tick (Create waits for its contents to change,
-//!   `VersionedInventoryTrackerBehaviour`), a belt or depot every tick. A belt that isn't turning
-//!   is not read (the belt module's `edit_items` skips it).
-//! - Not detected: fluid pipes (`FluidTransportBehaviour.getFlow`), packages looping on a chain
-//!   conveyor, and an item passing through a funnel (`onFunnelTransfer`): the funnels and chutes
-//!   here don't tell the observer, and there are no chain conveyors.
+//!   `VersionedInventoryTrackerBehaviour`), a belt or depot every tick.
 //! - The block the observer looks at counts as itself when the filter is the item of its block
 //!   (`new ItemStack(block)`): the block's name is read as the item's, and a shulker box's
 //!   contents are not added (only the item is compared, as Create does without NBT).
@@ -30,7 +26,7 @@ use create_kinetics::rules::content_observer::{self as rules, BLOCK_DELAY, DEFAU
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId,
-    Compound, Flow, Hooks, Host, IsSignalSourceEvent, LevelHost, PlaceBlockEvent,
+    Compound, Flow, Hooks, Host, IsSignalSourceEvent, ItemStack, LevelHost, PlaceBlockEvent,
     StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
@@ -80,13 +76,7 @@ fn detect(host: &mut dyn Host, pos: Pos, now: i64, turn_off: i32, filter: &Filte
     // Items on a belt or a depot: an item in the middle of the block.
     let name = host.block(at);
     if name == belt::ID {
-        let mut found = false;
-        belt::edit_items(host, at, &mut |_, lane, items| {
-            found = items
-                .iter()
-                .any(|item| rules::on_block(lane.index, item.pos) && filter.test_static(&item.stack));
-            false
-        });
+        let found = belt::stacks_in_reach(&*host, at).iter().any(|stack| filter.test(host, stack));
         // `turnOffTicks == 6`: an item seen the tick the block lit does not light it again.
         return (found && turn_off != DEFAULT_DELAY).then_some(DEFAULT_DELAY);
     }
@@ -102,6 +92,16 @@ fn detect(host: &mut dyn Host, pos: Pos, now: i64, turn_off: i32, filter: &Filte
             rules::depot_in_reach(along) && filter.test(host, &stack)
         });
         return (seen && turn_off != DEFAULT_DELAY).then_some(DEFAULT_DELAY);
+    }
+
+    // What a pipe carries, then the packages going round a Chain Conveyor.
+    if target::is_pipe(&name) {
+        let arrived = super::pipe_flow::arrived(host.dimension(), at);
+        return arrived.iter().any(|fluid| target::passes_fluid(filter, fluid)).then_some(DEFAULT_DELAY);
+    }
+    if name == super::chain_conveyor::ID {
+        let boxes = super::chain_conveyor::looping_packages(&*host, at);
+        return boxes.iter().any(|boxed| filter.test(host, boxed)).then_some(DEFAULT_DELAY);
     }
 
     if now.rem_euclid(SCAN_RATE) != 0 {
@@ -147,6 +147,33 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     }
     if int(&event.entity.nbt, TURN_OFF) != turn_off {
         event.entity.nbt.insert(TURN_OFF.into(), Tag::Int(turn_off));
+    }
+}
+
+/// `SmartObserverBlock.onFunnelTransfer`: the funnel at `funnel` moved `stack`; an observer that looks at it lights when the stack
+/// passes its filter.
+pub(super) fn funnel_transfer(host: &mut dyn Host, funnel: Pos, stack: &ItemStack) {
+    for side in Dir::ALL {
+        let pos = util::add(funnel, side.normal());
+        if host.block(pos) != OBSERVER {
+            continue;
+        }
+        let Some((_, looks, facing)) = target::view(&*host, pos) else { continue };
+        if target::target_pos(pos, looks, facing).0 != funnel {
+            continue;
+        }
+        let Some(filter) = host.mod_block_entity(pos).map(|entity| super::chute_inv::filter_of(&entity.nbt)) else { continue };
+        if !filter.test(host, stack) {
+            continue;
+        }
+        let powered = host.block_property(pos, "powered").as_deref() == Some("true");
+        let (counter, light) = rules::activate(powered, rules::FUNNEL_DELAY);
+        host.change_mod_block_entity(pos, &mut |entity| {
+            entity.nbt.insert(TURN_OFF.into(), Tag::Int(counter));
+        });
+        if light {
+            host.set_block_property(pos, "powered", "true");
+        }
     }
 }
 

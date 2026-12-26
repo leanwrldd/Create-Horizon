@@ -511,17 +511,11 @@ impl Hooks for Arms {
         util::wrench(host, pos, |_| {})
     }
 
-    /// `ArmBlockEntity.destroy`: what it holds drops.
+    /// What it holds drops in `removed.rs`.
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
             return Flow::Continue;
-        }
-        let held = host
-            .mod_block_entity(pos)
-            .and_then(|e| util::get(&e.nbt, HELD).and_then(util::stack_of));
-        if let Some(held) = held {
-            util::spawn_item(host, util::centre(pos), &held, [0.0; 3], 10);
         }
         let dimension = host.dimension().to_owned();
         started().remove(&(dimension, pos));

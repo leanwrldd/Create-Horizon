@@ -23,7 +23,7 @@ use create_kinetics::rules::redstone_link::horizontal_angle;
 use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, DestroyBlockEvent,
+    BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, 
     DisplayContext, Flow, Hooks, Host, IsSignalSourceEvent, ItemStack,
     LeftClickBlockEvent, LevelHost, ParticleOptions, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
@@ -71,7 +71,7 @@ fn orientation(host: &dyn Host, pos: Pos) -> Option<(Attach, Dir)> {
 }
 
 /// The item a placard holds, from its saved data.
-fn held(nbt: &Compound) -> Option<ItemStack> {
+pub(super) fn held(nbt: &Compound) -> Option<ItemStack> {
     nbt.get(&ITEM.into()).and_then(util::stack_of)
 }
 
@@ -158,7 +158,7 @@ impl Hooks for Placard {
         }
         // `canSurvive`: the block it is fixed to must have a collision shape.
         if util::game_time(host) % SUPPORT_EVERY == (i64::from(pos[0] ^ pos[2]) & 7) {
-            self.check_support(host, pos);
+            self.check_support(host, pos, &event.entity.nbt);
         }
     }
 
@@ -373,25 +373,12 @@ impl Hooks for Placard {
         play(host, "minecraft:entity.item_frame.remove_item", pos);
         Flow::Continue
     }
-
-    /// `PlacardBlock.onRemove`: the held item is dropped with the block.
-    fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
-        let pos = event.pos;
-        if host.block(pos) != ID {
-            return Flow::Continue;
-        }
-        if let Some(inside) = host.mod_block_entity(pos).and_then(|entity| held(&entity.nbt)) {
-            host.change_mod_block_entity(pos, &mut |entity| set_held(&mut entity.nbt, None));
-            util::spawn_item(host, util::centre(pos), &inside, [0.0; 3], 10);
-        }
-        Flow::Continue
-    }
 }
 
 impl Placard {
     /// `PlacardBlock.canSurvive`: breaks the placard when the block it is fixed to has no
     /// collision shape.
-    fn check_support(&self, host: &mut dyn Host, pos: Pos) {
+    fn check_support(&self, host: &mut dyn Host, pos: Pos, nbt: &Compound) {
         let Some((face, facing)) = orientation(host, pos) else {
             return;
         };
@@ -400,6 +387,7 @@ impl Placard {
             return;
         }
         if host.block_collision(support).is_empty() {
+            super::removed::by_itself(host, ID, pos, nbt);
             host.destroy_block(pos, None, false);
         }
     }

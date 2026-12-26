@@ -81,9 +81,10 @@ pub fn damageable_id(id: &str) -> bool {
     SUFFIXES.iter().any(|s| id.ends_with(s)) || NAMES.contains(&id)
 }
 
-/// `ToolboxBlock`'s items: `UncontainableBlockItem`, and vanilla's shulker boxes.
+/// `Item.canFitInsideContainerItems`: not `ToolboxBlock`'s items (`UncontainableBlockItem`), a structure picked up with its cart
+/// (`MinecartContraptionItem`, as `minecartContraptionInContainers` is off) or vanilla's shulker boxes.
 pub fn fits_inside_containers(id: &str) -> bool {
-    !(id.ends_with("_toolbox") || id.ends_with("shulker_box"))
+    !(id.ends_with("_toolbox") || id.ends_with("shulker_box") || id.starts_with("create:") && id.ends_with("minecart_contraption"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -47,7 +47,7 @@ const TICKED: &str = "Ticked";
 /// What clients get of the output slots (`processingOutputBuffer`): `Slot` and the stack.
 const OUTPUT_BUFFER: &str = "OutputBuffer";
 /// `DepotItemHandler.getSlots()`: the held item and the eight slots of `processingOutputBuffer`.
-const SLOTS: usize = 9;
+pub(crate) const SLOTS: usize = 9;
 /// Ticks between looks for an item that landed on top.
 const LAND_SCAN: i64 = 2;
 /// `SharedDepotBlockMethods.onUse` never puts a Mechanical Arm down: the arm's item uses it.

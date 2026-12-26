@@ -118,6 +118,15 @@ pub fn stop(host: &mut dyn Host, pump: Pos) {
     apart(host, |host, pipes| pipes.lay(host, now));
 }
 
+/// The fluids that have come all the way into the pipe at `pos` through one of its ends (`FluidTransportBehaviour.getFlow`:
+/// `inbound` and `complete`).
+pub(crate) fn arrived(dimension: &str, pos: Pos) -> Vec<Arc<str>> {
+    with(dimension, |pipes| {
+        let flows = Dir::ALL.into_iter().filter_map(|face| pipes.net.flow((pos, face)));
+        flows.filter(|flow| flow.inbound && flow.complete()).map(|flow| flow.fluid.clone()).collect()
+    })
+}
+
 /// A turning pump's tick: the first of a tick moves all fluid of the level.
 pub fn run(host: &mut dyn Host, pump: Pos, now: i64, nbt: &mut Compound) {
     let due = with(host.dimension(), |pipes| {

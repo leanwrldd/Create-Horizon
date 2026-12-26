@@ -14,7 +14,8 @@
 //!   and a water bucket wash or dye; no other fluid container. The items are not used up, as in
 //!   Create.
 
-use crate::compat::{Flow, Hooks, Host, StandaloneModelsEvent, UseItemOnEvent};
+use crate::compat::{Flow, Hooks, Host, StandaloneModelsEvent, UseItemOnEvent, PlayerTickEvent,
+};
 
 use create_kinetics::rules::belt_look;
 
@@ -71,6 +72,10 @@ impl Hooks for BeltsII {
                 event.models.push(model);
             }
         }
+    }
+
+    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
+        belt::connector_tick(host);
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {

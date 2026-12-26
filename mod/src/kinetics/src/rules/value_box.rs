@@ -200,6 +200,8 @@ pub enum Slot {
     SteamEngine,
     /// `ValveHandleBlockEntity.ValveHandleValueBox`: the front of the handle.
     ValveHandle,
+    /// `HatchFilterSlot`: under the Item Hatch's lid, tilted up. Not sided.
+    Hatch,
     /// `FactoryPanelSlotPositioning`: a panel of a Factory Gauge, by its place in `factory_gauge::Slot::ALL`. Not sided.
     Panel(u8),
 }
@@ -269,6 +271,7 @@ impl Slot {
                 | Slot::TrackObserver
                 | Slot::CreativeCrate
                 | Slot::BrassDiode
+                | Slot::Hatch
                 | Slot::Panel(_)
         )
     }
@@ -278,6 +281,8 @@ impl Slot {
         match self {
             // `SmartPipeFilterSlot.getScale`: `super.getScale() * 1.02f`.
             Slot::SmartPipe => SCALE * 1.02,
+            // `HatchFilterSlot.getScale`: `super.getScale() * 0.965f`.
+            Slot::Hatch => SCALE * 0.965,
             _ => SCALE,
         }
     }
@@ -331,6 +336,7 @@ impl Slot {
             | Slot::TrackObserver
             | Slot::Panel(_)
             | Slot::CreativeCrate
+            | Slot::Hatch
             | Slot::BrassDiode => true,
             Slot::Extender { shaft } => {
                 let Some(facing) = p.dir("facing") else {
@@ -459,6 +465,7 @@ impl Slot {
             }
             Slot::Ejector => Some(sided_offset(voxel_space(8.0, 6.0, 15.5), side)),
             Slot::BrassDiode => Some(voxel_space(8.0, 2.6, 8.0)),
+            Slot::Hatch => Some(rotate_centered(voxel_space(8.0, 5.15, 9.5), horizontal_angle(p.dir("facing")?), Axis::Y)),
             Slot::Panel(slot) => {
                 let (face, facing) = panel_face(p)?;
                 Some(gauge::center_of_slot(face, facing, panel_slot(slot)?))
@@ -541,6 +548,7 @@ impl Slot {
                 let y = horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0;
                 vec![(Axis::Y, y), (Axis::X, 90.0)]
             }
+            Slot::Hatch => vec![(Axis::Y, horizontal_angle(p.dir("facing").unwrap_or(Dir::North))), (Axis::X, -45.0)],
             Slot::Panel(_) => match panel_face(p) {
                 Some((face, facing)) => {
                     vec![(Axis::Y, gauge::y_rot(face, facing) + 180.0), (Axis::X, -gauge::x_rot(face))]
@@ -584,6 +592,10 @@ impl Slot {
         let Some(offset) = self.offset(p, side) else {
             return false;
         };
+        // `HatchFilterSlot.testHit`: two pixels under the box, where its slope meets the ray, against the plain scale.
+        if self == Slot::Hatch {
+            return distance(local_hit, [offset[0], offset[1] - 0.125, offset[2]]) < SCALE / 2.0;
+        }
         distance(local_hit, offset) < self.scale() / self.hit_divisor()
     }
 

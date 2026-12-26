@@ -529,10 +529,7 @@ impl Hooks for Tickers {
             && let Some(entity) = host.mod_block_entity(pos)
         {
             network::link_removed(host, pos, &entity.nbt, false);
-            // `StockTickerBlockEntity.destroy`: the payments are dropped.
-            for stack in entity.items.iter().flatten() {
-                util::spawn_item(host, util::centre(pos), stack, [0.0; 3], 10);
-            }
+            // The payments drop with the container.
         }
         Flow::Continue
     }

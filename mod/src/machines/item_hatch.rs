@@ -1,6 +1,6 @@
 //! The Item Hatch (`create:item_hatch`) (`ItemHatchBlock`, `ItemHatchBlockEntity`, `ItemHatchHandler`, `AllShapes.ITEM_HATCH`): a hatch
-//! in a wall that puts what a player hands it into the inventory behind it. The decision is `rules::item_hatch::use_hatch`; this
-//! reads the player and the inventory, and moves the items.
+//! in a wall that puts what a player hands it into the inventory behind it. The decision is `rules::item_hatch::offers`; this
+//! reads the player and moves the items.
 //!
 //! How it works here:
 //! - Right-click it with an item: the whole stack goes into the inventory it faces, as much as fits. Right-click it sneaking
@@ -8,31 +8,26 @@
 //! - The hatch opens for ten ticks (`level.scheduleTick(pos, this, 10)`) and the chat line says what was deposited.
 //! - It can't be placed on the top or bottom of a block, and faces the block it was put against.
 //!
+//! - The filter slot under the lid (a value box, `machines/value_box.rs`) lets only what passes it in.
+//!
 //! Known differences from Create:
-//! - The filter slot (`HatchFilterSlot`, a value box) is not offered: the hatch takes everything.
-//! - The player's stack is removed by item name (`Host::take_items`), from any slot that holds the item, so with the same item in the
-//!   hotbar and the inventory the hotbar one may go first; a stack with components goes in only from the hand, and one package at a
-//!   time. The inventory behind it must be one the packager glue knows the size of (chests, barrels, shulker boxes, hoppers, droppers,
-//!   the Item Vault).
 //! - No waterlogging, and the Wrench only picks it up.
 
 use create_kinetics::Pos;
-use create_kinetics::rules::item_hatch::{self as rules, HatchUse, Player, Slot};
+use create_kinetics::rules::item_hatch as rules;
+use create_kinetics::rules::toolbox::fits_inside_containers;
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
-    RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+    NativeInventoryKind, RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
 
-use super::chute_inv as inv;
+use super::chute_inv::{self as inv, Filter};
 use super::package as items;
-use super::packager_inv as target_inv;
 use crate::util;
 
 pub const ID: &str = "create:item_hatch";
 /// The game time the hatch opened at (this port's own: Create schedules a block tick).
 const OPENED_AT: &str = "OpenedAt";
-/// `ItemHandler`'s slot limit, as `packager_inv` counts it.
-const SLOT_LIMIT: u32 = 64;
 
 struct Hatches;
 
@@ -40,75 +35,38 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Hatches)
 }
 
-/// The slots of the inventory at `target`, as the rules see them (`None` where its size isn't known).
-fn slots_of(host: &mut dyn Host, target: Pos) -> Option<Vec<Slot<ItemStack>>> {
-    let capacity = target_inv::capacity(&*host, target)?;
-    let mut slots: Vec<Slot<ItemStack>> = (0..capacity).map(|_| Slot { stack: None, limit: SLOT_LIMIT }).collect();
-    for (slot, stack) in inv::items_of(host, target)? {
-        if let Some(place) = slots.get_mut(slot) {
-            place.stack = Some((items::key(&stack), stack.count));
-        }
-    }
-    Some(slots)
+/// Takes `count` of `stack` out of the player's slot `slot`.
+fn take(host: &mut dyn Host, uuid: u128, slot: usize, stack: &ItemStack, count: u32) {
+    let rest = (stack.count > count).then(|| ItemStack { count: stack.count - count, ..stack.clone() });
+    let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(stack), rest);
 }
 
 /// `ItemHatchBlock.useItemOn`, on the server.
-fn deposit(host: &mut dyn Host, pos: Pos, uuid: u128, sneaking: bool, holding_wrench: bool) -> Flow {
+fn deposit(host: &mut dyn Host, pos: Pos, uuid: u128, sneaking: bool) -> Flow {
     let Some(facing) = util::facing(&*host, pos, "facing") else {
         return Flow::Continue;
     };
     let target = util::add(pos, facing.normal());
-    let Some(held) = slots_of(host, target) else {
-        // `ItemInteractionResult.FAIL`: no inventory behind it.
+    // `ItemInteractionResult.FAIL`: no inventory behind it.
+    if !inv::is_inventory(host, target) {
         return Flow::Cancel;
-    };
+    }
+    let filter = host.mod_block_entity(pos).map(|entity| inv::filter_of(&entity.nbt)).unwrap_or(Filter { item: None, amount: Default::default() });
     let stacks = host.player_stacks(uuid).unwrap_or_default();
-    let in_hand = host.held_stack(uuid);
     // `inventory.selected`: the hotbar slot that holds what the hand holds.
-    let selected = in_hand
-        .as_ref()
-        .and_then(|hand| stacks.iter().take(rules::HOTBAR_SLOTS).position(|slot| slot.as_ref() == Some(hand)))
+    let selected = host
+        .held_stack(uuid)
+        .and_then(|hand| stacks.iter().take(rules::HOTBAR_SLOTS).position(|slot| slot.as_ref() == Some(&hand)))
         .unwrap_or(usize::MAX);
-    let player_items: Vec<Option<(ItemStack, u32)>> = stacks
-        .iter()
-        .enumerate()
-        .map(|(index, slot)| {
-            let stack = slot.as_ref()?;
-            // A stack with components can be taken from the hand only.
-            if stack.extra.is_some() && index != selected {
-                return None;
-            }
-            Some((items::key(stack), stack.count))
-        })
-        .collect();
-    let max = |key: &ItemStack| host.max_stack_size(&key.item).unwrap_or(64);
-    let fits = |key: &ItemStack| !key.item.ends_with("shulker_box");
-    let player = Player { items: &player_items, selected, sneaking, holding_wrench };
-    let used = rules::use_hatch(&player, Some(&held), Some(None), &max, &fits);
-    let HatchUse::Used(result) = used else {
-        return if matches!(used, HatchUse::PassToDefault) { Flow::Continue } else { Flow::Cancel };
-    };
-    let face = facing.opposite();
+    let fits = |stack: &ItemStack| fits_inside_containers(&stack.item) || items::is_package(stack);
+    let offered = rules::offers(&stacks, selected, sneaking, &fits, &|stack| filter.test(&*host, stack));
     let mut inserted_any = false;
-    for (slot, count) in &result.removed {
-        let Some(Some(stack)) = stacks.get(*slot) else {
-            continue;
-        };
-        let mut offered = stack.clone();
-        offered.count = *count;
-        let rest = inv::insert(host, target, face, &offered, false).map_or(*count, |rest| rest.count);
-        let moved = count - rest.min(*count);
-        if moved == 0 {
-            continue;
-        }
-        inserted_any = true;
-        if stack.extra.is_some() {
-            // A package from the hand, which stacks to one.
-            for _ in 0..moved {
-                items::shrink_held(uuid, &stack.item);
-            }
-        } else {
-            host.take_items(&stack.item, moved);
+    for slot in offered {
+        let Some(Some(stack)) = stacks.get(slot) else { continue };
+        let rest = inv::insert(host, target, facing.opposite(), stack, false).map_or(stack.count, |rest| rest.count.min(stack.count));
+        if rest < stack.count {
+            inserted_any = true;
+            take(host, uuid, slot, stack, stack.count - rest);
         }
     }
     if !inserted_any {
@@ -120,16 +78,18 @@ fn deposit(host: &mut dyn Host, pos: Pos, uuid: u128, sneaking: bool, holding_wr
     host.change_mod_block_entity(pos, &mut |entity| {
         util::put(&mut entity.nbt, OPENED_AT, Tag::Long(now));
     });
-    host.action_bar(
-        uuid,
-        Text::literal(if result.deposit_item_in_hand { "Held item deposited" } else { "Inventory items deposited" }.to_owned()),
-    );
+    let (key, english) = rules::message(sneaking);
+    host.action_bar(uuid, Text::translate_with_fallback(key.to_owned(), english.to_owned(), vec![]));
     Flow::Cancel
 }
 
 impl Hooks for Hatches {
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
-        (event.block == ID).then(|| (event.block.to_owned(), Compound::new()))
+        (event.block == ID).then(|| {
+            let mut nbt = Compound::new();
+            inv::write_filter(&mut nbt, &Filter { item: None, amount: Default::default() });
+            (ID.to_owned(), nbt)
+        })
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
@@ -167,7 +127,8 @@ impl Hooks for Hatches {
         }
     }
 
-    /// An empty hand: `useItemOn` is called with the empty stack, so a sneaking click deposits the inventory.
+    /// `ItemHatchHandler.useOnItemHatchIgnoresSneak`: the hatch hears a sneaking player's click whatever they hold, before the item
+    /// is used, and an empty hand's.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -176,13 +137,15 @@ impl Hooks for Hatches {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
+        let held = host.held_stack(player.uuid);
+        let wrench = held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH);
+        if player.game_mode == util::SPECTATOR || wrench || (held.is_some() && !player.sneaking) {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        deposit(host, pos, player.uuid, player.sneaking, false)
+        deposit(host, pos, player.uuid, player.sneaking)
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
@@ -196,13 +159,12 @@ impl Hooks for Hatches {
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        let wrench = &*event.stack.item == util::WRENCH;
-        if wrench && player.sneaking {
+        if player.sneaking && &*event.stack.item == util::WRENCH {
             return util::wrench(host, pos, |_| {});
         }
         if !util::first_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        deposit(host, pos, player.uuid, player.sneaking, wrench)
+        deposit(host, pos, player.uuid, player.sneaking)
     }
 }

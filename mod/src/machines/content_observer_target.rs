@@ -145,14 +145,28 @@ pub fn placed_state(
     level.state_with_property(state, "facing", facing.name()).map(Some)
 }
 
+/// The blocks with `FluidTransportBehaviour`.
+pub fn is_pipe(name: &str) -> bool {
+    matches!(
+        name,
+        "create:fluid_pipe"
+            | "create:encased_fluid_pipe"
+            | "create:glass_fluid_pipe"
+            | "create:smart_fluid_pipe"
+            | "create:fluid_valve"
+            | "create:mechanical_pump"
+    )
+}
+
 /// Whether the block at `at` is something a Smart Observer (`observer`) or a Threshold Switch
 /// can read.
 fn readable(host: &mut dyn Host, at: Pos, observer: bool) -> bool {
     let name = host.block(at);
-    if name == belt::ID || name == depot::ID {
-        return observer;
+    // `InvManipulationBehaviour` finds a belt's own handler, `BeltBlock.canTransportObjects` allowing.
+    if name == belt::ID {
+        return observer || belt::stack_on(&*host, at).is_some();
     }
-    if slot_count(host, at).is_some() {
+    if observer && (is_pipe(&name) || name.ends_with("_funnel")) || read_slots(host, at).is_some() {
         return true;
     }
     let dimension = host.dimension();
@@ -217,10 +231,11 @@ pub fn passes_fluid(filter: &Filter, fluid: &str) -> bool {
 // --- reading what the block holds --------------------------------------------------------------------
 
 const CHEST_SLOTS: usize = 27;
+const EJECTOR: &str = "create:weighted_ejector";
 
-/// How many slots the inventory at `pos` has (`IItemHandler.getSlots`), `None` where there is no
-/// inventory to read (a belt or a depot is not one here).
-pub fn slot_count(host: &mut dyn Host, pos: Pos) -> Option<usize> {
+/// How many slots the container at `pos` has (`IItemHandler.getSlots`), `None` where there is no container; [`read_slots`]
+/// has the belts and depots.
+fn slot_count(host: &mut dyn Host, pos: Pos) -> Option<usize> {
     let name = host.block(pos);
     let each = match name.as_str() {
         n if n == belt::ID || n == depot::ID => return None,
@@ -247,8 +262,18 @@ pub fn slot_count(host: &mut dyn Host, pos: Pos) -> Option<usize> {
     Some(each)
 }
 
-/// Every slot of the inventory at `pos`, the empty ones too, in order.
+/// Every slot of the inventory at `pos`, the empty ones too, in order. A belt's block is one slot (`ItemHandlerBeltSegment`), a
+/// Depot and a Weighted Ejector nine (`DepotItemHandler`).
 pub fn read_slots(host: &mut dyn Host, pos: Pos) -> Option<Vec<Option<ItemStack>>> {
+    let name = host.block(pos);
+    if name == belt::ID {
+        return belt::stack_on(&*host, pos).map(|stack| vec![stack]);
+    }
+    if name == depot::ID || name == EJECTOR {
+        let mut slots = host.mod_block_entity(pos)?.items;
+        slots.resize(depot::SLOTS, None);
+        return Some(slots);
+    }
     let count = slot_count(host, pos)?;
     let mut slots: Vec<Option<ItemStack>> = vec![None; count];
     for (slot, stack) in inv::items_of(host, pos).unwrap_or_default() {

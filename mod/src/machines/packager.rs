@@ -40,7 +40,7 @@ use super::advancements::award;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
-    ContainerAcceptsEvent, DestroyBlockEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack,
+    ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack,
     LevelHost, ModBlockEntity, ModContainer, PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent,
     StateForPlacementEvent, Tag, UseItemOnEvent, serde_json,
 };
@@ -87,7 +87,7 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Packagers)
 }
 
-fn is_ours(block: &str) -> bool {
+pub(super) fn is_ours(block: &str) -> bool {
     block == PACKAGER || block == REPACKAGER
 }
 
@@ -478,6 +478,15 @@ fn receive_at(host: &mut dyn Host, pos: Pos, boxed: &ItemStack) -> bool {
 
 // --- the hooks ----------------------------------------------------------------------------------
 
+/// The box in the packager's tray and the ones waiting, which drop with it (`PackagerBlockEntity.destroy`); a box in the slot drops
+/// with the container.
+pub(super) fn on_the_way(nbt: &Compound) -> Vec<ItemStack> {
+    let state = read(nbt);
+    let tray = if state.start.is_some() { state.held } else { None };
+    let waiting = state.queued.iter().flat_map(|(boxed, count)| (0..*count).map(|_| boxed.clone()));
+    tray.into_iter().chain(waiting).collect()
+}
+
 impl Hooks for Packagers {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         for model in [HATCH_CLOSED, HATCH_OPEN, TRAY, TRAY_DEFRAG] {
@@ -739,31 +748,6 @@ impl Hooks for Packagers {
         if host.neighbor_signal(&dimension, pos) > 0 {
             host.set_block_property(pos, "powered", "true");
         }
-    }
-
-    /// A broken packager drops the box in its tray and the ones waiting (`destroy`); a box in
-    /// the slot drops with the container.
-    fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
-        let pos = event.pos;
-        if !is_ours(&host.block(pos)) {
-            return Flow::Continue;
-        }
-        let Some(entity) = host.mod_block_entity(pos) else {
-            return Flow::Continue;
-        };
-        let state = read(&entity.nbt);
-        let at = util::centre(pos);
-        if state.start.is_some()
-            && let Some(held) = &state.held
-        {
-            util::spawn_item(host, at, held, [0.0; 3], 10);
-        }
-        for (boxed, count) in &state.queued {
-            for _ in 0..*count {
-                util::spawn_item(host, at, boxed, [0.0; 3], 10);
-            }
-        }
-        Flow::Continue
     }
 
     /// `PackagerBlock.useItemOn` with an empty hand: the held box goes to the player.

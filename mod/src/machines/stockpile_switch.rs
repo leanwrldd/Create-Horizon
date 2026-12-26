@@ -13,8 +13,7 @@
 //!   and sneaking with it picks the switch up. The saved keys are Create's (`OnAboveAmount`,
 //!   `OffBelowAmount`, `Inverted`, `CurrentAmount`, `CurrentMinAmount`, `CurrentMaxAmount`,
 //!   `Powered`, `PoweredAfterDelay`, `InStacks`, `Filter`); the thresholds are saved as ints, not floats.
-//! - Not read: a belt or a depot (Create reads them as one-slot inventories) and the storage mods Create has
-//!   compatibility with.
+//! - Not read: the storage mods Create has compatibility with.
 //! - It looks at its block every 10 ticks (`setLazyTickRate(10)`) as Create does, and straight
 //!   away when it is placed; the signal changes two ticks after the state does
 //!   (`scheduleBlockTick`), counted in the block entity's tick, not by the level's scheduler.
@@ -104,6 +103,14 @@ fn publish(level: u8, pos: Pos, powered: bool) -> bool {
 
 // --- reading what the switch looks at --------------------------------------------------------------
 
+/// `IItemHandler.getSlotLimit` where it isn't a full stack: a Weighted Ejector's plate holds the stack size it is set to.
+fn slot_limit(host: &dyn Host, at: Pos, slot: usize) -> i32 {
+    if slot != 0 || host.block(at) != "create:weighted_ejector" {
+        return 64;
+    }
+    host.mod_block_entity(at).map_or(64, |entity| int(&entity.nbt, super::value_box::SCROLL_VALUE))
+}
+
 /// What the switch at `pos` looks at holds: `ThresholdSwitchBlockEntity.updateCurrentLevel`'s
 /// sums over the slots and tanks, and which kind of block it is. `None` where there is nothing
 /// to read.
@@ -121,9 +128,9 @@ fn read_level(host: &mut dyn Host, at: Pos, filter: &Filter) -> Option<(Level, K
     let (mut current, mut max) = (0, 0);
     let kind = if slots.is_some() { Kind::Items } else { Kind::Fluids };
     if let Some(slots) = slots {
-        for slot in &slots {
+        for (index, slot) in slots.iter().enumerate() {
             let size = slot.as_ref().map(|s| host.max_stack_size(&s.item).unwrap_or(64));
-            let space = rules::slot_space(size, 64);
+            let space = rules::slot_space(size, 64).min(slot_limit(&*host, at, index));
             if space == 0 {
                 continue;
             }

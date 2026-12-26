@@ -11,6 +11,8 @@
 pub const DEFAULT_DELAY: i32 = 6;
 /// What a filter that matches the block looked at keeps it lit for (`activate(3)`).
 pub const BLOCK_DELAY: i32 = 3;
+/// How long an item through a funnel keeps it lit (`onFunnelTransfer`: `activate(4)`).
+pub const FUNNEL_DELAY: i32 = 4;
 /// `handleCenteredProcessingOnAllItems(.45f, ...)`: how far from the middle of a belt block an
 /// item still counts as on it.
 pub const CENTRE: f32 = 0.45;

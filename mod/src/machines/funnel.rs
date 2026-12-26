@@ -24,7 +24,7 @@
 //! - Brass filter: Create's filter slot (a value box, `machines/value_box.rs`): right-click it with an item,
 //!   an empty hand clears it, hold for the amount where the funnel extracts. Andesite funnels move one item
 //!   at a time and take anything.
-//! - The flaps are drawn (swinging out and settling as `FlapStuffs` moves them) and play `FUNNEL_FLAP`; no Smart Observer, no contraption
+//! - The flaps are drawn (swinging out and settling as `FlapStuffs` moves them) and play `FUNNEL_FLAP`; no contraption
 //!   movement behaviour (`FunnelMovementBehaviour`), no waterlogging.
 //! - Funnels on an upright saw (`SawBlockEntity` allows belt funnels) are not belt funnels.
 //! - Collision boxes are cut to the block's own cell.
@@ -41,6 +41,7 @@ use crate::compat::{
 };
 
 use super::chute_inv::{self as inv, Filter};
+use super::content_observer;
 use crate::belt::{self, BeltInput};
 use crate::{float, int, util};
 
@@ -319,7 +320,7 @@ fn swap(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity, block: &str, pro
     let Some(state) = host.default_state(block) else {
         return;
     };
-    if !host.set_block(dimension, pos, state, util::UPDATE_ALL) {
+    if !host.set_block(dimension, pos, state, util::UPDATE_ALL | super::removed::SKIP_DROPS) {
         return;
     }
     for (key, value) in props {
@@ -382,6 +383,7 @@ fn extract(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View,
         return;
     };
     flap(host, pos, entity, false, now);
+    content_observer::funnel_transfer(host, pos, &stack);
     let (offset, motion) = rules::output_of(v.facing);
     let c = util::centre(pos);
     let at = [c[0] + offset[0], c[1] + offset[1], c[2] + offset[2]];
@@ -419,6 +421,7 @@ fn push_to_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &
         return;
     };
     flap(host, pos, entity, false, now);
+    content_observer::funnel_transfer(host, pos, &stack);
     let angle = (util::random() % 360) as i32;
     let item = Item::dropped(stack.clone(), 0, angle, true);
     let rest = belt::handle_insertion(host, below, side, &item, false, false);
@@ -476,8 +479,11 @@ fn try_insert(
     let Some(rest) = inv::insert(host, source, v.facing, stack, false) else {
         return stack.clone();
     };
-    if rest.count != stack.count && has_flap(v) {
-        flap(host, pos, entity, true, now);
+    if rest.count != stack.count {
+        content_observer::funnel_transfer(host, pos, stack);
+        if has_flap(v) {
+            flap(host, pos, entity, true, now);
+        }
     }
     rest
 }
@@ -500,7 +506,7 @@ fn pull_from_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v:
     let filter = filter_of(v, &entity.nbt);
     let (amount, mode) = extraction(host, pos, v, &filter);
     let source = behind(pos, v);
-    let mut flaps = false;
+    let mut moved: Vec<ItemStack> = Vec::new();
     let powered = v.powered;
     let (facing, shape) = (v.facing, v.shape);
     belt::edit_items(host, below, &mut |host, lane, items| {
@@ -544,13 +550,16 @@ fn pull_from_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v:
             // What went in, and what was never offered, stay on the belt.
             let not_offered = item.stack.count - count;
             item.stack.count = rest.count + not_offered;
-            flaps = true;
+            moved.push(put);
             changed = true;
         }
         changed
     });
-    if flaps {
+    if !moved.is_empty() {
         flap(host, pos, entity, true, now);
+        for stack in &moved {
+            content_observer::funnel_transfer(host, pos, stack);
+        }
         host.block_entity_sync(pos);
     }
 }
@@ -602,6 +611,7 @@ fn direct_belt_input(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate:
     if simulate {
         return stack.clone();
     }
+    content_observer::funnel_transfer(host, pos, stack);
     inv::insert(host, behind(pos, &v), v.facing, stack, false).unwrap_or_else(|| stack.clone())
 }
 
@@ -631,6 +641,25 @@ pub(crate) fn export_from_below(host: &mut dyn Host, funnel: Pos, stack: &ItemSt
         host.block_entity_sync(funnel);
     }
     Some(rest)
+}
+
+/// `FunnelPoint.insert`: a Mechanical Arm put `stack`, or part of it, into the funnel at `pos`.
+pub(super) fn arm_inserted(host: &mut dyn Host, pos: Pos, stack: &ItemStack) {
+    let (Some(v), Some(mut entity)) = (view(host, pos), host.mod_block_entity(pos)) else { return };
+    content_observer::funnel_transfer(host, pos, stack);
+    if !has_flap(&v) {
+        return;
+    }
+    let now = util::game_time(host);
+    flap(host, pos, &mut entity, true, now);
+    host.change_mod_block_entity(pos, &mut |e| {
+        for key in [FLAP_KEY, FLAP_TICK] {
+            if let Some(tag) = util::get(&entity.nbt, key) {
+                e.nbt.insert(key.into(), tag.clone());
+            }
+        }
+    });
+    host.block_entity_sync(pos);
 }
 
 // --- drawing ------------------------------------------------------------------------------------

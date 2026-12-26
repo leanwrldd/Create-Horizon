@@ -602,6 +602,12 @@ impl<S> Inventory<S> {
         self.items.insert(index, item);
     }
 
+    /// `getStackAtOffset`: the first item on the block numbered `offset` from the start.
+    pub fn stack_at(&self, offset: i32) -> Option<&Item<S>> {
+        let from = offset as f32;
+        self.items.iter().find(|item| item.pos > from && item.pos <= from + 1.0)
+    }
+
     /// Takes every item within `distance` of `position` (`applyToEachWithin` removing them, as
     /// an empty hand does at `index + .5` within .55).
     pub fn take_within(&mut self, position: f32, distance: f32) -> Vec<Item<S>> {

@@ -23,7 +23,7 @@ use create_kinetics::{Axis, Dir, Kind, Networks, Node, Pos};
 use crate::compat::item_data::{decode_components, encode_components};
 use crate::compat::{
     BlockEntityDraw, Compound, DisplayContext, EquipmentSlot, Flow, Host, ItemStack,
-    ModBlockEntity, Tag,
+    ModBlockEntity, ParticleOptions, ParticleType, Tag,
 };
 
 use crate::{CREATIVE, SPECTATOR, depot, float, int, press, set_float};
@@ -283,6 +283,56 @@ fn linked(host: &dyn Host, pos: Pos, s: Seg, forward: bool) -> bool {
     };
     matches!(seg(host, next), Some(n) if n.facing == s.facing && n.slope == s.slope
         && if forward { n.part != Part::Start } else { n.part != Part::End })
+}
+
+/// The other blocks still joined to the belt block at `pos`, on both sides of it.
+fn rest_of(host: &dyn Host, pos: Pos, s: Seg) -> Vec<(Pos, Seg)> {
+    let mut out = Vec::new();
+    for forward in [true, false] {
+        let (mut at, mut here) = (pos, s);
+        while out.len() < 1000 && linked(host, at, here, forward) {
+            let Some(next) = belt_slope::next_segment(at, here.facing, here.slope, here.part, forward) else { break };
+            let Some(seg) = seg(host, next) else { break };
+            out.push((next, seg));
+            (at, here) = (next, seg);
+        }
+    }
+    out
+}
+
+/// `controllerBE.getInventory().ejectAll()` where the block at `pos` is the belt's controller.
+fn destroyed_controller(host: &mut dyn Host, pos: Pos, s: Seg) {
+    let Some(entity) = host.mod_block_entity(pos).filter(|e| int(&e.nbt, INDEX) == 0) else {
+        return;
+    };
+    let length = int(&entity.nbt, LENGTH);
+    if length > 0 {
+        let chain = Chain { controller: pos, facing: s.facing, slope: s.slope, length };
+        eject_all(host, chain, float(&entity.nbt, SPEED).unwrap_or(0.0), &read_all(&entity.nbt));
+    }
+}
+
+/// `BeltBlock.onRemove`'s end of a block of a broken belt: a pulley leaves its shaft behind, the rest nothing
+/// (`LevelEvent.PARTICLES_DESTROY_BLOCK`).
+fn take_down(host: &mut dyn Host, pos: Pos, s: Seg) {
+    let dimension = host.dimension();
+    if s.part.has_pulley() {
+        if let Some(shaft) = host.default_state(SHAFT) {
+            host.set_block(dimension, pos, shaft, UPDATE_ALL);
+            host.set_block_property(pos, "axis", rotation_axis_of(s.facing, s.slope).name());
+        }
+    } else if let Some(air) = host.default_state("minecraft:air") {
+        host.set_block(dimension, pos, air, UPDATE_ALL);
+    }
+    break_effects(host, pos);
+}
+
+/// `LevelEvent.PARTICLES_DESTROY_BLOCK` of a belt block: its break particles and sound.
+pub(crate) fn break_effects(host: &mut dyn Host, pos: Pos) {
+    let state = host.default_state(ID);
+    let at = centre(pos);
+    host.send_particles(&ParticleOptions::simple(ParticleType::Block), state, at, [0.25; 3], 0.05, 40);
+    host.play_sound("minecraft:block.wool.break", at, BLOCKS, 1.0, 0.8);
 }
 
 /// `BeltBlock.initBelt`: the block's index from the start and the belt's length.
@@ -623,8 +673,7 @@ pub fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, networks
     let Some(s) = seg(host, pos) else {
         return;
     };
-    // `BeltBlock.onRemove` takes the whole belt down with one block; here each block goes
-    // once its neighbour has, a block a tick. A pulley leaves its shaft behind.
+    // `BeltBlock.onRemove` takes the whole belt down with one block; here what is left of it goes on the next tick.
     if !linked(host, pos, s, true) || !linked(host, pos, s, false) {
         if int(&entity.nbt, INDEX) == 0 && int(&entity.nbt, LENGTH) > 0 {
             let rpm = float(&entity.nbt, SPEED).unwrap_or(0.0);
@@ -636,15 +685,12 @@ pub fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, networks
             };
             eject_all(host, chain, rpm, &read_all(&entity.nbt));
         }
-        let dimension = host.dimension();
-        if s.part.has_pulley() {
-            if let Some(shaft) = host.default_state(SHAFT) {
-                host.set_block(dimension, pos, shaft, UPDATE_ALL);
-                host.set_block_property(pos, "axis", rotation_axis_of(s.facing, s.slope).name());
-            }
-        } else if let Some(air) = host.default_state("minecraft:air") {
-            host.set_block(dimension, pos, air, UPDATE_ALL);
+        for (at, s) in rest_of(host, pos, s) {
+            // This block is out of the world while it ticks: its items went above.
+            destroyed_controller(host, at, s);
+            take_down(host, at, s);
         }
+        take_down(host, pos, s);
         return;
     }
     let mut sync = false;
@@ -1084,6 +1130,28 @@ pub(crate) fn locked_stack(host: &dyn Host, pos: Pos) -> Option<ItemStack> {
         .iter()
         .find(|i| i.locked && (i.pos - middle).abs() < 0.51)
         .map(|i| i.stack.clone())
+}
+
+/// `applyToEachWithin(index + .5, .45)`: the stacks at the middle of the block of the belt at `pos`, turning or not.
+pub(crate) fn stacks_in_reach(host: &dyn Host, pos: Pos) -> Vec<ItemStack> {
+    let read = || {
+        seg(host, pos)?;
+        let index = int(&host.mod_block_entity(pos)?.nbt, INDEX);
+        let inventory = read_inventory(&host.mod_block_entity(chain_of(host, pos)?.controller)?.nbt);
+        let reached = |item: &&Item<ItemStack>| create_kinetics::rules::content_observer::on_block(index, item.pos);
+        Some(inventory.items.iter().filter(reached).map(|item| item.stack.clone()).collect())
+    };
+    read().unwrap_or_default()
+}
+
+/// `ItemHandlerBeltSegment.getStackInSlot`: the first stack on the block of the belt at `pos` (`Some(None)` for a bare one), None
+/// for a block that is no belt, or one that carries nothing.
+pub(crate) fn stack_on(host: &dyn Host, pos: Pos) -> Option<Option<ItemStack>> {
+    seg(host, pos).filter(|s| s.slope.transports())?;
+    let index = int(&host.mod_block_entity(pos)?.nbt, INDEX);
+    let chain = chain_of(host, pos)?;
+    let inventory = read_inventory(&host.mod_block_entity(chain.controller)?.nbt);
+    Some(inventory.stack_at(index).map(|item| item.stack.clone()))
 }
 
 /// What the press does at the bottom of its cycle to the item it holds on the block of the belt
@@ -1766,6 +1834,44 @@ pub fn use_connector(host: &mut dyn Host, pos: Pos) -> Flow {
     }
     first_shafts().remove(&player.uuid);
     Flow::Cancel
+}
+
+/// `BeltConnectorHandler.tick`: specks from the shaft picked with the Belt Connector to where the player looks, green where a belt
+/// would go and red where it wouldn't. Create draws them on the player's own screen; here the server sends them, to everyone near.
+pub(crate) fn connector_tick(host: &mut dyn Host) {
+    use crate::machines::outliner::{dust, looked_at};
+    const YES: u32 = 0x4D_E680;
+    const NO: u32 = 0xE6_4D80;
+    let Some(player) = host.acting_player() else { return };
+    let Some((dimension, first)) = first_shafts().get(&player.uuid).cloned() else { return };
+    let holds = [EquipmentSlot::MainHand, EquipmentSlot::OffHand]
+        .into_iter()
+        .any(|slot| host.player_equipment(player.uuid, slot).is_some_and(|stack| &*stack.item == CONNECTOR));
+    if !holds || dimension != host.dimension() {
+        return;
+    }
+    let Some(axis) = host.block_property(first, "axis").as_deref().and_then(Axis::from_name) else { return };
+    let unit = || f64::from(crate::util::random_unit());
+    let Some(look) = looked_at(&*host, &player) else {
+        if unit() < 0.02 {
+            dust(host, player.uuid, YES, centre(first).map(|c| c + (unit() - 0.5) * 0.5));
+        }
+        return;
+    };
+    let block = host.block(look.pos);
+    if replaceable(&*host, &block) {
+        return;
+    }
+    let selected = if block == SHAFT { look.pos } else { crate::util::add(look.pos, look.face.normal()) };
+    if (0..3).map(|i| (first[i] - selected[i]).pow(2)).sum::<i32>() >= belt::MAX_LENGTH.pow(2) {
+        return;
+    }
+    let fits = host.block(selected) == SHAFT && can_connect(&*host, first, selected).is_some();
+    for at in belt_slope::connector_line(first, selected, axis) {
+        if unit() < 0.1 {
+            dust(host, player.uuid, if fits { YES } else { NO }, at);
+        }
+    }
 }
 
 /// `BeltConnectorItem.canConnect`: the geometry (a flat, diagonal, vertical or sideways belt,

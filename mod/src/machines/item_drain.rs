@@ -29,7 +29,7 @@ use create_kinetics::{Axis, Dir};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityFluidsEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
-    DestroyBlockEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack, ModBlockEntity,
+    DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack, ModBlockEntity,
     ModContainer, ModFluidTanks, RightClickBlockEvent, Tag, UseItemEvent,
 };
 
@@ -551,6 +551,11 @@ fn empty_into(host: &mut dyn Host, pos: Pos, stack: &ItemStack, creative: bool) 
     true
 }
 
+/// What lies on the drain.
+pub(super) fn held(nbt: &Compound) -> Option<ItemStack> {
+    Held::read(nbt).map(|held| held.stack)
+}
+
 impl Hooks for Drains {
     fn block_entity(
         &self,
@@ -670,22 +675,6 @@ impl Hooks for Drains {
         if held.is_none() {
             draw.keep();
         }
-    }
-
-    /// `ItemDrainBlock.onRemove`: what the drain holds drops.
-    fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
-        let pos = event.pos;
-        if host.block(pos) != ID {
-            return Flow::Continue;
-        }
-        if let Some(held) = host.mod_block_entity(pos).and_then(|e| Held::read(&e.nbt)) {
-            let at = util::centre(pos);
-            util::spawn_item(host, at, &held.stack, [0.0; 3], 10);
-            host.change_mod_block_entity(pos, &mut |entity| {
-                util::remove(&mut entity.nbt, HELD_ITEM);
-            });
-        }
-        Flow::Continue
     }
 
     /// `ItemDrainBlock.useItemOn`: a container in hand is emptied into the drain at once; with

@@ -115,6 +115,15 @@ impl BlockEntityPart for CreateEntity {
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         events::block_entity_update_tag(event)
     }
+    /// `machines/removed.rs`: what it holds beside its slots.
+    fn pre_remove_side_effects(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
+    ) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        crate::machines::removed::removed(self.id, pos, &event.entity.nbt, level.min_y());
+    }
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         events::block_entity_submit(host, event)
     }
