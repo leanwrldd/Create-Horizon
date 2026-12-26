@@ -22,6 +22,7 @@ use std::hash::{BuildHasher, Hasher};
 
 use create_kinetics::belt::{Item, Processing};
 use create_kinetics::rules::basin::insert_stacked;
+use create_kinetics::rules::fan::Carried;
 use create_kinetics::{Axis, Dir, looking};
 use crate::compat::item_data::{decode_components, encode_components};
 use crate::compat::{
@@ -29,7 +30,7 @@ use crate::compat::{
     ItemStack, ModBlockEntity, ModContainer, NativeInventoryKind, NativeServerPlayer, Tag,
 };
 
-use crate::{float, int, press, set_float, util};
+use crate::{belt, float, int, press, set_float, util};
 
 pub const ID: &str = "create:depot";
 const HELD: &str = "HeldItem";
@@ -101,6 +102,8 @@ struct Transport {
     from: Dir,
     /// A press holds it where it is.
     locked: bool,
+    /// How far a fan's air has worked on it.
+    fan: Carried,
 }
 
 impl Transport {
@@ -115,6 +118,7 @@ impl Transport {
             angle,
             from,
             locked: false,
+            fan: Carried::default(),
         }
     }
 
@@ -152,6 +156,7 @@ impl Transport {
             // `Direction.from3DDataValue`: down, up, north, south, west, east.
             from: Dir::ALL[int(held, IN_DIRECTION).rem_euclid(6) as usize],
             locked: int(held, LOCKED) != 0,
+            fan: belt::read_fan(held),
         })
     }
 
@@ -168,6 +173,7 @@ impl Transport {
         if self.locked {
             tag.insert(LOCKED.into(), Tag::Byte(1));
         }
+        belt::write_fan(&mut tag, self.fan);
         tag
     }
 }
@@ -360,6 +366,7 @@ pub(crate) fn insert_from_side(
         angle: item.angle,
         from: side,
         locked: false,
+        fan: item.fan,
     };
     insert(host, pos, item.stack.clone(), transport, simulate)
 }
@@ -481,51 +488,7 @@ pub(crate) fn process_held(
             ..transport
         });
     }
-    let mut dropped = Vec::new();
-    for stack in made {
-        if items[0].is_none() {
-            items[0] = Some(stack);
-            held = Some(Transport {
-                pos: 0.5,
-                prev_pos: 0.5,
-                angle: (random() % 360) as i32,
-                locked: true,
-                ..transport
-            });
-            continue;
-        }
-        let limit = host.max_stack_size(&stack.item).unwrap_or(64).min(64);
-        if let Some(rest) = insert_stacked(
-            &mut items[1..],
-            stack,
-            |s| s.count,
-            |s, n| s.count = n,
-            util::same_item,
-            limit,
-        ) {
-            dropped.push(rest);
-        }
-    }
-    host.change_mod_block_entity(pos, &mut |entity| {
-        entity.items = items.clone();
-        match held {
-            Some(held) => {
-                entity
-                    .nbt
-                    .insert(HELD.into(), Tag::Compound(held.write()));
-            }
-            None => {
-                remove(&mut entity.nbt, HELD);
-            }
-        }
-    });
-    // `Containers.dropItemStack(level, x, y + .5, z, remainder)` from the depot's centre.
-    for rest in dropped {
-        let [x, y, z] = pos;
-        let at = [f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 0.5];
-        util::spawn_item(host, at, &rest, [0.0; 3], 10);
-    }
-    host.block_entity_sync(pos);
+    put_results(host, pos, items, held, made, Transport { locked: true, fan: Carried::default(), ..transport });
     true
 }
 
@@ -571,6 +534,53 @@ pub(crate) fn apply_held(
             ..transport
         });
     }
+    put_results(host, pos, items, held, made, Transport { locked: false, fan: Carried::default(), ..transport });
+    true
+}
+
+/// `TransportedItemStackHandlerBehaviour.handleProcessingOnAllItems` for the depot at `pos`, as a
+/// fan's air uses it: `work` is given the held stack and what it remembers of the air, and answers what
+/// the stack turns into, or `None` where it stays.
+pub(crate) fn blow_on(
+    host: &mut dyn Host,
+    pos: [i32; 3],
+    work: &mut dyn FnMut(&mut dyn Host, &ItemStack, &mut Carried, [f64; 3]) -> Option<Vec<ItemStack>>,
+) {
+    let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == ID) else {
+        return;
+    };
+    let (Some(Some(stack)), Some(mut transport)) = (entity.items.first(), Transport::read(&entity.nbt))
+    else {
+        return;
+    };
+    let before = transport.fan;
+    let made = work(host, stack, &mut transport.fan, centre(pos));
+    // `TransportedResult.didntChangeFrom`.
+    if let Some(made) = made.filter(|made| *made != [stack.clone()]) {
+        let mut items = entity.items.clone();
+        items.resize(SLOTS, None);
+        items[0] = None;
+        put_results(host, pos, items, None, made, Transport { locked: false, ..transport });
+    } else if transport.fan != before {
+        host.change_mod_block_entity(pos, &mut |entity| {
+            if let Some(Tag::Compound(held)) = entity.nbt.get_mut(&HELD.into()) {
+                belt::write_fan(held, transport.fan);
+            }
+        });
+    }
+}
+
+/// The end of `DepotBehaviour.applyToAllItems`: `items` is what the depot keeps, `held` how its
+/// first stack lies. Of `made`, the first takes the held place if that is free, lying as `like` but in the middle; the
+/// rest go into the output buffer, and what does not fit there is dropped on top.
+fn put_results(
+    host: &mut dyn Host,
+    pos: [i32; 3],
+    mut items: Vec<Option<ItemStack>>,
+    mut held: Option<Transport>,
+    made: Vec<ItemStack>,
+    like: Transport,
+) {
     let mut dropped = Vec::new();
     for stack in made {
         if items[0].is_none() {
@@ -579,8 +589,7 @@ pub(crate) fn apply_held(
                 pos: 0.5,
                 prev_pos: 0.5,
                 angle: (random() % 360) as i32,
-                locked: false,
-                ..transport
+                ..like
             });
             continue;
         }
@@ -616,7 +625,6 @@ pub(crate) fn apply_held(
         util::spawn_item(host, at, &rest, [0.0; 3], 10);
     }
     host.block_entity_sync(pos);
-    true
 }
 
 /// What clients get: `HeldItem` with its stack, and the output buffer. Both always, so a client

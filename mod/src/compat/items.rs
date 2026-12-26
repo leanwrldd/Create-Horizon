@@ -171,8 +171,22 @@ pub fn inventory_tick(host: &mut dyn ServerHost, event: &mut mod_api::InventoryT
 
 pub fn tooltip(host: &dyn ClientHost, event: &mut mod_api::TooltipEvent<'_>) {
     let Some(stack) = stack_old(host, event.stack) else { return };
-    let mut old = TooltipEvent { stack: &stack, lines: &mut *event.lines };
-    create().tooltip(&Adapter::Client(host), &mut old);
+    // The old hook's colours are ARGB, the new one's as `rgba` packs them; white keeps the text's own either way.
+    let mut lines = Vec::new();
+    create().tooltip(&Adapter::Client(host), &mut TooltipEvent { stack: &stack, lines: &mut lines });
+    event.lines.extend(lines.into_iter().map(|(text, argb)| (text, packed(argb))));
+}
+
+/// ARGB with red and blue swapped: `rgba(r, g, b, a)`.
+fn packed(argb: u32) -> u32 {
+    (argb & 0xFF00_FF00) | ((argb >> 16) & 0xFF) | ((argb & 0xFF) << 16)
+}
+
+#[test]
+fn a_tooltip_line_keeps_its_colour_in_the_new_packing() {
+    // `ChatFormatting.GOLD`.
+    assert_eq!(packed(0xFFFF_AA00), u32::from_le_bytes([0xFF, 0xAA, 0x00, 0xFF]));
+    assert_eq!(packed(u32::MAX), u32::MAX);
 }
 
 pub fn item_bar(host: &dyn ClientHost, event: &mut mod_api::ItemBarEvent<'_>) {

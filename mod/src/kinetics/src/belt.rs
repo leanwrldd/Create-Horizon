@@ -282,6 +282,8 @@ pub struct Item<S> {
     /// Held up by a Brass Tunnel ahead (`stuckAtTunnel`, `canTakeItems`): Create's clients work
     /// that out from the tunnel they can see; a client here is told, and draws the item standing.
     pub at_tunnel: bool,
+    /// How far a fan's air has worked on it (`processedBy`, `processingTime`).
+    pub fan: crate::rules::fan::Carried,
 }
 
 impl<S> Item<S> {
@@ -297,6 +299,7 @@ impl<S> Item<S> {
             inserted_from: Dir::Up,
             locked: false,
             at_tunnel: false,
+            fan: Default::default(),
         };
         item.side = item.target_side();
         item
@@ -1114,6 +1117,7 @@ mod tests {
                     inserted_from: Dir::Up,
                     locked: false,
                     at_tunnel: false,
+                    fan: Default::default(),
                 })
                 .collect(),
             positive,

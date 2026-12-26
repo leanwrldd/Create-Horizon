@@ -20,8 +20,7 @@
 //!   goggle overlay's do. A Deployer step is described by the first item its held ingredient
 //!   lists, a filling step by its fluid's name (`IAssemblyRecipe.getDescriptionForAssembly`).
 //! - The item's component is a registered Horizon component (`Hooks::component_types`), not a
-//!   NeoForge `DataComponentType`; it carries the same three values. (A client shows the
-//!   progress bar and tooltip only if the server sends the component: untested.)
+//!   NeoForge `DataComponentType`; it carries the same three values.
 //! - Step recipes aren't matched by `SequencedRecipe.initFromSequencedAssembly`'s rewritten first
 //!   ingredient: the transitional item or the recipe's ingredient is checked by `applies`
 //!   instead, which is the same test.

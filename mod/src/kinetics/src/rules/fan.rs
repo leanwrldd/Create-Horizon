@@ -595,7 +595,81 @@ pub fn decrement(progress: &mut Progress, kind: Kind, count: u32) -> i32 {
     progress.time
 }
 
+/// What a stack lying on a belt or a depot remembers of its processing
+/// (`TransportedItemStack.processedBy`, `processingTime`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Carried {
+    pub kind: Option<Kind>,
+    pub time: i32,
+}
+
+/// `FanProcessing.applyProcessing(TransportedItemStack, ...)` up to the result: one tick of air
+/// of `kind` on a stack of `count`. True when the stack is done and turns into what the type makes
+/// of it. `can_process` is asked when the type is new to the stack; `None` (the game couldn't
+/// answer) leaves the stack as it was, to be asked again.
+pub fn carried_tick(
+    state: &mut Carried,
+    kind: Kind,
+    count: u32,
+    can_process: impl FnOnce() -> Option<bool>,
+) -> bool {
+    if state.kind != Some(kind) {
+        if let Some(can) = can_process() {
+            let time = if can { processing_time(count) } else { -1 };
+            *state = Carried { kind: Some(kind), time };
+        }
+        return false;
+    }
+    if state.time == -1 {
+        return false;
+    }
+    state.time -= 1;
+    state.time < 0
+}
+
+/// `AirCurrent.findAffectedHandlers`: the blocks whose belt or depot the air works on, each with
+/// the type of the air there: in the current's line, and the block below it when the fan lies level.
+/// What is at such a block itself (`FanProcessingType.getAt`) comes before this.
+pub fn handler_cells(
+    fan: [i32; 3],
+    direction: Dir,
+    segments: &[Segment],
+    max_distance: f32,
+    pushing: bool,
+) -> Vec<([i32; 3], Option<Kind>)> {
+    let n = direction.normal();
+    let below: &[i32] = if direction.axis() == crate::Axis::Y { &[0] } else { &[0, 1] };
+    let mut out = Vec::new();
+    for i in 1..=limit(max_distance) {
+        let kind = kind_at_offset(segments, max_distance, pushing, (i - 1) as f32);
+        for &down in below {
+            out.push(([fan[0] + n[0] * i, fan[1] + n[1] * i - down, fan[2] + n[2] * i], kind));
+        }
+    }
+    out
+}
+
 // --- what a current does to entities (`AllFanProcessingTypes.*.affectEntity`) ------------------
+
+/// A horse in haunted air turns into a skeleton horse after this many ticks (`CreateHaunting`).
+pub const HORSE_HAUNTING: i32 = 100;
+
+/// One tick of haunted air on a horse that has had `ticks` of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Haunted {
+    /// Remember one tick more; every tenth plays `minecraft:particle.soul_escape` at this pitch.
+    Waits(Option<f32>),
+    /// It becomes a skeleton horse.
+    Turns,
+}
+
+/// `HauntingType.affectEntity` for a horse.
+pub fn haunt_horse(ticks: i32) -> Haunted {
+    if ticks >= HORSE_HAUNTING {
+        return Haunted::Turns;
+    }
+    Haunted::Waits((ticks % 10 == 0).then(|| 1.5 * ticks as f32 / 100.0))
+}
 
 /// Ticks an entity burns for in lava-heated air (`igniteForSeconds(10)`).
 pub const BLASTING_FIRE_TICKS: i32 = 200;
@@ -957,6 +1031,58 @@ mod tests {
         assert_eq!(can_process(Some(&progress), Kind::Haunting), Known::Ask);
         assert_eq!(decrement(&mut progress, Kind::Haunting, 4), 150);
         assert_eq!(progress.kind.as_deref(), Some("create:haunting"));
+    }
+
+    #[test]
+    fn a_stack_on_a_depot_is_done_after_its_time_and_not_again() {
+        let mut state = Carried::default();
+        let mut ticks = 0;
+        loop {
+            ticks += 1;
+            if carried_tick(&mut state, Kind::Blasting, 1, || Some(true)) {
+                break;
+            }
+            assert!(ticks < 1000);
+        }
+        // The tick that starts it, 151 that count down, and the one that finds nothing left.
+        assert_eq!(ticks, 153);
+        // What it became keeps the state: the same air leaves it alone from now on.
+        assert_eq!(state, Carried { kind: Some(Kind::Blasting), time: -1 });
+        assert!(!carried_tick(&mut state, Kind::Blasting, 1, || unreachable!()));
+        // Other air starts it over, and a stack it does nothing to is asked about once.
+        assert!(!carried_tick(&mut state, Kind::Splashing, 1, || Some(false)));
+        assert_eq!(state, Carried { kind: Some(Kind::Splashing), time: -1 });
+        assert!(!carried_tick(&mut state, Kind::Splashing, 1, || unreachable!()));
+        // No answer from the game changes nothing.
+        assert!(!carried_tick(&mut state, Kind::Haunting, 1, || None));
+        assert_eq!(state.kind, Some(Kind::Splashing));
+    }
+
+    #[test]
+    fn the_air_works_on_belts_in_its_line_and_below_it() {
+        let air = [Segment { kind: None, start: 0, end: 1 }, Segment { kind: Some(Kind::Smoking), start: 1, end: 3 }];
+        assert_eq!(
+            handler_cells([0, 5, 0], Dir::East, &air, 2.5, true),
+            vec![
+                ([1, 5, 0], None),
+                ([1, 4, 0], None),
+                ([2, 5, 0], None),
+                ([2, 4, 0], None),
+                ([3, 5, 0], Some(Kind::Smoking)),
+                ([3, 4, 0], Some(Kind::Smoking)),
+            ]
+        );
+        // Straight down there is nothing below but the line itself.
+        let down = handler_cells([0, 5, 0], Dir::Down, &air, 2.0, true);
+        assert_eq!(down.iter().map(|(at, _)| *at).collect::<Vec<_>>(), vec![[0, 4, 0], [0, 3, 0]]);
+    }
+
+    #[test]
+    fn a_horse_turns_after_a_hundred_ticks() {
+        assert_eq!(haunt_horse(0), Haunted::Waits(Some(0.0)));
+        assert_eq!(haunt_horse(1), Haunted::Waits(None));
+        assert_eq!(haunt_horse(50), Haunted::Waits(Some(0.75)));
+        assert_eq!(haunt_horse(100), Haunted::Turns);
     }
 
     #[test]

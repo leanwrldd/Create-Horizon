@@ -221,6 +221,20 @@ the ends a source's fluid has got to; `machines/pipe_flow.rs` keeps a net per di
 gave exactly 5000 mB; it filled a five-block pool and stopped; over the sea it is infinite and the goggles say so. Nothing to fix.
 Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 
+**Encased Fan on depots and belts, item tooltips** (2026-12-26, played on `native-fe2aeab-ecc2fb287036`).
+- The fan only worked on items on the ground. Now it works on what lies on a depot or a belt in its line, or one block below a level
+  fan's line (`rules/fan.rs` `handler_cells`, `carried_tick`; `belt::blow_on`, `depot::blow_on`). A carried stack remembers the air it has had
+  (`FanProcessingType`, `FanProcessingTime`, as Create saves them); a press, deployer or spout clears it. Seen: raw iron blasted on a depot,
+  17 crushed iron washed on a depot (153 nuggets and 14 redstone, the rest in its output buffer), 3 washed on a moving belt, cobblestone left alone.
+- Soul fire's air blinds and slows mobs, and after 100 ticks makes a horse a skeleton horse with its name, saddle, taming and health; its armour drops.
+- On the ground: washing, smoking and haunting seen; blasting not. Rig: a fan facing down blows at a *negative* speed.
+- `machines/item_description.rs` (rules of the same name) adds Create's item tooltips: "Hold [Shift] for Summary", the Ctrl controls, and
+  what a machine costs or gives in stress (figures with the Goggles on). The text is Create's own language file, read from the player's jar.
+- Tooltip lines of the old hooks had red and blue swapped (`compat/items.rs` `packed`), and `Text` colours in chat and on the action bar were dropped
+  (`compat/types.rs` `with_color`); both seen right now (filter, part-made mechanism, arm targets).
+- Also played, nothing to fix: Sand Paper (off hand and floor), and sequenced assembly: three deployers over a belt, 6 sheets in, 5 mechanisms
+  and a nugget out, 30 of each part used.
+
 **`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule
 for the screen's packet, which only acts in assembly mode. It sets the train down now, and every command says what it did or why not.
 

@@ -11,12 +11,10 @@
 //!   recipe whose id ends in `_manual_only` (`CAN_BE_AUTOMATED`). Items that are fire resistant are
 //!   the baked item tag `create:fan_fire_resistant` (the `minecraft:damage_resistant` of the game's
 //!   items; `FIRE_RESISTANT` in Create 1.21.1), which `recipe_for` does not cover.
-//! - Items on depots and belts under the current are not processed (only item entities are), so
-//!   they have no processing particles either.
 //! - Players are pushed by a message to their client (`push_player`), which a dedicated server's
 //!   movement check may not like; their fall distance and the anti-fly timer are not reset.
-//! - Mobs are not blinded or slowed by soul fire (the `Host` adds effects to players only), and a
-//!   horse isn't turned into a skeleton horse.
+//! - A horse turning into a skeleton horse throws no flames, and drops its armour once (Create's
+//!   skeleton horse keeps a copy).
 //! - A processing recipe's crafting remainder (a bucket) is not returned.
 //! - Particles (`fan_particles` in the rules has the numbers): Horizon has no particle that follows
 //!   a current, so the server plays each flow particle's whole flight when it is born and sends
@@ -36,7 +34,7 @@ use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::fan_particles::{self as particles, Particle};
 use create_kinetics::rules::fan::{
-    self, Aabb, Cell, Flame, Heat, Kind, Known, Passage, Progress, Segment,
+    self, Aabb, Carried, Cell, Flame, Haunted, Heat, Kind, Known, Passage, Progress, Segment,
 };
 use create_kinetics::{Dir, Kind as NodeKind, Node, Pos, looking};
 use crate::compat::{
@@ -49,7 +47,7 @@ use crate::compat::{
 
 use crate::compat::recipe_lookup::{self, Found, Input};
 use create_kinetics::rules::vanilla_recipes;
-use crate::{kinetic, util};
+use crate::{belt, depot, kinetic, util};
 
 pub const ID: &str = "create:encased_fan";
 const PROPELLER: &str = "create:block/encased_fan/propeller";
@@ -99,6 +97,22 @@ static PROCESSING: AttachmentType<Progress> = AttachmentType {
     sync: false,
 };
 
+/// How many ticks of haunted air a horse has had (`getPersistentData().getInt("CreateHaunting")`).
+static HAUNTING: AttachmentType<i32> = AttachmentType {
+    namespace: "create",
+    name: "haunting",
+    default: || 0,
+    codec: Some(AttachmentCodec {
+        encode: |ticks| Ok(Compound::from([("Ticks".into(), Tag::Int(*ticks))])),
+        decode: |tag| match tag.get(&"Ticks".into()) {
+            Some(Tag::Int(ticks)) => Ok(*ticks),
+            _ => Err(AttachmentError::Decode),
+        },
+    }),
+    copy_on_death: false,
+    sync: false,
+};
+
 // --- what the server remembers of each running fan ---------------------------------------------
 
 /// `AirCurrent`'s own state, kept per fan in memory: it is rebuilt from the world after a load.
@@ -114,6 +128,8 @@ struct Current {
     segments: Vec<Segment>,
     bounds: Option<([f64; 3], [f64; 3])>,
     caught: Vec<u32>,
+    /// `affectedItemHandlers`: the belts and depots in the air that some type of it works on.
+    handlers: Vec<(Pos, bool, Kind)>,
 }
 
 type Key = (&'static str, Pos);
@@ -316,6 +332,9 @@ fn tick_current(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32) {
             current.caught = find_entities(host, dimension, min, max);
         }
         affect_entities(host, dimension, pos, facing, speed, &mut current);
+        for &(at, is_belt, kind) in &current.handlers {
+            blow_on(host, dimension, at, is_belt, kind);
+        }
         spawn_flow(host, dimension, pos, facing, &current);
     } else {
         current.caught.clear();
@@ -336,6 +355,17 @@ fn rebuild(host: &dyn Host, dimension: &'static str, pos: Pos, facing: Dir, spee
         cell_at(host, offset(pos, facing, i)).kind()
     });
     c.bounds = fan::bounds(pos, facing, c.reach);
+    c.handlers = fan::handler_cells(pos, facing, &c.segments, c.reach, c.pushing)
+        .into_iter()
+        .filter_map(|(at, air)| {
+            let is_belt = match host.block(at).as_str() {
+                belt::ID => true,
+                depot::ID => false,
+                _ => return None,
+            };
+            Some((at, is_belt, cell_at(host, at).kind().or(air)?))
+        })
+        .collect();
 }
 
 /// What the air meets at `at` (`getFlowLimit`'s block).
@@ -769,6 +799,30 @@ fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, v
     }
 }
 
+/// `AirCurrent.tickAffectedHandlers`: one tick of air of `kind` on what lies on the belt or
+/// depot at `at`.
+fn blow_on(host: &mut dyn Host, dimension: &str, at: Pos, is_belt: bool, kind: Kind) {
+    let work = &mut |host: &mut dyn Host, stack: &ItemStack, state: &mut Carried, place: [f64; 3]| {
+        item_sparks(host, dimension, kind, place);
+        let done = fan::carried_tick(state, kind, stack.count, || {
+            type_can_process(host, dimension, kind, stack)
+        });
+        if !done {
+            return None;
+        }
+        let made = type_process(host, dimension, kind, stack);
+        if made.is_none() {
+            state.time = 0; // The engine could not answer: ask again next tick.
+        }
+        made
+    };
+    if is_belt {
+        belt::blow_on(host, at, work);
+    } else {
+        depot::blow_on(host, at, work);
+    }
+}
+
 // --- what the current does to other entities (`FanProcessingType.affectEntity`) -------------------
 
 fn affect_entity(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body) {
@@ -795,25 +849,56 @@ fn affect_entity(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body) 
         Kind::Blasting => burn(host, dimension, body, fan::BLASTING_FIRE_TICKS, fan::BLASTING_DAMAGE, "create:fan_lava"),
         Kind::Smoking => burn(host, dimension, body, fan::SMOKING_FIRE_TICKS, fan::SMOKING_DAMAGE, "create:fan_fire"),
         Kind::Haunting => {
-            // Only a player's effects can be changed through the `Host`.
-            if let Some(player) = &body.player {
-                for (id, (duration, amplifier)) in [
-                    ("minecraft:blindness", fan::HAUNTING_BLINDNESS),
-                    ("minecraft:slowness", fan::HAUNTING_SLOWNESS),
-                ] {
-                    host.add_effect(
-                        player.uuid,
-                        &NativeEffect {
-                            id: id.to_owned(),
-                            amplifier,
-                            duration,
-                            ambient: false,
-                            particles: false,
-                        },
-                    );
-                }
+            // A player is found by uuid, anything else that lives by its entity id.
+            let target = body.player.as_ref().map_or(u128::from(body.id), |player| player.uuid);
+            for (id, (duration, amplifier)) in [
+                ("minecraft:blindness", fan::HAUNTING_BLINDNESS),
+                ("minecraft:slowness", fan::HAUNTING_SLOWNESS),
+            ] {
+                host.add_effect(
+                    target,
+                    &NativeEffect {
+                        id: id.to_owned(),
+                        amplifier,
+                        duration,
+                        ambient: false,
+                        particles: false,
+                    },
+                );
+            }
+            if body.kind == "minecraft:horse" {
+                haunt_horse(host, dimension, body);
             }
         }
+    }
+}
+
+/// `HauntingType.affectEntity` for a horse: a hundred ticks of soul fire make it a skeleton horse.
+fn haunt_horse(host: &mut dyn Host, dimension: &str, body: &Body) {
+    let holder = Holder::Entity(body.id);
+    let ticks = HAUNTING.get_existing(host.new_server(), holder).ok().flatten().unwrap_or(0);
+    if let Haunted::Waits(cry) = fan::haunt_horse(ticks) {
+        if let Some(pitch) = cry {
+            host.play_sound("minecraft:particle.soul_escape", body.position, NEUTRAL, 1.0, pitch);
+        }
+        let _ = HAUNTING.set(host.new_server(), holder, ticks + 1);
+        return;
+    }
+    let Some(mut data) = host.entity_nbt(body.entity) else { return };
+    for own in ["id", "UUID", "Pos", "Passengers"] {
+        util::remove(&mut data, own);
+    }
+    let armour = match data.get_mut(&"equipment".into()) {
+        Some(Tag::Compound(equipment)) => util::remove(equipment, "body"),
+        _ => None,
+    };
+    if host.summon(dimension, "minecraft:skeleton_horse", body.position, data).is_none() {
+        return; // Nothing lost: the horse is asked again next tick.
+    }
+    host.remove_mob(dimension, body.id);
+    host.play_sound("minecraft:entity.generic.extinguish_fire", body.position, NEUTRAL, 1.25, 0.65);
+    if let Some(armour) = armour.as_ref().and_then(util::stack_of) {
+        util::spawn_item(host, body.position, &armour, [0.0; 3], 10);
     }
 }
 
