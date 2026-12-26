@@ -9,29 +9,24 @@
 //!   block (or a panel) with it to tune it, use it in the air to clear it. A gauge item must be tuned to be placed (`FactoryPanelBlockItem`);
 //!   the first panel joins the item's network. A tuned gauge item used on the block adds a panel at the slot the click is nearest to
 //!   (`FactoryPanelBlock.getTargetedSlot`, from the player's eye ray against the panel plane): up to four.
-//! - Right-click a panel with an empty hand to open it, or with an item (not a gauge or a linked one) to set the item it watches. The
-//!   panel is the one the click is nearest to. `/gauge` then shows it, and `/gauge slot`, `item`, `amount <0-100> [items|stacks]`,
-//!   `address <text>`, `output <n>`, `promises <never|30s|minutes>`, `clearpromises`, `connect <x> <y> <z> <slot>`, `input ...`,
-//!   `disconnect ...`, `move <x> <y> <z> <slot>`, `bend` and `reset` change it (the screen and the value box). A panel with inputs is a
-//!   crafting recipe: when it is short of its item it asks the network for the inputs, addressed to `address`. A panel on a Packager is a
-//!   restocker: it orders its item for that Packager's inventory.
-//! - The arrows between connected panels are drawn from Create's own models (`FactoryPanelRenderer.renderPath`), along the path
-//!   `FactoryPanelConnection.getPath` finds; the Wrench bends them.
+//! - Right-click a panel to open its screen (`gauge_screen.rs`), or with an item one that watches nothing yet to set its item. The
+//!   panel is the one the click is nearest to. A panel with inputs is a crafting recipe: when it is short of its item it asks the
+//!   network for the inputs, addressed to its address. A panel on a Packager is a restocker: it orders its item for that Packager's
+//!   inventory. Connecting and moving panels is `gauge_connect.rs`; the target amount is set in the panel's value box.
+//! - `/gauge` does the same in chat for the panel last opened: `slot`, `item`, `amount <0-100> [items|stacks]`, `address <text>`,
+//!   `output <n>`, `promises <never|30s|minutes>`, `clearpromises`, `connect <x> <y> <z> <slot>`, `input ...`, `disconnect ...`,
+//!   `move <x> <y> <z> <slot>`, `bend` and `reset`.
+//! - The panels, their bulbs and the arrows are drawn from Create's own models (`FactoryPanelModel`, `FactoryPanelRenderer`), the
+//!   arrows along the path `FactoryPanelConnection.getPath` finds; the Wrench bends them. The panels a block has are its outline.
 //! - Sneak-use the Wrench to take the clicked panel off (the block goes with the last one); breaking the block takes the clicked panel
 //!   first while there are two or more, as in Create.
 //!
 //! Known differences from Create:
-//! - Redstone Links and Display Links (`FactoryPanelSupportBehaviour`, `panel_support.rs`): `/gauge connect <x> <y> <z>` attaches the
-//!   link there (its own slot is the one nearest the panel, as `FactoryPanelConnectionHandler` picks), with an arrow drawn to it;
-//!   `/gauge unlink` lets every link go (the "redstone reset" button). A Redstone Link that receives a signal pauses the panel
+//! - Redstone Links and Display Links (`FactoryPanelSupportBehaviour`, `panel_support.rs`) are attached as panels are. A Redstone Link that receives a signal pauses the panel
 //!   (`checkForRedstoneInput`, every 40 ticks); a transmitting one sends 15 while a linked panel is satisfied with a target; a Display
 //!   Link with panels reads them as the "gauge status" source, one row each.
-//! - The screen, the value box and the bulb are not ported; so `activeCraftingArrangement` (Mechanical Crafting) can't be set. The arrows'
-//!   glow animation and UV shift aren't drawn, and their status colour is a tint. Connections are made with `/gauge connect`, not by
-//!   clicking a second panel or a link.
-//! - `moveTo` only moves a panel to a free slot of an existing gauge block in the same state (it doesn't place a new block).
+//! - The bulb's glow isn't drawn a second time over itself (Create adds it as light).
 //! - An untuned gauge item is refused on any block that isn't a linked block, so it doesn't open chests and the like either.
-//! - The panels' effect packets (the sparks along the arrows) aren't sent.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -43,24 +38,27 @@ use create_kinetics::rules::factory_gauge::{
 };
 use create_kinetics::rules::factory_gauge_geometry as geometry;
 use create_kinetics::rules::filter::display_name;
+use create_kinetics::rules::gauge_screen as screen;
 use create_kinetics::rules::logistics_item as item_rules;
 use create_kinetics::rules::logistics_network::{Freq, Network, Networks};
 use create_kinetics::rules::stock_link::AttachFace;
-use create_kinetics::rules::value_box::{Vec3, view_vector};
+use create_kinetics::rules::value_box::{Vec3, ray_boxes, view_vector};
 use create_kinetics::rules::package::Big;
 use create_kinetics::rules::request_promises::{Promise, Queue};
 use create_kinetics::rules::shop_commands::{self as commands, Gauge as Command, ItemArg, slot_name};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks, Host, ItemStack, LevelHost, NativeCommand,
-    NativeServerPlayer, PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent,
+    BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, CubeFace, DestroyBlockEvent, Flow, Hooks, Host, ItemStack, LevelHost,
+    LevelTickPostEvent, NativeCommand, NativeServerPlayer, NetFromServerEvent, PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, StandaloneModelsEvent,
     StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
 
 use super::logistics as network;
 use super::panel_support as support;
+use super::burner::FULL_BRIGHT;
 use super::display_link;
+use super::{gauge_screen, value_box};
 use super::package as items;
 use super::packager::PACKAGER;
 use super::packager_inv as target_inv;
@@ -93,22 +91,84 @@ const CONNECTION_MODELS: [&str; 3] = ["arrow", "line", "dotted"];
 /// The paths found for the arrows, kept while the bend mode is the one they were found with (`FactoryPanelConnection.path`).
 static PATHS: LazyLock<Mutex<BTreeMap<(Pos, Slot, PanelPosition, i32), Vec<Dir>>>> = LazyLock::new(Mutex::default);
 
+/// The panels and their bulbs (`FactoryPanelModel`, `FactoryPanelRenderer.renderBulb`).
+const PANEL_MODELS: [&str; 6] = ["panel", "panel_with_bulb", "panel_restocker", "panel_restocker_with_bulb", "bulb_light", "bulb_red"];
+/// The arrows that move (`AllSpriteShifts.FACTORY_PANEL_CONNECTIONS`).
+const MOVING: &str = "create:block/factory_panel_connections_animated";
+/// `FactoryPanelEffectPacket`: a request went out, or failed.
+const EFFECT_CHANNEL: &str = "create_rs:gauge_effect";
+/// How far it is told.
+const EFFECT_RANGE: f64 = 64.0;
+/// The client's bulbs: how much each glows and when that was.
+static GLOWS: LazyLock<Mutex<BTreeMap<PanelKey, (f32, f64)>>> = LazyLock::new(Mutex::default);
+/// The client's inputs whose last request failed (`FactoryPanelConnection.success`).
+static FAILED: LazyLock<Mutex<BTreeMap<(PanelKey, PanelKey), bool>>> = LazyLock::new(Mutex::default);
+/// Gauges whose panels changed, to publish their outline once their tick is over.
+static RESHAPED: Mutex<Vec<(String, Pos)>> = Mutex::new(Vec::new());
+
+type PanelKey = (Pos, Slot);
+
+fn panel_key(at: &PanelPosition) -> PanelKey {
+    (at.pos, at.slot)
+}
+
+fn gauge_model(name: &str) -> String {
+    format!("create:block/factory_gauge/{name}")
+}
+
 fn connection_model(kind: &str, dir: Dir) -> String {
     format!("create:block/factory_gauge/connections/{kind}_{}", dir.name())
 }
 
-fn face_and_facing(host: &dyn Host, pos: Pos) -> Option<(AttachFace, Dir)> {
+pub(super) fn face_and_facing(host: &dyn Host, pos: Pos) -> Option<(AttachFace, Dir)> {
     let face = host.block_property(pos, "face").as_deref().and_then(AttachFace::from_name)?;
     Some((face, util::facing(host, pos, "facing")?))
 }
 
-/// `getTargetedSlot` for where the player's eye ray meets the gauge's plane (the click spot the events don't carry).
+/// The boxes of the panels there are, which the look meets (`FactoryPanelBlockEntity.getShape`).
+pub(super) fn shape(host: &dyn Host, pos: Pos) -> Vec<[f64; 6]> {
+    let Some(((face, facing), entity)) = face_and_facing(host, pos).zip(host.mod_block_entity(pos)) else { return Vec::new() };
+    read_panels(&entity.nbt).iter().filter(|p| p.active).map(|p| geometry::panel_shape(face, facing, p.slot)).collect()
+}
+
+/// The panel numbered `slot` in a gauge's data, if it is there, and whether the gauge restocks.
+pub(super) fn panel_in(nbt: &Compound, slot: u8) -> Option<(Gauge<ItemStack>, bool)> {
+    let panel = read_panel(nbt, *Slot::ALL.get(usize::from(slot))?);
+    panel.active.then(|| (panel, util::boolean(nbt, RESTOCKER)))
+}
+
+/// The outlines of the panels at `pos` on the network `freq`, in the world (`LogisticallyLinkedClientHandler.tickPanel`).
+pub(super) fn boxes_on(host: &dyn Host, pos: Pos, freq: Freq) -> Vec<([f64; 3], [f64; 3])> {
+    let Some(((face, facing), entity)) = face_and_facing(host, pos).zip(host.mod_block_entity(pos)) else { return Vec::new() };
+    let world = |v: Vec3| std::array::from_fn(|i| v[i] + f64::from(pos[i]));
+    let panels = read_panels(&entity.nbt);
+    let boxes = panels.iter().filter(|p| p.active && p.network == freq).map(|p| geometry::panel_box(face, facing, p.slot));
+    boxes.map(|(low, high)| (world(low), world(high))).collect()
+}
+
+/// `FactoryPanelBehaviour.setValueSettings` from a player's value board.
+pub(super) fn set_target(host: &mut dyn Host, uuid: u128, pos: Pos, slot: u8, count: i32, up_to: bool) -> bool {
+    let Some(slot) = Slot::ALL.get(usize::from(slot)) else { return false };
+    let at = PanelPosition { pos, slot: *slot };
+    let Some((panel, _)) = panel_at(host, &at) else { return false };
+    network::may_interact(host, panel.network, uuid)
+        && update_panel(host, &at, |panel| {
+            panel.set_value_settings(i32::from(!up_to), count, INTERVAL);
+        })
+}
+
+/// `getTargetedSlot` for where the player's eye ray meets a panel, or else what the gauge hangs on (the click spot the events don't
+/// carry).
 fn hit_slot(host: &dyn Host, player: &NativeServerPlayer, pos: Pos) -> Option<Slot> {
     let (face, facing) = face_and_facing(host, pos)?;
     let side = connected_direction(host, pos)?;
     let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
     let look = view_vector(f64::from(player.yaw), f64::from(player.pitch));
-    let at = create_kinetics::rules::display_link::hit_on_face(eye, look, pos, side.normal());
+    if let Some((local, _)) = ray_boxes(&shape(host, pos), std::array::from_fn(|i| eye[i] - f64::from(pos[i])), look, value_box::REACH + 2.0) {
+        return Some(geometry::targeted_slot(face, facing, local));
+    }
+    let behind = util::add(pos, side.opposite().normal());
+    let at = create_kinetics::rules::display_link::hit_on_face(eye, look, behind, side.normal());
     let local: Vec3 = [at[0] - f64::from(pos[0]), at[1] - f64::from(pos[1]), at[2] - f64::from(pos[2])];
     Some(geometry::targeted_slot(face, facing, local))
 }
@@ -205,7 +265,7 @@ fn write_panel(panel: &Gauge<ItemStack>) -> Compound {
     tag.insert("RecipeOutput".into(), Tag::Int(panel.recipe_output as i32));
     tag.insert("PromiseClearingInterval".into(), Tag::Int(panel.promise_clearing_interval));
     tag.insert("Freq".into(), network::freq_tag(panel.network));
-    tag.insert("Craft".into(), util::stacks_tag(&panel.active_crafting_arrangement));
+    tag.insert("Craft".into(), items::pattern_tag(&panel.active_crafting_arrangement));
     let promises: Vec<Tag> = panel
         .restocker_promises
         .flatten(false)
@@ -221,11 +281,15 @@ fn write_panel(panel: &Gauge<ItemStack>) -> Compound {
     tag
 }
 
-/// `FactoryPanelBehaviour.read` of the panel in `slot` (inactive when the entity holds nothing for it).
+/// `FactoryPanelBehaviour.read` of the panel in `slot` (inactive when the entity holds nothing for it, or the empty tag
+/// [`Gauges::block_entity_update_tag`] sends for one that is gone).
 fn read_panel(nbt: &Compound, slot: Slot) -> Gauge<ItemStack> {
     let Some(Tag::Compound(tag)) = util::get(nbt, slot_name(slot)) else {
         return Gauge::new(slot, 0);
     };
+    if tag.is_empty() {
+        return Gauge::new(slot, 0);
+    }
     let mut panel = Gauge::new(slot, network::freq_of(tag).unwrap_or(0));
     panel.active = true;
     panel.filter = util::get(tag, "Filter").and_then(util::stack_of).map(|stack| items::key(&stack));
@@ -248,7 +312,7 @@ fn read_panel(nbt: &Compound, slot: Slot) -> Gauge<ItemStack> {
     };
     panel.recipe_output = int(tag, "RecipeOutput").max(1) as u32;
     panel.promise_clearing_interval = if util::has(tag, "PromiseClearingInterval") { int(tag, "PromiseClearingInterval") } else { -1 };
-    panel.active_crafting_arrangement = util::stacks_of(tag, "Craft").iter().map(items::key).collect();
+    panel.active_crafting_arrangement = items::pattern_of(util::get(tag, "Craft"));
     let mut queue: Queue<ItemStack> = Queue::default();
     for entry in list_of(tag, "Promises", |entry| {
         let stack = entry.get("stack").and_then(util::stack_of)?;
@@ -331,7 +395,7 @@ fn held_of(host: &mut dyn Host, packager: Pos, key: &ItemStack) -> u32 {
 }
 
 /// A panel as `FactoryPanelBehaviour.at` finds it: none unless it is active.
-fn panel_at(host: &dyn Host, at: &PanelPosition) -> Option<(Gauge<ItemStack>, bool)> {
+pub(super) fn panel_at(host: &dyn Host, at: &PanelPosition) -> Option<(Gauge<ItemStack>, bool)> {
     if host.block(at.pos) != ID {
         return None;
     }
@@ -366,8 +430,12 @@ pub fn status_entries(host: &dyn Host, panels: &[PanelPosition]) -> Vec<(String,
         .collect()
 }
 
+fn reshape(host: &dyn Host, pos: Pos) {
+    lock(&RESHAPED).push((host.dimension().to_owned(), pos));
+}
+
 /// Changes the panel at `at` and saves it; whether there was one.
-fn update_panel(host: &mut dyn Host, at: &PanelPosition, change: impl FnOnce(&mut Gauge<ItemStack>)) -> bool {
+pub(super) fn update_panel(host: &mut dyn Host, at: &PanelPosition, change: impl FnOnce(&mut Gauge<ItemStack>)) -> bool {
     if host.block(at.pos) != ID {
         return false;
     }
@@ -392,6 +460,19 @@ fn update_panel(host: &mut dyn Host, at: &PanelPosition, change: impl FnOnce(&mu
     found
 }
 
+/// What a change of the settings of the panel at `at` leaves for the others.
+pub(super) fn apply_effect(host: &mut dyn Host, at: PanelPosition, effect: &rules::ConfigurationEffect) {
+    if let Some(gone) = &effect.disconnected {
+        apply_disconnected(host, gone);
+    }
+    for link in &effect.links_disconnected {
+        unlink(host, *link, at);
+    }
+    if let Some(source) = &effect.source_forgets {
+        update_panel(host, source, |panel| panel.targeting.retain(|p| *p != at));
+    }
+}
+
 /// What `disconnectAll` leaves for the other panels.
 fn apply_disconnected(host: &mut dyn Host, gone: &Disconnected) {
     for link in &gone.links {
@@ -413,30 +494,28 @@ fn unlink(host: &mut dyn Host, link: Pos, panel: PanelPosition) {
     }
 }
 
+/// `FactoryPanelConnectionHandler.checkForIssues(from, FactoryPanelSupportBehaviour to)`: the link's own `FACING` must be the
+/// gauge's connected direction.
+pub(super) fn link_issue(host: &dyn Host, at: &PanelPosition, link: Pos) -> Option<rules::Issue> {
+    let Some(connected) = connected_direction(host, at.pos) else { return Some(rules::Issue::ConnectionAborted) };
+    let same_facing = util::facing(host, link, "facing").is_none_or(|f| f == connected);
+    let diff: Pos = std::array::from_fn(|i| link[i] - at.pos[i]);
+    rules::check_link(false, same_facing, diff, diff[connected.axis().index()])
+}
+
 /// `FactoryPanelBehaviour.addConnection` to a link (`FactoryPanelConnectionHandler` after a click on a Redstone Link or Display Link):
 /// the panel at `at` keeps the link, and the link keeps the panel.
-fn connect_link(host: &mut dyn Host, at: &PanelPosition, restocker: bool, link: Pos) -> Result<String, String> {
+pub(super) fn connect_link(host: &mut dyn Host, at: &PanelPosition, restocker: bool, link: Pos) -> Result<String, String> {
     let block = host.block(link);
     if !support::is_support(&block) {
         return Err("There is no Redstone Link or Display Link there".to_owned());
     }
-    let (Some((face, facing)), Some(connected)) = (face_and_facing(&*host, at.pos), connected_direction(&*host, at.pos)) else {
-        return Err(rules::Issue::ConnectionAborted.message().to_owned());
-    };
-    // `checkForIssues(from, FactoryPanelSupportBehaviour to)`: the link's own `FACING` must be the gauge's connected direction.
-    let same_facing = match util::facing(&*host, link, "facing") {
-        Some(f) => f == connected,
-        None => true,
-    };
-    let diff = [link[0] - at.pos[0], link[1] - at.pos[1], link[2] - at.pos[2]];
-    let along = match connected.axis().name() {
-        "x" => diff[0],
-        "y" => diff[1],
-        _ => diff[2],
-    };
-    if let Some(issue) = rules::check_link(false, same_facing, diff, along) {
+    if let Some(issue) = link_issue(&*host, at, link) {
         return Err(issue.message().to_owned());
     }
+    let Some((face, facing)) = face_and_facing(&*host, at.pos) else {
+        return Err(rules::Issue::ConnectionAborted.message().to_owned());
+    };
     let from = PanelPosition { pos: link, slot: geometry::best_link_slot(face, facing, link, *at) };
     let mut added = Added::No;
     update_panel(host, at, |panel| {
@@ -564,13 +643,27 @@ fn tick_panel(host: &mut dyn Host, pos: Pos, panels: &mut [Gauge<ItemStack>], i:
             });
         }
     }
-    let _ = here;
+    for effect in &outcome.effects {
+        send_effect(host, here.pos, effect);
+    }
     if !outcome.dispatches.is_empty() {
         super::advancements::award(host, pos, create_kinetics::rules::advancements::FACTORY_GAUGE);
         network::perform(host, outcome.dispatches, &packagers);
         dirty = true;
     }
     dirty
+}
+
+/// `sendEffect`: the bulb and the arrow flash for everyone near.
+fn send_effect(host: &mut dyn Host, pos: Pos, effect: &rules::Effect) {
+    let text = format!("{} {} {}", screen::panel_text(&effect.from), screen::panel_text(&effect.to), u8::from(effect.success));
+    let centre = util::centre(pos);
+    for player in host.server_players() {
+        let near = (0..3).map(|i| (player.position[i] - centre[i]).powi(2)).sum::<f64>() < EFFECT_RANGE * EFFECT_RANGE;
+        if near && player.dimension == host.dimension() {
+            let _ = host.net_send_to_player(player.uuid, EFFECT_CHANNEL, text.as_bytes());
+        }
+    }
 }
 
 // --- commands ---------------------------------------------------------------------------------------------------
@@ -618,7 +711,7 @@ fn open_panel(host: &mut dyn Host, uuid: u128) -> Option<(PanelPosition, Gauge<I
 }
 
 /// `FactoryPanelConfigurationPacket` carrying a panel's own values (what the screen would send unchanged).
-fn unchanged(panel: &Gauge<ItemStack>) -> Configuration<ItemStack> {
+pub(super) fn unchanged(panel: &Gauge<ItemStack>) -> Configuration<ItemStack> {
     Configuration {
         address: panel.recipe_address.clone(),
         input_amounts: panel.targeted_by.iter().map(|c| (c.from, c.amount)).collect(),
@@ -632,12 +725,12 @@ fn unchanged(panel: &Gauge<ItemStack>) -> Configuration<ItemStack> {
     }
 }
 
-fn is_filter(item: &str) -> bool {
+pub(super) fn is_filter(item: &str) -> bool {
     FILTERS.contains(&item)
 }
 
 /// `FactoryPanelConnectionHandler.checkForIssues(from, to)` for connecting `source` as an input of `at`.
-fn connect_issue(host: &mut dyn Host, at: &PanelPosition, target: &Gauge<ItemStack>, source: &PanelPosition) -> Option<rules::Issue> {
+pub(super) fn connect_issue(host: &dyn Host, at: &PanelPosition, target: &Gauge<ItemStack>, source: &PanelPosition) -> Option<rules::Issue> {
     let found = panel_at(host, source);
     let Some((from, from_restocker)) = found else {
         return Some(rules::Issue::ConnectionAborted);
@@ -645,14 +738,7 @@ fn connect_issue(host: &mut dyn Host, at: &PanelPosition, target: &Gauge<ItemSta
     let same_state = |key: &str| host.block_property(at.pos, key) == host.block_property(source.pos, key);
     let same_orientation = same_state("face") && same_state("facing");
     let diff = [source.pos[0] - at.pos[0], source.pos[1] - at.pos[1], source.pos[2] - at.pos[2]];
-    let along = match connected_direction(&*host, at.pos).map(|d| d.axis()) {
-        Some(axis) => match axis.name() {
-            "x" => diff[0],
-            "y" => diff[1],
-            _ => diff[2],
-        },
-        None => 0,
-    };
+    let along = connected_direction(host, at.pos).map_or(0, |d| diff[d.axis().index()]);
     rules::check_panels(&PanelPair {
         from_missing: false,
         from_targeted_by_to: target.targeted_by.iter().any(|c| c.from == *source),
@@ -666,22 +752,40 @@ fn connect_issue(host: &mut dyn Host, at: &PanelPosition, target: &Gauge<ItemSta
     })
 }
 
-/// `FactoryPanelBehaviour.moveTo`: the panel at `at` goes to the free slot `to` of a Factory Gauge in the same state (this port doesn't
-/// place a new gauge block for the target), and its connections follow it.
-fn move_panel(host: &mut dyn Host, at: &PanelPosition, panel: &Gauge<ItemStack>, to: PanelPosition) -> Result<String, &'static str> {
-    let target_is_gauge = host.block(to.pos) == ID;
+/// `FactoryPanelBehaviour.addConnection` of another panel; whether it is new.
+pub(super) fn connect_input(host: &mut dyn Host, at: PanelPosition, source: PanelPosition, restocker: bool) -> bool {
+    let mut added = Added::No;
+    update_panel(host, &at, |panel| {
+        added = panel.add_connection(at, source, ConnectionSource::Panel, restocker);
+    });
+    let Added::Panel { source_targets } = added else { return false };
+    update_panel(host, &source, |from| {
+        if !from.targeting.contains(&source_targets) {
+            from.targeting.push(source_targets);
+        }
+    });
+    true
+}
+
+/// Whether a gauge like the one at `at` can hang at `pos` (`FactoryPanelBlock.canSurvive`), and not on a Packager.
+pub(super) fn can_hang(host: &dyn Host, at: Pos, pos: Pos) -> bool {
+    let Some(connected) = connected_direction(host, at) else { return false };
+    let behind = util::add(pos, connected.opposite().normal());
+    !host.block_collision(behind).is_empty() && host.block(behind) != PACKAGER
+}
+
+/// `FactoryPanelBehaviour.moveTo`: the panel at `at` goes to the free slot `to` of a Factory Gauge in the same state, or of a new one
+/// in the air, and its connections follow it.
+pub(super) fn move_panel(host: &mut dyn Host, at: &PanelPosition, panel: &Gauge<ItemStack>, to: PanelPosition) -> Result<String, &'static str> {
+    let there = host.block(to.pos);
+    let target_is_gauge = there == ID;
+    let target_is_air = there == "minecraft:air";
     let target_active = panel_at(host, &to).is_some();
-    let same_state = ["face", "facing"].iter().all(|key| host.block_property(at.pos, key) == host.block_property(to.pos, key));
+    let same_state =
+        target_is_air || ["face", "facing"].iter().all(|key| host.block_property(at.pos, key) == host.block_property(to.pos, key));
     let diff = [to.pos[0] - at.pos[0], to.pos[1] - at.pos[1], to.pos[2] - at.pos[2]];
-    let along = match connected_direction(&*host, at.pos).map(|d| d.axis()) {
-        Some(axis) => match axis.name() {
-            "x" => diff[0],
-            "y" => diff[1],
-            _ => diff[2],
-        },
-        None => 0,
-    };
-    let packager_behind = restocked_packager(&*host, to.pos).is_some();
+    let along = connected_direction(&*host, at.pos).map_or(0, |d| diff[d.axis().index()]);
+    let packager_behind = !can_hang(&*host, at.pos, to.pos);
     let connected: Vec<Pos> =
         panel
             .targeting
@@ -690,15 +794,25 @@ fn move_panel(host: &mut dyn Host, at: &PanelPosition, panel: &Gauge<ItemStack>,
             .chain(panel.targeted_by.iter().map(|c| c.from.pos))
             .chain(panel.targeted_by_links.iter().map(|c| c.from.pos))
             .collect();
-    if let Some(why) = geometry::check_move(target_active, target_is_gauge, same_state, &connected, to.pos, along, packager_behind) {
+    if let Some(why) = geometry::check_move(target_active, target_is_gauge || target_is_air, same_state, &connected, to.pos, along, packager_behind) {
         return Err(match why {
             geometry::MoveRefusal::Occupied => "That panel slot is taken",
-            geometry::MoveRefusal::NotAGauge => "Move it to a slot of another Factory Gauge",
+            geometry::MoveRefusal::NotAGauge => "Something is in the way there",
             geometry::MoveRefusal::OtherState => "The gauges must face the same way",
             geometry::MoveRefusal::TooFar => "A connection would be too long",
             geometry::MoveRefusal::OffSurface => "The panels must be on the same surface",
-            geometry::MoveRefusal::OnPackager => "A restocker can't go there",
+            geometry::MoveRefusal::OnPackager => "A panel can't go there",
         });
+    }
+    if target_is_air {
+        let server = host.new_server();
+        let flags = mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS;
+        let placed = server.level(server.dimension()).is_some_and(|level| {
+            level.block_state(&*server, at.pos).is_some_and(|state| level.set_block(server, to.pos, state, flags).unwrap_or(false))
+        });
+        if !placed {
+            return Err("Something is in the way there");
+        }
     }
     let mut moved = panel.clone();
     moved.slot = to.slot;
@@ -748,7 +862,7 @@ fn move_panel(host: &mut dyn Host, at: &PanelPosition, panel: &Gauge<ItemStack>,
     }
     host.block_entity_sync(from.pos);
     host.block_entity_sync(to.pos);
-    host.play_sound("minecraft:block.copper.place", util::centre(to.pos), 2, 1.0, 0.8);
+    host.play_sound("minecraft:block.copper.break", util::centre(to.pos), 2, 1.0, 1.0);
     Ok(format!("Panel moved to {} {} {} [{}]", to.pos[0], to.pos[1], to.pos[2], slot_name(to.slot)))
 }
 
@@ -842,16 +956,7 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
                 status(host, uuid, issue.message());
                 return;
             }
-            let mut added = Added::No;
-            update_panel(host, &at, |panel| {
-                added = panel.add_connection(at, source, ConnectionSource::Panel, restocker);
-            });
-            if let Added::Panel { source_targets } = added {
-                update_panel(host, &source, |from| {
-                    if !from.targeting.contains(&source_targets) {
-                        from.targeting.push(source_targets);
-                    }
-                });
+            if connect_input(host, at, source, restocker) {
                 let name = |p: &Gauge<ItemStack>| p.filter.as_ref().map_or("?".to_owned(), |k| display_name(&k.item));
                 let from = panel_at(host, &source).map(|(p, _)| name(&p)).unwrap_or_default();
                 message = Some(format!("Now using {from} to create {}", name(&panel)));
@@ -943,7 +1048,7 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
                 });
             }
             if mode == -1 {
-                message = Some("Nothing is connected to this panel's output".to_owned());
+                return;
             } else {
                 for target in &panel.targeting {
                     update_panel(host, target, |other| {
@@ -952,7 +1057,14 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
                         }
                     });
                 }
-                message = Some(format!("Arrow path mode {mode}"));
+                let boxes: String = (0..4).map(|i| if i == mode { '\u{25a0}' } else { '\u{25a1}' }).collect();
+                let line = Text::translate_with_fallback(
+                    "create.factory_panel.cycled_arrow_path",
+                    format!("Arrow path {boxes}"),
+                    vec![Text::literal(boxes.clone())],
+                );
+                host.action_bar(uuid, line);
+                return;
             }
         }
         Command::Reset => {
@@ -985,9 +1097,7 @@ fn clicked_panel(host: &mut dyn Host, uuid: u128, pos: Pos) -> Option<PanelPosit
         && let Some(slot) = hit_slot(&*host, &player, pos)
     {
         let at = PanelPosition { pos, slot };
-        if panel_at(host, &at).is_some() {
-            return Some(at);
-        }
+        return panel_at(host, &at).is_some().then_some(at);
     }
     if let Some(at) = lock(&OPEN).get(&uuid).copied()
         && at.pos == pos
@@ -1000,19 +1110,53 @@ fn clicked_panel(host: &mut dyn Host, uuid: u128, pos: Pos) -> Option<PanelPosit
     panels.iter().find(|p| p.active).map(|p| PanelPosition { pos, slot: p.slot })
 }
 
-fn open(host: &mut dyn Host, uuid: u128, pos: Pos) {
-    let Some(at) = clicked_panel(host, uuid, pos) else {
+/// `FactoryPanelBehaviour.onShortInteract`: a panel without an item takes the one in hand, or asks for one; a linked item is tuned to
+/// the panel's network; anything else opens the panel's settings.
+pub(super) fn click_panel(host: &mut dyn Host, uuid: u128, pos: Pos, slot: u8) {
+    let Some(slot) = Slot::ALL.get(usize::from(slot)) else {
         return;
     };
-    let Some((panel, restocker)) = panel_at(host, &at) else {
+    let at = PanelPosition { pos, slot: *slot };
+    let held = host.held_stack(uuid);
+    let held = held.as_ref();
+    let Some((panel, _)) = panel_at(host, &at) else {
         return;
     };
     if !network::may_interact(host, panel.network, uuid) {
         return;
     }
     lock(&OPEN).insert(uuid, at);
-    tell(host, uuid, describe(&panel, restocker));
-    tell(host, uuid, "/gauge slot, item, amount, address, output, promises, clearpromises, connect, unlink, input, disconnect, bend, reset");
+    // The Wrench bends the arrows that leave the panel, and its links'.
+    if held.is_some_and(|stack| &*stack.item == util::WRENCH) && !(panel.targeting.is_empty() && panel.targeted_by_links.is_empty()) {
+        run(host, uuid, "bend");
+        return;
+    }
+    match held {
+        None if panel.filter.is_none() => gauge_screen::open_item(host, uuid, at),
+        Some(stack) if panel.filter.is_none() => {
+            if watch(host, uuid, &at, stack) {
+                host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), 2, 0.25, 0.1);
+            }
+        }
+        Some(stack) if network::is_linked_item(&stack.item) => {
+            network::tune(uuid, panel.network);
+            status(host, uuid, "Tuned to this network");
+        }
+        _ => gauge_screen::open(host, uuid, at),
+    }
+}
+
+/// `FactoryPanelBehaviour.setFilter` for a player: a filter is refused.
+pub(super) fn watch(host: &mut dyn Host, uuid: u128, at: &PanelPosition, stack: &ItemStack) -> bool {
+    if is_filter(&stack.item) {
+        util::create_sound_at(host, "deny", at.pos, 1.0, 1.0);
+        host.action_bar(uuid, Text::translate_with_fallback("create.logistics.filter.invalid_item", "That can't be watched", vec![]));
+        return false;
+    }
+    let key = items::key(stack);
+    update_panel(host, at, |panel| {
+        panel.set_filter(Some(key), false);
+    })
 }
 
 /// `FactoryPanelBlock.useItemOn`: a gauge item used on the block adds a panel at the slot the click is nearest to, on the network the
@@ -1042,6 +1186,7 @@ fn add_panel(host: &mut dyn Host, uuid: u128, pos: Pos, creative: bool, stack: &
         store(&mut entity.nbt, &panels, restocker);
     });
     host.block_entity_sync(pos);
+    reshape(&*host, pos);
     host.play_sound("minecraft:block.copper.place", util::centre(pos), 2, 1.0, 0.8);
     lock(&OPEN).insert(uuid, at);
     status(host, uuid, "Connected to the network");
@@ -1079,6 +1224,7 @@ fn remove_panel(host: &mut dyn Host, uuid: u128, pos: Pos, creative: bool) -> bo
     }
     lock(&OPEN).remove(&uuid);
     host.block_entity_sync(pos);
+    reshape(&*host, pos);
     if !creative {
         host.give_stack(uuid, gauge_item());
     }
@@ -1127,8 +1273,21 @@ fn point_blocked(host: &dyn Host, point: Vec3) -> bool {
         .any(|b| (0..3).all(|i| local[i] + pad > b[i] && local[i] - pad < b[i + 3]))
 }
 
-/// `FactoryPanelRenderer.renderPath`: the arrows into every active panel.
-fn draw_arrows(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+/// How much the bulb of the panel `key` glows at `now`.
+fn glow_at(key: PanelKey, lit: bool, now: f64) -> f32 {
+    let mut glows = lock(&GLOWS);
+    let (glow, since) = glows.get(&key).copied().unwrap_or((if lit { 1.0 } else { 0.0 }, now));
+    let next = geometry::chase_glow(glow, lit, now - since);
+    if glows.len() > 4096 {
+        glows.retain(|_, (_, at)| now - *at < 200.0);
+    }
+    glows.insert(key, (next, now));
+    next
+}
+
+/// `FactoryPanelModel.addPanel`, `FactoryPanelRenderer.renderBulb` and `renderPath`: every active panel, its bulb and the arrows into
+/// it.
+fn draw_panels(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let Some((face, facing)) = host
         .block_state_property(event.state, "face")
         .and_then(AttachFace::from_name)
@@ -1141,21 +1300,45 @@ fn draw_arrows(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let (x_rot, y_rot) = (geometry::x_rot(face), geometry::y_rot(face, facing));
     let pos = event.pos;
     let draw = &mut *event.draw;
+    let now = draw.game_time as f64 + f64::from(draw.partial);
+    let light = draw.light;
     const UP: [f32; 3] = [0.0, 1.0, 0.0];
     const EAST: [f32; 3] = [1.0, 0.0, 0.0];
     const CENTRE: [f32; 3] = [0.5; 3];
-    let mut any = false;
+    let place = |draw: &mut BlockEntityDraw, by: [f32; 3]| {
+        draw.push();
+        draw.rotate_about(UP, y_rot as f32, CENTRE);
+        draw.rotate_about(EAST, (x_rot + 90.0) as f32, CENTRE);
+        draw.rotate_about(UP, 180.0, CENTRE);
+        draw.translate(by);
+    };
     for panel in panels.iter().filter(|p| p.active) {
         let to = panel.position(pos);
+        let unaddressed = panel.is_missing_address(restocker);
+        let corner = [panel.slot.x_offset() as f32 * 0.5, 0.0, panel.slot.y_offset() as f32 * 0.5];
+        place(draw, corner);
+        host.draw_model(draw, &gauge_model(geometry::panel_model(panel.count, restocker)), 0xFF_FFFF);
+        draw.pop();
+        let glow = glow_at((pos, panel.slot), panel.redstone_powered || panel.satisfied, now);
+        if let Some(model) = geometry::bulb(panel.count, unaddressed, panel.redstone_powered) {
+            if glow > 0.125 {
+                draw.light = FULL_BRIGHT;
+            }
+            place(draw, corner);
+            host.draw_model(draw, &gauge_model(model), 0xFF_FFFF);
+            draw.pop();
+            draw.light = light;
+        }
         let colour = geometry::arrow_color(
             panel.count,
-            panel.is_missing_address(restocker),
+            unaddressed,
             panel.redstone_powered,
             panel.waiting_for_network,
             panel.satisfied,
             panel.promised_satisfied,
         );
         let height = geometry::arrow_height(panel.satisfied, panel.promised_satisfied);
+        let working = !panel.redstone_powered && !panel.waiting_for_network && !panel.satisfied;
         // `targetedBy` then `targetedByLinks`: the arrows to attached Redstone Links and Display Links run the same way.
         for connection in panel.targeted_by.iter().chain(&panel.targeted_by_links) {
             let key = (pos, panel.slot, connection.from, connection.arrow_bend_mode);
@@ -1171,37 +1354,95 @@ fn draw_arrows(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
                     path
                 }
             };
+            let block = host.block(connection.from.pos);
+            let link = support::is_support(&block).then(|| {
+                let output = host.block_property(connection.from.pos, "receiver").as_deref() == Some("true");
+                geometry::link_arrow(block == display_link::ID, output, panel.count, panel.satisfied, panel.redstone_powered)
+            });
+            let look = link.unwrap_or_else(|| {
+                let failed = lock(&FAILED).get(&((pos, panel.slot), panel_key(&connection.from))).copied().unwrap_or(false);
+                let (color, height) = if working { geometry::pulse(colour, height, glow, !failed, panel.promised_satisfied) } else { (colour, height) };
+                geometry::LinkArrow { color, height, dots: false, reversed: false }
+            });
+            let moving = link.is_none() && working && !unaddressed;
             for i in 0..path.len() {
-                let (offset, model) = geometry::segment(panel.slot, &path, i, height);
-                draw.push();
-                draw.rotate_about(UP, y_rot as f32, CENTRE);
-                draw.rotate_about(EAST, (x_rot + 90.0) as f32, CENTRE);
-                draw.rotate_about(UP, 180.0, CENTRE);
-                draw.translate([offset[0] as f32, offset[1] as f32, offset[2] as f32]);
-                host.draw_model(draw, &connection_model(if i == 0 { CONNECTION_MODELS[0] } else { CONNECTION_MODELS[1] }, model), colour);
+                let (offset, dir) = geometry::segment(panel.slot, &path, i, look.height, look.reversed);
+                let head = i == if look.reversed { path.len() - 1 } else { 0 };
+                place(draw, offset.map(|v| v as f32));
+                if moving {
+                    let (from, to, uv) = geometry::moving_piece(head, dir);
+                    let face = Some(CubeFace::new(MOVING).with_uv(uv));
+                    host.draw_cube(draw, from, to, [None, face, None, None, None, None], look.color);
+                } else {
+                    let kind = if look.dots { 2 } else { usize::from(!head) };
+                    host.draw_model(draw, &connection_model(CONNECTION_MODELS[kind], dir), look.color);
+                }
                 draw.pop();
-                any = true;
             }
         }
     }
-    if any {
-        draw.still();
-    }
+    draw.still();
 }
 
 impl Hooks for Gauges {
-    /// `AllPartialModels.FACTORY_PANEL_ARROWS` and `_LINES`.
+    /// `AllPartialModels.FACTORY_PANEL_ARROWS`, `_LINES` and `_DOTTED`, the panels and the bulbs.
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
-        for kind in &CONNECTION_MODELS[..2] {
+        event.models.extend(PANEL_MODELS.map(gauge_model));
+        for kind in CONNECTION_MODELS {
             for dir in [Dir::North, Dir::East, Dir::South, Dir::West] {
                 event.models.push(connection_model(kind, dir));
             }
         }
     }
 
-    /// The panels' state reaches the client, which draws the arrows from it.
+    /// `FactoryPanelEffectPacket.handle`.
+    fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
+        if event.channel != EFFECT_CHANNEL {
+            return;
+        }
+        let Ok(text) = std::str::from_utf8(event.data) else { return };
+        let words: Vec<&str> = text.split(' ').collect();
+        let [from, to, success] = words[..] else { return };
+        let (Some(from), Some(to)) = (screen::panel_of(from), screen::panel_of(to)) else { return };
+        if let Some((glow, _)) = lock(&GLOWS).get_mut(&panel_key(&to)) {
+            *glow = 1.0;
+        }
+        lock(&FAILED).insert((panel_key(&to), panel_key(&from)), success != "1");
+    }
+
+    /// `FactoryPanelBlockEntity.getShape`: the outline is the panels there are.
+    fn level_tick_post(&self, host: &mut dyn Host, event: &mut LevelTickPostEvent<'_>) {
+        let mine: Vec<Pos> = {
+            let mut waiting = lock(&RESHAPED);
+            let (mine, rest) = std::mem::take(&mut *waiting).into_iter().partition(|(dimension, _)| dimension == event.dimension);
+            *waiting = rest;
+            let mine: Vec<(String, Pos)> = mine;
+            mine.into_iter().map(|(_, pos)| pos).collect()
+        };
+        for pos in mine {
+            let (Some((face, facing)), Some(entity)) = (face_and_facing(&*host, pos), host.mod_block_entity(pos)) else { continue };
+            let boxes = read_panels(&entity.nbt).iter().filter(|p| p.active).map(|p| geometry::panel_shape(face, facing, p.slot)).collect();
+            let server = host.new_server();
+            let Some(handle) = server.level(server.dimension()).and_then(|level| server.block_entity(level, pos)) else { continue };
+            if handle.set_shapes(server, Some(mod_api::BlockEntityShapes::new(boxes, Vec::new()))) == Ok(true) {
+                host.block_entity_sync(pos);
+            }
+        }
+    }
+
+    /// The panels' state reaches the client, which draws them from it.
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        (event.entity.id == ID).then(|| event.entity.nbt.clone())
+        if event.entity.id != ID {
+            return None;
+        }
+        // The client puts this on top of what it has, so a panel that went has to be there too.
+        let mut tag = event.entity.nbt.clone();
+        for slot in Slot::ALL {
+            if util::get(&tag, slot_name(slot)).is_none() {
+                tag.insert(slot_name(slot).into(), Tag::Compound(Compound::new()));
+            }
+        }
+        Some(tag)
     }
 
     /// A connection is at most 16 blocks long (`CONNECTION_RANGE`).
@@ -1213,7 +1454,7 @@ impl Hooks for Gauges {
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         if event.block == ID {
-            draw_arrows(host, event);
+            draw_panels(host, event);
         }
     }
 
@@ -1291,6 +1532,10 @@ impl Hooks for Gauges {
         if dirty && changed {
             host.block_entity_sync(pos);
         }
+        // Now and then as well, for a gauge from before it published its outline; the same one again costs nothing.
+        if dirty || (now + create_kinetics::rules::stock_link::lazy_salt(pos, 20)) % 20 == 0 {
+            reshape(&*host, pos);
+        }
     }
 
     /// Breaking the block takes the open panel first while there are two or more (`tryDestroySubPanelFirst`); the last one takes the
@@ -1325,25 +1570,6 @@ impl Hooks for Gauges {
         Flow::Continue
     }
 
-    /// An empty hand opens the panel.
-    fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        let pos = event.pos;
-        if host.block(pos) != ID {
-            return Flow::Continue;
-        }
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
-            return Flow::Continue;
-        }
-        if !util::first_click(&*host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        open(host, player.uuid, pos);
-        Flow::Cancel
-    }
-
     /// `FactoryPanelBlock.useItemOn` and `FactoryPanelBehaviour.onShortInteract`: a gauge adds a panel, a linked item is tuned to the
     /// panel's network, the Wrench takes the panel off or bends the arrows, another item sets the monitored item of an empty panel.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
@@ -1362,6 +1588,8 @@ impl Hooks for Gauges {
             }
             return Flow::Continue;
         }
+        // `FactoryPanelBlock.canBeReplaced`: a click past a free spot of a gauge, on what it hangs on, adds a panel there.
+        let pos = if &*event.stack.item == ID && host.block(pos) != ID { util::add(pos, event.face) } else { pos };
         if host.block(pos) != ID {
             return Flow::Continue;
         }
@@ -1379,10 +1607,6 @@ impl Hooks for Gauges {
                 }
                 return Flow::Cancel;
             }
-            if let Some(at) = clicked_panel(host, player.uuid, pos) {
-                lock(&OPEN).insert(player.uuid, at);
-                run(host, player.uuid, "bend");
-            }
             return Flow::Cancel;
         }
         if player.sneaking {
@@ -1395,28 +1619,7 @@ impl Hooks for Gauges {
             add_panel(host, player.uuid, pos, player.game_mode == util::CREATIVE, event.stack);
             return Flow::Cancel;
         }
-        let Some(at) = clicked_panel(host, player.uuid, pos) else {
-            return Flow::Cancel;
-        };
-        let Some((panel, _)) = panel_at(host, &at) else {
-            return Flow::Cancel;
-        };
-        if !network::may_interact(host, panel.network, player.uuid) {
-            return Flow::Cancel;
-        }
-        if network::is_linked_item(&item) {
-            // "Bind logistics items to this panels' frequency".
-            network::tune(player.uuid, panel.network);
-            status(host, player.uuid, "Tuned to this network");
-            return Flow::Cancel;
-        }
-        if panel.filter.is_none() && !is_filter(&item) {
-            lock(&OPEN).insert(player.uuid, at);
-            update_panel(host, &at, |panel| {
-                panel.set_filter(Some(items::key(event.stack)), false);
-            });
-        }
-        open(host, player.uuid, pos);
+        // `useItemOn` answers SUCCESS for every other item: a click beside the panels' boxes does nothing.
         Flow::Cancel
     }
 
@@ -1474,6 +1677,8 @@ mod tests {
         assert!(util::boolean(&nbt, RESTOCKER));
         // A panel that is not active is not saved, and reads as inactive.
         assert!(!read_panel(&nbt, Slot::TopLeft).active);
+        nbt.insert("top_left".into(), Tag::Compound(Compound::new()));
+        assert!(!read_panel(&nbt, Slot::TopLeft).active, "what a client is told of a panel that went");
     }
 
     #[test]

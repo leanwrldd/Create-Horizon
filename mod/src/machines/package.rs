@@ -179,13 +179,43 @@ pub fn random_box() -> &'static str {
     rules::random_box(|bound| (util::random() % u64::from(bound.max(1))) as u32)
 }
 
+/// `ItemStack.EMPTY` as a key: an empty cell of a crafting pattern.
+pub fn nothing() -> ItemStack {
+    ItemStack { item: AIR.into(), count: 1, damage: 0, extra: None }
+}
+
+pub fn is_nothing(key: &ItemStack) -> bool {
+    &*key.item == AIR
+}
+
+const AIR: &str = "minecraft:air";
+
+/// The cells of a crafting pattern saved in a list (`NBTHelper.writeItemList`): an empty one is an empty compound.
+pub fn pattern_tag(cells: &[ItemStack]) -> Tag {
+    Tag::List(cells.iter().map(|cell| if is_nothing(cell) { Tag::Compound(Compound::new()) } else { util::stack_tag(cell) }).collect())
+}
+
+pub fn pattern_of(list: Option<&Tag>) -> Vec<ItemStack> {
+    match list {
+        Some(Tag::List(cells)) => cells.iter().map(|cell| util::stack_of(cell).map_or_else(nothing, |stack| key(&stack))).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `PackageOrderWithCrafts.getCraftingInformation`: the recipe the package is for, if it is for exactly one.
+pub fn pattern_in(stack: &ItemStack) -> Option<Vec<ItemStack>> {
+    let context = order_context_of(stack)?;
+    let [craft] = &context.crafts[..] else { return None };
+    Some(craft.pattern.iter().map(|(key, _)| key.clone()).collect())
+}
+
 fn big_tag(entries: &[Big<ItemStack>]) -> Tag {
     let mut list = Vec::new();
     for (stack, count) in entries {
         let mut entry = Compound::new();
         let mut one = stack.clone();
         one.count = 1;
-        entry.insert("item_stack".into(), util::stack_tag(&one));
+        entry.insert("item_stack".into(), if is_nothing(&one) { Tag::Compound(Compound::new()) } else { util::stack_tag(&one) });
         entry.insert("count".into(), Tag::Int(*count as i32));
         list.push(Tag::Compound(entry));
     }
@@ -194,14 +224,15 @@ fn big_tag(entries: &[Big<ItemStack>]) -> Tag {
     Tag::Compound(order)
 }
 
-fn big_of(tag: Option<&Tag>) -> Vec<Big<ItemStack>> {
+/// `PackageOrder.CODEC` read back; `cells` keeps the empty stacks, whose places count in a crafting pattern.
+fn big_of(tag: Option<&Tag>, cells: bool) -> Vec<Big<ItemStack>> {
     let Some(Tag::List(entries)) = tag.and_then(|t| t.get("entries")) else {
         return Vec::new();
     };
     entries
         .iter()
         .filter_map(|entry| {
-            let stack = util::stack_of(entry.get("item_stack")?)?;
+            let stack = util::stack_of(entry.get("item_stack")?).or_else(|| cells.then(nothing))?;
             let count = match entry.get("count") {
                 Some(Tag::Int(count)) => (*count).max(0) as u32,
                 _ => 0,
@@ -236,7 +267,7 @@ pub fn context_of(tag: &Tag) -> Option<Context<ItemStack>> {
             Some(Tag::List(list)) => list
                 .iter()
                 .map(|entry| Craft {
-                    pattern: big_of(entry.get("pattern")),
+                    pattern: big_of(entry.get("pattern"), true),
                     count: match entry.get("count") {
                         Some(Tag::Int(count)) => (*count).max(0) as u32,
                         _ => 1,
@@ -245,11 +276,11 @@ pub fn context_of(tag: &Tag) -> Option<Context<ItemStack>> {
                 .collect(),
             _ => Vec::new(),
         };
-        return Some(Context { stacks: big_of(Some(stacks)), crafts });
+        return Some(Context { stacks: big_of(Some(stacks), false), crafts });
     }
     // Legacy format (6.0.0 - 6.0.2): `entries` straight under the context.
     tag.get("entries")?;
-    Some(Context { stacks: big_of(Some(tag)), crafts: Vec::new() })
+    Some(Context { stacks: big_of(Some(tag), false), crafts: Vec::new() })
 }
 
 fn order_tag(order: &OrderData<ItemStack>) -> Tag {

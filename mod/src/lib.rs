@@ -577,6 +577,12 @@ impl Hooks for Core {
     /// The wrench picks blocks up while sneaking and adjusts them otherwise.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         if &*event.stack.item == belt::CONNECTOR {
+            // `BeltBlock.useItemOn` before the item's own use.
+            if let Some(player) = host.acting_player().filter(machines::value_box::can_interact)
+                && let Flow::Cancel = machines::belt_slicer::connector(host, &player, event.pos, event.face)
+            {
+                return Flow::Cancel;
+            }
             return belt::use_connector(host, event.pos);
         }
         if &*event.stack.item != WRENCH {
@@ -834,6 +840,7 @@ impl mod_api::Hooks for Mod {
         machines::coupling::client_tick(&*host);
         machines::chain_interaction::client_tick(&mut *host);
         machines::worldshaper::client_tick(&*host);
+        machines::gauge_connect::client_tick(&mut *host);
         solid::registry::client_tick_over();
         machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
@@ -1049,6 +1056,9 @@ impl mod_api::Hooks for Mod {
             return mod_api::Flow::Cancel;
         }
         if let mod_api::Flow::Cancel = machines::structure_click::interaction_key(&mut *host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::gauge_connect::interaction_key(&mut *host, event) {
             return mod_api::Flow::Cancel;
         }
         machines::linked_controller::interaction_key(&mut *host, event);

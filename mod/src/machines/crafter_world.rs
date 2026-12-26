@@ -391,12 +391,12 @@ pub fn apply_effects(host: &mut dyn Host, world: &World<ItemStack>, effects: Vec
 
 // --- starting and ejecting a grid ------------------------------------------------------------------------
 
-/// `checkCompletedRecipe(false)` for the crafter at `pos`, outside its own tick.
-pub fn start_check(host: &mut dyn Host, pos: Pos) {
+/// `checkCompletedRecipe` for the crafter at `pos`, outside its own tick.
+pub fn start_check(host: &mut dyn Host, pos: Pos, powered: bool) {
     let Some(mut snapshot) = gather_at(&*host, pos) else {
         return;
     };
-    snapshot.world.check_completed_recipe(pos, false);
+    snapshot.world.check_completed_recipe(pos, powered);
     commit(host, &snapshot, None);
 }
 
@@ -453,38 +453,68 @@ pub fn handler_slots(host: &dyn Host, pos: Pos) -> usize {
 /// (`whenContentsChanged`).
 pub fn handler_insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool) -> ItemStack {
     let mut rest = stack.clone();
-    let mut one = stack.clone();
-    one.count = 1;
     let mut last = None;
     for member in members(&*host, pos) {
         if rest.count == 0 {
             break;
         }
-        let Some(entity) = host.mod_block_entity(member) else {
-            continue;
-        };
-        let idle = Phase::from_name(&string_of(&entity.nbt, PHASE)) == Phase::Idle;
-        if !idle || util::boolean(&entity.nbt, COVERED) || slot_of(&entity).is_some() {
+        if !takes_item(&*host, member) {
             continue;
         }
         if !simulate {
-            host.change_mod_block_entity(member, &mut |e| {
-                if e.items.is_empty() {
-                    e.items.push(None);
-                }
-                e.items[0] = Some(one.clone());
-            });
-            host.block_entity_sync(member);
-            // `ITEM_FRAME_ADD_ITEM`, quietly.
-            host.play_sound("minecraft:entity.item_frame.add_item", util::centre(member), BLOCKS, 0.25, 0.5);
+            put(host, member, stack);
             last = Some(member);
         }
         rest.count -= 1;
     }
     if let Some(member) = last {
-        start_check(host, member);
+        start_check(host, member, false);
     }
     rest
+}
+
+/// Whether the crafter at `member` would take an item: idle, uncovered and empty.
+fn takes_item(host: &dyn Host, member: Pos) -> bool {
+    host.mod_block_entity(member).is_some_and(|entity| {
+        Phase::from_name(&string_of(&entity.nbt, PHASE)) == Phase::Idle && !util::boolean(&entity.nbt, COVERED) && slot_of(&entity).is_none()
+    })
+}
+
+/// One of `stack` into the crafter at `member`.
+fn put(host: &mut dyn Host, member: Pos, stack: &ItemStack) {
+    let mut one = stack.clone();
+    one.count = 1;
+    host.change_mod_block_entity(member, &mut |e| {
+        if e.items.is_empty() {
+            e.items.push(None);
+        }
+        e.items[0] = Some(one.clone());
+    });
+    host.block_entity_sync(member);
+    // `ITEM_FRAME_ADD_ITEM`, quietly.
+    host.play_sound("minecraft:entity.item_frame.add_item", util::centre(member), BLOCKS, 0.25, 0.5);
+}
+
+/// How many more items the grid takes.
+pub fn room(host: &dyn Host, pos: Pos) -> usize {
+    members(host, pos).into_iter().filter(|member| takes_item(host, *member)).count()
+}
+
+/// `CrafterUnpackingHandler.unpack` for a package that says how it is crafted: its items go where the recipe has them, and the grid
+/// starts with them. Whether they all fit.
+pub fn unpack(host: &mut dyn Host, pos: Pos, items: &[ItemStack], pattern: &[ItemStack], simulate: bool) -> bool {
+    let grid = members(&*host, pos);
+    let free: Vec<bool> = grid.iter().map(|member| takes_item(&*host, *member)).collect();
+    let counted: Vec<(ItemStack, u32)> = items.iter().map(|stack| (super::package::key(stack), stack.count)).collect();
+    let Some(plan) = rules::unpack_pattern(&free, pattern, &counted).filter(|_| !grid.is_empty()) else { return false };
+    if simulate {
+        return true;
+    }
+    for (at, stack) in &plan {
+        put(host, grid[*at], stack);
+    }
+    start_check(host, pos, true);
+    true
 }
 
 /// The arm's `extractItem(slot, amount, simulate)` on the grid (`allowExtraction` for the arm

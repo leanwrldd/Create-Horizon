@@ -26,6 +26,8 @@ pub enum FilterKind {
     Cargo,
     /// `CreativeCrateBlockEntity`'s filter: the item it gives without end.
     Supply,
+    /// `FactoryPanelBehaviour`: the item a panel of a Factory Gauge watches; `gauge_box` words it.
+    Panel,
 }
 
 impl FilterKind {
@@ -38,6 +40,7 @@ impl FilterKind {
             FilterKind::Paving => super::roller::FILTER_LABEL,
             FilterKind::Cargo => "create.logistics.train_observer.cargo_filter",
             FilterKind::Supply => "create.logistics.creative_crate.supply",
+            FilterKind::Panel => "create.factory_panel.new_factory_task",
         }
     }
 }
@@ -90,6 +93,7 @@ impl BoxDef {
     /// The board's behaviour for a box that opens one.
     pub fn behaviour(&self) -> Option<Behaviour> {
         match self.kind {
+            Kind::Filter { kind: FilterKind::Panel, .. } => Some(Behaviour::Target),
             Kind::Filter { .. } => Some(Behaviour::Amount),
             Kind::Value { behaviour, .. } => Some(behaviour),
         }
@@ -236,6 +240,17 @@ static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Ca
 // `CreativeCrateBlockEntity.addBehaviours`.
 static CREATIVE_CRATE: [BoxDef; 1] = [filter(Slot::CreativeCrate, FilterKind::Supply, never, always)];
 
+/// `FactoryPanelBlockEntity.addBehaviours`: a box for each panel that is there.
+const fn panel(slot: u8, active: fn(&Props) -> bool) -> BoxDef {
+    BoxDef { net_id: super::gauge_box::FIRST_NET_ID + slot, ..filter(Slot::Panel(slot), FilterKind::Panel, always, active) }
+}
+static FACTORY_GAUGE: [BoxDef; 4] = [
+    panel(0, |p| p.flag("fact:panel_0")),
+    panel(1, |p| p.flag("fact:panel_1")),
+    panel(2, |p| p.flag("fact:panel_2")),
+    panel(3, |p| p.flag("fact:panel_3")),
+];
+
 /// `WindmillBearingBlockEntity.RotationDirection` (the Steam Engine's too).
 pub const DIRECTIONS: &[&str] = &["create.generic.clockwise", "create.generic.counter_clockwise"];
 
@@ -352,6 +367,7 @@ const BLOCKS: &[&str] = &[
     "create:copper_valve_handle",
     "create:linear_chassis",
     "create:radial_chassis",
+    "create:factory_gauge",
 ];
 
 /// The language keys of every option a box here can show.
@@ -392,6 +408,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:pulse_timer" => &PULSE_TIMER,
         "create:linear_chassis" | "create:secondary_linear_chassis" => &LINEAR_CHASSIS,
         "create:radial_chassis" => &RADIAL_CHASSIS,
+        "create:factory_gauge" => &FACTORY_GAUGE,
         // The copper one and the sixteen dyed ones.
         name if name.starts_with("create:") && name.ends_with("_valve_handle") => &VALVE_HANDLE,
         _ => &[],
@@ -486,6 +503,33 @@ mod tests {
         // The rest of the lid, and the sides, let a block be placed against the crate.
         assert!(hit([0.1, 0.875, 0.1]).is_none());
         assert!(hit_box("create:creative_crate", &p, Dir::North, [0.5, 0.5, 0.0625], false).is_none());
+    }
+
+    #[test]
+    fn a_gauge_has_a_box_on_each_panel_that_is_there() {
+        // On the south face of a wall, with a panel at the lower left alone.
+        let get = |key: &str| match key {
+            "face" => Some("wall".to_owned()),
+            "facing" => Some("south".to_owned()),
+            "fact:panel_2" => Some("true".to_owned()),
+            _ => None,
+        };
+        let p = props("create:factory_gauge", &get);
+        let at = boxes("create:factory_gauge")[2].slot.offset(&p, Dir::Up).unwrap();
+        assert!((at[2] - 1.5 / 16.0).abs() < 1e-9, "on the wall: {at:?}");
+        let def = hit_box("create:factory_gauge", &p, Dir::South, at, false).expect("the panel");
+        assert_eq!((def.net_id, def.behaviour()), (4, Some(Behaviour::Target)));
+        // The three others have none, and neither has the panel's corner.
+        for (i, def) in boxes("create:factory_gauge").iter().enumerate().filter(|(i, _)| *i != 2) {
+            let at = def.slot.offset(&p, Dir::Up).unwrap();
+            assert!(hit_box("create:factory_gauge", &p, Dir::South, at, false).is_none(), "{i}");
+        }
+        assert!(hit_box("create:factory_gauge", &p, Dir::South, [at[0] - 0.24, at[1] - 0.24, at[2]], false).is_none());
+        // It faces out of the wall: the box's front is further south.
+        let pose = def.slot.pose(&p, Dir::South).unwrap();
+        assert!(pose.front(0.5)[2] > at[2] + 0.2);
+        // And reads upright.
+        assert!(pose.apply([0.0, 0.5, 0.0])[1] > at[1] + 0.2);
     }
 
     #[test]

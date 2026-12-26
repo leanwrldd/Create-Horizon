@@ -99,7 +99,7 @@ pub const MODELS: [&str; 13] = [
 ];
 const CENTRE: [f32; 3] = [0.5; 3];
 /// `LightTexture.FULL_BRIGHT` in the draw's light packing: 15 of sky and of block light.
-const FULL_BRIGHT: u32 = 0xF0F0;
+pub(super) const FULL_BRIGHT: u32 = 0xF0F0;
 
 // Create's keys (`BlazeBurnerBlockEntity.write`).
 const FUEL_LEVEL: &str = "fuelLevel";

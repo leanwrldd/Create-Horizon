@@ -80,12 +80,14 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         "create:depot" | "create:weighted_ejector" => face == Some(Dir::Up) && item != "create:mechanical_arm",
         // `PlacardBlock.useItemOn` and `PackagerBlock.useItemOn` let nothing through but what goes on a packager.
         "create:placard" => true,
+        // `FactoryPanelBlock.useItemOn`: a click beside the panels' boxes is taken too.
+        "create:factory_gauge" => true,
         "create:packager" | "create:repackager" => {
             !matches!(item, "create:stock_link" | "create:factory_gauge" | "create:package_frogport")
         }
         "create:copycat_panel" | "create:copycat_step" => copycat::accepted(item, face, block == "create:copycat_panel").is_some(),
         "create:water_wheel" | "create:large_water_wheel" | "create:water_wheel_structure" => wheel_material::wood_of(item).is_some(),
-        "create:belt" => matches!(item, "create:andesite_casing" | "create:brass_casing"),
+        "create:belt" => matches!(item, "create:andesite_casing" | "create:brass_casing" | "create:shaft"),
         "create:fluid_pipe" => item == "create:copper_casing",
         _ => encased::encased_by(item, block).is_some(),
     }

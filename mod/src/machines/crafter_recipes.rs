@@ -37,7 +37,7 @@ const MECHANICAL: &str = "create:mechanical_crafting";
 const CRAFTING: &str = "minecraft:crafting";
 
 /// The pattern's characters, row by row (`" "` is a space), trimmed to its items.
-fn pattern_of(json: &Value) -> Option<Shaped<char>> {
+pub(super) fn pattern_of(json: &Value) -> Option<Shaped<char>> {
     let rows: Vec<Vec<Option<char>>> = json
         .get("pattern")?
         .as_array()?
@@ -58,7 +58,7 @@ fn could_fit(pattern: &Shaped<char>, mode: Mode, width: usize, height: usize) ->
 
 /// An ingredient as a recipe's JSON writes it: Create's datagen form (`{"tag": ...}`) or
 /// Horizon's (`"#tag"`), both read.
-fn ingredient(host: &dyn Host, json: &Value) -> Option<Ingredient> {
+pub(super) fn ingredient(host: &dyn Host, json: &Value) -> Option<Ingredient> {
     host.recipe_ingredient(&modern_ingredient(json))
 }
 

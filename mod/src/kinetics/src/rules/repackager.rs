@@ -92,7 +92,13 @@ impl<K: PartialEq + Clone> Helper<K> {
 
     /// `repack`: the packages that leave for a completed order. `max` is an item's stack size,
     /// `random` is `RandomSource.nextInt()` (the order id of a recipe's box).
-    pub fn repack(&self, order_id: i32, max: &dyn Fn(&K) -> u32, random: &mut dyn FnMut() -> i32) -> Vec<OutBox<K>> {
+    pub fn repack(
+        &self,
+        order_id: i32,
+        max: &dyn Fn(&K) -> u32,
+        nothing: &dyn Fn(&K) -> bool,
+        random: &mut dyn FnMut() -> i32,
+    ) -> Vec<OutBox<K>> {
         let mut exporting: Vec<OutBox<K>> = Vec::new();
         let mut address = String::new();
         let mut order_context: Option<Context<K>> = None;
@@ -112,7 +118,7 @@ impl<K: PartialEq + Clone> Helper<K> {
 
         let mut ordered_stacks: Vec<Big<K>> = Vec::new();
         if let Some(context) = &order_context {
-            let by_recipe = repack_based_on_recipes(&mut summary, context, random);
+            let by_recipe = repack_based_on_recipes(&mut summary, context, nothing, random);
             let none = by_recipe.is_empty();
             exporting.extend(by_recipe);
             if none {
@@ -191,17 +197,19 @@ impl<K: PartialEq + Clone> Helper<K> {
 }
 
 /// `repackBasedOnRecipes`: for each crafting entry, as many boxes of its pattern as the items
-/// allow (one of each pattern stack per craft), each its own single-recipe order.
+/// allow (one of each pattern stack per craft), each its own single-recipe order. An empty cell of the pattern (`nothing`) stays
+/// empty in the box.
 fn repack_based_on_recipes<K: PartialEq + Clone>(
     summary: &mut Summary<K>,
     order: &Context<K>,
+    nothing: &dyn Fn(&K) -> bool,
     random: &mut dyn FnMut() -> i32,
 ) -> Vec<OutBox<K>> {
     let mut packages = Vec::new();
     for craft in &order.crafts {
         let mut to_create = 0;
         'crafts: for _ in 0..craft.count {
-            for (required, _) in &craft.pattern {
+            for (required, _) in craft.pattern.iter().filter(|(key, _)| !nothing(key)) {
                 if summary.count_of(required) == 0 {
                     break 'crafts;
                 }
@@ -211,7 +219,7 @@ fn repack_based_on_recipes<K: PartialEq + Clone>(
         }
         let mut target: Contents<K> = empty_contents();
         for (slot, (key, _)) in craft.pattern.iter().take(SLOTS).enumerate() {
-            target[slot] = Some((key.clone(), 1));
+            target[slot] = (!nothing(key)).then(|| (key.clone(), 1));
         }
         packages.push(OutBox {
             contents: target,
@@ -248,6 +256,21 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_cell_of_a_pattern_stays_empty() {
+        let mut helper = Helper::default();
+        let mut first = fragment(6, 0, 0, true, true, &[("planks", 4), ("stick", 1)]);
+        let pattern = ["", "planks", "", "", "planks", "", "", "stick", ""].map(|key| (key, 1)).to_vec();
+        first.order.context = Some(Context { stacks: vec![("planks", 4), ("stick", 1)], crafts: vec![Craft { pattern: pattern.clone(), count: 1 }] });
+        assert_eq!(helper.add_fragment(first), Some(6));
+        let out = helper.repack(6, &max, &|key| key.is_empty(), &mut || 0);
+        let cells: Vec<Option<&str>> = out[0].contents.iter().map(|cell| cell.as_ref().map(|(key, _)| *key)).collect();
+        assert_eq!(cells[..5], [None, Some("planks"), None, None, Some("planks")]);
+        assert_eq!(out[0].order.as_ref().unwrap().context.as_ref().unwrap().crafts[0].pattern, pattern);
+        // What the recipe left over goes in a box of its own.
+        assert_eq!(out[1].contents[0], Some(("planks", 2)));
+    }
+
+    #[test]
     fn an_order_is_complete_when_every_fragment_of_every_link_is_there() {
         let mut helper = Helper::default();
         // Link 0 has two fragments, link 1 (the final one) has one.
@@ -280,7 +303,7 @@ mod tests {
         helper.add_fragment(fragment(1, 0, 0, true, false, &[("iron", 64), ("gold", 5)]));
         helper.add_fragment(fragment(1, 0, 1, true, true, &[("iron", 20)]));
         let mut random = || 7;
-        let out = helper.repack(1, &max, &mut random);
+        let out = helper.repack(1, &max, &|key| key.is_empty(), &mut random);
         assert_eq!(out.len(), 1);
         let boxed = &out[0];
         assert_eq!(boxed.address, "Base");
@@ -299,7 +322,7 @@ mod tests {
         let mut first = fragment(3, 0, 0, true, true, &stacks);
         first.order.context = Some(Context { stacks: vec![("iron", 640)], crafts: Vec::new() });
         assert_eq!(helper.add_fragment(first), Some(3));
-        let out = helper.repack(3, &max, &mut || 0);
+        let out = helper.repack(3, &max, &|key| key.is_empty(), &mut || 0);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].contents.iter().flatten().count(), 9);
         assert_eq!(out[1].contents.iter().flatten().count(), 1);
@@ -314,7 +337,7 @@ mod tests {
         // The customer asked for the eggs first, then 6 gold, then the iron.
         first.order.context = Some(Context { stacks: vec![("egg", 20), ("gold", 6), ("iron", 10)], crafts: Vec::new() });
         helper.add_fragment(first);
-        let out = helper.repack(4, &max, &mut || 0);
+        let out = helper.repack(4, &max, &|key| key.is_empty(), &mut || 0);
         let slots: Vec<_> = out[0].contents.iter().flatten().cloned().collect();
         // Eggs stack to 16: 16 and 4, then the gold, then the iron.
         assert_eq!(slots, vec![("egg", 16), ("egg", 4), ("gold", 6), ("iron", 10)]);
@@ -330,7 +353,7 @@ mod tests {
         });
         helper.add_fragment(first);
         let mut ids = [100, 101].into_iter();
-        let out = helper.repack(9, &max, &mut || ids.next().unwrap());
+        let out = helper.repack(9, &max, &|key| key.is_empty(), &mut || ids.next().unwrap());
         // Three crafts possible (3 sticks, 9 planks): one recipe box times three, then what is
         // left (3 planks and the junk) in a plain box.
         assert_eq!(out.len(), 2);
@@ -353,7 +376,7 @@ mod tests {
             crafts: vec![Craft { pattern: vec![("planks", 1), ("stick", 1)], count: 5 }],
         });
         helper.add_fragment(first);
-        let out = helper.repack(2, &max, &mut || 0);
+        let out = helper.repack(2, &max, &|key| key.is_empty(), &mut || 0);
         assert_eq!(out[0].count, 1);
     }
 }

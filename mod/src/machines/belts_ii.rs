@@ -1,7 +1,7 @@
 //! What the Mechanical Belt takes from items in hand (`BeltBlock.useItemOn` and `onWrenched`):
 //! an Andesite or Brass Casing in hand puts a casing round the block clicked
 //! (`BeltBlockEntity.setCasingType`), dye or a water bucket dyes or washes the whole belt
-//! (`applyColor`), and the Wrench takes the casing off. The belt itself, the press over it, the
+//! (`applyColor`), a package goes on it. The Wrench and a Shaft are `belt_slicer.rs`. The belt itself, the press over it, the
 //! depot and the hand-off between them are `belt.rs`, `press.rs` and `depot.rs`.
 //!
 //! Known differences from Create (for the README):
@@ -13,7 +13,6 @@
 //! - No `Covered` casing (a block above the belt that makes the casing a cover), and only dyes
 //!   and a water bucket wash or dye; no other fluid container. The items are not used up, as in
 //!   Create.
-//! - The Wrench doesn't turn a pulley back into a middle block, and a Shaft doesn't make one.
 
 use crate::compat::{Flow, Hooks, Host, StandaloneModelsEvent, UseItemOnEvent};
 
@@ -21,6 +20,8 @@ use create_kinetics::rules::belt_look;
 
 use crate::belt;
 use crate::util;
+
+use super::{belt_slicer, package, value_box};
 
 const ANDESITE_CASING: &str = "create:andesite_casing";
 const BRASS_CASING: &str = "create:brass_casing";
@@ -81,7 +82,9 @@ impl Hooks for BeltsII {
             _ => None,
         };
         let wrench = item == util::WRENCH;
-        if casing.is_none() && !wrench && dye_of(item).is_none() && item != WATER_BUCKET {
+        let shaft = item == belt_slicer::SHAFT;
+        let package = package::is_package(event.stack);
+        if casing.is_none() && !wrench && !shaft && !package && dye_of(item).is_none() && item != WATER_BUCKET {
             return Flow::Continue;
         }
         if host.block(pos) != belt::ID {
@@ -91,15 +94,20 @@ impl Hooks for BeltsII {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.sneaking || player.game_mode == util::SPECTATOR {
+        if !value_box::can_interact(&player) {
             return Flow::Continue;
         }
         if wrench {
-            // `BeltBlock.onWrenched`: a casing comes off.
-            if belt::casing(host, pos) == 0 {
+            return belt_slicer::wrench(host, &player, pos, event.face);
+        }
+        if shaft {
+            return belt_slicer::shaft(host, &player, pos);
+        }
+        if package {
+            if belt::handler_insert(host, pos, event.stack, false).is_none_or(|rest| rest.count > 0) {
                 return Flow::Continue;
             }
-            belt::set_casing(host, pos, 0);
+            package::shrink_held(player.uuid, item);
             return Flow::Cancel;
         }
         if let Some(kind) = casing {

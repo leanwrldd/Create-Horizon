@@ -415,6 +415,20 @@ pub fn inventory_order(facing: Dir, mut positions: Vec<Pos>) -> Vec<Pos> {
     positions
 }
 
+/// `CrafterUnpackingHandler.unpack`: which crafter of the grid gets which item of a package that says how it is crafted, one item
+/// each. `free` says which crafters (in [`inventory_order`]) take an item. None when something of the package is left over.
+pub fn unpack_pattern<K: PartialEq + Clone>(free: &[bool], pattern: &[K], items: &[(K, u32)]) -> Option<Vec<(usize, K)>> {
+    let mut left = items.to_vec();
+    let mut plan = Vec::new();
+    for (at, key) in pattern.iter().enumerate().take(free.len()).filter(|(at, _)| free[*at]) {
+        if let Some((item, count)) = left.iter_mut().find(|(item, count)| item == key && *count > 0) {
+            *count -= 1;
+            plan.push((at, item.clone()));
+        }
+    }
+    left.iter().all(|(_, count)| *count == 0).then_some(plan)
+}
+
 // --- a click on the front (`MechanicalCrafterBlock.useItemOn`) --------------------------------------
 
 /// What a right click on a crafter does.
@@ -536,6 +550,18 @@ pub fn activated_direction(pos: Pos, candidates: &[Dir], hit: [f64; 3]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_is_laid_out_in_the_grid() {
+        let pattern = ["", "planks", "", "", "planks", "", "", "stick", ""];
+        let items = [("stick", 1), ("planks", 2)];
+        assert_eq!(unpack_pattern(&[true; 9], &pattern, &items), Some(vec![(1, "planks"), (4, "planks"), (7, "stick")]));
+        // A crafter that already holds something leaves an item over, as does a grid that is too small.
+        let mut free = [true; 9];
+        free[4] = false;
+        assert_eq!(unpack_pattern(&free, &pattern, &items), None);
+        assert_eq!(unpack_pattern(&[true; 4], &pattern, &items), None);
+    }
 
     #[test]
     fn a_crafter_points_by_its_facing_and_pointing() {

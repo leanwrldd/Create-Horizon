@@ -93,7 +93,7 @@ pub fn attempt(
 
     let sizes = |key: &ItemStack| host.max_stack_size(&key.item).unwrap_or(64);
     let mut random = || util::random() as i32;
-    let boxes = helper.repack(order_id, &sizes, &mut random);
+    let boxes = helper.repack(order_id, &sizes, &items::is_nothing, &mut random);
 
     // The order's pieces leave the inventory, one from each slot that holds one.
     for (slot, stack) in &inventory {

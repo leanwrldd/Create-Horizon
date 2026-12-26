@@ -151,9 +151,34 @@ pub fn connector(first: [f64; 3], second: [f64; 3]) -> Connector {
     }
 }
 
+/// `CouplingHandlerClient.spawnSelectionParticles`: dust for a cart that is picked, each tick, and sparks as it is clicked.
+pub const PICKED_SPECKS: usize = 2;
+pub const CLICKED_SPECKS: usize = 100;
+
+/// Where a speck goes round a cart at `cart`: on a ring a block wide round the middle of its box, an eighth up or down.
+/// `random` is three numbers from 0 to 1.
+pub fn speck(cart: [f64; 3], random: [f64; 3]) -> [f64; 3] {
+    let [x, y, z] = random.map(|r| (r - 0.5) * 2.0);
+    let length = (x * x + z * z).sqrt().max(1e-4);
+    [cart[0] + x / length, cart[1] + CART_HEIGHT / 2.0 + y / 8.0, cart[2] + z / length]
+}
+
+/// A minecart's box.
+const CART_HEIGHT: f64 = 0.7;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn specks_go_round_the_middle_of_the_cart() {
+        for random in [[0.0, 0.0, 0.0], [0.9, 1.0, 0.3], [0.5, 0.5, 0.5]] {
+            let at = speck([10.0, 5.0, -3.0], random);
+            let away = ((at[0] - 10.0).powi(2) + (at[2] + 3.0).powi(2)).sqrt();
+            assert!(away < 1.0001 && (random == [0.5; 3] || away > 0.999), "{at:?}");
+            assert!((at[1] - 5.35).abs() <= 0.1251);
+        }
+    }
 
     fn close(a: [f64; 3], b: [f64; 3]) {
         assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-4), "{a:?} {b:?}");

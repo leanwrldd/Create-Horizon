@@ -42,6 +42,8 @@ pub enum Behaviour {
     Angle { default: i32 },
     /// `ChassisScrollValueBehaviour`: a distance from 1 to `max`, every step marked.
     Range { max: i32, default: i32 },
+    /// `FactoryPanelBehaviour`: how much of its item a panel keeps, in items or stacks up to 100, 0 for none; every 10 marked.
+    Target,
 }
 
 /// `BrassDiodeBlockEntity.addBehaviours`: `between(2, 60 * 20 * 60)`.
@@ -108,6 +110,12 @@ pub fn board(behaviour: Behaviour, max_stack: i32, translate: &dyn Fn(&str) -> S
             rows: vec![translate("create.contraptions.chassis.distance")],
             icon_mode: false,
         },
+        Behaviour::Target => Board {
+            max_value: super::factory_gauge::MAX_TARGET,
+            milestone_interval: 10,
+            rows: ["items", "stacks"].map(|unit| translate(&format!("create.schedule.condition.threshold.{unit}"))).to_vec(),
+            icon_mode: false,
+        },
         Behaviour::Amount => Board {
             max_value: max_stack,
             milestone_interval: 16,
@@ -149,6 +157,7 @@ pub fn settings_of(behaviour: Behaviour, v: &Values) -> Settings {
         }
         // `KineticScrollValueBehaviour.getValueSettings`: the row is 0 for a negative (clockwise) value.
         Behaviour::Kinetic { .. } | Behaviour::Angle { .. } => Settings { row: i32::from(v.scroll >= 0), value: v.scroll.abs() },
+        Behaviour::Target => Settings { row: i32::from(!v.up_to), value: v.count },
         // `FilteringBehaviour.getValueSettings`: an amount of 0 means a full stack.
         Behaviour::Amount => Settings {
             row: i32::from(!v.up_to),
@@ -185,6 +194,10 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
         Behaviour::Angle { .. } => {
             let value = settings.value.clamp(1, 180);
             next.scroll = if settings.row == 0 { -value } else { value };
+        }
+        Behaviour::Target => {
+            next.count = settings.value.clamp(0, super::factory_gauge::MAX_TARGET);
+            next.up_to = settings.row == 0;
         }
         Behaviour::Amount => {
             next.count = settings.value.clamp(1, v.max_stack.max(1));
@@ -231,6 +244,8 @@ pub fn format(behaviour: Behaviour, max_stack: i32, settings: Settings, translat
             let key = options.get(settings.value.max(0) as usize).copied().unwrap_or("");
             translate(key)
         }
+        Behaviour::Target if settings.value == 0 => translate("create.gui.factory_panel.inactive"),
+        Behaviour::Target => format!("{}{}", settings.value, if settings.row == 0 { "" } else { "\u{25a4}" }),
         Behaviour::Amount => {
             if settings.row == 0 && settings.value == max_stack {
                 return translate("create.logistics.filter.any_amount_short");
