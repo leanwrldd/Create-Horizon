@@ -5,8 +5,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.ROPE_PULLEY` (`SharedProperties.sto
 `HorizontalAxisKineticBlock`: `axis`), `ROPE` (`SoundType.WOOL`, `MapColor.COLOR_BROWN`,
 climbable, no item) and `PULLEY_MAGNET` (`SharedProperties.stone`, climbable, no item),
 `AllShapes.FOUR_VOXEL_POLE` and `PULLEY_MAGNET`, `AllPartialModels.ROPE_COIL`, `ROPE_HALF` and
-`ROPE_HALF_MAGNET` and `recipe/crafting/kinetics/rope_pulley`. Waterlogging is left out, as
-elsewhere. The behaviour is `native/api/src/machines/pulley.rs`.
+`ROPE_HALF_MAGNET` and `recipe/crafting/kinetics/rope_pulley`. The behaviour is `native/api/src/machines/pulley.rs`.
 """
 
 from gen_content import ANDESITE, AXES, PODZOL, block

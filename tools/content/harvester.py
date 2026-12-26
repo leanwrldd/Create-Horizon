@@ -2,8 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.MECHANICAL_HARVESTER` (`SharedProperties.stone`,
 `MapColor.METAL`, `forceSolidOn`, `axeOrPickaxe`, `horizontalBlockProvider(true)`, cutout layer, item tagged
-`create:contraption_controlled`), `HarvesterBlock` (an `AttachedActorBlock`: `facing`, `waterlogged` left out
-as elsewhere), `AllShapes.HARVESTER_BASE` (`shape(0, 2, 0, 16, 14, 3).forDirectional(SOUTH)`),
+`create:contraption_controlled`), `HarvesterBlock` (an `AttachedActorBlock`: `facing`), `AllShapes.HARVESTER_BASE` (`shape(0, 2, 0, 16, 14, 3).forDirectional(SOUTH)`),
 `recipe/crafting/kinetics/mechanical_harvester`, `AllBlockTags.NON_HARVESTABLE`.
 
 The block does nothing on its own: it works on a moving structure

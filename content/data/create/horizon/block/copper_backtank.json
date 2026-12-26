@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:glass",
+  "template": "minecraft:waxed_copper_grate",
   "item": false,
   "properties": {
     "hardness": 3.0,
@@ -22,7 +22,8 @@
     }
   },
   "default_state": {
-    "facing": "north"
+    "facing": "north",
+    "waterlogged": "false"
   },
   "shapes": {
     "default": [

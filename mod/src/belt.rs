@@ -321,8 +321,8 @@ fn take_down(host: &mut dyn Host, pos: Pos, s: Seg) {
             host.set_block(dimension, pos, shaft, UPDATE_ALL);
             host.set_block_property(pos, "axis", rotation_axis_of(s.facing, s.slope).name());
         }
-    } else if let Some(air) = host.default_state("minecraft:air") {
-        host.set_block(dimension, pos, air, UPDATE_ALL);
+    } else {
+        crate::util::clear_block(host, dimension, pos, UPDATE_ALL);
     }
     break_effects(host, pos);
 }

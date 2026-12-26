@@ -2,7 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.WEIGHTED_EJECTOR` (`SharedProperties.stone`, `noOcclusion`,
 `MapColor.COLOR_GRAY`, `axeOrPickaxe`, `CStress.setImpact(2.0)`, `EjectorItem`), `EjectorBlock`
-(`facing`, `AllShapes.CASING_13PX` facing up; waterlogging is left out, as elsewhere),
+(`facing`, `AllShapes.CASING_13PX` facing up),
 `AllPartialModels.EJECTOR_TOP`, `recipe/crafting/kinetics/weighted_ejector`.
 """
 

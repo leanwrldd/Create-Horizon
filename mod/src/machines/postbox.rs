@@ -15,7 +15,7 @@
 //!
 //! Known differences from Create: no screen (the address is a Name Tag),
 //! the lid is never drawn open (`open` stays false: Create sets it while the screen is open), the
-//! flag rises at once and doesn't wiggle, no waterlogging, no clipboard address copying.
+//! flag rises at once and doesn't wiggle, no clipboard address copying.
 
 use create_kinetics::rules::frogport as rules;
 use create_kinetics::rules::package as package_rules;

@@ -20,8 +20,7 @@
 //!   breaking the piston while it runs sets the structure down first.
 //! - The assembly exception is shown on the action bar of the players near and in the goggle
 //!   overlay (`goggles.rs`, `IDisplayAssemblyExceptions`), with or without goggles.
-//! - The piston's own shape while extended or moving is Create's (`AllShapes.MECHANICAL_PISTON*`);
-//!   waterlogging is left out, as elsewhere.
+//! - The piston's own shape while extended or moving is Create's (`AllShapes.MECHANICAL_PISTON*`).
 
 use create_kinetics::rules::sequence_context::{self as sequence, Limit};
 use create_kinetics::rules::sequenced_gearshift::Op;
@@ -266,6 +265,21 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, offset: 
     });
     engine::forget_live(&dimension, pos);
     Some(settled)
+}
+
+/// Breaks what goes with the block at `pos` of a piston (`rules::piston::broken_with`).
+fn break_arm(host: &mut dyn Host, pos: Pos) {
+    let Some(broken) = HostWorld::new(host).map(|world| piston_rules::broken_with(&world, pos)) else { return };
+    let drops = host.acting_player().is_none_or(|player| player.game_mode != util::CREATIVE);
+    for at in broken.gone {
+        // Collected drops are left out in creative.
+        host.destroy_block(at, None, !drops);
+    }
+    if let Some(base) = broken.base {
+        host.set_block_property(base, "state", "retracted");
+        host.change_mod_block_entity(base, &mut |entity| util::set_float(&mut entity.nbt, OFFSET, 0.0));
+        host.block_entity_sync(base);
+    }
 }
 
 fn stop(entity: &mut ModBlockEntity, settled: i32, now: i64) {
@@ -673,11 +687,16 @@ impl Hooks for Piston {
         Flow::Cancel
     }
 
-    /// `LinearActuatorBlockEntity.remove`: a piston broken while it runs sets its structure down
-    /// first.
+    /// `playerWillDestroy`: a piston's arm goes with the piston, its head or one of its poles. `LinearActuatorBlockEntity.remove`:
+    /// a piston broken while it runs sets its structure down first.
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         let pos = event.pos;
-        if !is_piston(&host.block(pos)) {
+        let block = host.block(pos);
+        let piston = is_piston(&block);
+        if (piston || block == engine::HEAD || block == engine::POLE) && !util::picking_up() {
+            break_arm(host, pos);
+        }
+        if !piston {
             return Flow::Continue;
         }
         let Some(entity) = host.mod_block_entity(pos) else {

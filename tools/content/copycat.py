@@ -12,8 +12,7 @@ for them in `AllBlocks`). Create's blockstates for the step and panel are empty 
 entity draws the material (`machines/copycat.rs`). The base model, the item models and the bars model
 come from the player's jar.
 
-Known differences from Create: waterlogging and the placement assists (`PoleHelper`, the panel's
-`PlacementHelper`) are left out; see `rules/copycat.rs` for how the material is drawn.
+Known differences from Create: see `rules/copycat.rs` for how the material is drawn.
 """
 
 from gen_content import FACING_STATE, HORIZONTAL_FACING_STATE, block, facing_shapes

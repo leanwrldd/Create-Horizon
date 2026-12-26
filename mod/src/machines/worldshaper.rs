@@ -210,15 +210,12 @@ impl Ground<mod_api::BlockState> for World<'_> {
         if LIQUIDS.contains(&text.name.as_str()) {
             return *state;
         }
-        let wet = text.get("waterlogged") == Some("true") || ALWAYS_WET.contains(&text.name.as_str());
+        let wet = text.get("waterlogged") == Some("true") || create_kinetics::rules::waterlogging::ALWAYS_WET.contains(&text.name.as_str());
         if wet { self.host.block_state_id("minecraft:water").unwrap_or(self.air) } else { self.air }
     }
 }
 
 const LIQUIDS: [&str; 4] = ["minecraft:water", "minecraft:lava", "create:honey", "create:chocolate"];
-/// Blocks that are full of water without saying so in their state.
-const ALWAYS_WET: [&str; 5] =
-    ["minecraft:seagrass", "minecraft:tall_seagrass", "minecraft:kelp", "minecraft:kelp_plant", "minecraft:bubble_column"];
 
 // --- using it ----------------------------------------------------------------------------------------------
 

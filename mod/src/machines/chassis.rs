@@ -11,7 +11,6 @@
 //! Known differences from Create, for the README:
 //! - The Wrench doesn't turn a chassis (`IWrenchable` default): pick one up and place it again;
 //!   it is placed along the look or the neighbour (`LinearChassisBlock.getStateForPlacement`).
-//! - No waterlogging.
 
 use create_kinetics::rules::chassis::{self as rules, DEFAULT_RANGE, RANGE_KEY};
 use create_kinetics::rules::contraption::State;

@@ -142,6 +142,69 @@ pub fn collect_extensions(
     })
 }
 
+/// What a player's break of a piston, its head or a pole takes with it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Broken {
+    /// The poles and the head that break too.
+    pub gone: Vec<Pos>,
+    /// The piston that stays and is drawn in again.
+    pub base: Option<Pos>,
+}
+
+/// `playerWillDestroy` of `MechanicalPistonBlock`, `MechanicalPistonHeadBlock` and `PistonExtensionPoleBlock` for the
+/// block at `pos`, before it goes.
+pub fn broken_with(world: &dyn World, pos: Pos) -> Broken {
+    let none = Broken::default();
+    let state = |at: Pos| world.state(at).unwrap_or_else(air);
+    let here = state(pos);
+    let Some(facing) = here.dir("facing") else { return none };
+    let is_piston = |s: &State| s.is("create:mechanical_piston") || s.is("create:sticky_mechanical_piston");
+    let is_head = |s: &State| s.is("create:mechanical_piston_head");
+    // The poles that lie along `way`, and what ends them.
+    let row = |way: Dir| {
+        let mut poles = Vec::new();
+        for offset in 1..contraption::MAX_PISTON_POLES {
+            let at = relative(pos, way, offset);
+            let next = state(at);
+            if !next.is("create:piston_extension_pole") || next.dir("facing").is_none_or(|f| f.axis() != way.axis()) {
+                return (poles, Some((at, next)));
+            }
+            poles.push(at);
+        }
+        (poles, None)
+    };
+    if is_piston(&here) {
+        let (mut gone, end) = row(facing);
+        match end {
+            Some((at, end)) if is_head(&end) && end.dir("facing") == Some(facing) => gone.push(at),
+            _ => gone.clear(),
+        }
+        gone.extend(row(facing.opposite()).0);
+        return Broken { gone, base: None };
+    }
+    if is_head(&here) {
+        return match row(facing.opposite()) {
+            (gone, Some((at, end))) if is_piston(&end) && end.dir("facing") == Some(facing) => Broken { gone, base: Some(at) },
+            _ => none,
+        };
+    }
+    if !here.is("create:piston_extension_pole") {
+        return none;
+    }
+    let ends = [facing, facing.opposite()].map(row);
+    for [(front, head), (back, base)] in [[&ends[0], &ends[1]], [&ends[1], &ends[0]]] {
+        if let (Some((head_at, head)), Some((base_at, base))) = (head, base)
+            && is_head(head)
+            && is_piston(base)
+            && head.dir("facing") == base.dir("facing")
+        {
+            let gone = front.iter().chain(back).copied().chain([*head_at]).collect();
+            return Broken { gone, base: Some(*base_at) };
+        }
+    }
+    none
+}
+
 /// `isAnchoringBlockAt`: the column behind the anchor that the poles fill (the extension's
 /// collision box), never part of the search.
 pub fn anchoring(anchor: Pos, direction: Dir, extension_length: i32) -> impl Fn(Pos) -> bool {
@@ -559,6 +622,35 @@ mod tests {
                 assert_eq!(movement_direction(rpm, facing.axis()), world, "{facing:?} {rpm}");
             }
         }
+    }
+
+    #[test]
+    fn an_arm_goes_with_whatever_part_of_it_breaks() {
+        // head 13, poles 12 and 11, piston 10, poles 9 and 8, all along x.
+        let mut grid = Grid(HashMap::new());
+        grid.set([10, 0, 0], "create:mechanical_piston[facing=east,state=extended]");
+        for x in [8, 9, 11, 12] {
+            grid.set([x, 0, 0], "create:piston_extension_pole[facing=west]");
+        }
+        grid.set([13, 0, 0], "create:mechanical_piston_head[facing=east,type=normal]");
+        let broken = |x: i32| {
+            let Broken { gone, base } = broken_with(&grid, [x, 0, 0]);
+            let mut gone: Vec<i32> = gone.iter().map(|at| at[0]).collect();
+            gone.sort_unstable();
+            (gone, base.map(|at| at[0]))
+        };
+        // The piston takes the poles behind it too; the others leave those and draw the piston in.
+        assert_eq!(broken(10), (vec![8, 9, 11, 12, 13], None));
+        assert_eq!(broken(13), (vec![11, 12], Some(10)));
+        assert_eq!(broken(12), (vec![11, 13], Some(10)));
+        assert_eq!(broken(11), (vec![12, 13], Some(10)));
+        // A pole behind the piston, and one that isn't in a row with anything.
+        assert_eq!(broken(9), (vec![], None));
+        assert_eq!(broken(20), (vec![], None));
+        // Without its head, poles in front aren't the piston's.
+        grid.set([13, 0, 0], "minecraft:stone");
+        assert_eq!(broken_with(&grid, [10, 0, 0]).gone, vec![[9, 0, 0], [8, 0, 0]]);
+        assert_eq!(broken_with(&grid, [11, 0, 0]), Broken::default());
     }
 
     #[test]

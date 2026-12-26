@@ -834,6 +834,10 @@ impl BlockStateId {
 pub trait LevelHost {
     fn block_state(&self, pos: [i32; 3]) -> BlockStateId;
     fn is_client_side(&self) -> bool;
+    /// The name of the block `state` is of.
+    fn state_block(&self, _state: BlockStateId) -> Option<String> {
+        None
+    }
     fn state_with_property(&self, state: BlockStateId, key: &str, value: &str) -> Option<BlockStateId>;
 }
 pub trait LevelRandomHost: LevelHost {}

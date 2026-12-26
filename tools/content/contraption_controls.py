@@ -2,7 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.CONTRAPTION_CONTROLS` (`SharedProperties.stone`, `MapColor.PODZOL`,
 `axeOrPickaxe`, a `horizontalBlock` of `block/contraption_controls/block`), `ControlsBlock` (`facing`, the way the
-panel faces: the opposite of the player's, the same sneaking; also `open`, `virtual` and `waterlogged`, not here),
+panel faces: the opposite of the player's, the same sneaking; also `open` and `virtual`, not here),
 `AllShapes.CONTRAPTION_CONTROLS` and `CONTRAPTION_CONTROLS_COLLISION` (`forHorizontal(NORTH)`),
 `AllPartialModels.CONTRAPTION_CONTROLS_BUTTON` and `_INDICATOR` (`indicator_0` to `indicator_7`),
 `AllItemTags.CONTRAPTION_CONTROLLED`, `recipe/crafting/kinetics/contraption_controls`.

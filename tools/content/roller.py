@@ -3,7 +3,7 @@
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.MECHANICAL_ROLLER` (`SharedProperties.stone`,
 `MapColor.COLOR_GRAY`, `noOcclusion`, `axeOrPickaxe`, `horizontalBlockProvider(true)`, cutout layer,
 `RollerBlockItem`, item tagged `create:contraption_controlled`, custom item model), `RollerBlock`
-(an `AttachedActorBlock`: `facing`, `waterlogged` left out as elsewhere; `getShape` is `Shapes.block()`,
+(an `AttachedActorBlock`: `facing`; `getShape` is `Shapes.block()`,
 `canSurvive` is always true), `recipe/crafting/kinetics/mechanical_roller`,
 `data/create/damage_type/mechanical_roller`, `CreateDamageSources.roller`.
 

@@ -9,7 +9,7 @@
 //!   without `getPreferredFacing`).
 //! - `canSurvive` (the block behind must have a collision shape) is checked at placement, then every ten ticks.
 //! - A handle doesn't take food (`HandCrankBlock.useItemOn` does for the plain crank; the valve
-//!   handle's `clicked` doesn't), and has no waterlogging or ponder.
+//!   handle's `clicked` doesn't), and has no ponder.
 
 use create_kinetics::generators::crank_speed;
 use create_kinetics::rules::fluid_valve::{self as rules, Handle};

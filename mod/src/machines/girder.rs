@@ -4,7 +4,6 @@
 //! The header there lists what a girder cannot see of its neighbours.
 //!
 //! Known differences from Create, for the README:
-//! - Waterlogging is left out (as for most blocks of this mod).
 //! - A girder's connections are worked out from neighbours' block state ids only (Horizon's shape
 //!   updates hand a mod no more): see the rules' header for what that leaves out (nixie tubes,
 //!   placards, brackets, tracks; any block that isn't air, fluid or a girder counts as solid).
@@ -93,7 +92,7 @@ fn classify(level: &dyn LevelHost, id: BlockStateId) -> Side {
         girder,
         up: is(level, id, "up", "true"),
         hanging: has(level, id, "hanging").then(|| is(level, id, "hanging", "true")),
-        chain_y: girder.is_none() && is(level, id, "axis", "y") && has(level, id, "waterlogged"),
+        chain_y: level.state_block(id).is_some_and(|block| rules::is_chain(&block)) && is(level, id, "axis", "y"),
         face,
     }
 }
@@ -163,9 +162,7 @@ fn sides(host: &dyn Host, pos: Pos) -> impl Fn(Dir) -> Side + '_ {
         let property = |key: &str| host.block_property(at, key);
         side.up = property("up").as_deref() == Some("true");
         side.hanging = property("hanging").map(|v| v == "true");
-        side.chain_y = side.girder.is_none()
-            && property("axis").as_deref() == Some("y")
-            && property("waterlogged").is_some();
+        side.chain_y = rules::is_chain(&block) && property("axis").as_deref() == Some("y");
         side.face = property("face").and_then(|v| match v.as_str() {
             "floor" => Some(Face::Floor),
             "wall" => Some(Face::Wall),

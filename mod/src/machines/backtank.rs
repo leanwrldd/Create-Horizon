@@ -4,7 +4,7 @@
 //! it is `diving.rs`. The numbers are `create_kinetics::rules::backtank`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - No comparator output, no waterlogging (a placed tank under water still fills), and no air particles or fill
+//! - No comparator output, and no air particles or fill
 //!   effect.
 //! - A placed tank keeps its air in its block entity (`Air`, `Timer`) and gives it back as the
 //!   component when broken by a player, an explosion or a piston: the drop gets the air from the block
@@ -166,7 +166,10 @@ impl Hooks for Backtanks {
         let timer = util::int(&event.entity.nbt, TIMER);
         remember(host.dimension(), pos, air, placed_from(&event.entity.nbt));
         let max = rules::max_air(util::int(&event.entity.nbt, CAPACITY));
-        let Fill { air: new_air, timer: new_timer } = rules::fill_tick(rpm, air, timer, max);
+        // `BacktankBlockEntity.tick`: a tank standing in water takes no air.
+        let wet = host.block_property(pos, "waterlogged").as_deref() == Some("true");
+        let Fill { air: new_air, timer: new_timer } =
+            if wet { Fill { air, timer } } else { rules::fill_tick(rpm, air, timer, max) };
         if new_air != air || new_timer != timer {
             event.entity.nbt.insert(AIR.into(), Tag::Int(new_air));
             event.entity.nbt.insert(TIMER.into(), Tag::Int(new_timer));

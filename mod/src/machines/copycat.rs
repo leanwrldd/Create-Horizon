@@ -16,8 +16,7 @@
 //! - The sound of a material being set is a stone block's place sound, not the material's.
 //! - Neighbouring Copycats don't share a material and don't hide each other's faces
 //!   (`CopycatBlockEntity.setMaterial`, `hidesNeighborFace`).
-//! - The step's and panel's placement assists (`PoleHelper`, `PlacementHelper`) and
-//!   waterlogging are left out. The item is returned when a player breaks the Copycat (not in
+//! - The item is returned when a player breaks the Copycat (not in
 //!   Creative) or an explosion does; a block removed another way keeps it.
 
 use create_kinetics::rules::copycat::{self as rules, Click, Material, PANEL, STEP};

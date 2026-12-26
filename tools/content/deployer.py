@@ -4,7 +4,7 @@
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.DEPLOYER` (`SharedProperties.stone`,
 `MapColor.PODZOL`, axe or pickaxe, `CStress.setImpact(4.0)`), `DeployerBlock` (`facing`, from
 `DirectionalKineticBlock`, and `axis_along_first`, from `DirectionalAxisKineticBlock`;
-`waterlogged` is left out, as elsewhere; `AllShapes.DEPLOYER_INTERACTION` for the outline and
+`AllShapes.DEPLOYER_INTERACTION` for the outline and
 `AllShapes.CASING_12PX` for the collision), `AllPartialModels.DEPLOYER_POLE`,
 `DEPLOYER_HAND_POINTING`, `DEPLOYER_HAND_PUNCHING`, `DEPLOYER_HAND_HOLDING`,
 `recipe/crafting/kinetics/deployer`, and the datagen's `recipe/deploying/*` and

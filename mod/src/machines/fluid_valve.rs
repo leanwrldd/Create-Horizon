@@ -8,7 +8,7 @@
 //!   network the moment it changes (`FluidPropagator.propagateChangedPipe`).
 //! - The placement doesn't line the valve up with a shaft or a pipe beside it
 //!   (`DirectionalAxisKineticBlock.getStateForPlacement`, `prefersConnectionTo`: the placement
-//!   hook can't read neighbours), no waterlogging, no bracket.
+//!   hook can't read neighbours), no bracket.
 //! - The pointer's turn on the client is read from the last sent `Pointer`, sent each tick.
 //! - Handles are in `fluid_valve_handle.rs`, the Encased Fluid Pipe in `smart_fluid_pipe_encased.rs`.
 

@@ -4,8 +4,7 @@
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.SMALL_BOGEY` and `LARGE_BOGEY` (`StandardBogeyBlock`;
 `BuilderTransformers.bogey()`: `SharedProperties.softMetal`, `SoundType.NETHERITE_BLOCK`, `noOcclusion`,
 `pickaxeOnly`, the model `block/track/bogey/top` turned by `axis`, a loot table that drops a Train Casing, no item
-of their own), `MapColor.PODZOL`; `AbstractBogeyBlock` (`axis`: `HORIZONTAL_AXIS`, `waterlogged` left out as
-elsewhere); `AllBlocks.RAILWAY_CASING` (`BuilderTransformers.layeredCasing`: `SharedProperties.stone`,
+of their own), `MapColor.PODZOL`; `AbstractBogeyBlock` (`axis`: `HORIZONTAL_AXIS`); `AllBlocks.RAILWAY_CASING` (`BuilderTransformers.layeredCasing`: `SharedProperties.stone`,
 `axeOrPickaxe`, tags `AllBlockTags.CASING` and `AllItemTags.CASING`, `MapColor.TERRACOTTA_CYAN`,
 `SoundType.NETHERITE_BLOCK`), `recipe/item_application/railway_casing` (Create's datagen file).
 

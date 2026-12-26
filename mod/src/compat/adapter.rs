@@ -7,6 +7,8 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use create_kinetics::rules::waterlogging;
+
 use super::*;
 
 /// What a hook was handed by the new API: the server's host, a client's, the shared base of both, or nothing
@@ -243,8 +245,21 @@ impl Host for Adapter<'_> {
     }
 
     fn set_block(&mut self, dimension: &str, pos: [i32; 3], state: BlockStateId, flags: i32) -> bool {
+        let wet = self.block_state_property(state, waterlogging::WATERLOGGED).map(str::to_owned);
         let Adapter::Server(host) = self else { return false };
-        let (Some(level), Some(state)) = (host.level(dimension), state.state()) else { return false };
+        let (Some(level), Some(mut state)) = (host.level(dimension), state.state()) else { return false };
+        // `ProperWaterloggedBlock.withWater`: a block of this mod put where water stands holds it.
+        if wet.as_deref() == Some("false")
+            && let Some(there) = level.block_state(&**host, pos).and_then(|there| host.block_state_string(there))
+        {
+            let name = there.split('[').next().unwrap_or_default();
+            let (depth, held) = (property_of(&there, "level"), property_of(&there, waterlogging::WATERLOGGED));
+            let source = waterlogging::holds_source(name, depth.as_deref(), held.as_deref());
+            let block = host.block_state_string(state).unwrap_or_default();
+            if waterlogging::takes_water(&block, wet.as_deref(), source) {
+                state = state.with(&host.block_states(), waterlogging::WATERLOGGED, "true").unwrap_or(state);
+            }
+        }
         level.set_block(&mut **host, pos, state, flags_of(flags)).unwrap_or(false)
     }
 

@@ -5,7 +5,7 @@
 //! neighbour as a [`Side`].
 //!
 //! The state is Create's: a girder has `x`, `z`, `top`, `bottom` and `axis`, the encased shaft
-//! `top`, `bottom` and its `axis` (`HORIZONTAL_AXIS`, x or z). Waterlogging is left out.
+//! `top`, `bottom` and its `axis` (`HORIZONTAL_AXIS`, x or z).
 //!
 //! What a [`Side`] cannot say (`LevelReader` hands Create a whole block state; Horizon's shape
 //! updates hand a mod only a state id), so these differ from Create:
@@ -26,6 +26,11 @@ pub const ENCASED_SHAFT: &str = "create:metal_girder_encased_shaft";
 /// `AllConfigs.server().equipment.placementAssistRange` (`CEquipment`): 12, with no Extendo Grip
 /// bonus here.
 pub const PLACEMENT_ASSIST_RANGE: i32 = 12;
+
+/// `ChainBlock`: the iron chain and the copper ones.
+pub fn is_chain(block: &str) -> bool {
+    block.starts_with("minecraft:") && block.ends_with("_chain")
+}
 
 /// A girder's or an encased shaft's block state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

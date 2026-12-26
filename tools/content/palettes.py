@@ -218,8 +218,11 @@ def door_blockstate(door):
     return of
 
 
-def door_shapes(kind):
-    """`SlidingDoorBlock.getShape`."""
+def door_shapes(kind, reach=None):
+    """`SlidingDoorBlock.getShape`. With `reach`, no further than that past the block: the server refuses a click more than
+    a block from the centre (Create's `BigOutlines` moves the point in)."""
+    def cut(box):
+        return box if reach is None else [min(max(v, -reach), 16 + reach) for v in box]
     open_shapes = DOOR_FOLDED if kind in ("andesite", "copper") else DOOR_OPEN
     values = {}
     for facing, shut in DOOR_SHUT.items():
@@ -227,14 +230,16 @@ def door_shapes(kind):
             for is_open in ("true", "false"):
                 for visible in ("true", "false"):
                     box = shut if (is_open, visible) == ("false", "true") else open_shapes[facing, hinge == "right"]
-                    values[f"{facing},{hinge},{is_open},{visible}"] = [[v / 16 for v in box]]
+                    values[f"{facing},{hinge},{is_open},{visible}"] = [[v / 16 for v in cut(box)]]
     return {"properties": ["facing", "hinge", "open", "visible"], "values": values}
 
 
 for kind, color, casing in DOOR_COLORS:
     door = f"{kind}_door"
     add(door, "minecraft:iron_door", tool_props(3.0, 6.0, True, S_IRON, color),
-        state_properties={"visible": {"type": "boolean"}}, default_state={"visible": "true"}, shapes=door_shapes(kind))
+        state_properties={"visible": {"type": "boolean"}}, default_state={"visible": "true"}, shapes=door_shapes(kind, 8))
+    if kind not in ("andesite", "copper"):
+        BLOCKS[door]["collision_shapes"] = door_shapes(kind)
     BLOCKSTATES[door] = door_blockstate(door)
     FILES[f"assets/create/models/block/{door}_hidden.json"] = {
         "textures": {"particle": f"create:block/{DOOR_PARTICLE.get(kind, kind + '_casing')}"}}

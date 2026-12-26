@@ -9,7 +9,7 @@
 //!   a bottle of water, an emptying recipe); an item that holds none lets nothing through.
 //! - A pump re-reads the filter every second (`pump.rs`), where Create's pipe tells the network as
 //!   soon as the filter changes (`onFilterChanged`: `FluidPropagator.propagateChangedPipe`).
-//! - No waterlogging, no bracket, and the shape drops the nozzle's top box that rises past the
+//! - No bracket, and the shape drops the nozzle's top box that rises past the
 //!   block (`AllShapes.SMART_FLUID_PIPE_*`: boxes reaching 17/16).
 //! - The Wrench turns the pipe about the top or bottom face only
 //!   (`IWrenchable.getRotatedBlockState`: it has a horizontal `facing`).

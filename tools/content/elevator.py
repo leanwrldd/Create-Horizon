@@ -6,7 +6,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.ELEVATOR_PULLEY` (`SharedProperties
 axe or pickaxe, `ElevatorContactBlock`: `facing`, `powered`, `calling`, `powering`) and
 `recipe/crafting/kinetics/elevator_pulley`. Differences from Create: the contact has no
 Redstone Contact to be made from, so it is only in the creative tab and drops itself; it doesn't
-light up while it powers (a block's light here is one number); waterlogging is left out. The
+light up while it powers (a block's light here is one number). The
 behaviour is `native/api/src/machines/elevator.rs`.
 """
 

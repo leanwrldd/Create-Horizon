@@ -31,9 +31,8 @@
 //! sound and takes one item outside creative; a client only consumes the click.
 //!
 //! Left out, on purpose: `ShaftBlock.pickCorrectShaftType` (the placed shaft turning into a Powered Shaft where a
-//! Steam Engine wants one; `machines/steam_engine.rs` converts a plain shaft there within a tick anyway), the
-//! `EntityPlaceEvent` Create posts (the Wand of Symmetry listens to it), `world.mayInteract` and
-//! `WATERLOGGED` (this port's shafts and cogs have no such property).
+//! Steam Engine wants one; `machines/steam_engine.rs` converts a plain shaft there within a tick anyway), and the
+//! `EntityPlaceEvent` Create posts (the Wand of Symmetry listens to it).
 
 use crate::{Axis, Dir, Pos};
 

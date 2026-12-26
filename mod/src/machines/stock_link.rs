@@ -13,7 +13,7 @@
 //!
 //! Known differences from Create:
 //! - Its signal is the strongest neighbour signal (Create skips the attached side, which a Packager never powers anyway).
-//! - No bulb light, no Wi-Fi particles and no waterlogging; the Wrench only picks it up.
+//! - No bulb light, and no Wi-Fi particles; the Wrench only picks it up.
 
 use create_kinetics::rules::stock_link as rules;
 use create_kinetics::{Dir, Pos};

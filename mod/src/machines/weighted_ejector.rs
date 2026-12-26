@@ -28,7 +28,7 @@
 //! - Only the first launched item of each launch, once every 120 ticks, is traced for blocks in its
 //!   way (`ejectorScanInterval`), through the block outline rather than its collider
 //!   (`pick_block`), and an open extracting funnel doesn't count as a miss.
-//! - Redstone is polled every other tick; no comparator output; no waterlogging, no friction change
+//! - Redstone is polled every other tick; no comparator output; no friction change
 //!   while launching, no fall damage change.
 //! - Saved state: `HorizontalDistance`, `VerticalDistance`, `Powered`, `State` and the held stack
 //!   (`Items` and `HeldItem`) as Create's; the lid is saved as `Lid0` and `StateStart` (its value

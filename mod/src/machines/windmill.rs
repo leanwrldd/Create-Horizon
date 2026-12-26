@@ -1,11 +1,11 @@
-//! The Windmill Sail Frame and the Windmill Sails (`SailBlock`, `BlankSailBlockItem`,
-//! `SailBlock.PlacementHelper`); the Windmill Bearing that turns them is in `bearing.rs`. Every
+//! The Windmill Sail Frame and the Windmill Sails (`SailBlock`, `BlankSailBlockItem`);
+//! the Windmill Bearing that turns them is in `bearing.rs`. Every
 //! rule is in `create_kinetics::rules::windmill`; this reads the world, asks the rules and writes
 //! what they say.
 //!
 //! A sail faces the way it is placed; a dye on a sail colours it (and, clicked again, the one
 //! beside it, then the whole plane joined to it), shears take the canvas off, the Wrench turns it,
-//! and a sail or frame used on a sail lays the next one of a row beside it.
+//! and a sail or frame used on a sail lays the next one of a row beside it (`placement_helpers.rs`).
 //!
 //! Known differences from Create, for the README:
 //! - A dye isn't used up (as in Create) and the dye sound has a fixed pitch.
@@ -15,7 +15,7 @@
 //!   `fallOn`; the bounce is not here.
 //! - Dyed sails drop a white sail and have no item of their own, as Create's.
 
-use create_kinetics::rules::contraption::{State, replaceable};
+use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::funnel::nearest_looking;
 use create_kinetics::rules::girder::hit_from_centre;
 use create_kinetics::rules::windmill as rules;
@@ -92,28 +92,6 @@ impl Hooks for Sails {
             return Flow::Continue;
         };
         let hit = hit_from_centre(eye(&player), player.yaw, player.pitch, pos, clicked);
-        let creative = player.game_mode == util::CREATIVE;
-
-        // A sail or a frame on a sail: the next of the row (`PlacementHelper`).
-        if (item == rules::WHITE_SAIL || item == rules::FRAME)
-            && !player.sneaking
-            && player.game_mode != util::SPECTATOR
-            && player.game_mode != 2
-        {
-            let Some(facing) = util::facing(host, pos, "facing") else {
-                return Flow::Continue;
-            };
-            let free = |at: Pos| {
-                state_at(host, at).is_some_and(|s| s.is_air() || replaceable(&s))
-            };
-            if let Some((at, facing)) = rules::row_offset(facing, pos, hit, &free) {
-                let placed = State::new(item).with("facing", facing.name());
-                if (creative || host.take_items(item, 1) == 1) && place_state(host, at, &placed) {
-                    host.play_sound("minecraft:block.scaffolding.place", util::centre(at), BLOCKS, 1.0, 0.8);
-                }
-            }
-            return Flow::Cancel;
-        }
 
         // Shears take the canvas off, a dye colours (`SailBlock.useItemOn`).
         let colour = if item == "minecraft:shears" {

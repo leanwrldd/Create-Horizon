@@ -2,8 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.FACTORY_GAUGE` (`SharedProperties.copperMetal`, `noOcclusion`, `forceSolidOn`,
 `cutoutMipped`, `pickaxeOnly`, a `FactoryPanelBlockItem`, blockstate `horizontalFaceBlock` with the partial base model),
-`FactoryPanelBlock` (`FaceAttachedHorizontalDirectionalBlock`: `face`, `facing`, `waterlogged` and `powered`; waterlogging is left out
-as elsewhere), `AllShapes.FACTORY_PANEL_FALLBACK` (`shape(0, 0, 0, 16, 2, 16).forDirectional(UP)`, looked up by the connected direction;
+`FactoryPanelBlock` (`FaceAttachedHorizontalDirectionalBlock`: `face`, `facing`, `waterlogged` and `powered`), `AllShapes.FACTORY_PANEL_FALLBACK` (`shape(0, 0, 0, 16, 2, 16).forDirectional(UP)`, looked up by the connected direction;
 Create builds the real shape from the active panels, `FactoryPanelBlockEntity.getShape`, and has no collision but for a null entity),
 `recipe/crafting/logistics/factory_gauge` (`factory_gauge_clear` isn't declared: the item carries no frequency here),
 `loot_table/blocks/factory_gauge`. The behaviour is `mod/src/machines/factory_gauge.rs`.

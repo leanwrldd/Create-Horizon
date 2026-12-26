@@ -7,7 +7,7 @@
 //! Known differences from Create, for the README:
 //! - Redstone is read every other tick rather than when a neighbour changes, and from all six
 //!   sides (Create adds the signal "from above" of every side but the one it hangs on).
-//! - A tube has the cube's hit box and no waterlogging (see the rules' header); the train signal
+//! - A tube has the cube's hit box (see the rules' header); the train signal
 //!   and ComputerCraft displays are not here.
 //! - A Display Link reading a tube notices a change on its next tick rather than at once.
 //! - The text is plain (Create keeps a JSON text component and resolves selectors in it).

@@ -10,7 +10,7 @@
 //!   kept in a table its block entity fills (as the Analog Lever's output is); a Placard in a chunk
 //!   that has just loaded gives nothing until its block entity has ticked once.
 //! - `canSurvive` is checked every 20 ticks from the block entity (a placard whose support went
-//!   falls off as an item), not on each neighbour change, and there is no waterlogging.
+//!   falls off as an item), not on each neighbour change.
 //! - The dust of a confirmed click is sent by the server (`send_particles`) instead of read by the
 //!   client from the block entity's data.
 

@@ -197,24 +197,6 @@ pub fn apply_dye(
     changes
 }
 
-/// `SailBlock.PlacementHelper.getOffset`: where the next sail of a row goes, beside the clicked
-/// sail on its own plane, the nearest side to the click that is free; it takes the clicked
-/// sail's facing.
-pub fn row_offset(
-    facing: Dir,
-    pos: Pos,
-    hit: [f64; 3],
-    replaceable: &dyn Fn(Pos) -> bool,
-) -> Option<(Pos, Dir)> {
-    let others: Vec<Dir> = Dir::ALL
-        .into_iter()
-        .filter(|d| d.axis() != facing.axis() && replaceable(crate::rules::contraption::relative(pos, *d, 1)))
-        .collect();
-    ordered_by_distance(hit, &others)
-        .first()
-        .map(|d| (crate::rules::contraption::relative(pos, *d, 1), facing))
-}
-
 /// `SailBlock.getStateForPlacement`: `WrenchableDirectionalBlock` faces the nearest looking
 /// direction and the sail turns that round: it faces back toward the player. `nearest` is the
 /// direction nearest the look.
@@ -328,20 +310,6 @@ mod tests {
             ([2, 0, 0], "create:white_sail"),
         ]);
         assert!(apply_dye(&read, [0, 0, 0], [0.4, 0.0, 0.0], Some("red")).is_empty());
-    }
-
-    #[test]
-    fn a_row_of_sails_extends_toward_the_click() {
-        let free = |p: Pos| p != [0, 0, 1];
-        // Facing up: the plate's sides are x and z. A click toward +z with that side taken
-        // goes to the next nearest.
-        let (at, facing) = row_offset(Dir::Up, [0, 0, 0], [0.0, 0.0, 0.45], &free).unwrap();
-        assert_eq!(facing, Dir::Up);
-        assert_ne!(at, [0, 0, 1]);
-        assert_eq!(row_offset(Dir::Up, [0, 0, 0], [0.45, 0.0, 0.0], &|_| true).unwrap().0, [1, 0, 0]);
-        // Never along the facing.
-        assert!(row_offset(Dir::Up, [0, 0, 0], [0.0, 0.5, 0.0], &|_| true).unwrap().0[1] == 0);
-        assert!(row_offset(Dir::Up, [0, 0, 0], [0.0; 3], &|_| false).is_none());
     }
 
     #[test]

@@ -16,7 +16,7 @@
 //!
 //! Known differences from Create:
 //! - The price tag is set by a sneaking click and a command, not by clicking the tag's spot with the value box. The block has no
-//!   `entity` state (every cloth keeps a block entity), no placement helper (`PlacementHelper`: place cloths beside each other by hand),
+//!   `entity` state (every cloth keeps a block entity), 
 //!   no occlusion of its side (`sideOccluded`, the price tag's top or side model), and no price tag model drawn: the shop shows its goods.
 //! - A new Shopping List goes into the first free slot of the inventory, not the hand; no tooltip lists the goods and the cost.
 //! - A shop's order and address come from the item (`/stock program` with the cloth in hand, as `programRequester`). The data

@@ -6,7 +6,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.PLACARD` (`SharedProperties.copperM
 `waterlogged`), `AllShapes.PLACARD` (`shape(2, 0, 2, 14, 3, 14).forDirectional(UP)`),
 `recipe/crafting/kinetics/placard`, `loot_table/blocks/placard`. The plate is in the chunk mesh
 from Create's blockstate file; the block entity draws the held item. The behaviour is
-`native/api/src/machines/placard.rs`; waterlogging is left out, as everywhere.
+`native/api/src/machines/placard.rs`.
 """
 from gen_content import block, facing_shapes
 

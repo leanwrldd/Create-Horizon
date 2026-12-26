@@ -25,7 +25,7 @@
 //! - The Extendo Grip's `+4` range is taken from the player's reach (`block_interaction_range` above 6), since this
 //!   port gives the grip's reach as a base value, not Create's modifier.
 //! - `world.mayInteract`, the `EntityPlaceEvent` (the Wand of Symmetry), the placed-block statistic and trigger,
-//!   `ShaftBlock.pickCorrectShaftType` (see the rules' header) and waterlogging are left out.
+//!   `ShaftBlock.pickCorrectShaftType` (see the rules' header) are left out.
 //! - Only a block that has an `axis` property reads as having `AXIS` (`isValidCogwheelPosition`): a nether portal's
 //!   `HORIZONTAL_AXIS` is also called `axis` here.
 
@@ -34,7 +34,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::cog_placement::{self as rules, Cell, Click, Held, Offset, Piece, World};
+use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::extendo_grip::{BASE_REACH, SINGLE_RANGE};
+use create_kinetics::rules::waterlogging::{WATERLOGGED, holds_source};
 use create_kinetics::{Axis, Dir, Pos};
 
 use mod_api::{BlockMetadata, HostBlockStates};
@@ -77,13 +79,13 @@ fn held_of(host: &dyn mod_api::Host, stack: &mod_api::ItemStack) -> Option<Held>
 }
 
 /// The world as the rules read it, on either side: the level of the host's dimension.
-struct Reader<'a> {
-    host: &'a dyn mod_api::Host,
-    level: mod_api::LevelRef,
+pub(super) struct Reader<'a> {
+    pub host: &'a dyn mod_api::Host,
+    pub level: mod_api::LevelRef,
 }
 
 impl<'a> Reader<'a> {
-    fn new(host: &'a dyn mod_api::Host) -> Option<Self> {
+    pub fn new(host: &'a dyn mod_api::Host) -> Option<Self> {
         Some(Self { host, level: host.level(host.dimension())? })
     }
 }
@@ -116,6 +118,17 @@ fn extended(host: &dyn mod_api::Host, entity: Option<mod_api::EntityRef>) -> boo
         .and_then(|entity| host.living(entity))
         .and_then(|living| living.attribute_value(host, REACH))
         .is_some_and(|reach| reach > EXTENDO_REACH)
+}
+
+/// A click, or a look, as the rules take it.
+pub(super) fn click_of(
+    host: &dyn mod_api::Host,
+    pos: Pos,
+    hit: &mod_api::BlockHit,
+    sneaking: bool,
+    entity: Option<mod_api::EntityRef>,
+) -> Option<Click> {
+    Some(Click { pos, face: dir_of(hit.face)?, hit: hit.point, sneaking, extendo: extended(host, entity) })
 }
 
 // --- the click ---------------------------------------------------------------------------------------------
@@ -155,13 +168,7 @@ fn decide(
 ) -> Option<(Held, Offset)> {
     let held = held_of(host, stack)?;
     let reader = Reader::new(host)?;
-    let c = Click {
-        pos: click.pos,
-        face: dir_of(click.hit.face)?,
-        hit: click.hit.point,
-        sneaking,
-        extendo: extended(host, entity),
-    };
+    let c = click_of(host, click.pos, &click.hit, sneaking, entity)?;
     rules::on_click(held, &c, &reader).map(|offset| (held, offset))
 }
 
@@ -186,18 +193,24 @@ fn place_on_server(
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     let Some((held, offset)) = decide(&*host, click, stack, sneaking, Some(player.entity())) else { return false };
     let Some(state) = state_of(&*host, held, offset.axis) else { return false };
-    place_for(host, click, player, offset.pos, state)
+    place_for(host, click.hand, stack, player, offset.pos, state)
 }
 
-/// Places `state` at `pos` for the player whose click it is: the block, its sound, and one item fewer outside creative.
+/// Places `state` at `pos` for the player who used `stack` (`PlacementOffset.placeInWorld`): the block, holding the water it
+/// went into, its sound, what follows a placement (`setPlacedBy`), and one item fewer outside creative.
 pub(crate) fn place_for(
     host: &mut dyn mod_api::ServerHost,
-    click: &mod_api::BlockClick<'_>,
+    hand: mod_api::Hand,
+    stack: &mod_api::ItemStack,
     player: mod_api::PlayerRef,
     pos: Pos,
     state: mod_api::BlockState,
 ) -> bool {
     let Some(level) = host.level(host.dimension()) else { return false };
+    if player.may_interact(&*host, pos) == Some(false) {
+        return false;
+    }
+    let state = with_water(&*host, level, pos, state);
     // `world.setBlockAndUpdate(newPos, state)` and `Block.setPlacedBy`.
     if player.place_block(host, level, pos, state, true).is_err() {
         return false;
@@ -210,7 +223,7 @@ pub(crate) fn place_for(
     }
     // `if (!player.isCreative()) context.getItemInHand().shrink(1);`
     if player.game_mode(&*host) != Some(mod_api::GameMode::Creative) {
-        let slot = match click.hand {
+        let slot = match hand {
             mod_api::Hand::Main => mod_api::EquipmentSlot::MainHand,
             mod_api::Hand::Off => mod_api::EquipmentSlot::OffHand,
         };
@@ -219,7 +232,21 @@ pub(crate) fn place_for(
             let _ = living.set_equipment(host, slot, rest);
         }
     }
+    crate::compat::world::placed(host, stack, pos, state, Some(player.uuid()));
     true
+}
+
+/// `state` with the water source at `pos` in it, where it can hold one.
+fn with_water(host: &dyn mod_api::Host, level: mod_api::LevelRef, pos: Pos, state: mod_api::BlockState) -> mod_api::BlockState {
+    let source = level
+        .block_state(host, pos)
+        .and_then(|there| host.block_state_string(there))
+        .map(|text| State::parse(&text))
+        .is_some_and(|there| holds_source(&there.name, there.get("level"), there.get(WATERLOGGED)));
+    if !source {
+        return state;
+    }
+    host.block_states().with(mod_api::BlockStateRecord::from(&state), WATERLOGGED, "true").map_or(state, Into::into)
 }
 
 // --- the cogwheel item's own placement ---------------------------------------------------------------------
@@ -282,11 +309,14 @@ pub(crate) fn state_for_placement(
 
 // --- the client: what PlacementHelpers keeps between frames --------------------------------------------------
 
+/// Where the held block would go, and the boxes that show it (block-local).
+type Target = (Pos, Vec<[f64; 6]>);
+
 /// `PlacementHelpers`' statics: the ticks the indicator has been up, the helper's target, the last target (the arrow
 /// keeps pointing at it while it fades), and the arrow's angle.
 struct Shown {
     animation_tick: i32,
-    target: Option<(Held, Offset)>,
+    target: Option<Target>,
     last_target: Option<Pos>,
     angle: f32,
 }
@@ -298,15 +328,15 @@ pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
     let target = find_target(host);
     let mut shown = lock(&SHOWN);
     shown.animation_tick = rules::animation_step(shown.animation_tick, target.is_some());
-    if let Some((_, offset)) = &target {
-        shown.last_target = Some(offset.pos);
+    if let Some((pos, _)) = &target {
+        shown.last_target = Some(*pos);
     }
     shown.target = target;
 }
 
 /// `PlacementHelpers.checkHelpers`: nothing while sneaking; for the main hand, then the off hand, the first helper
 /// that finds a spot for the block the crosshair is on.
-fn find_target(host: &dyn mod_api::ClientHost) -> Option<(Held, Offset)> {
+fn find_target(host: &dyn mod_api::ClientHost) -> Option<Target> {
     let mod_api::CrosshairTarget::Block { pos, hit, .. } = host.crosshair_target()? else { return None };
     let entity = host.camera_entity()?;
     if entity.is_shift_key_down(host).unwrap_or(false) {
@@ -314,18 +344,15 @@ fn find_target(host: &dyn mod_api::ClientHost) -> Option<(Held, Offset)> {
     }
     let living = host.living(entity)?;
     let reader = Reader::new(host)?;
-    let click = Click {
-        pos: [pos.x, pos.y, pos.z],
-        face: dir_of(hit.face)?,
-        hit: hit.point,
-        sneaking: false,
-        extendo: extended(host, Some(entity)),
-    };
+    let click = click_of(host, [pos.x, pos.y, pos.z], &hit, false, Some(entity))?;
     for slot in [mod_api::EquipmentSlot::MainHand, mod_api::EquipmentSlot::OffHand] {
         let Some(stack) = living.equipment(host, slot) else { continue };
-        let Some(held) = held_of(host, &stack) else { continue };
-        if let Some(offset) = rules::ghost(held, &click, &reader) {
-            return Some((held, offset));
+        let held = held_of(host, &stack);
+        if let Some(offset) = held.and_then(|held| rules::ghost(held, &click, &reader).map(|offset| (held, offset))) {
+            return Some((offset.1.pos, rules::ghost_boxes(offset.0, offset.1.axis)));
+        }
+        if let Some(target) = super::placement_helpers::ghost(host, &stack.item().id(host), &click, entity) {
+            return Some(target);
         }
     }
     None
@@ -348,19 +375,19 @@ const EDGES: [[usize; 2]; 12] =
 /// `ClientHost`-side `submit_custom_geometry`: the ghost of the block a helper would place, drawn from the target
 /// the last tick found.
 pub(crate) fn submit_custom_geometry(_: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
-    let (held, offset, animation) = {
+    let (pos, boxes, animation) = {
         let shown = lock(&SHOWN);
-        let Some((held, offset)) = shown.target else { return };
-        (held, offset, shown.animation_tick)
+        let Some((pos, boxes)) = shown.target.clone() else { return };
+        (pos, boxes, shown.animation_tick)
     };
     // `GhostBlocks.getBreathingAlpha` (from the clock, in milliseconds) `* .75f * PlacementHelpers.getCurrentAlpha()`.
     let millis = (event.view.game_time as f64 + f64::from(event.view.partial_tick)) * 50.0;
     let alpha = rules::breathing_alpha(millis) * rules::GHOST_ALPHA * rules::current_alpha(animation);
     let argb = |a: f32| (((a.clamp(0.0, 1.0) * 255.0) as u32) << 24) | 0x00E8_E8E8;
     let (fill, line) = (argb(alpha), argb(alpha * 1.8));
-    let at = offset.pos.map(f64::from);
+    let at = pos.map(f64::from);
     let (mut quads, mut lines) = (Vec::new(), Vec::new());
-    for local in rules::ghost_boxes(held, offset.axis) {
+    for local in boxes {
         // `ms.translate(.5); ms.scale(.85); ms.translate(-.5)`, then to the block's place in the world.
         let scaled = [0, 1, 2].map(|i| (0.5 + (local[i] - 0.5) * rules::GHOST_SCALE, 0.5 + (local[i + 3] - 0.5) * rules::GHOST_SCALE));
         let b = [scaled[0].0, scaled[1].0, scaled[2].0, scaled[0].1, scaled[1].1, scaled[2].1];

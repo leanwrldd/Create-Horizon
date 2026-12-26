@@ -7,7 +7,7 @@
 //!   through it as the others do. Create's is always solid.
 //! - The outline is a full block (half of one for `bottom`) whatever is held; Create's shows the legs while something
 //!   else is.
-//! - No "build limit" message when stacking past the top of the world, and no waterlogging.
+//! - No "build limit" message when stacking past the top of the world.
 
 use create_kinetics::rules::connected_pillar::{self as pillar, Joined, Neighbour, Pillars, SIDES};
 use create_kinetics::rules::metal_scaffolding::{self as scaffolding, Found};
@@ -214,8 +214,8 @@ pub(crate) fn right_click_block(
             }
             let sneaking = player.is_secondary_use_active(&**host).unwrap_or(false);
             let place = stacked(&**host, click, player.entity(), sneaking);
-            if let Some(Some((pos, state))) = place {
-                super::cog_placement::place_for(&mut **host, click, player, pos, state);
+            if let (Some(Some((pos, state))), Some(stack)) = (place, click.stack) {
+                super::cog_placement::place_for(&mut **host, click.hand, stack, player, pos, state);
             }
             place.is_some()
         }

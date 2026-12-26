@@ -136,9 +136,8 @@ fn shorten(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, click: &C
     set_part(host, next, click.seg.part);
     let left: Vec<Pos> = blocks(click.chain).into_iter().filter(|at| *at != pos).collect();
     belt::lay_again(host, &left, &[(if forward { next } else { click.chain.controller }, stay)]);
-    if let Some(air) = host.default_state(AIR) {
-        host.set_block(host.dimension(), pos, air, UPDATE_ALL);
-    }
+    let dimension = host.dimension();
+    util::clear_block(host, dimension, pos, UPDATE_ALL);
     if forward {
         // The old start's items stay lying where it was.
         let at = [centre[0], f64::from(pos[1]) + 11.0 / 16.0, centre[2]];

@@ -10,8 +10,8 @@
 //!
 //! Known differences from Create: the pump's `facing` at placement
 //! follows the player (`DirectionalKineticBlock.getStateForPlacement`) but not the pipe beside it
-//! (`PumpBlock.getStateForPlacement` reads neighbours a placement hook can't), what it reaches is
-//! looked at every second rather than on each neighbour's update, and the pump isn't waterlogged.
+//! (`PumpBlock.getStateForPlacement` reads neighbours a placement hook can't), and what it reaches is
+//! looked at every second rather than on each neighbour's update.
 
 use std::collections::HashMap;
 

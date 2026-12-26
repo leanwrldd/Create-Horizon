@@ -2,8 +2,7 @@
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.CLOCKWORK_BEARING` (`MapColor.TERRACOTTA_BROWN`, axe or pickaxe,
 `BuilderTransformers.bearing("clockwork", "brass_gearbox")`: `SharedProperties.stone`, `noOcclusion`,
-`CStress.setImpact(4.0)`), `ClockworkBearingBlock` (a `BearingBlock`: `facing`; waterlogging left out, as
-elsewhere), `AllPartialModels.BEARING_TOP`, `recipe/crafting/kinetics/clockwork_bearing`.
+`CStress.setImpact(4.0)`), `ClockworkBearingBlock` (a `BearingBlock`: `facing`), `AllPartialModels.BEARING_TOP`, `recipe/crafting/kinetics/clockwork_bearing`.
 The behaviour is `native/api/src/machines/clockwork_bearing.rs`.
 """
 

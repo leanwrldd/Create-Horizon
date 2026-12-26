@@ -8,8 +8,6 @@
 //!
 //! No game types: the glue is `native/api/src/machines/chassis.rs`.
 //!
-//! Known differences from Create:
-//! - Waterlogging is left out, as elsewhere.
 
 use crate::rules::contraption::{MAX_CHASSIS_RANGE, State, rotate_dir};
 use crate::{Axis, Dir, Pos};

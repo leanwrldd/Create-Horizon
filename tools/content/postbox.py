@@ -1,8 +1,7 @@
 """The Postboxes: `create:<colour>_postbox` for the sixteen dye colours.
 
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.PACKAGE_POSTBOXES` (`SharedProperties.wooden`, the dye's
-`MapColor`, `axeOnly`, tag `create:postboxes`, lang "<Colour> Postbox"), `PostboxBlock` (`facing`, `open`;
-waterlogging left out as elsewhere), `AllShapes.POSTBOX` (`shape(2, 0, 0, 14, 14, 16).forHorizontal(SOUTH)`),
+`MapColor`, `axeOnly`, tag `create:postboxes`, lang "<Colour> Postbox"), `PostboxBlock` (`facing`, `open`), `AllShapes.POSTBOX` (`shape(2, 0, 0, 14, 14, 16).forHorizontal(SOUTH)`),
 the blockstates Create's datagen writes (`<colour>_postbox_closed` and `_open`), the flag partial model
 `block/package_postbox/flag`, and the recipes `crafting/logistics/<colour>_postbox` and
 `<colour>_postbox_from_other_postbox`. The behaviour is `native/api/src/machines/postbox.rs`.

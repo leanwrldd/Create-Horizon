@@ -379,6 +379,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Water in blocks, placement helpers, and what breaks together** (2026-12-26/27, played on `native-fe2aeab-26fe39cc7d33` and `-720df610124b`).
+- The 130 blocks that hold water in Create hold it here: placed into a source, by bucket, when they break, on belts along their whole
+  length, and on structures that set down in water (`rules/waterlogging.rs`, `parts.rs` `with_water`). A wet Backtank takes no air.
+- **Never declare `waterlogged` in a block's `state_properties`:** Horizon takes such a block for a lava source
+  (`docs/horizon-requests.md`, 9). The blocks have it from their template, `minecraft:waxed_copper_grate` (`WET_GLASS` in
+  `tools/gen_content.py`).
+- A block clicked with its own item puts the next one beside it or at the end of its line, and shows where, for every block Create has
+  a helper for (`rules/placement_helpers.rs`, `machines/placement_helpers.rs`, `cog_placement.rs`). Seen: the previews of the Drill, the
+  Metal Ladder and the Steam Engine's shaft. Not seen: the Metal Girder's.
+- A sneaking Wrench takes a whole belt down, and turns or picks up a piston's head. A piston, its head or one of its poles that a player
+  breaks takes the arm with it (`rules::piston::broken_with`); the Wrench takes the one block, as in Create.
+- A Chain Conveyor couldn't be clicked at all, nor the far part of an open sliding door: the server refuses a click more than a block
+  from a block's centre. Their outlines end there now (Create moves the point instead, `BigOutlines`); what is walked into hasn't changed.
+
 **Copying settings, two filter slots, chassis groups** (2026-12-26, played on `native-fe2aeab-4292f74564bd`; the groups and mud on `native-fe2aeab-340211193e44`).
 - `rules/clipboard_values.rs` and `machines/clipboard_values.rs`: a Clipboard copies every box, option, filter, diode and link of a block
   (right click) and pastes what the other block has too (left click), under Create's own keys in `copied_values`. The boxes leave a
@@ -546,7 +560,8 @@ from launcher 0.2.71 and is closed). With launcher 0.2.108 the mod built on `f1b
 - **Item handling:** hoppers and chutes into Depots.
 - **Goggles:** the overlay, with real text.
 - **Wrench:** rotation, and sneak pickup.
-- **Cog and shaft placement helpers:** snapping and the ghost.
+- **Placement helpers:** a block clicked with its own item puts the next one beside it or at the end of the line, and the spot
+  is shown (every block Create has one for).
 - **Collision on moving structures:** you ride rope pulleys, pistons, bearings, windmills and elevators, and mobs and
   items get pushed and carried.
 - **Speed:** frames are about 7 ms (140 fps).

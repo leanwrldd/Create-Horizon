@@ -3,7 +3,7 @@
 //! tubes show, and the colours they glow in.
 //!
 //! Known differences from Create, for the README:
-//! - The block has no waterlogging and no tube-shaped hit box (a declared shape can hang on one
+//! - The block has no tube-shaped hit box (a declared shape can hang on one
 //!   state property only, and the tube needs two); the glass-like cube is used.
 //! - No train signal or ComputerCraft display (`SignalBlockEntity`, `ComputerSignal`).
 

@@ -4,7 +4,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.LINEAR_CHASSIS` / `SECONDARY_LINEAR
 `RADIAL_CHASSIS` (`SharedProperties.wooden`, `MapColor.TERRACOTTA_BROWN` / `PODZOL` / `DIRT`, axe
 or pickaxe), `AbstractChassisBlock` (`axis`), `LinearChassisBlock` (`sticky_top`,
 `sticky_bottom`), `RadialChassisBlock` (`sticky_north`, `sticky_south`, `sticky_east`,
-`sticky_west`; waterlogging is left out, as elsewhere), and the recipes under
+`sticky_west`), and the recipes under
 `data/create/recipe/crafting/kinetics/`.
 """
 
