@@ -1,198 +1,351 @@
-//! The fluid seen in a pump's pipes (`rules/pipe_flow.rs`): the stream a Glass Fluid Pipe shows
-//! (`TransparentStraightPipeRenderer`) and the drops at an open pipe end (`PipeConnection.spawnParticles`).
+//! The pipes of a level (`rules/pipe_flow.rs`): one net of all pumps, stepped once a tick; the fluid it moves between tanks
+//! and open ends (`FluidNetwork.tick`); the stream a Glass Fluid Pipe shows (`TransparentStraightPipeRenderer`); and the
+//! drops at an open end (`PipeConnection.spawnParticles`).
 //!
-//! The pump steps the flows on the server. A glass pipe is told only when a flow in it starts, stops or turns round
-//! (`Flow`, `FlowPump`), and a client works out how far it has come from the time it began. The pump itself carries which
-//! of its ends drip (`Drips`), and each client makes the drops.
+//! A glass pipe is told only when a flow in it starts, stops or turns round (`Flow`), and a client works out how far it
+//! has come from the time it began. A pump carries which of its ends drip (`Drips`), and each client makes the drops.
+//! The net isn't saved: after a reload the pipes fill again, unseen where the glass still shows its flow.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use create_kinetics::Dir;
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::rules::open_pipe as open_rules;
-use create_kinetics::rules::pipe_flow::{self as rules, Flows, Reach, Shown};
+use create_kinetics::rules::pipe_flow::{self as rules, Face, Net, Reach, Shown};
 use create_kinetics::rules::potion_fluid;
-use create_kinetics::rules::pump::{Cell, Endpoint, Side, flow_speed};
+use create_kinetics::rules::pump::{Endpoint, Side, distribute, flow_speed, transfer_speed};
 
 use super::fluids::{self, GLASS_FLUID_PIPE, MECHANICAL_PUMP, direction};
 use super::open_pipe;
 use crate::compat::{BlockEntitySubmitEvent, BlockEntityTickEvent, Compound, Hooks, Host, Tag};
-use crate::{kinetic, util};
+use crate::util;
 
 type Pos = [i32; 3];
 
-/// A glass pipe's flows, and the pump that makes them.
+/// A glass pipe's flows.
 const FLOW: &str = "Flow";
-const OWNER: &str = "FlowPump";
 /// The open ends of a pump's network with a flow at them.
 const DRIPS: &str = "Drips";
-/// How often a glass pipe asks whether its pump still feeds it.
+/// How often a pump looks at its pipes again, and a net at its glass, valves and filters.
 const REFRESH: i64 = 20;
 /// Long enough ago for any flow to have come all the way.
 const LONG_AGO: i64 = 1000;
+/// How long pipes may take to fill again after a reload before the glass loses a flow that isn't there.
+const SETTLED: i64 = 100;
 
-/// The pipes of a running pump. Not saved: they fill again after a reload, unseen where the glass still shows its flow.
-#[derive(Default)]
-pub struct Pipes {
-    flows: Flows,
+/// What a turning pump reaches.
+struct Pump {
+    facing: Dir,
+    speed: f32,
+    looked: i64,
+    seen: i64,
     reaches: Vec<Reach>,
-    glass: Vec<Pos>,
-    /// The Smart Fluid Pipes with a filter, and what each was asked.
-    smart: Vec<Pos>,
-    refused: HashMap<(Pos, String), bool>,
-    settled: bool,
+    ends: Vec<Endpoint>,
 }
 
-/// The pipe and its face an end is at.
-fn pipe_face(end: &Endpoint) -> (Pos, Dir) {
-    (util::add(end.handler, end.face.normal()), end.face.opposite())
+/// The pumps and pipes of a level.
+#[derive(Default)]
+struct Pipes {
+    net: Net,
+    pumps: BTreeMap<Pos, Pump>,
+    ends: BTreeMap<Face, Endpoint>,
+    /// What the open ends hold; each is saved in the pumps that reach it.
+    open: open_pipe::Tanks,
+    glass: BTreeSet<Pos>,
+    /// Valves and filtered pipes, and what each was asked.
+    gates: Vec<Pos>,
+    passes: HashMap<(Pos, Arc<str>), bool>,
+    /// A pump came, went or reaches something else.
+    dirty: bool,
+    ticked: i64,
+    refreshed: i64,
+    /// When a flow last changed.
+    changed: i64,
 }
+
+static PIPES: Mutex<Option<HashMap<String, Pipes>>> = Mutex::new(None);
+
+fn with<R>(dimension: &str, f: impl FnOnce(&mut Pipes) -> R) -> R {
+    let mut guard = PIPES.lock().unwrap_or_else(PoisonError::into_inner);
+    let levels = guard.get_or_insert_with(HashMap::new);
+    if !levels.contains_key(dimension) {
+        levels.insert(dimension.to_owned(), Pipes::default());
+    }
+    f(levels.get_mut(dimension).expect("just put in"))
+}
+
+/// Works on a level's pipes with the host at hand: the lock isn't held, as the host may run hooks.
+fn apart<R>(host: &mut dyn Host, f: impl FnOnce(&mut dyn Host, &mut Pipes) -> R) -> R {
+    let dimension = host.dimension();
+    let mut pipes = with(dimension, std::mem::take);
+    let result = f(host, &mut pipes);
+    with(dimension, |place| *place = pipes);
+    result
+}
+
+// --- what the pumps say ------------------------------------------------------------------------------------
+
+/// Whether the pump at `pump` has to work out what it reaches.
+pub fn wants_look(dimension: &str, pump: Pos, facing: Dir, speed: f32, now: i64) -> bool {
+    with(dimension, |pipes| {
+        pipes.pumps.get(&pump).is_none_or(|p| p.facing != facing || p.speed != speed || now - p.looked >= REFRESH)
+    })
+}
+
+/// What the pump at `pump` reaches on its two sides.
+pub fn reach(host: &mut dyn Host, pump: Pos, facing: Dir, speed: f32, now: i64, (pull, push): (Side, Side), nbt: &Compound) {
+    let reaches: Vec<Reach> = pull.reaches.into_iter().chain(push.reaches).collect();
+    let ends: Vec<Endpoint> = pull.endpoints.into_iter().chain(push.endpoints).collect();
+    with(host.dimension(), |pipes| {
+        let known = pipes.pumps.get(&pump);
+        if known.is_none() {
+            for (end, tank) in open_pipe::load(nbt) {
+                pipes.open.entry(end).or_insert(tank);
+            }
+        }
+        pipes.dirty |= known.is_none_or(|p| p.reaches != reaches || p.ends != ends);
+        pipes.pumps.insert(pump, Pump { facing, speed, looked: now, seen: now, reaches, ends });
+    });
+}
+
+/// The pump at `pump` stopped or broke.
+pub fn stop(host: &mut dyn Host, pump: Pos) {
+    if !with(host.dimension(), |pipes| pipes.pumps.remove(&pump).is_some()) {
+        return;
+    }
+    let now = util::game_time(host);
+    apart(host, |host, pipes| pipes.lay(host, now));
+}
+
+/// A turning pump's tick: the first of a tick moves all fluid of the level.
+pub fn run(host: &mut dyn Host, pump: Pos, now: i64, nbt: &mut Compound) {
+    let due = with(host.dimension(), |pipes| {
+        if let Some(known) = pipes.pumps.get_mut(&pump) {
+            known.seen = now;
+        }
+        std::mem::replace(&mut pipes.ticked, now) != now
+    });
+    if due {
+        apart(host, |host, pipes| pipes.tick(host, now));
+    }
+    let (held, drips) = with(host.dimension(), |pipes| {
+        let ends = pipes.pumps.get(&pump).map_or(&[][..], |p| &p.ends);
+        let open = || ends.iter().filter(|e| e.open);
+        let held = open()
+            .filter_map(|e| Some(((e.handler, e.face), pipes.open.get(&(e.handler, e.face))?.clone())))
+            .collect();
+        (held, open().filter_map(|e| pipes.drip_at(e)).collect())
+    });
+    open_pipe::save(nbt, &held);
+    drip(host, pump, nbt, drips);
+}
+
+// --- the level's tick --------------------------------------------------------------------------------------
 
 impl Pipes {
-    /// What the pump at `pump` reaches now. `running` is whether fluid already gets through: pipes first looked at
-    /// then are full at once.
-    pub fn look(&mut self, host: &mut dyn Host, pump: Pos, now: i64, running: bool, (pull, push): (&Side, &Side)) {
-        self.reaches = pull.reaches.iter().chain(&push.reaches).copied().collect();
-        let pipes: BTreeSet<Pos> = self.reaches.iter().map(|r| r.pos).collect();
-        let glass: Vec<Pos> = pipes.iter().copied().filter(|p| host.block(*p) == GLASS_FLUID_PIPE).collect();
-        self.smart = pipes.into_iter().filter(|p| fluids::is_filtered(&*host, *p)).collect();
-        self.refused.clear();
-        for gone in std::mem::replace(&mut self.glass, glass) {
-            if !self.glass.contains(&gone) {
-                clear(host, pump, gone);
+    /// Lays the net out for what the pumps reach now.
+    fn lay(&mut self, host: &mut dyn Host, now: i64) {
+        self.dirty = false;
+        self.changed = now;
+        let lost = self.net.lay(self.pumps.values().flat_map(|p| p.reaches.iter().copied()));
+        self.ends = self.pumps.values().flat_map(|p| &p.ends).map(|e| (e.pipe_face(), *e)).collect();
+        let ends = &self.ends;
+        self.open.retain(|(handler, face), _| {
+            ends.values().any(|e| e.open && (e.handler, e.face) == (*handler, *face))
+        });
+        self.refresh(host, now);
+        for pos in lost.into_iter().map(|(pos, _)| pos).collect::<BTreeSet<_>>() {
+            self.show(host, now, pos);
+        }
+    }
+
+    /// Finds the pipes that show their flow or may keep one out: the Wrench and a filter change them under a pump.
+    fn refresh(&mut self, host: &mut dyn Host, now: i64) {
+        self.refreshed = now;
+        self.passes.clear();
+        self.glass.clear();
+        self.gates.clear();
+        for pos in self.net.blocks() {
+            if host.block(pos) == GLASS_FLUID_PIPE {
+                self.glass.insert(pos);
+            } else if fluids::is_gate(&*host, pos) {
+                self.gates.push(pos);
             }
         }
-        if running {
-            for i in 0..self.glass.len() {
-                self.show(host, pump, now, self.glass[i]);
+        let settled = now - self.changed > SETTLED;
+        for pos in &self.glass {
+            if settled || Dir::ALL.into_iter().any(|face| self.net.flow((*pos, face)).is_some()) {
+                self.show(host, now, *pos);
             }
         }
     }
 
-    /// Whether the pump at the other end of a glass pipe's `FlowPump` has it in its network.
-    pub fn feeds(&self, pipe: Pos) -> bool {
-        self.glass.contains(&pipe)
+    fn tick(&mut self, host: &mut dyn Host, now: i64) {
+        // A pump that stopped ticking was broken or unloaded.
+        let pumps = self.pumps.len();
+        self.pumps.retain(|_, pump| (0..=2).contains(&(now - pump.seen)));
+        if self.dirty || self.pumps.len() != pumps {
+            self.lay(host, now);
+        } else if now - self.refreshed >= REFRESH {
+            self.refresh(host, now);
+        }
+
+        let mut offers: BTreeMap<Face, (Arc<str>, i32)> = BTreeMap::new();
+        for at in self.net.inlets() {
+            let Some(end) = self.ends.get(&at) else { continue };
+            let offer = if end.open {
+                open_pipe::offer(&*host, &self.open, end)
+            } else {
+                fluids::contents(host, end.handler, direction(end.face))
+            };
+            if let Some((fluid, amount)) = offer.filter(|(_, amount)| *amount > 0) {
+                offers.insert(at, (fluid.into(), amount));
+            }
+        }
+        // What the gates let in, of the fluids there are.
+        let fluids: BTreeSet<Arc<str>> = if self.gates.is_empty() {
+            BTreeSet::new()
+        } else {
+            offers.values().map(|(fluid, _)| fluid.clone()).collect()
+        };
+        for gate in &self.gates {
+            for fluid in &fluids {
+                self.passes
+                    .entry((*gate, fluid.clone()))
+                    .or_insert_with(|| fluids::passes(&*host, *gate, fluid));
+            }
+        }
+        let (gates, passes) = (&self.gates, &self.passes);
+        let step = self.net.step(
+            |at| offers.get(&at).map(|(fluid, _)| fluid.clone()),
+            |pos, fluid| !gates.contains(&pos) || passes.get(&(pos, fluid.into())).copied().unwrap_or(false),
+        );
+
+        if !step.changed.is_empty() {
+            self.changed = now;
+        }
+        for pos in step.changed.into_iter().map(|(pos, _)| pos).collect::<BTreeSet<_>>() {
+            if self.glass.contains(&pos) {
+                self.show(host, now, pos);
+            }
+        }
+        for (pos, a, b) in step.meetings {
+            meet(host, pos, &a, &b);
+        }
+        for (at, (fluid, amount)) in offers {
+            self.transfer(host, at, &fluid, amount);
+        }
     }
 
-    /// One tick of the flows.
-    pub fn tick(
-        &mut self,
-        host: &mut dyn Host,
-        pump: Pos,
-        now: i64,
-        running: bool,
-        open: &open_pipe::Tanks,
-        (pull, push): (&Side, &Side),
-        nbt: &mut Compound,
-    ) {
-        let ends: Vec<&Endpoint> = pull.endpoints.iter().chain(&push.endpoints).filter(|e| e.open).collect();
-        if self.glass.is_empty() && ends.is_empty() {
-            // Nobody sees these.
-            (self.flows, self.settled) = (Flows::default(), false);
-            drip(host, pump, nbt, Vec::new());
+    /// `FluidNetwork.tick`'s transfer from the source at the inlet `at`: up to its `transferSpeed`, shared among the ends
+    /// its fluid has got to by how much room each has.
+    fn transfer(&mut self, host: &mut dyn Host, at: Face, fluid: &str, have: i32) {
+        if self.net.flow(at).is_none_or(|flow| &*flow.fluid != fluid) {
             return;
         }
-        let mut offers: Vec<((Pos, Dir), String)> = Vec::new();
-        for source in &pull.endpoints {
-            let offer = if source.open {
-                open_pipe::offer(&*host, open, source)
-            } else {
-                fluids::contents(host, source.handler, direction(source.face))
-            };
-            if let Some((fluid, _)) = offer.filter(|(_, amount)| *amount > 0) {
-                for pipe in &self.smart {
-                    self.refused
-                        .entry((*pipe, fluid.clone()))
-                        .or_insert_with(|| fluids::classify_for(&mut *host, *pipe, Some(&fluid)) == Cell::Nothing);
+        let Some(source) = self.ends.get(&at).copied() else { return };
+        let targets: Vec<Endpoint> = self
+            .net
+            .outlets(at)
+            .iter()
+            .filter_map(|out| self.ends.get(out).copied())
+            .filter(|target| target.handler != source.handler)
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let want = transfer_speed(self.net.pressure(at)).min(have);
+        let rooms: Vec<i32> = targets
+            .iter()
+            .map(|target| {
+                if target.open {
+                    open_pipe::room(host, &self.open, target, fluid)
+                } else {
+                    fluids::room(host, target.handler, direction(target.face), fluid)
                 }
-                offers.push((pipe_face(source), fluid));
-            }
-        }
-        let given = |pos, face| offers.iter().find(|(at, _)| *at == (pos, face)).map(|(_, fluid)| fluid.clone());
-        let refused = &self.refused;
-        let passes = |pos, fluid: &str| {
-            refused.is_empty() || !refused.get(&(pos, fluid.to_owned())).copied().unwrap_or(false)
-        };
-        let changed: BTreeSet<Pos> = if running && !self.settled {
-            self.flows.settle(&self.reaches, given, passes);
-            self.glass.iter().copied().collect()
-        } else {
-            self.flows.step(&self.reaches, given, passes).into_iter().map(|(pos, _)| pos).collect()
-        };
-        self.settled = true;
-        for pos in changed {
-            if self.glass.contains(&pos) {
-                self.show(host, pump, now, pos);
-            }
-        }
-        let drips = ends
-            .into_iter()
-            .filter_map(|end| {
-                let (pipe, face) = pipe_face(end);
-                let flow = self.flows.get(pipe, face)?;
-                let mut drip = Compound::new();
-                drip.insert("Pos".into(), Tag::IntArray(pipe.to_vec()));
-                drip.insert("Face".into(), Tag::String(face.name().into()));
-                drip.insert("Fluid".into(), Tag::String(flow.fluid.as_str().into()));
-                drip.insert("In".into(), Tag::Byte(flow.inbound.into()));
-                Some(Tag::Compound(drip))
             })
             .collect();
-        drip(host, pump, nbt, drips);
-    }
-
-    /// The pump stopped.
-    pub fn stop(&self, host: &mut dyn Host, pump: Pos) {
-        for pipe in &self.glass {
-            clear(host, pump, *pipe);
-        }
-    }
-
-    /// Tells the glass pipe at `pos` its flows, unless it has them or another running pump shows its own there.
-    fn show(&self, host: &mut dyn Host, pump: Pos, now: i64, pos: Pos) {
-        let Some(entity) = host.mod_block_entity(pos) else { return };
-        let had = read(&entity.nbt);
-        let owner = owner(&entity.nbt);
-        if !had.is_empty() && owner.is_some_and(|other| other != pump && turns(host, other)) {
+        let given = distribute(want, &rooms);
+        let total: i32 = given.iter().sum();
+        if total <= 0 {
             return;
         }
-        let pressure = |face| self.reaches.iter().find(|r| (r.pos, r.face) == (pos, face)).map_or(0.0, |r| r.pressure);
+        let face = direction(source.face);
+        let extracted = if source.open {
+            open_pipe::draw(host, &mut self.open, &source, total)
+        } else {
+            let dimension = host.dimension();
+            host.fluid_extract(dimension, source.handler, face, total)
+        };
+        let Some((taken, amount)) = extracted else { return };
+        let mut remaining = amount;
+        for (target, share) in targets.iter().zip(&given) {
+            let share = (*share).min(remaining);
+            if share <= 0 {
+                continue;
+            }
+            remaining -= if target.open {
+                open_pipe::pour(host, &mut self.open, target, &taken, share)
+            } else {
+                share - host.fluid_insert(target.handler, direction(target.face), &taken, share)
+            };
+        }
+        if remaining > 0 {
+            // What no target took goes back where it came from.
+            if source.open {
+                open_pipe::give_back(&mut self.open, &source, &taken, remaining);
+            } else {
+                host.fluid_insert(source.handler, face, &taken, remaining);
+            }
+        }
+    }
+
+    /// The drip of an open end with a flow, for its pump's data.
+    fn drip_at(&self, end: &Endpoint) -> Option<Tag> {
+        let (pipe, face) = end.pipe_face();
+        let flow = self.net.flow((pipe, face))?;
+        let mut drip = Compound::new();
+        drip.insert("Pos".into(), Tag::IntArray(pipe.to_vec()));
+        drip.insert("Face".into(), Tag::String(face.name().into()));
+        drip.insert("Fluid".into(), Tag::String((&*flow.fluid).into()));
+        drip.insert("In".into(), Tag::Byte(flow.inbound.into()));
+        Some(Tag::Compound(drip))
+    }
+
+    /// Tells the glass pipe at `pos` its flows, unless it has them.
+    fn show(&self, host: &mut dyn Host, now: i64, pos: Pos) {
+        let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == GLASS_FLUID_PIPE) else { return };
+        let had = read(&entity.nbt);
         let flows: Vec<Shown> = Dir::ALL
             .into_iter()
             .filter_map(|face| {
-                let flow = self.flows.get(pos, face)?;
+                let flow = self.net.flow((pos, face))?;
                 // A flow already seen there goes on as it was.
-                let same = |s: &&Shown| s.face == face && s.fluid == flow.fluid && s.inbound == flow.inbound;
+                let same = |s: &&Shown| s.face == face && *s.fluid == *flow.fluid && s.inbound == flow.inbound;
                 Some(had.iter().find(same).cloned().unwrap_or_else(|| Shown {
                     face,
-                    fluid: flow.fluid.clone(),
+                    fluid: flow.fluid.to_string(),
                     inbound: flow.inbound,
                     since: if flow.complete() { now - LONG_AGO } else { now },
-                    speed: flow_speed(pressure(face)),
+                    speed: flow_speed(self.net.pressure((pos, face))),
                 }))
             })
             .collect();
-        if flows == had && (had.is_empty() || owner == Some(pump)) {
-            return;
+        if flows != had {
+            host.change_mod_block_entity(pos, &mut |entity| write(&mut entity.nbt, &flows));
+            host.block_entity_sync(pos);
         }
-        host.change_mod_block_entity(pos, &mut |entity| write(&mut entity.nbt, &flows, pump));
-        host.block_entity_sync(pos);
     }
 }
 
-/// Takes the flows of `pump` out of the glass pipe at `pos`.
-fn clear(host: &mut dyn Host, pump: Pos, pos: Pos) {
-    let shows = |e: crate::compat::ModBlockEntity| e.id == GLASS_FLUID_PIPE && owner(&e.nbt) == Some(pump) && !read(&e.nbt).is_empty();
-    if host.mod_block_entity(pos).is_some_and(shows) {
-        host.change_mod_block_entity(pos, &mut |entity| write(&mut entity.nbt, &[], pump));
-        host.block_entity_sync(pos);
+/// `FluidReactions.handlePipeFlowCollision`: a pipe two fluids came into breaks, and may turn into what they make.
+fn meet(host: &mut dyn Host, pos: Pos, a: &str, b: &str) {
+    host.destroy_block(pos, None, false);
+    if let Some(state) = rules::meeting(a, b).and_then(|block| host.default_state(block)) {
+        let dimension = host.dimension();
+        host.set_block(dimension, pos, state, util::UPDATE_ALL);
     }
-}
-
-/// Whether a pump at `pos` turns; one in a chunk that isn't loaded is left alone.
-fn turns(host: &dyn Host, pos: Pos) -> bool {
-    !host.chunk_is_loaded(host.dimension(), [pos[0] >> 4, pos[2] >> 4])
-        || host.mod_block_entity(pos).is_some_and(|e| e.id == MECHANICAL_PUMP && kinetic::speed(&e) != 0.0)
 }
 
 /// Writes the ends that drip into the pump's own data, when they changed.
@@ -224,10 +377,6 @@ fn position(nbt: &Compound, key: &str) -> Option<Pos> {
     }
 }
 
-fn owner(nbt: &Compound) -> Option<Pos> {
-    position(nbt, OWNER)
-}
-
 fn compounds<'a>(nbt: &'a Compound, key: &str) -> impl Iterator<Item = &'a Compound> {
     let list = match util::get(nbt, key) {
         Some(Tag::List(list)) => list.as_slice(),
@@ -254,7 +403,7 @@ fn read(nbt: &Compound) -> Vec<Shown> {
         .collect()
 }
 
-fn write(nbt: &mut Compound, flows: &[Shown], pump: Pos) {
+fn write(nbt: &mut Compound, flows: &[Shown]) {
     let list = flows
         .iter()
         .map(|flow| {
@@ -268,7 +417,6 @@ fn write(nbt: &mut Compound, flows: &[Shown], pump: Pos) {
         })
         .collect();
     nbt.insert(FLOW.into(), Tag::List(list));
-    nbt.insert(OWNER.into(), Tag::IntArray(pump.to_vec()));
 }
 
 /// A client merges an update tag into what it has, so an empty list is sent too.
@@ -360,7 +508,7 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 impl Hooks for PipeFlow {
-    /// A glass pipe whose pump was broken, stopped or cut off while neither could tell the other.
+    /// A glass pipe no pump feeds any more, when none was left to tell it.
     fn block_entity_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         if event.entity.id != GLASS_FLUID_PIPE {
             return;
@@ -370,9 +518,16 @@ impl Hooks for PipeFlow {
         if (util::game_time(host) + salt).rem_euclid(REFRESH) != 0 || read(&event.entity.nbt).is_empty() {
             return;
         }
-        let Some(pump) = owner(&event.entity.nbt) else { return };
-        if !turns(&*host, pump) || super::pump::feeds(host.dimension(), pump, pos) == Some(false) {
-            write(&mut event.entity.nbt, &[], pump);
+        let now = util::game_time(host);
+        // The pumps of a level that just opened haven't said what they reach yet: they do within this tick or the next.
+        let fed = with(host.dimension(), |pipes| {
+            if pipes.ticked == 0 {
+                pipes.ticked = now;
+            }
+            now - pipes.ticked <= 2 && (pipes.net.has(pos) || pipes.pumps.is_empty())
+        });
+        if !fed {
+            write(&mut event.entity.nbt, &[]);
             host.block_entity_sync(pos);
         }
     }
@@ -389,10 +544,9 @@ mod tests {
             Shown { face: Dir::East, fluid: "create:tea".into(), inbound: false, since: -5, speed: 1.0 },
         ];
         let mut nbt = Compound::new();
-        write(&mut nbt, &flows, [4, -60, 7]);
+        write(&mut nbt, &flows);
         assert_eq!(read(&nbt), flows);
-        assert_eq!(owner(&nbt), Some([4, -60, 7]));
-        write(&mut nbt, &[], [4, -60, 7]);
+        write(&mut nbt, &[]);
         let mut tag = Compound::new();
         copy_flow(&mut tag, &nbt);
         assert!(read(&nbt).is_empty() && util::has(&tag, FLOW));
