@@ -7,12 +7,8 @@
 //! speed and how it divides among the targets), `PipeConnection.tickFlowProgress` (how fast a
 //! flow reaches along a pipe) and `FluidPropagator` (`getPumpRange`, which sides a pipe opens).
 //!
-//! Known differences from Create:
-//! - Fluid moves without the flows in the pipes (`rules/pipe_flow.rs`, which only shows them): the glue solves the graph
-//!   now and then and moves fluid each tick from the sources behind the pump to the targets in
-//!   front, after a start-up delay worked out from the same flow speeds.
-//! - Other pumps joined into the network (their throughputs adding) and fluids meeting inside the
-//!   pipes are not part of the graph: they count as dead ends.
+//! Which pipes a pump puts under pressure is worked out here, now and then; what then flows through the pipes of all
+//! pumps together, tick by tick, is `rules/pipe_flow.rs`.
 //!
 //! What a pump does at an open pipe end is `rules/open_pipe.rs`.
 
@@ -83,16 +79,21 @@ pub fn pulls_on(facing: Dir, side: Dir) -> bool {
 }
 
 /// A tank or an open pipe end at the end of a network.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Endpoint {
     /// The block holding the fluid, or the one an open end is against.
     pub handler: Pos,
     /// Its face the network touches (`FlowSource.FluidHandler`: `location.getOppositeFace()`).
     pub face: Dir,
-    /// The pressure on the pipe face there (`PipeConnection.pressure`).
-    pub pressure: f32,
     /// An open pipe end (`OpenEndedPipe`), not a tank.
     pub open: bool,
+}
+
+impl Endpoint {
+    /// The pipe (or pump) that ends there, and its face.
+    pub fn pipe_face(&self) -> (Pos, Dir) {
+        (add(self.handler, self.face), self.face.opposite())
+    }
 }
 
 /// Whether a network ends at `cell`, entered through its `face`: in a tank (`Some(false)`) or in the open
@@ -109,8 +110,6 @@ fn ends(cell: Cell, face: Dir) -> Option<bool> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Side {
     pub endpoints: Vec<Endpoint>,
-    /// The pressure at each distance from the pump, for [`warmup_ticks`].
-    pub pressures: Vec<(i32, f32)>,
     /// The faces its pressure is on, the pump's own among them (`FluidTransportBehaviour.addPressure`).
     pub reaches: Vec<Reach>,
 }
@@ -123,23 +122,6 @@ pub fn transfer_speed(pressure: f32) -> i32 {
 /// `PipeConnection.tickFlowProgress`: how far a flow gets along a pipe face each tick.
 pub fn flow_speed(pressure: f32) -> f32 {
     1.0 / 32.0 + (pressure / 128.0).clamp(0.0, 1.0) * 31.0 / 32.0
-}
-
-/// Ticks before fluid arrives: `FluidNetwork.pauseBeforePropagation` (2), then a flow has to
-/// reach along each pipe face, in then out, one distance after the other.
-pub fn warmup_ticks(sides: &[&Side]) -> i32 {
-    let mut ticks = 2;
-    for side in sides {
-        let mut strongest: BTreeMap<i32, f32> = BTreeMap::new();
-        for (distance, pressure) in &side.pressures {
-            let entry = strongest.entry(*distance).or_insert(0.0);
-            *entry = entry.max(*pressure);
-        }
-        for pressure in strongest.values() {
-            ticks += 2 * (1.0 / flow_speed(*pressure)).ceil() as i32;
-        }
-    }
-    ticks
 }
 
 /// `hasReachedValidEndpoint`: whether the block past `face` of `pos` ends a network that pulls
@@ -227,17 +209,15 @@ pub fn solve_side(
     if pressure == 0.0 {
         return result;
     }
-    // A tank right against the pump: the pump's own connection has all the pressure.
+    // `PumpFluidTransferBehaviour.tick`: the pump's own connection has all of it.
+    result.reaches.push(Reach { pos: pump, face: side, inbound: pull, pressure });
     if reached_endpoint(cells, pump, side, pull) {
         if let Some(open) = ends(cells(add(pump, side)), side.opposite()) {
             result.endpoints.push(Endpoint {
                 handler: add(pump, side),
                 face: side.opposite(),
-                pressure,
                 open,
             });
-            result.pressures.push((0, pressure));
-            result.reaches.push(Reach { pos: pump, face: side, inbound: pull, pressure });
         }
         return result;
     }
@@ -289,22 +269,23 @@ pub fn solve_side(
     let mut valid: BTreeMap<i32, BTreeSet<(Pos, Dir)>> = BTreeMap::new();
     search(&graph, &targets, &mut valid, (pump, side.opposite()), pull, 0);
 
-    for (distance, set) in &valid {
+    for set in valid.values() {
         let parallel = (set.len() as i32 - 1).max(1) as f32;
         let share = pressure / parallel;
-        result.pressures.push((*distance, share));
         for (pos, face) in set {
+            if *pos == pump {
+                continue;
+            }
             if let Some(&inbound) = graph.get(pos).and_then(|(_, faces)| faces.get(face)) {
                 result.reaches.push(Reach { pos: *pos, face: *face, inbound, pressure: share });
             }
-            if *pos == pump || !targets.contains(&(*pos, *face)) {
+            if !targets.contains(&(*pos, *face)) {
                 continue;
             }
             if let Some(open) = ends(cells(add(*pos, *face)), face.opposite()) {
                 result.endpoints.push(Endpoint {
                     handler: add(*pos, *face),
                     face: face.opposite(),
-                    pressure: share,
                     open,
                 });
             }
@@ -378,6 +359,12 @@ mod tests {
         (World(map), pump)
     }
 
+    /// The pressure at a side's end.
+    fn pressure(side: &Side, end: usize) -> f32 {
+        let at = side.endpoints[end].pipe_face();
+        side.reaches.iter().find(|r| (r.pos, r.face) == at).unwrap().pressure
+    }
+
     #[test]
     fn a_pump_between_two_pipes_pulls_from_the_tank_behind_and_pushes_to_the_one_ahead() {
         let (mut world, pump) = line(3, 4);
@@ -391,8 +378,8 @@ mod tests {
         assert_eq!(front.endpoints[0].handler, [pump[0] + 5, 0, 0]);
         assert_eq!(front.endpoints[0].face, Dir::West);
         // One branch: the pressure is the pump's speed, and half of it is the mB each tick.
-        assert_eq!(back.endpoints[0].pressure, 64.0);
-        assert_eq!(transfer_speed(back.endpoints[0].pressure), 32);
+        assert_eq!(pressure(&back, 0), 64.0);
+        assert_eq!(transfer_speed(pressure(&back, 0)), 32);
     }
 
     #[test]
@@ -483,7 +470,7 @@ mod tests {
         handlers.sort();
         assert_eq!(handlers, vec![[2, -1, 0], [2, 1, 0]]);
         // `Math.max(1, set.size() - 1)` branches: the in face and two out faces make 3, so 2.
-        assert!(front.endpoints.iter().all(|e| e.pressure == 30.0));
+        assert!((0..2).all(|end| pressure(&front, end) == 30.0));
     }
 
     #[test]
@@ -521,10 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn a_faster_pump_starts_the_flow_sooner() {
-        let slow = Side { endpoints: vec![], pressures: vec![(1, 8.0), (2, 8.0)], ..Side::default() };
-        let fast = Side { endpoints: vec![], pressures: vec![(1, 256.0), (2, 256.0)], ..Side::default() };
-        assert!(warmup_ticks(&[&slow]) > warmup_ticks(&[&fast]));
+    fn a_faster_pump_fills_a_pipe_sooner() {
         assert!((flow_speed(256.0) - 1.0).abs() < 1e-6);
         assert!((flow_speed(0.0) - 1.0 / 32.0).abs() < 1e-6);
     }

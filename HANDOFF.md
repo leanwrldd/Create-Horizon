@@ -200,13 +200,26 @@ single player, spectator, lanes of tank, glass pipe, pump, glass pipe, sink):
 - Horizon's `FLUIDS` capability needs a registered fluid. Potions, tea and milk have none, so no pump moved them, even tank to tank.
   `compat/containers.rs` now asks the mod's own tanks directly, and writes the saved list of declared ones (basin, spout, drain). Another
   mod's tank still can't take them.
-- `rules/pipe_flow.rs` and `machines/pipe_flow.rs` step Create's `PipeConnection` flows for each pump whose network has a glass pipe or an
-  open end. A glass pipe gets `Flow` when a flow starts, stops or turns; the client works out the rest from `Since` and `Speed`. The pump's
+- `rules/pipe_flow.rs` and `machines/pipe_flow.rs` step Create's `PipeConnection` flows (one net for each level: next paragraph). A glass pipe gets `Flow` when a flow starts, stops or turns; the client works out the rest from `Since` and `Speed`. The pump's
   `Drips` make the drops on the client. Seen: water, lava, honey, tea, a potion and milk stream and drip in their colours; the glass empties
-  when the tank does, when the pump stops or is broken; a reload keeps the stream; a pipe turned to glass is full at once. The start-up delay
-  before fluid moves is still `warmup_ticks`. Left out: fluids meeting inside pipes, joined pumps, the drops on a pipe's rim, flows in Ponder scenes.
-- Test traps: `mcp__horizon__play` needs `version` named, or it starts the stock nightly without the mod. A Creative Motor whose
-  `GeneratedSpeed` is 0 runs at its dial's 16 RPM: take the motor away to stop a pump.
+  when the tank does, when the pump stops or is broken; a reload keeps the stream; a pipe turned to glass is full at once. Left out:
+  the drops on a pipe's rim, flows in Ponder scenes.
+- Test traps: `mcp__horizon__play` needs `version` named, or it starts the stock nightly without the mod. A Creative Motor's
+  speed is its dial, `ScrollValue` (an int): writing `GeneratedSpeed` does nothing, so these lanes ran at 16 RPM.
+
+**One net of pipes for all pumps** (2026-12-26, played on `native-fe2aeab-c7af42213981`). Each pump used to move fluid by itself, from the
+tank behind it to the tank ahead, so two pumps in a row passed nothing on. Now `rules/pump.rs` only says which pipe faces a pump presses on
+and which ends it reaches (every 20 ticks); `rules/pipe_flow.rs` `Net` holds all of a level's faces, steps the flows and finds
+the ends a source's fluid has got to; `machines/pipe_flow.rs` keeps a net per dimension, run by the first pump that ticks in a tick.
+- Seen: two pumps 26 blocks apart carry 5000 mB, none lost; stopping or turning either stops the flow, and it comes back; a chain pours
+  into the open; it goes on after a reload; two pumps facing each other pass nothing; water and lava meeting in a pipe make cobblestone; a shut valve
+  and a Smart Fluid Pipe's filter hold a fluid back while the other branches run, and are read again every 20 ticks.
+- Not seen: lava with honey or chocolate in a pipe, pumps in parallel, a chain partly in unloaded chunks, many pumps at once (no timing taken).
+- The net isn't saved: pipes fill again after a reload. Valve rig: with `facing=up` the valve's shaft lies level, across the pipe, not on top.
+
+**Hose Pulley** (2026-12-26, first played, `native-fe2aeab-bfacebbd1bdf`): goes down until solid ground and back up; five lava sources
+gave exactly 5000 mB; it filled a five-block pool and stopped; over the sea it is infinite and the goggles say so. Nothing to fix.
+Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 
 **`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule
 for the screen's packet, which only acts in assembly mode. It sets the train down now, and every command says what it did or why not.

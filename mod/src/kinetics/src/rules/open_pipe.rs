@@ -141,7 +141,7 @@ pub fn pour(space: &Space, fluid: &str, ultra_warm: bool) -> Pour {
 }
 
 /// `AllFluids.getLavaInteraction`.
-fn lava_interaction(fluid: &str) -> Option<&'static str> {
+pub fn lava_interaction(fluid: &str) -> Option<&'static str> {
     match fluid {
         HONEY => Some("create:limestone"),
         CHOCOLATE => Some("create:scoria"),

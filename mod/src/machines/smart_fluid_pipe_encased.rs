@@ -1,6 +1,6 @@
 //! The Encased Fluid Pipe (`create:encased_fluid_pipe`; `EncasedPipeBlock`, `EncasableBlock`): a
 //! Fluid Pipe with a Copper Casing right-clicked on it, keeping its six open sides; a Wrench turns it
-//! back into a pipe. It carries fluid as the pipe it was (`fluids::classify_for`), and a pipe beside it
+//! back into a pipe. It carries fluid as the pipe it was (`fluids::classify`), and a pipe beside it
 //! joins it only on a side it has open (`fluids::transport_faces`).
 //!
 //! Known differences from Create:

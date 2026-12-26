@@ -1,8 +1,7 @@
 //! The Fluid Valve (`create:fluid_valve`; `FluidValveBlock`, `FluidValveBlockEntity`,
 //! `FluidValveRenderer`): a pipe with a shaft across it. Turned one way by its shaft its pointer
 //! swings and, once it has reached the end, the block's `enabled` state opens it; turned the other
-//! way, it shuts. A shut valve lets no fluid through (the pump's network treats it as no pipe,
-//! `fluids::classify_for`). The numbers are `create_kinetics::rules::fluid_valve`.
+//! way, it shuts. A shut valve lets no fluid through (`fluids::passes`). The numbers are `create_kinetics::rules::fluid_valve`.
 //!
 //! Known differences from Create: see `rules/fluid_valve.rs`. Also:
 //! - A pump re-reads the valve's state every second (`pump.rs`), where Create's valve tells the

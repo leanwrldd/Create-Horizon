@@ -1,6 +1,6 @@
 //! The Smart Fluid Pipe (`create:smart_fluid_pipe`; `SmartFluidPipeBlock`,
 //! `SmartFluidPipeBlockEntity`): a straight pipe with a fluid filter, that lets only the fluid its
-//! filter item holds pass. The pump's network reads the filter (`fluids::classify_for`); the
+//! filter item holds pass. The pipes' net reads the filter (`fluids::passes`); the
 //! placement and the filter test are `create_kinetics::rules::smart_fluid_pipe`.
 //!
 //! Known differences from Create: see `rules/smart_fluid_pipe.rs`. Also:

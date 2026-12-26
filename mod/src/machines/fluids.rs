@@ -58,19 +58,37 @@ pub fn direction(dir: Dir) -> Direction {
     crate::util::direction(dir)
 }
 
-/// `FluidTransportBehaviour.canHaveFlowToward` of the block at `pos`, or a fluid handler, or
-/// nothing: what the pipes and the pump make of their neighbours.
-#[allow(dead_code)] // the pump reads `classify_for`; other modules may ask without a fluid
-pub fn classify(host: &mut dyn Host, pos: Pos) -> Cell {
-    classify_for(host, pos, None)
+/// Whether the pipe at `pos` may keep a fluid out (`canPullFluidFrom`): a Fluid Valve, or a Smart Fluid Pipe with a filter.
+pub fn is_gate(host: &dyn Host, pos: Pos) -> bool {
+    match host.block(pos).as_str() {
+        FLUID_VALVE => true,
+        SMART_FLUID_PIPE => {
+            host.mod_block_entity(pos).is_some_and(|e| crate::util::get(&e.nbt, FILTER_FLUID).is_some())
+        }
+        _ => false,
+    }
 }
 
-/// Whether the block at `pos` is a Smart Fluid Pipe with a filter set.
-pub fn is_filtered(host: &dyn Host, pos: Pos) -> bool {
-    host.block(pos) == SMART_FLUID_PIPE
-        && host
-            .mod_block_entity(pos)
-            .is_some_and(|e| crate::util::get(&e.nbt, FILTER_FLUID).is_some())
+/// `canPullFluidFrom`: whether the pipe at `pos` lets `fluid` in.
+pub fn passes(host: &dyn Host, pos: Pos, fluid: &str) -> bool {
+    match host.block(pos).as_str() {
+        // `FluidValveBlockEntity.ValvePipeBehaviour`: shut until the pointer has turned `enabled`.
+        FLUID_VALVE => host.block_property(pos, "enabled").as_deref() == Some("true"),
+        // `SmartFluidPipeBlockEntity.SmartPipeBehaviour`: only the fluid its filter takes.
+        SMART_FLUID_PIPE => {
+            let Some(entity) = host.mod_block_entity(pos) else { return true };
+            let Some(filter) = crate::util::get(&entity.nbt, FILTER_FLUID) else { return true };
+            // A Filter item in the filter slot asks its own rules (`filter.rs`).
+            let filter_item = crate::util::get(&entity.nbt, inv_filter())
+                .and_then(crate::util::stack_of)
+                .filter(|item| super::filter::is_filter_item(&item.item));
+            match filter_item {
+                Some(item) => super::filter::matches_fluid(&item, fluid),
+                None => matches!(filter, crate::compat::Tag::String(held) if held.to_string_lossy() == fluid),
+            }
+        }
+        _ => true,
+    }
 }
 
 /// `IAxisPipe.getAxisOf`: the axis a Glass Fluid Pipe, a Fluid Valve or a Smart Fluid Pipe at `pos`
@@ -113,43 +131,15 @@ pub fn transport_faces(host: &dyn Host, pos: Pos) -> Option<Faces> {
     }
 }
 
-/// [`classify`] for `fluid` passing through: a Smart Fluid Pipe whose filter doesn't take it is
-/// nothing (`SmartPipeBehaviour.canPullFluidFrom`); a closed Fluid Valve is nothing for any fluid
-/// (`ValvePipeBehaviour.canPullFluidFrom`).
-pub fn classify_for(host: &mut dyn Host, pos: Pos, fluid: Option<&str>) -> Cell {
+/// `FluidTransportBehaviour.canHaveFlowToward` of the block at `pos`, or a fluid handler, or
+/// nothing: what the pipes and the pump make of their neighbours. What a shut valve or a filter keeps out ([`passes`])
+/// doesn't change where the pressure goes.
+pub fn classify(host: &mut dyn Host, pos: Pos) -> Cell {
     let name = host.block(pos);
     match name.as_str() {
-        // `FluidValveBlockEntity.ValvePipeBehaviour`: shut until the pointer has turned `enabled`.
-        FLUID_VALVE => {
-            if host.block_property(pos, "enabled").as_deref() != Some("true") {
-                return Cell::Nothing;
-            }
+        FLUID_VALVE | SMART_FLUID_PIPE | ENCASED_FLUID_PIPE => {
             transport_faces(host, pos).map_or(Cell::Nothing, Cell::Pipe)
         }
-        // `SmartFluidPipeBlockEntity.SmartPipeBehaviour`: only the fluid its filter takes.
-        SMART_FLUID_PIPE => {
-            if let Some(fluid) = fluid
-                && let Some(entity) = host.mod_block_entity(pos)
-                && let Some(filter) = crate::util::get(&entity.nbt, FILTER_FLUID)
-            {
-                // A Filter item in the filter slot asks its own rules (`filter.rs`).
-                let filter_item = crate::util::get(&entity.nbt, inv_filter())
-                    .and_then(crate::util::stack_of)
-                    .filter(|item| super::filter::is_filter_item(&item.item));
-                let passes = match filter_item {
-                    Some(item) => super::filter::matches_fluid(&item, fluid),
-                    None => matches!(filter, crate::compat::Tag::String(held)
-                        if held.to_string_lossy() == fluid),
-                };
-                if !passes {
-                    return Cell::Nothing;
-                }
-            }
-            transport_faces(host, pos).map_or(Cell::Nothing, Cell::Pipe)
-        }
-        // `FluidPipeBlockEntity.PipeFluidTransferBehaviour` for the encased pipe: the same six
-        // states as a pipe.
-        ENCASED_FLUID_PIPE => transport_faces(host, pos).map_or(Cell::Nothing, Cell::Pipe),
         // `registerCapabilities`: the Spout's tank is closed below, the drain's above.
         SPOUT | ITEM_DRAIN => Cell::Handler,
         FLUID_PIPE => {

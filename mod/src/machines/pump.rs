@@ -1,26 +1,22 @@
 //! The Mechanical Pump (`PumpBlock`, `PumpBlockEntity`, `PumpRenderer`): a small cogwheel turning
 //! about its `facing` axis that pulls fluid in from the tank behind it and pushes it out to the
-//! one in front, through the pipes between. Which pipes and tanks it reaches, and how much
-//! moves each tick, are `create_kinetics::rules::pump`; this is the glue.
+//! one in front, through the pipes between. Which pipes and tanks it reaches is
+//! `create_kinetics::rules::pump`; what flows through them, for all pumps together, is `pipe_flow.rs`.
 //!
 //! It costs 4 su per RPM (`CStress.setImpact(4.0)`) and, being an `ICogWheel` with no shaft ends
 //! of its own, turns only with a small cogwheel beside it (`Kind::encased_cog` with no shaft).
 //! Its direction is its `facing`, not the rotation (`PumpBlockEntity.isPullingOnSide`): the
 //! Wrench turns it round.
 //!
-//! Known differences from Create: see `rules/pump.rs`. Also, the pump's `facing` at placement
+//! Known differences from Create: the pump's `facing` at placement
 //! follows the player (`DirectionalKineticBlock.getStateForPlacement`) but not the pipe beside it
-//! (`PumpBlock.getStateForPlacement` reads neighbours a placement hook can't), the network is
-//! solved every second rather than on each neighbour's update, and the pump isn't waterlogged.
-//! A closed Fluid Valve and a Smart Fluid Pipe whose filter refuses the fluid are no pipe to the
-//! network (`fluids::classify_for`); with a filtered pipe in it, each source's fluid gets the
-//! network worked out for itself, every second like the rest.
+//! (`PumpBlock.getStateForPlacement` reads neighbours a placement hook can't), what it reaches is
+//! looked at every second rather than on each neighbour's update, and the pump isn't waterlogged.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 use create_kinetics::rules::pump::{
-    self as rules, Cell, Endpoint, Side, distribute, solve_side, transfer_speed, warmup_ticks,
+    self as rules, Cell, Side, solve_side,
 };
 use create_kinetics::{Dir, Kind, Node, looking};
 use crate::compat::{
@@ -29,9 +25,8 @@ use crate::compat::{
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
 };
 
-use super::fluids::{self, MECHANICAL_PUMP, direction};
-use super::open_pipe;
-use super::pipe_flow::Pipes;
+use super::fluids::{self, MECHANICAL_PUMP};
+use super::pipe_flow;
 use crate::{kinetic, util};
 
 type Pos = [i32; 3];
@@ -39,45 +34,11 @@ type Pos = [i32; 3];
 /// `AllPartialModels.MECHANICAL_PUMP_COG`.
 const COG: &str = "create:block/mechanical_pump/cog";
 const CENTRE: [f32; 3] = [0.5; 3];
-/// How often the network is looked at again, in ticks.
-const SOLVE: i64 = 20;
 
 struct Pump;
 
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Pump)
-}
-
-/// What a running pump works from between ticks. Not saved: a pump solves again on its first tick.
-struct State {
-    facing: Dir,
-    speed: f32,
-    solved: i64,
-    seen: i64,
-    pull: Side,
-    push: Side,
-    /// Ticks before the fluid reaches (`FluidNetwork.pauseBeforePropagation` and the flow's progress).
-    warmup: i32,
-    /// Whether a Smart Fluid Pipe with a filter lies in the network: then which tanks the fluid of
-    /// each source reaches is worked out for that fluid (`by_fluid`).
-    filtered: bool,
-    by_fluid: HashMap<String, (Side, Side)>,
-    /// What its open pipe ends hold; saved in the pump (`open_pipe::save`).
-    open: open_pipe::Tanks,
-    /// The fluid seen in its pipes.
-    pipes: Pipes,
-}
-
-static STATES: Mutex<Option<HashMap<(String, Pos), State>>> = Mutex::new(None);
-
-fn with_states<R>(f: impl FnOnce(&mut HashMap<(String, Pos), State>) -> R) -> R {
-    let mut guard = STATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    f(guard.get_or_insert_with(HashMap::new))
-}
-
-/// Whether the pump at `pump` has the glass pipe at `pipe` in its network; `None` while it hasn't worked that out.
-pub(crate) fn feeds(dimension: &str, pump: Pos, pipe: Pos) -> Option<bool> {
-    with_states(|states| Some(states.get(&(dimension.to_owned(), pump))?.pipes.feeds(pipe)))
 }
 
 fn node(facing: Dir) -> Node {
@@ -87,172 +48,37 @@ fn node(facing: Dir) -> Node {
     }
 }
 
-/// `distributePressureTo` for both sides of the pump, for `fluid` passing (a Smart Fluid Pipe's
-/// filter lets only its own through). Also whether the network holds a filtered pipe.
-fn solve(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32, fluid: Option<&str>) -> (Side, Side, bool) {
+/// `distributePressureTo` for both sides of the pump.
+fn solve(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32) -> (Side, Side) {
     let mut memo: HashMap<Pos, Cell> = HashMap::new();
-    let (pull, push) = {
-        let mut cells = |p: Pos| *memo.entry(p).or_insert_with(|| fluids::classify_for(&mut *host, p, fluid));
-        let pull = solve_side(&mut cells, pos, facing.opposite(), true, speed, rules::RANGE);
-        let push = solve_side(&mut cells, pos, facing, false, speed, rules::RANGE);
-        (pull, push)
-    };
-    let filtered = fluid.is_none() && memo.keys().any(|p| fluids::is_filtered(&*host, *p));
-    (pull, push, filtered)
-}
-
-fn same_ends(a: &[Endpoint], b: &[Endpoint]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x == y)
-}
-
-/// `FluidNetwork.tick`'s transfer, for each source behind the pump: up to its `transferSpeed`
-/// from the tank, shared among the tanks in front by how much room each has. With a filtered
-/// pipe in the network each source's fluid sees the network its own way.
-fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
-    if state.push.endpoints.is_empty() {
-        return;
-    }
-    let sources = state.pull.endpoints.clone();
-    for source in &sources {
-        let face = direction(source.face);
-        let offer = if source.open {
-            open_pipe::offer(&*host, &state.open, source)
-        } else {
-            fluids::contents(host, source.handler, face)
-        };
-        let Some((fluid, have)) = offer else {
-            continue;
-        };
-        let (pressure, ends) = if state.filtered {
-            let (facing, speed) = (state.facing, state.speed);
-            let entry = state.by_fluid.entry(fluid.clone()).or_insert_with(|| {
-                let (pull, push, _) = solve(&mut *host, pos, facing, speed, Some(&fluid));
-                (pull, push)
-            });
-            let (pull, push) = entry.clone();
-            let Some(own) = pull.endpoints.iter().find(|e| e.handler == source.handler && e.face == source.face)
-            else {
-                continue;
-            };
-            (own.pressure, push.endpoints)
-        } else {
-            (source.pressure, state.push.endpoints.clone())
-        };
-        let want = transfer_speed(pressure).min(have);
-        let targets: Vec<&Endpoint> = ends.iter().filter(|t| t.handler != source.handler).collect();
-        let rooms: Vec<i32> = targets
-            .iter()
-            .map(|t| {
-                if t.open {
-                    open_pipe::room(host, &state.open, t, &fluid)
-                } else {
-                    fluids::room(host, t.handler, direction(t.face), &fluid)
-                }
-            })
-            .collect();
-        let given = distribute(want, &rooms);
-        let total: i32 = given.iter().sum();
-        if total <= 0 {
-            continue;
-        }
-        let extracted = if source.open {
-            open_pipe::draw(host, &mut state.open, source, total)
-        } else {
-            let dimension = host.dimension();
-            host.fluid_extract(dimension, source.handler, face, total)
-        };
-        let Some((taken, amount)) = extracted else {
-            continue;
-        };
-        let mut remaining = amount;
-        for (target, share) in targets.iter().zip(&given) {
-            let share = (*share).min(remaining);
-            if share <= 0 {
-                continue;
-            }
-            if target.open {
-                remaining -= open_pipe::pour(host, &mut state.open, target, &taken, share);
-                continue;
-            }
-            let rest = host.fluid_insert(target.handler, direction(target.face), &taken, share);
-            remaining -= share - rest;
-        }
-        if remaining > 0 {
-            // What no target took goes back where it came from.
-            if source.open {
-                open_pipe::give_back(&mut state.open, source, &taken, remaining);
+    let mut cells = |p: Pos| {
+        *memo.entry(p).or_insert_with(|| {
+            if host.chunk_is_loaded(host.dimension(), [p[0] >> 4, p[2] >> 4]) {
+                fluids::classify(&mut *host, p)
             } else {
-                host.fluid_insert(source.handler, face, &taken, remaining);
+                Cell::Nothing
             }
-        }
-    }
+        })
+    };
+    let pull = solve_side(&mut cells, pos, facing.opposite(), true, speed, rules::RANGE);
+    let push = solve_side(&mut cells, pos, facing, false, speed, rules::RANGE);
+    (pull, push)
 }
 
 fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32, nbt: &mut Compound) {
-    let key = (host.dimension().to_owned(), pos);
     let now = util::game_time(host);
     let speed = rpm.abs();
     // `PumpFluidTransferBehaviour`: no pressure, no flow, at rest.
     if speed == 0.0 {
-        if let Some(state) = with_states(|states| states.remove(&key)) {
-            state.pipes.stop(host, pos);
-        }
-        super::pipe_flow::drip(host, pos, nbt, Vec::new());
+        pipe_flow::stop(host, pos);
+        pipe_flow::drip(host, pos, nbt, Vec::new());
         return;
     }
-    let mut state = with_states(|states| states.remove(&key));
-    let stale = state
-        .as_ref()
-        .is_none_or(|s| s.facing != facing || s.speed != speed || now - s.solved >= SOLVE);
-    if stale {
-        let (pull, push, filtered) = solve(&mut *host, pos, facing, speed, None);
-        let unchanged = state.as_ref().is_some_and(|s| {
-            s.facing == facing
-                && s.speed == speed
-                && same_ends(&s.pull.endpoints, &pull.endpoints)
-                && same_ends(&s.push.endpoints, &push.endpoints)
-        });
-        let warmup = if unchanged {
-            state.as_ref().map_or(0, |s| s.warmup)
-        } else {
-            warmup_ticks(&[&pull, &push])
-        };
-        let (mut open, mut pipes) =
-            state.map_or_else(|| (open_pipe::load(nbt), Pipes::default()), |s| (s.open, s.pipes));
-        pipes.look(host, pos, now, warmup == 0, (&pull, &push));
-        open.retain(|(at, face), _| {
-            pull.endpoints.iter().chain(&push.endpoints).any(|e| e.open && e.handler == *at && e.face == *face)
-        });
-        state = Some(State {
-            open,
-            pipes,
-            facing,
-            speed,
-            solved: now,
-            seen: now,
-            pull,
-            push,
-            warmup,
-            filtered,
-            by_fluid: HashMap::new(),
-        });
+    if pipe_flow::wants_look(host.dimension(), pos, facing, speed, now) {
+        let sides = solve(&mut *host, pos, facing, speed);
+        pipe_flow::reach(host, pos, facing, speed, now, sides, nbt);
     }
-    let Some(mut state) = state else { return };
-    state.seen = now;
-    state.pipes.tick(host, pos, now, state.warmup == 0, &state.open, (&state.pull, &state.push), nbt);
-    if state.warmup > 0 {
-        state.warmup -= 1;
-    } else {
-        transfer(host, pos, &mut state);
-    }
-    open_pipe::save(nbt, &state.open);
-    with_states(|states| {
-        states.insert(key, state);
-        // A pump that stopped ticking was broken or unloaded.
-        if now.rem_euclid(200) == 0 {
-            states.retain(|_, s| now - s.seen < 400);
-        }
-    });
+    pipe_flow::run(host, pos, now, nbt);
 }
 
 /// `KineticBlockEntityRenderer.getRotationOffsetForPosition`: a cog is turned 22.5 degrees where
@@ -291,8 +117,7 @@ impl Hooks for Pump {
         };
         let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node(facing)) else {
             // The network jammed and the pump broke.
-            let key = (host.dimension().to_owned(), pos);
-            with_states(|states| states.remove(&key));
+            pipe_flow::stop(host, pos);
             return;
         };
         if changed {
