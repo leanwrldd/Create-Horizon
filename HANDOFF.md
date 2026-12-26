@@ -1191,7 +1191,7 @@ And what was found missing beside them: worn armour, the Cardboard Armour, stria
   server without flight would kick it. `chain_conveyor.rs` keeps the joining, with Create's preview of the chain and what it costs.
   Played on `native-fe2aeab-e54a1502b068`: joining (short of chains and with enough), a ride round two level wheels, on at the third by looking
   at it, down a steep chain to the floor (no fall damage), the pose from behind and in front, letting go, taking a chain off in survival, packages on and off a
-  chain and a wheel, a Frogport's place chosen near and too far, the shopkeeper's total. Two players weren't tried.
+  chain and a wheel, a Frogport's place chosen near and too far, the shopkeeper's total; on `native-fe2aeab-8b9d3e75aace` the running chains and the wheel's outline. Two players weren't tried.
 
 ## Connected textures 2026-12-25: every other block
 
