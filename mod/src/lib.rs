@@ -746,6 +746,7 @@ impl mod_api::Hooks for Mod {
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         machines::cog_placement::client_tick(&*host);
         machines::train_overlay::client_tick(&mut *host);
+        machines::track_preview::client_tick(&*host);
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
@@ -759,6 +760,7 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::train_overlay::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
+        machines::track_preview::right_click_block(&mut host, event);
         if let mod_api::Flow::Cancel = machines::cog_placement::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
@@ -821,7 +823,12 @@ impl mod_api::Hooks for Mod {
     }
 
     fn gui_layer_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPostEvent<'_>) {
-        machines::train_controls::gui_layer_post(host, event)
+        machines::train_controls::gui_layer_post(host, event);
+        machines::track_preview::gui_layer_post(host, event)
+    }
+
+    fn gui_layer_pre(&self, _: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPreEvent<'_>) -> mod_api::Flow {
+        if machines::track_preview::hides_layer(event.layer) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
     }
 
     fn submit_custom_geometry(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {

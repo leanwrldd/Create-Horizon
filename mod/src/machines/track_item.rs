@@ -10,15 +10,14 @@
 //! Known differences from Create, for the README:
 //! - The selection is written to the held stack at the next inventory tick (a click handler can't change a stack);
 //!   until then it is remembered by player. The selection shows as the enchantment glint (`isFoil`).
-//! - No preview while holding a selection (`TrackPlacement.clientTick`: the outlined rails, the green and red
-//!   hints, the "Can Connect" line): the result is told only when the second click is made.
-//! - No sprint-maximised turns (`PlaceExtendedCurvePacket`) and no pavement of other blocks (`paveTracks` with a stone, a
-//!   slab or a wall in the off hand): a curve is always the standard one. A Metal Girder in the off hand is ported
+//! - No pavement of other blocks (`paveTracks` with a stone, a slab or a wall in the off hand). A Metal Girder in the off hand is ported
 //!   (`TrackBlockItem.useOn`'s `hasGirder`, `TrackPaver` for a girder, `rules::trains::track_paver`): the curve is built with its
 //!   girders (the `Girder` flag), the girders it and the runs beside it need are taken from the inventory and then the off hand
 //!   (`not_enough_pavement` when there are too few; none in creative), and a girder is put on each side of every straight run.
 //!   The off hand's share is taken a tick later (a player's hook can't write the slot).
 //! - The max length is Create's default config, 32.
+//!
+//! What the client shows before the second click is `track_preview.rs`, which asks the same [`attempt`].
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -29,11 +28,14 @@ use create_kinetics::rules::trains::track_block::{self as rules, COMPONENT, MATE
 use create_kinetics::rules::trains::track_shape::TrackShape;
 use create_kinetics::rules::trains::vec::Vec3;
 use create_kinetics::Pos;
-use create_kinetics::rules::trains::track_paver::{self as paver, Straight};
+use create_kinetics::rules::trains::placement::PlacementInfo;
+use create_kinetics::rules::trains::track_block::Plan;
+use create_kinetics::rules::trains::track_paver::{self as paver, Pavement, Straight};
+use create_kinetics::rules::trains::track_preview::{self as preview, Need, Stock};
 use create_kinetics::Axis;
 use crate::compat::{
     ComponentTypesEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent, ItemStack, LevelTickPostEvent,
-    NativeInventoryKind, NativeServerPlayer, Tag, Text, UseItemEvent, UseItemOnEvent,
+    NativeInventoryKind, NativeServerPlayer, NetFromClientEvent, Tag, Text, UseItemEvent, UseItemOnEvent,
 };
 
 use super::track as world;
@@ -62,6 +64,10 @@ const GLINT: &str = "minecraft:enchantment_glint_override";
 /// and read first by every click (the stack lags a tick behind).
 static PENDING: LazyLock<Mutex<HashMap<u128, Option<ConnectingFrom>>>> = LazyLock::new(Mutex::default);
 static PENDING_COUNT: AtomicUsize = AtomicUsize::new(0);
+/// Whose next click wants the longest turn, and when they said so (`TRACK_EXTENDED_CURVE`): `None` until a tick or a click dates it.
+static EXTEND: LazyLock<Mutex<HashMap<u128, Option<i64>>>> = LazyLock::new(Mutex::default);
+/// What each player holding a selection was last told they have, and when.
+static TOLD: LazyLock<Mutex<HashMap<u128, (Stock, i64)>>> = LazyLock::new(Mutex::default);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -89,7 +95,7 @@ fn tag_of(from: &ConnectingFrom) -> Tag {
     Tag::Compound(c)
 }
 
-fn from_tag(tag: &Tag) -> Option<ConnectingFrom> {
+pub(super) fn from_tag(tag: &Tag) -> Option<ConnectingFrom> {
     let pos = match tag.get("pos") {
         Some(Tag::IntArray(v)) if v.len() == 3 => [v[0], v[1], v[2]],
         _ => return None,
@@ -173,84 +179,134 @@ fn count_tracks(host: &dyn Host, uuid: u128) -> i32 {
         .sum()
 }
 
-/// The second click (`TrackBlockItem.useOn` with a selection): the curve, or the message why not.
-fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFrom, clicked: Pos, face: [i32; 3]) -> Flow {
-    if !util::first_click(&*host, player.uuid, clicked) {
-        return Flow::Cancel;
+/// The end a click aims at: the track piece, or the block a new one would go in with the shape it would get
+/// (`TrackBlockItem.useOn`, `TrackPlacement.clientTick`). `None` where none fits.
+pub(super) fn aimed_end(host: &dyn Host, clicked: Pos, face: [i32; 3], look: Vec3, yaw: f32) -> Option<(Pos, TrackShape)> {
+    if let Some(shape) = world::shape_at(host, clicked) {
+        return Some((clicked, shape));
     }
-    let look: Vec3 = world::look_of(player.yaw, player.pitch);
-    // The clicked end: a track piece, or the block a piece would be put in.
-    let placing = world::shape_at(&*host, clicked).is_none();
-    let (pos2, shape2) = if placing {
-        let pos = if world::can_replace(&*host, clicked) { clicked } else { util::add(clicked, face) };
-        if !world::can_replace(&*host, pos) {
-            return Flow::Cancel;
+    let pos = if world::can_replace(host, clicked) { clicked } else { util::add(clicked, face) };
+    world::can_replace(host, pos).then(|| (pos, world::placement_shape(host, pos, look, yaw)))
+}
+
+/// `TrackPlacement.tryConnect` up to what the player has: the connection, and what it would set down and take.
+pub(super) struct Attempt {
+    pub info: PlacementInfo,
+    plan: Option<Plan>,
+    pavement: Option<Pavement>,
+}
+
+impl Attempt {
+    pub(super) fn need(&self) -> Need {
+        Need {
+            tracks: self.plan.as_ref().map_or(0, |p| p.required_tracks),
+            girders: self.pavement.as_ref().map_or(0, |p| p.required as i32),
         }
-        (pos, world::placement_shape(&*host, pos, look, player.yaw))
-    } else {
-        (clicked, world::shape_at(&*host, clicked).unwrap_or(TrackShape::Zo))
-    };
-    let (axis2, normal2, end2) = rules::target_end(pos2, shape2, look);
-    let shape1 = world::shape_at(&*host, from.pos);
-    let start1 = |axis: Vec3| rules::curve_start(from.pos, axis);
-    let start2 = |axis: Vec3| rules::curve_start(pos2, axis);
-    // `AllBlocks.METAL_GIRDER.isIn(offhandItem)`.
-    let has_girder = host.player_equipment(player.uuid, EquipmentSlot::OffHand).is_some_and(|s| &*s.item == GIRDER);
-    let input = PlacementInput {
+    }
+}
+
+pub(super) struct Ask {
+    pub from: ConnectingFrom,
+    pub end: (Pos, TrackShape),
+    pub look: Vec3,
+    pub girder: bool,
+    pub maximise: bool,
+    /// For the preview: a refusal keeps its curve.
+    pub client: bool,
+}
+
+pub(super) fn attempt(host: &dyn Host, ask: &Ask) -> Attempt {
+    let (from, (pos2, shape2)) = (ask.from, ask.end);
+    let (axis2, normal2, end2) = rules::target_end(pos2, shape2, ask.look);
+    let shape1 = world::shape_at(host, from.pos);
+    let info = try_connect(&PlacementInput {
         from,
         original_has_be: shape1.is_some(),
         pos2,
         axis2,
         normal2,
         end2,
-        target_tilted: world::is_tilted(&*host, pos2),
-        curve_start1: &start1,
-        curve_start2: &start2,
+        target_tilted: world::is_tilted(host, pos2),
+        curve_start1: &|axis: Vec3| rules::curve_start(from.pos, axis),
+        curve_start2: &|axis: Vec3| rules::curve_start(pos2, axis),
         max_length: MAX_LENGTH,
-        maximise_turn: false,
-        girder: has_girder,
+        maximise_turn: ask.maximise,
+        girder: ask.girder,
         material: MATERIAL.to_owned(),
-        client: false,
-    };
-    let info = try_connect(&input);
-    if !info.valid {
-        if let Some(error) = info.error {
-            say(host, player.uuid, error.key());
-        }
-        deny(host, player);
-        return Flow::Cancel;
-    }
-    let Some(shape1) = shape1 else { return Flow::Cancel };
-    let curve = info.curve.clone();
-    let connected = |host: &dyn Host| {
-        curve.as_ref().is_some_and(|bc| {
-            let (t1, t2) = (info.target_pos1, info.target_pos2);
-            world::shape_at(host, t1).is_some()
-                && world::shape_at(host, t2).is_some()
-                && host.block_property(t1, "turn").as_deref() == Some("true")
-                && host.block_property(t2, "turn").as_deref() == Some("true")
-                && world::connections_at(host, t1).iter().any(|c| c.key() == t2 && bc.key() == t2)
-        })
-    };
-    let plan = {
-        let h: &dyn Host = &*host;
-        let can_replace = |p: Pos| world::can_replace(h, p);
-        let track_at = |p: Pos| world::shape_at(h, p);
-        let ask = WorldAsk { can_replace: &can_replace, track_at: &track_at, already_connected: connected(h) };
-        rules::plan_tracks(&info, shape1, shape2, &ask)
-    };
+        client: ask.client,
+    });
+    let Some(shape1) = shape1.filter(|_| info.valid) else { return Attempt { info, plan: None, pavement: None } };
+    let already_connected = info.curve.as_ref().is_some_and(|bc| {
+        let (t1, t2) = (info.target_pos1, info.target_pos2);
+        world::shape_at(host, t1).is_some()
+            && world::shape_at(host, t2).is_some()
+            && host.block_property(t1, "turn").as_deref() == Some("true")
+            && host.block_property(t2, "turn").as_deref() == Some("true")
+            && world::connections_at(host, t1).iter().any(|c| c.key() == t2 && bc.key() == t2)
+    });
+    let can_replace = |p: Pos| world::can_replace(host, p);
+    let track_at = |p: Pos| world::shape_at(host, p);
+    let plan = rules::plan_tracks(&info, shape1, shape2, &WorldAsk { can_replace: &can_replace, track_at: &track_at, already_connected });
     // `paveTracks` with a girder: the girders beside each straight run, and the curve's own cost.
-    let pavement = has_girder.then(|| {
-        let h: &dyn Host = &*host;
+    let pavement = ask.girder.then(|| {
         let curve_extra = i32::from(info.curve.is_some());
         let below = |p: Pos| [p[0], p[1] - 1, p[2]];
         let runs = [
             Straight { start: below(info.pos1), direction: info.axis1, extent: info.end1_extent + curve_extra },
             Straight { start: below(info.pos2), direction: info.axis2, extent: info.end2_extent + curve_extra },
         ];
-        let free = |p: Pos| h.block(p) != GIRDER && world::can_replace(h, p);
+        let free = |p: Pos| host.block(p) != GIRDER && world::can_replace(host, p);
         paver::pave(&runs, info.curve.as_ref().map(|c| c.segment_count()), free)
     });
+    Attempt { info, plan: Some(plan), pavement }
+}
+
+/// Whether the player's client said this click wants the longest turn.
+fn take_extend(host: &dyn Host, uuid: u128) -> bool {
+    let now = util::game_time(host);
+    lock(&EXTEND).remove(&uuid).is_some_and(|at| at.is_none_or(|at| now - at <= preview::EXTEND_KEEPS))
+}
+
+/// Tells the client of a player who holds a selection what there is to build with, when it changes.
+fn tell_stock(host: &mut dyn Host, player: &NativeServerPlayer) {
+    let now = util::game_time(&*host);
+    if now % 4 != 0 {
+        return;
+    }
+    let creative = player.game_mode == util::CREATIVE;
+    let off_hand = host.player_equipment(player.uuid, EquipmentSlot::OffHand).filter(|s| &*s.item == GIRDER).map_or(0, |s| s.count as i32);
+    let stock = if creative {
+        Stock { creative, tracks: 0, girders: 0 }
+    } else {
+        Stock { creative, tracks: count_tracks(&*host, player.uuid), girders: count_item(&*host, player.uuid, GIRDER) as i32 + off_hand }
+    };
+    if lock(&TOLD).get(&player.uuid).is_some_and(|(told, at)| *told == stock && (0..40).contains(&(now - at))) {
+        return;
+    }
+    if host.net_send_to_player(player.uuid, preview::CHANNEL_STOCK, &stock.encode()).is_ok() {
+        lock(&TOLD).insert(player.uuid, (stock, now));
+    }
+}
+
+/// The second click (`TrackBlockItem.useOn` with a selection): the curve, or the message why not.
+fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFrom, clicked: Pos, face: [i32; 3]) -> Flow {
+    if !util::first_click(&*host, player.uuid, clicked) {
+        return Flow::Cancel;
+    }
+    let look: Vec3 = world::look_of(player.yaw, player.pitch);
+    let maximise = take_extend(&*host, player.uuid);
+    let Some(end) = aimed_end(&*host, clicked, face, look, player.yaw) else { return Flow::Cancel };
+    // `AllBlocks.METAL_GIRDER.isIn(offhandItem)`.
+    let girder = host.player_equipment(player.uuid, EquipmentSlot::OffHand).is_some_and(|s| &*s.item == GIRDER);
+    let Attempt { info, plan, pavement } = attempt(&*host, &Ask { from, end, look, girder, maximise, client: false });
+    let pos2 = end.0;
+    let Some(plan) = plan else {
+        if let Some(error) = info.error {
+            say(host, player.uuid, error.key());
+        }
+        deny(host, player);
+        return Flow::Cancel;
+    };
     let creative = player.game_mode == util::CREATIVE;
     let mut off_hand_girders = 0;
     if !creative {
@@ -387,12 +443,28 @@ impl Hooks for TrackItem {
         Flow::Continue
     }
 
+    /// `PlaceExtendedCurvePacket`: the click right behind it wants the longest turn.
+    fn net_from_client(&self, _: &mut dyn Host, event: &mut NetFromClientEvent<'_>) {
+        if event.channel == preview::CHANNEL_EXTEND {
+            lock(&EXTEND).insert(event.player, None);
+        }
+    }
+
     /// Writes the selection to the held stack: the component and the glint, or neither.
     fn inventory_tick(&self, host: &mut dyn Host, event: &mut InventoryTickEvent) {
-        if !event.selected || PENDING_COUNT.load(Ordering::Relaxed) == 0 {
+        if !event.selected {
             return;
         }
         let Some(player) = host.acting_player() else { return };
+        if let Some(at) = lock(&EXTEND).get_mut(&player.uuid) {
+            at.get_or_insert(util::game_time(&*host));
+        }
+        if host.carried_stack(event.slot).is_some_and(|s| &*s.item == TRACK && s.data().is_some_and(|d| d.other(COMPONENT).is_some())) {
+            tell_stock(host, &player);
+        }
+        if PENDING_COUNT.load(Ordering::Relaxed) == 0 {
+            return;
+        }
         let Some(value) = lock(&PENDING).get(&player.uuid).copied() else { return };
         let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else { return };
         if &*stack.item != TRACK {

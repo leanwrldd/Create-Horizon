@@ -150,6 +150,13 @@ data (curved track, station flags and markers, signal lights were invisible; `co
 test asks every block entity), bogeys hung a block above the rails (`carriage_pose::STYLE_DROP`), and there was no coupling between
 carriages (`carriage_pose::coupling`, `train_draw::draw_couplings`).
 
+Track preview, played on 2026-12-26 (`native-fe2aeab-ceafa71a427d`): with a picked track in hand the rails are outlined red or green, the ground
+around shows where it can connect, the line over the hotbar says "Can Connect" or why not, survival shows the tracks it takes, and holding the
+sprint key places the longest turn (`machines/track_preview.rs`, `rules/trains/track_preview.rs`; both the preview and the click ask
+`track_item::attempt`). Sitting on a carriage's seat and driving from it works too. Not checked: too few tracks (gold count), girders in the off
+hand, a dedicated server. Still to play next: breaking a curve by hand and with the Wrench, a signal's type changed with the Wrench, walking
+between carriages. Curves over slabs, walls and other pavement blocks (`paveTracks`) aren't ported.
+
 
 Played on 2026-12-26 (`native-fe2aeab-06c8baa083e9`, then `-a3d5c63b8459`): two signals on both sides of one track split it into two blocks; a train
 waits before the red one while another stands in the block ahead, goes on when that train is gone, and the Track Observer pulses as it passes.
