@@ -35,8 +35,7 @@ The gaps that belong to one area are on its page.
 
 ## Not done, and known differences from Create
 
-- [Trains](Trains.md) are in. Schematics are in, with the differences listed in their section (the Schematicannon
-  prints no entities).
+- [Trains](Trains.md) are in. Schematics are in, with the differences listed in their section.
 - Most machines have been tried in game by now; a row on another page that says "unplayed" is about the build it was written
   for, and `HANDOFF.md` has the later play-tests by date. Redstone is polled every tick rather than heard.
 - A network only includes loaded, ticking blocks: the part of a line in an unloaded chunk drops out.

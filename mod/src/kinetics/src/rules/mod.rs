@@ -187,6 +187,7 @@ pub mod saw;
 pub mod saw_tree;
 pub mod schematic_belt;
 pub mod schematic_cannon;
+pub mod schematic_entities;
 pub mod schematic_facts;
 pub mod schematic_nbt;
 pub mod schematic_printer;

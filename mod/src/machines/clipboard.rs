@@ -259,6 +259,9 @@ impl Hooks for Clipboards {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
+        if create_kinetics::rules::click::block_goes_first(&host.block(event.pos)) {
+            return Flow::Continue;
+        }
         // A shopkeeper's Blaze Burner takes the click before the item does: the list is ordered from its ticker.
         if player.sneaking || super::stock_screen::ticker_of_burner(&*host, event.pos).is_some() {
             return Flow::Continue;

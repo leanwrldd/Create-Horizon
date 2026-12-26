@@ -313,7 +313,9 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   `machines/removed.rs` hears it from `parts.rs` `pre_remove_side_effects`, which has no `Host` and names no level: what drops is queued there and
   spawned in `level_tick_post`. A block that swaps itself (`funnel.rs` `swap`) or that a structure picks up sets flag 256 (`SKIP_DROPS`), or
   its Filter would be there twice. Plain `/setblock` and `/fill` have that flag, as in vanilla. A new block with such contents needs an arm in
-  `removed::inside`. Not seen: TNT on a Packager, Frogport, Chain Conveyor or Brass Tunnel.
+  `removed::inside`. Not seen: TNT on a Packager, Frogport or Brass Tunnel.
+  A Chain Conveyor's chains go the same way, but spread along the line (`chain_conveyor::loose_chains`), and once when both ends go in one
+  blast; played with TNT, by hand and in creative on `native-fe2aeab-6047ca6083dc`. Its shape is Create's wheel, the collision the block.
 - A broken belt comes down at once, keeps its shafts and drops one connector and its items. With a connector in the hand, specks run from the
   first shaft to where you look: green where a belt can go, red where it can't.
 - The Threshold Switch reads belts, Depots and Weighted Ejectors. An ejector whose stack size was never set reads 0, as in Create.
@@ -374,6 +376,16 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   90 degrees and mirrored, and by the cannon turned 180 degrees out of a chest: every setting and target right, and the items taken matched. After
   printing, a belt carried an item off, an arm moved items to its turned target, and breaking the curve cut the other end and dropped its 15 tracks.
 - **Not seen:** a train on a printed curve, stations and signals, Factory Gauges, sideways and vertical belts, a tilted track.
+
+**Entities in schematics** (2026-12-26, played on `native-fe2aeab-6047ca6083dc`, straight, turned and mirrored).
+- `rules/schematic_entities.rs`: the Schematic and Quill saves item frames, armor stands, paintings and glue (cropped to the box, as Create's
+  `create:super_glue` entity, so files go both ways); they turn and mirror with the schematic; a Schematicannon prints them after the
+  blocks. A frame's item and what a stand wears must be in the containers exactly (damage, enchantments and potion; other data is left off),
+  glue wears a Super Glue by one, a painting can't be paid for and is skipped (as in Create). `/schematic print` places them all.
+- Glue is a box in the level (`super_glue::put`), everything else is summoned (`schematic_world::place_entity`).
+- A live entity's data (`Host::entity_nbt`) doesn't name its kind: ask `entity_kind`.
+- The cannon's settings stay on its item: its block entity is gone when `loot_drops` runs, so they are remembered each tick (`SETTINGS`).
+- A click with a Clipboard goes to the Schematicannon, Schematic Table and Create's doors first (`click::block_goes_first`).
 
 **Material List** (2026-12-26, played on `native-fe2aeab-d1334b31d7a5` and `39e2b79a4ef9`).
 - A Book, Written Book or Clipboard in the Schematicannon's third slot becomes a Material List in the fourth, one a second. `rules/material_checklist.rs`

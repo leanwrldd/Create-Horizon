@@ -5,7 +5,6 @@
 //! skips and where its shot flies. No game types: the glue holds the block entity and answers [`Io`].
 //!
 //! Known differences from Create, for the README:
-//! - Entities are not launched.
 //! - A flying block is a function of the game time since its launch (`Launched`), not a counter
 //!   the block entity ticks down on both sides, so a client draws it with no update per tick.
 //! - The cannon's settings (replace mode, skip missing, replace block entities, play, pause, stop)
@@ -13,6 +12,7 @@
 
 use crate::rules::contraption::State;
 use crate::rules::{block_data, schematic_belt};
+use crate::rules::schematic_entities::{self, Need};
 use crate::rules::schematic_nbt::Nbt;
 use crate::rules::schematic_printer::{
     Candidate, Checklist, Existing, Printer, Requirement, conductor, has_block_entity, is_air, placement_state,
@@ -122,8 +122,20 @@ pub trait Io {
     /// `grabItemsFromAttachedInventories`: whether `count` of `item` can be had (`simulate`) or
     /// takes them from the containers beside the cannon.
     fn take(&mut self, item: &str, count: u32, simulate: bool) -> bool;
+    /// The same for one item just like this one.
+    fn take_exact(&mut self, stack: &Nbt, simulate: bool) -> bool;
+    /// `ItemUseType.DAMAGE`: whether an item with a use left can be had, or takes one use of it.
+    fn wear(&mut self, item: &str, simulate: bool) -> bool;
     /// `refillFuelIfPossible`: one gunpowder from slot 4, else from a container beside.
     fn take_gunpowder(&mut self) -> bool;
+}
+
+fn grab(io: &mut dyn Io, need: &Need, simulate: bool) -> bool {
+    match need {
+        Need::Item(item, count) => io.take(item, *count, simulate),
+        Need::Exact(stack) => io.take_exact(stack, simulate),
+        Need::Use(item) => io.wear(item, simulate),
+    }
 }
 
 /// What the glue does for the cannon after a step.
@@ -153,8 +165,10 @@ pub struct Flying {
     pub target: Pos,
     pub icon: String,
     pub state: State,
-    /// `BlockHelper.prepareBlockEntityData`.
+    /// `BlockHelper.prepareBlockEntityData`, or the entity's data.
     pub data: Option<Nbt>,
+    /// `LaunchedItem.ForEntity`: where in the world the entity will stand. The state is air then.
+    pub entity: Option<[f64; 3]>,
 }
 
 impl Flying {
@@ -598,50 +612,65 @@ impl Cannon {
         }
         // The item requirement.
         let exists = |item: &str| io.item_exists(item);
-        let needs = print.current_requirement(&exists);
+        let entity = print.current_entity().cloned();
+        let needs = match &entity {
+            Some(entity) => schematic_entities::needs(&entity.nbt),
+            None => match print.current_requirement(&exists) {
+                Requirement::Invalid => None,
+                Requirement::None => Some(Vec::new()),
+                Requirement::Items(list) => Some(list.into_iter().map(|(item, count)| Need::Item(item, count)).collect()),
+            },
+        };
         let cannon = self.clone();
         let io_cell = std::cell::RefCell::new(&mut *io);
-        let place = {
+        let place = entity.is_some() || {
             let mut world = |pos: Pos| io_cell.borrow_mut().world(pos);
             let item_exists = |item: &str| io_cell.borrow().item_exists(item);
             print.should_place(target, true, &mut world, &|c| cannon.should_place(c, &item_exists))
         };
         let io = io_cell.into_inner();
-        if needs == Requirement::Invalid || !place {
+        let Some(needs) = needs.filter(|_| place) else {
             if self.status != "searching" {
                 effects.push(Effect::Update);
             }
             self.status = "searching".to_owned();
             self.block_skipped = true;
             return effects;
-        }
+        };
         // Find the items.
-        let mut icon: Option<String> = None;
-        if let Requirement::Items(list) = &needs {
-            for (item, count) in list {
-                if !io.take(item, *count, true) {
-                    if self.skip_missing {
-                        self.status = "skipping".to_owned();
-                        self.block_skipped = true;
-                        if self.missing_item.is_some() {
-                            self.missing_item = None;
-                            self.state = RunState::Running;
-                        }
-                        return effects;
+        for need in &needs {
+            if !grab(io, need, true) {
+                if self.skip_missing {
+                    self.status = "skipping".to_owned();
+                    self.block_skipped = true;
+                    if self.missing_item.is_some() {
+                        self.missing_item = None;
+                        self.state = RunState::Running;
                     }
-                    self.missing_item = Some(item.clone());
-                    self.state = RunState::Paused;
-                    self.status = "missingBlock".to_owned();
                     return effects;
                 }
+                self.missing_item = Some(need.item().to_owned());
+                self.state = RunState::Paused;
+                self.status = "missingBlock".to_owned();
+                return effects;
             }
-            for (item, count) in list {
-                io.take(item, *count, false);
-            }
-            icon = list.first().map(|(item, _)| item.clone());
         }
+        for need in &needs {
+            grab(io, need, false);
+        }
+        let mut icon = needs.first().map(|need| need.item().to_owned());
         // Success: launch the block.
         self.state = RunState::Running;
+        if let Some(entity) = entity {
+            let (at, nbt) = schematic_entities::landing(&entity, print.anchor);
+            self.status = "placing".to_owned();
+            self.blocks_placed += 1;
+            let total_ticks = Flying::ticks_for_distance(self.pos, target);
+            let (icon, state) = (icon.unwrap_or_default(), State::new("minecraft:air"));
+            self.flying.push(Flying { launched: now, total_ticks, target, icon, state, data: Some(nbt), entity: Some(at) });
+            self.fired(&mut effects);
+            return effects;
+        }
         let state = crate::rules::schematic_printer::zero_age(&print.state_at(target));
         let rel = [target[0] - print.anchor[0], target[1] - print.anchor[1], target[2] - print.anchor[2]];
         let (state, data) = if state.name == schematic_belt::BELT {
@@ -655,12 +684,17 @@ impl Cannon {
             icon = Some("create:belt_connector".to_owned());
         }
         self.launch(target, icon.unwrap_or_default(), state, data, now);
+        self.fired(&mut effects);
+        effects
+    }
+
+    /// After a shot.
+    fn fired(&mut self, effects: &mut Vec<Effect>) {
         effects.push(Effect::Fired);
         self.printer_cooldown = DELAY;
         self.remaining_fuel -= 1;
         effects.push(Effect::Update);
         self.missing_item = None;
-        effects
     }
 
     /// `launchBlock`.
@@ -669,7 +703,7 @@ impl Cannon {
             self.blocks_placed += 1;
         }
         let total = Flying::ticks_for_distance(self.pos, target);
-        self.flying.push(Flying { launched: now, total_ticks: total, target, icon, state, data });
+        self.flying.push(Flying { launched: now, total_ticks: total, target, icon, state, data, entity: None });
     }
 
     /// `tickFlyingBlocks` on the server: the blocks that have landed, to be placed
@@ -749,6 +783,7 @@ mod tests {
         world: BTreeMap<Pos, State>,
         unloaded: Vec<Pos>,
         output_empty: bool,
+        worn: u32,
     }
 
     impl Fake {
@@ -771,6 +806,7 @@ mod tests {
                 world: BTreeMap::new(),
                 unloaded: Vec::new(),
                 output_empty: true,
+                worn: 0,
             }
         }
     }
@@ -804,6 +840,15 @@ mod tests {
             }
             true
         }
+        fn take_exact(&mut self, stack: &Nbt, simulate: bool) -> bool {
+            self.take(stack.get("id").and_then(Nbt::as_str).unwrap_or_default(), 1, simulate)
+        }
+        fn wear(&mut self, item: &str, simulate: bool) -> bool {
+            if !simulate {
+                self.worn += 1;
+            }
+            self.stock.contains_key(item)
+        }
         fn take_gunpowder(&mut self) -> bool {
             if self.fuel == 0 {
                 return false;
@@ -817,7 +862,7 @@ mod tests {
     fn run(cannon: &mut Cannon, printer: &mut Option<Printer>, io: &mut Fake, from: i64, ticks: i64) -> Vec<Effect> {
         let mut all = Vec::new();
         for now in from..from + ticks {
-            for landed in cannon.landed(now) {
+            for landed in cannon.landed(now).into_iter().filter(|f| f.entity.is_none()) {
                 io.world.insert(landed.target, Cannon::landing_state(&landed));
             }
             let mut step = cannon.tick_loader(printer, io);
@@ -901,6 +946,43 @@ mod tests {
         cannon.tick_paper(true, true, false);
         cannon.tick_paper(true, true, true);
         assert_eq!(cannon.paper_progress, 0.0);
+    }
+
+    #[test]
+    fn entities_are_paid_for_and_fired_after_the_blocks() {
+        let mut io = Fake::new(&[([0, 0, 0], "minecraft:stone")]);
+        for kind in ["minecraft:painting", "create:super_glue", "minecraft:armor_stand"] {
+            let mut nbt = Nbt::compound();
+            nbt.put("id", Nbt::string(kind));
+            let entity = crate::rules::schematic_structure::Entity { pos: [1.5, 0.0, 0.5], block_pos: [1, 0, 0], nbt };
+            io.template.entities.push(entity);
+        }
+        io.fuel = 1;
+        for item in ["minecraft:stone", "create:super_glue", "minecraft:armor_stand"] {
+            io.stock.insert(item.to_owned(), 1);
+        }
+        let (mut cannon, mut printer) = (Cannon::new([0, 0, 0]), None);
+        cannon.tick_printer(&mut printer, &mut io, 0);
+        cannon.state = RunState::Running;
+        let mut fired = Vec::new();
+        for now in 1..80 {
+            cannon.tick_loader(&mut printer, &mut io);
+            cannon.refill_fuel_if_possible(&mut io, &mut Vec::new());
+            cannon.tick_printer(&mut printer, &mut io, now);
+            for f in cannon.landed(now) {
+                fired.push((f.icon.clone(), f.entity));
+            }
+            if cannon.state == RunState::Paused && cannon.status == "ready" {
+                cannon.play();
+            }
+        }
+        let at = Some([11.5, 0.0, 10.5]);
+        assert_eq!(fired, [
+            ("minecraft:stone".to_owned(), None),
+            ("create:super_glue".to_owned(), at),
+            ("minecraft:armor_stand".to_owned(), at),
+        ]);
+        assert_eq!((io.worn, io.stock.get("minecraft:armor_stand")), (1, Some(&0)));
     }
 
     #[test]
@@ -1104,6 +1186,7 @@ mod tests {
             icon: "minecraft:stone".into(),
             state: State::new("minecraft:stone"),
             data: None,
+            entity: None,
         };
         assert_eq!(flying.remaining(100), 40);
         assert_eq!(flying.remaining(139), 1);

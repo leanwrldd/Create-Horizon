@@ -10,15 +10,18 @@
 //!   belts' shafts, belt funnels, blaze burners, glass and encased pipes, nixie tubes), and what is
 //!   in a block costs what `block_data::cost` says (a bracket, a copycat's material, a track's curve).
 //! - A curve or chain whose other end is outside the schematic is left out.
-//! - Entities (item frames, armor stands, glue) are not printed.
+//! - The Material List counts an entity that can't be printed as nothing and goes on (Create stops counting there),
+//!   and the total of what is to be placed has the entities in it.
 
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::rules::block_data;
 use crate::rules::contraption::{State, is_brittle_name};
 use crate::rules::schematic_facts::{BLOCK_ENTITY, ITEM_OF, SOLID, UNBREAKABLE};
+use crate::rules::schematic_entities::{self, Need};
 use crate::rules::schematic_nbt::Nbt;
-use crate::rules::schematic_structure::{Pos, Template};
+use crate::rules::schematic_structure::{Entity, Pos, Template};
+use crate::rules::super_glue;
 use crate::rules::schematic_transform::{Mirror, Rotation, rotate_size, transform_dir, transform_pos, transform_state};
 
 fn has_name(list: &[&str], name: &str) -> bool {
@@ -284,6 +287,8 @@ impl Bounds {
 pub struct Layout {
     blocks: BTreeMap<Pos, (State, Option<Nbt>)>,
     pub bounds: Bounds,
+    /// `getEntityList`, relative to the anchor.
+    pub entities: Vec<Entity>,
 }
 
 impl Layout {
@@ -320,7 +325,8 @@ impl Layout {
         // `calculateRelativePosition(settings, size - 1)`.
         let far = transform_pos(sub(template.size, [1, 1, 1]), mirror, rotation);
         bounds = bounds.encapsulate(far);
-        Layout { blocks, bounds }
+        let entities = template.entities.iter().map(|e| schematic_entities::laid_out(e, mirror, rotation)).collect();
+        Layout { blocks, bounds, entities }
     }
 
     /// The state at a position relative to the anchor: air where the schematic has no block.
@@ -405,6 +411,8 @@ pub struct Printer {
     pub current: Pos,
     pub stage: Stage,
     deferred: VecDeque<Pos>,
+    /// How many of the entities have had their turn (`printingEntityIndex + 1`).
+    entities_done: usize,
 }
 
 impl Printer {
@@ -416,7 +424,14 @@ impl Printer {
             layout,
             stage: Stage::Blocks,
             deferred: VecDeque::new(),
+            entities_done: 0,
         }
+    }
+
+    /// The entity the walk stands at, once the blocks are done.
+    pub fn current_entity(&self) -> Option<&Entity> {
+        let index = self.entities_done.checked_sub(1).filter(|_| self.stage == Stage::Entities)?;
+        self.layout.entities.get(index)
     }
 
     /// `getCurrentTarget`: where the walk stands, in the world.
@@ -443,9 +458,12 @@ impl Printer {
                     None => self.stage = Stage::Entities,
                 }
             }
-            // No entities are printed: the walk ends with the blocks.
             if self.stage == Stage::Entities {
-                return false;
+                let Some(next) = self.layout.entities.get(self.entities_done) else {
+                    return false;
+                };
+                self.entities_done += 1;
+                self.current = next.block_pos;
             }
             if self.layout.bounds.contains(self.current) {
                 return true;
@@ -543,6 +561,26 @@ impl Printer {
                     to_place += 1;
                 }
             }
+        }
+        // `markAllEntityRequirements`, for those still to come.
+        let mut glue = 0;
+        for entity in self.layout.entities.iter().skip(self.entities_done) {
+            if !self.layout.bounds.contains(entity.block_pos) {
+                continue;
+            }
+            let Some(needs) = schematic_entities::needs(&entity.nbt) else { continue };
+            to_place += 1;
+            for need in &needs {
+                match need {
+                    Need::Item(item, count) => checklist.require(item, *count),
+                    Need::Exact(_) => checklist.require(need.item(), 1),
+                    // Glue is all that is used and not used up.
+                    Need::Use(_) => glue += 1,
+                }
+            }
+        }
+        if glue > 0 {
+            checklist.require(schematic_entities::GLUE, u32::div_ceil(glue, super_glue::MAX_DAMAGE));
         }
         to_place
     }
@@ -781,6 +819,35 @@ mod tests {
         assert_eq!(cost([0, 0, 5]), Requirement::Items(vec![("create:chain_conveyor".to_owned(), 1), chain(1)]));
         let shaft = Requirement::Items(vec![("create:shaft".to_owned(), 1), ("create:metal_bracket".to_owned(), 1)]);
         assert_eq!(cost([0, 0, 1]), shaft);
+    }
+
+    #[test]
+    fn entities_come_last_and_only_those_in_the_box() {
+        let mut t = template([2, 1, 1], &[([0, 0, 0], "minecraft:torch"), ([1, 0, 0], "minecraft:stone")]);
+        for (kind, at) in [
+            ("minecraft:armor_stand", [1, 0, 0]),
+            ("minecraft:item_frame", [5, 0, 0]),
+            ("create:super_glue", [0, 0, 0]),
+            ("minecraft:painting", [0, 0, 0]),
+        ] {
+            let mut nbt = Nbt::compound();
+            nbt.put("id", Nbt::string(kind));
+            t.entities.push(Entity { pos: at.map(|v| f64::from(v) + 0.5), block_pos: at, nbt });
+        }
+        let mut printer = Printer::new([10, 0, 10], Layout::new(&t, Rotation::None, Mirror::None));
+        let mut list = Checklist::default();
+        let mut air = |_: Pos| Some(Existing::air());
+        assert_eq!(printer.count_requirements(&mut air, &|_| true, &exists, &mut list), 4);
+        assert_eq!(list.required.get("minecraft:armor_stand"), Some(&1));
+        assert_eq!(list.required.get("create:super_glue"), Some(&1));
+        assert_eq!(list.required.get("minecraft:item_frame"), None);
+        let mut kinds = Vec::new();
+        while printer.advance() {
+            kinds.push(printer.current_entity().and_then(|e| e.nbt.get("id")?.as_str().map(str::to_owned)));
+        }
+        let entities: Vec<String> = kinds.iter().skip_while(|k| k.is_none()).flatten().cloned().collect();
+        assert_eq!(entities, ["minecraft:armor_stand", "create:super_glue", "minecraft:painting"]);
+        assert!(!printer.advance(), "done stays done");
     }
 
     #[test]

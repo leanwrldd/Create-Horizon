@@ -18,7 +18,6 @@
 //!   `skip <on|off>` and `protect <on|off>` its options.
 //! - Printed lists of one kind stack in slot 4 only up to what the item stacks to, and a list of the
 //!   other kind waits for the slot to be emptied (Create stacks past it and turns them into the new kind).
-//! - No entities (`schematic_cannon.rs` and `schematic_printer.rs` in the rules).
 //! - The cannon's inventories are read as the chutes read them (`chute_inv.rs`): chests, barrels,
 //!   hoppers, shulker boxes and Create's containers with items in them; a container that is empty
 //!   for the moment is found only once it holds something, and the beside-look is every 100 ticks.
@@ -36,11 +35,13 @@ use create_kinetics::rules::schematic_cannon::{
 };
 use create_kinetics::rules::material_checklist as material;
 use create_kinetics::rules::schematic_printer::{Checklist, Existing, Layout, Printer};
+use create_kinetics::rules::schematic_nbt::Nbt;
 use create_kinetics::rules::schematic_structure::Pos;
+use create_kinetics::rules::super_glue;
 use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
-    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, ComponentTypesEvent, Compound, Flow,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, ComponentTypesEvent, Compound, DisplayContext, Flow,
     Hooks, Host, ItemStack, LootDropsEvent, ModBlockEntity, ModContainer, NativeCommand, PerformCommandEvent, PlaceBlockEvent,
     RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
@@ -119,6 +120,9 @@ fn flying_tag(f: &Flying) -> Tag {
     if let Some(data) = &f.data {
         tag.insert("Data".into(), files::tag_of(data));
     }
+    if let Some(at) = f.entity {
+        tag.insert("EntityPos".into(), files::tag_of(&Nbt::doubles(&at)));
+    }
     Tag::Compound(tag)
 }
 
@@ -145,6 +149,13 @@ fn flying_of(tag: &Tag) -> Option<Flying> {
         },
         state: State::parse(&state.to_string_lossy()),
         data: tag.get("Data").and_then(files::nbt_of),
+        entity: match tag.get("EntityPos") {
+            Some(Tag::List(at)) => match at[..] {
+                [Tag::Double(x), Tag::Double(y), Tag::Double(z)] => Some([x, y, z].map(f64::from_bits)),
+                _ => None,
+            },
+            _ => None,
+        },
     })
 }
 
@@ -354,6 +365,49 @@ impl Io for Live<'_> {
             }
         }
         remaining == 0
+    }
+
+    fn take_exact(&mut self, stack: &Nbt, simulate: bool) -> bool {
+        if self.around.creative {
+            return true;
+        }
+        let Some(wanted) = util::stack_of(&files::tag_of(stack)) else { return false };
+        let like = |stack: &ItemStack| ItemStack { count: 1, ..stack.clone() } == wanted;
+        for (inventory, face) in &self.around.inventories {
+            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, 1, &mut |_, stack| like(stack)) else {
+                continue;
+            };
+            if plan.count > 0 && (simulate || inv::take(&mut *self.host, *inventory, *face, &plan).is_some()) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn wear(&mut self, item: &str, simulate: bool) -> bool {
+        if self.around.creative {
+            return true;
+        }
+        for (inventory, face) in &self.around.inventories {
+            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, 1, &mut |_, stack| {
+                *stack.item == *item && super_glue::has_charge(stack.damage)
+            }) else {
+                continue;
+            };
+            if plan.count == 0 {
+                continue;
+            }
+            if simulate {
+                return true;
+            }
+            let Some(mut used) = inv::take(&mut *self.host, *inventory, *face, &plan) else { continue };
+            if let Some(damage) = super_glue::use_charge(used.damage) {
+                used.damage = damage;
+                let _ = inv::insert(&mut *self.host, *inventory, *face, &used, false);
+            }
+            return true;
+        }
+        false
     }
 
     /// `refillFuelIfPossible`'s gunpowder: slot 5 first, then the containers beside.
@@ -593,7 +647,10 @@ impl Hooks for Cannons {
 
         // The blocks that have landed.
         for landed in cannon.landed(now) {
-            world::place_schematic_block(host, landed.target, &landed.state, landed.data.as_ref());
+            match (landed.entity, &landed.data) {
+                (Some(at), Some(data)) => world::place_entity(host, at, data),
+                _ => world::place_schematic_block(host, landed.target, &landed.state, landed.data.as_ref()),
+            };
         }
         {
             let mut live = Live { host: &mut *host, items: &mut slots, around: &around };
@@ -704,6 +761,13 @@ impl Hooks for Cannons {
             draw.rotate_about([0.0, 1.0, 0.0], turn as f32, [0.0; 3]);
             draw.rotate_about([1.0, 0.0, 0.0], turn as f32, [0.0; 3]);
             draw.translate([-0.125, -0.125, -0.125]);
+            if f.entity.is_some() {
+                draw.scale([1.2, 1.2, 1.2]);
+                let icon = ItemStack { item: f.icon.as_str().into(), count: 1, damage: 0, extra: None };
+                host.draw_item(draw, &icon, DisplayContext::Ground, None, 0);
+                draw.pop();
+                continue;
+            }
             draw.scale([0.3, 0.3, 0.3]);
             let props: Vec<(&str, &str)> = f.state.props.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             if !host.draw_block(draw, &f.state.name, &props) {

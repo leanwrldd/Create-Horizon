@@ -5,14 +5,13 @@
 //! `create_kinetics::rules::schematic_*`.
 //!
 //! Known differences from Create, for the README:
-//! - A schematic holds blocks, not entities: the Schematic and Quill saves no item frames, armor
-//!   stands or glue (`clampGlueBoxes`).
+//! - Of the entities in the box, the Schematic and Quill saves those `rules::schematic_entities` names.
 //! - A block's saved data is read with `Host::block_entity_nbt` (the `/data get block` text) and
 //!   put back with `Host::set_block_tag`: a chest's items travel in the file, but a cannon prints only
 //!   the data Create's `SAFE_NBT` allows (`rules::block_data::safe`).
 
 use create_kinetics::rules::contraption::State;
-use create_kinetics::rules::schematic_belt;
+use create_kinetics::rules::{schematic_belt, schematic_entities};
 use create_kinetics::rules::schematic_nbt::Nbt;
 use create_kinetics::rules::schematic_printer::{Existing, has_block_entity};
 use create_kinetics::rules::schematic_structure::{Pos, Template, WorldBlock, fill_from_world};
@@ -97,7 +96,25 @@ pub fn export(host: &mut dyn Host, dimension: &str, first: Pos, second: Pos) -> 
         let at = [low[0] + block.pos[0], low[1] + block.pos[1], low[2] + block.pos[2]];
         block.nbt = block_entity_data(host, dimension, at, &state);
     }
+    let (from, to) = (low.map(f64::from), [0, 1, 2].map(|i| f64::from(low[i] + size[i])));
+    for id in host.entities_in(dimension, from, to) {
+        let Some(entity) = host.entity(id) else { continue };
+        let (Some(kind), Some(tag)) = (host.entity_kind(entity), host.entity_nbt(entity)) else { continue };
+        template.entities.extend(nbt_of(&Tag::Compound(tag)).and_then(|nbt| schematic_entities::from_world(low, &kind, &nbt)));
+    }
+    template.entities.extend(schematic_entities::glue_within(low, size, &super::super_glue::load(host).boxes));
     Ok(template)
+}
+
+/// `LaunchedItem.ForEntity.place`: an entity of a schematic comes into the world at `at`.
+pub fn place_entity(host: &mut dyn Host, at: [f64; 3], nbt: &Nbt) -> bool {
+    if let Some(glue) = schematic_entities::glue_box(at, nbt) {
+        return super::super_glue::put(host, glue);
+    }
+    let Some(kind) = nbt.get("id").and_then(Nbt::as_str) else { return false };
+    let Tag::Compound(tag) = tag_of(nbt) else { return false };
+    let dimension = host.dimension();
+    host.summon(dimension, kind, at, tag).is_some()
 }
 
 /// What stands at `pos` now, for `shouldPlaceBlock`.
