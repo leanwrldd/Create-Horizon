@@ -882,13 +882,12 @@ pub trait TextExt {
     fn colored(text: impl Into<String>, rgb: u32) -> Text;
 }
 impl TextExt for Text {
-    fn with_color(self, _rgb: u32) -> Text {
+    fn with_color(mut self, rgb: u32) -> Text {
+        self.style.color = Some(format!("#{:06X}", rgb & 0xFF_FFFF));
         self
     }
     fn colored(text: impl Into<String>, rgb: u32) -> Text {
-        // The new API doesn't export its `TextStyle`, so a colour can't be set from here (gap): plain text.
-        let _ = rgb;
-        Text::literal(text.into())
+        Text::literal(text.into()).with_color(rgb)
     }
 }
 

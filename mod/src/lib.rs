@@ -848,6 +848,10 @@ impl mod_api::Hooks for Mod {
         machines::minecart_view::render_living_pre(host, event)
     }
 
+    fn item_tooltip(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ItemTooltipEvent<'_>) {
+        machines::item_description::item_tooltip(host, event)
+    }
+
     fn render_tooltip_pre(
         &self,
         host: &dyn mod_api::ClientHost,

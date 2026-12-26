@@ -104,6 +104,7 @@ pub mod hand_crank;
 pub mod harvester;
 pub mod hose_pulley;
 pub mod inventory_slots;
+pub mod item_description;
 pub mod item_drain;
 pub mod item_hatch;
 pub mod item_screen;

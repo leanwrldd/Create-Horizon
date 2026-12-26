@@ -44,7 +44,7 @@ use crate::util;
 
 type Pos = [i32; 3];
 
-const GOGGLES: &str = "create:goggles";
+pub(crate) const GOGGLES: &str = "create:goggles";
 /// How far the crosshair reaches (`Player.blockInteractionRange`, creative's).
 const REACH: f32 = 5.0;
 
