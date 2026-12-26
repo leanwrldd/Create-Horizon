@@ -49,6 +49,8 @@ struct Client {
     slots: Vec<Slot>,
     hints: Option<(Aim, Hints)>,
     said: Said,
+    /// `said` is a refused click's line ([`refuse`]): it outlives the preview.
+    refused: bool,
     tip: Tip,
 }
 
@@ -62,6 +64,7 @@ impl Client {
             slots: Vec::new(),
             hints: None,
             said: Said::new(),
+            refused: false,
             tip: Tip::new(),
         }
     }
@@ -74,8 +77,11 @@ impl Client {
         self.said.tick(None);
         if !selected {
             self.hints = None;
-            self.said = Said::new();
             self.stock = None;
+            self.refused &= self.said.at(0.0).is_some();
+            if !self.refused {
+                self.said = Said::new();
+            }
         }
     }
 }
@@ -93,6 +99,13 @@ fn picked(stack: Option<&ItemStack>) -> Option<ConnectingFrom> {
 
 fn sprint_down(host: &dyn mod_api::ClientHost) -> bool {
     host.mapping("key.sprint").ok().flatten().is_some_and(|key| key.down)
+}
+
+/// A click the client refuses by itself: its line, in red.
+pub(crate) fn refuse(key: &'static str) {
+    let mut client = lock();
+    client.said.tick(Some((key, rules::RED)));
+    client.refused = true;
 }
 
 /// `TrackPlacement.clientTick`.

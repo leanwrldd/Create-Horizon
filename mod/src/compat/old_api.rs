@@ -1679,6 +1679,11 @@ pub trait Host {
         gap("crosshair_block");
         None
     }
+    /// `level.getGameRules().getBoolean(rule)`, by the rule's id, on a server.
+    fn game_rule_bool(&self, _rule: &str) -> Option<bool> {
+        gap("game_rule_bool");
+        None
+    }
     /// Whether the player holds the use button (`mc.options.keyUse.isDown()`), on a client.
     fn use_held(&self) -> bool {
         gap("use_held");

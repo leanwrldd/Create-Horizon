@@ -935,6 +935,9 @@ impl mod_api::Hooks for Mod {
         host: &mut dyn mod_api::ClientHost,
         event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
     ) -> mod_api::Flow {
+        if let mod_api::Flow::Cancel = machines::train_overlay::interaction_key(event) {
+            return mod_api::Flow::Cancel;
+        }
         machines::structure_click::interaction_key(host, event)
     }
 

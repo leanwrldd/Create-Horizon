@@ -15,7 +15,7 @@ pub const BAD: u32 = 0xEA_5C2B;
 pub const GOOD: u32 = 0x95_CD41;
 /// `ChatFormatting.GREEN`, `RED`, `WHITE`, `GRAY`, `GOLD`.
 const GREEN: u32 = 0x55_FF55;
-const RED: u32 = 0xFF_5555;
+pub const RED: u32 = 0xFF_5555;
 const WHITE: u32 = 0xFF_FFFF;
 const GRAY: u32 = 0xAA_AAAA;
 pub const GOLD: u32 = 0xFF_AA00;

@@ -82,6 +82,12 @@ pub(super) fn particle_new(options: &ParticleOptions) -> Option<mod_api::Particl
     })
 }
 
+/// `ClientLevel.addParticle` of one block-crack particle with the texture `sprite`.
+pub fn add_client_block_particle(host: &mut dyn mod_api::ClientHost, sprite: &str, at: [f64; 3]) -> bool {
+    let Some(key) = lock(&PARTICLE_KEYS).get("minecraft:block").copied() else { return false };
+    host.add_particle(&mod_api::ParticleOptions::block(key, sprite.to_owned(), 0xFFFF_FFFF), at, [0.0; 3])
+}
+
 /// `ClientLevel.addParticle` of one plain particle of the glue's kind, for a client hook that holds a `ClientHost`.
 pub fn add_client_particle(host: &mut dyn mod_api::ClientHost, ty: ParticleType, at: [f64; 3], velocity: [f64; 3]) -> bool {
     let Some(options) = particle_new(&ParticleOptions::simple(ty)) else { return false };

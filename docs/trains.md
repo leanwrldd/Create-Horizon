@@ -464,10 +464,8 @@ Rules in `track_tilt.rs`, `track_render.rs` (`baked_girders`), `track_outline.rs
 Differences and what is left out:
 - **The track's model is not tilted**: `TrackModel` turns a chunk model's quads, which a mod can't do. `tilt_point` is the ported transform, unused.
   A tilted block's graph and curves are right, the block itself draws flat. The overlay shift of a tilted track (`TrackBlock.prepareTrackOverlay`) is not there.
-- The vanilla selection outline can't be cancelled, so the straight outline draws over it; the vanilla attack on the block behind a picked
-  curve isn't cancelled (`onClickInput`), and a track item clicked on a curve is cancelled without Create's message.
-- Break progress: no hit sound, particle or swing on the client, creative speed isn't known to the client (survival rate; the server still gives
-  creative no drops), the destroy particles are left out, `RULE_DOBLOCKDROPS` is not read.
+- The vanilla selection outline can't be cancelled, so the straight outline draws over it.
+- Break progress: Efficiency, Haste and the like don't speed it up.
 - The `Smoothing` entry's key `V` (`NBTHelper.intToCompound`) is from memory of catnip, which isn't in the source tree.
 - Portal tracks (`boundLocation`) never smooth; the light of each girder piece isn't kept.
 - To check in game: a curve out of a flat block into a climbing curve on one side and a falling one on the other (the block's `Smoothing` in

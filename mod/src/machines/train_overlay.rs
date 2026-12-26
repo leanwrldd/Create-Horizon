@@ -29,9 +29,8 @@
 //! - **Breaking a curve** (`CurvedTrackInteraction.clientTick`, `rules::trains::curve_interaction`): holding attack on the picked curve builds
 //!   the progress; the crack stage goes to the server (`create:curve_break`, which sets it as `destroyBlockProgress`), and a full
 //!   progress sends `create:curve_destroy`; a sneaking Wrench click sends the same with the pick-up flag (`track_curve.rs` answers both).
-//!   Left out: the hit sound, the particle and the swing (no client call for them), creative speed (the client can't read the game mode:
-//!   it uses the survival rate, the server still doesn't drop items for creative), and the cancelling of the vanilla attack on the block
-//!   behind the curve (`onClickInput`; a click with a track item in hand on a curve is cancelled without Create's message).
+//!   [`interaction_key`] takes the attack from the block behind the curve (`onClickInput`); the game swings the arm for it. The speed
+//!   leaves out Efficiency, Haste and the like (`rules::deployer::mining_speed`): the API's own needs a `ServerHost`.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -221,7 +220,7 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
     let now = util::game_time(&adapter);
     let dimension = adapter.dimension();
 
-    let attack = adapter.client_host().is_some_and(|h| h.is_key_down("key.mouse.left"));
+    let attack = adapter.client_host().and_then(|h| h.mapping("key.attack").ok().flatten()).is_some_and(|key| key.down);
     let stack = held(&adapter);
     let item = stack.as_ref().map(|s| s.item.to_string()).unwrap_or_default();
     let ty = edge_type(&item);
@@ -292,12 +291,20 @@ fn break_tick(host: &mut Adapter<'_>, attack: bool, pick: Option<CurvePick>, ite
     } else {
         0.0
     };
+    // `player.getAbilities()`: the client's own player.
+    let (may_build, creative) = host
+        .client_host()
+        .and_then(|h| {
+            let player = h.player(h.camera_entity()?.known_uuid(h)?)?;
+            Some((player.may_build(h)?, player.is_creative(h)?))
+        })
+        .unwrap_or((true, false));
     let input = breaking::Input {
-        may_build: true,
+        may_build,
         attack_down: attack,
         picked: pick.map(|p| p.block),
         block_is_air: pick.is_some_and(|p| host.block(p.block) != TRACK),
-        creative: false,
+        creative,
         destroy_progress,
     };
     let effects = lock(&CLIENT).breaking.tick(&input);
@@ -320,8 +327,22 @@ fn break_tick(host: &mut Adapter<'_>, attack: bool, pick: Option<CurvePick>, ite
                     send_destroy(host, &pick, false);
                 }
             }
-            // Horizon has no client call for the sound, the particle or the swing.
-            breaking::Effect::HitSound | breaking::Effect::Particle | breaking::Effect::Swing => {}
+            breaking::Effect::HitSound => {
+                if let (Some(pick), Some(client)) = (pick, host.client_host()) {
+                    let (volume, pitch) = breaking::hit_sound();
+                    let at = util::centre(block_containing(pick.anchor));
+                    let sound = mod_api::SoundPlay::at(breaking::HIT_SOUND, mod_api::SoundSource::Blocks, at);
+                    client.play_local_sound(&sound.with_volume(volume).with_pitch(pitch), 0);
+                }
+            }
+            breaking::Effect::Particle => {
+                if let (Some(pick), Adapter::ClientMut(client)) = (pick, &mut *host) {
+                    let at = breaking::particle_at(pick.anchor, [(); 3].map(|()| util::random_unit()));
+                    crate::compat::add_client_block_particle(&mut **client, breaking::PARTICLE_SPRITE, at);
+                }
+            }
+            // The game swings for an attack that `interaction_key` cancels.
+            breaking::Effect::Swing => {}
         }
     }
 }
@@ -479,7 +500,7 @@ fn curve_clicked(host: &mut dyn mod_api::ClientHost, main_hand: bool) -> bool {
             send_destroy(&mut adapter, &pick, true);
             lock(&CLIENT).breaking = BreakProgress::default();
         }
-        Take::Refuse => {}
+        Take::Refuse => super::track_preview::refuse("track.turn_start"),
     }
     lock(&CLIENT).curve_sent_at = Some(now);
     true
@@ -489,6 +510,15 @@ fn take_curve_click(host: &mut mod_api::HostSide<'_>, hand: mod_api::Hand, resul
     let mod_api::HostSide::Client(host) = host else { return mod_api::Flow::Continue };
     if curve_clicked(&mut **host, hand == mod_api::Hand::Main) {
         *result = mod_api::InteractionResult::Consume;
+        mod_api::Flow::Cancel
+    } else {
+        mod_api::Flow::Continue
+    }
+}
+
+/// `CurvedTrackInteraction.onClickInput`: an attack on a picked curve isn't one on the block behind it.
+pub(crate) fn interaction_key(event: &mod_api::InteractionKeyMappingTriggeredEvent) -> mod_api::Flow {
+    if event.key == mod_api::InteractionKey::Attack && lock(&CLIENT).pick.is_some() {
         mod_api::Flow::Cancel
     } else {
         mod_api::Flow::Continue

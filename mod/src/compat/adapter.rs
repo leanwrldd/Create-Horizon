@@ -921,6 +921,12 @@ impl Host for Adapter<'_> {
             _ => None,
         }
     }
+    fn game_rule_bool(&self, rule: &str) -> Option<bool> {
+        match self.level_here()?.game_rule(self.new_host(), rule).ok()?? {
+            mod_api::GameRuleValue::Bool(on) => Some(on),
+            _ => None,
+        }
+    }
     fn use_held(&self) -> bool {
         self.client_host().and_then(|host| host.mapping("key.use").ok().flatten()).is_some_and(|key| key.down)
     }

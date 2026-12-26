@@ -47,7 +47,7 @@ use create_kinetics::rules::trains::vec::{Vec3, block_containing};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
     AttachmentCodec, AttachmentType, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Holder, Hooks,
-    Host, ItemStack, LevelHost, LevelTickPostEvent, PlaceBlockEvent, StateForPlacementEvent, Tag,
+    Host, ItemStack, LevelHost, LevelTickPostEvent, ParticleOptions, ParticleType, PlaceBlockEvent, StateForPlacementEvent, Tag,
 };
 
 use crate::util;
@@ -279,7 +279,7 @@ pub fn apply_tilt(host: &mut dyn Host, pos: Pos) {
     let curves = connections_at(&*host, pos);
     let Some(smoothed) = track_tilt::try_apply_smoothing(&shape.axes(), false, &curves) else { return };
     // `removeInboundConnections(false)`, `connections.clear()`.
-    cut_curves(host, pos, false);
+    cut_curves(host, pos, None);
     host.change_mod_block_entity(pos, &mut |e| {
         write_connections(&mut e.nbt, pos, &[]);
         e.nbt.insert(SMOOTHING.into(), Tag::Double(smoothed.angle.to_bits()));
@@ -311,7 +311,7 @@ fn undo_tilt(host: &mut dyn Host, pos: Pos) {
         .into_iter()
         .filter(|bc| host.block(bc.key()) == TRACK && connections_at(&*host, bc.key()).iter().any(|c| c.key() == pos))
         .collect();
-    cut_curves(host, pos, false);
+    cut_curves(host, pos, None);
     host.change_mod_block_entity(pos, &mut |e| {
         write_connections(&mut e.nbt, pos, &[]);
         util::remove(&mut e.nbt, SMOOTHING);
@@ -684,8 +684,8 @@ fn sweep(host: &dyn Host, st: &mut DimState, level: Option<crate::compat::LevelR
 // --- breaking -----------------------------------------------------------------------------------------------------
 
 /// `TrackBlockEntity.removeInboundConnections(dropAndDiscard)`: each curve of the block at `pos` is cut at its other
-/// end, and its items drop unless `drop` is false (`cancelDrops`, a creative player).
-fn cut_curves(host: &mut dyn Host, pos: Pos, drop: bool) {
+/// end. `broken` is `dropAndDiscard`, with whether the items drop (not for a creative player, `cancelDrops`).
+fn cut_curves(host: &mut dyn Host, pos: Pos, broken: Option<bool>) {
     for bc in connections_at(&*host, pos) {
         let partner = bc.key();
         if host.block(partner) != TRACK {
@@ -693,18 +693,38 @@ fn cut_curves(host: &mut dyn Host, pos: Pos, drop: bool) {
         }
         remove_connection(host, partner, pos);
         queue_added(&host.dimension().to_owned(), partner);
-        if !drop {
-            continue;
+        let Some(drop) = broken else { continue };
+        if drop {
+            drop_curve(host, &bc);
         }
-        let origin = bc.be_positions[0];
-        for (at, girders) in rules::drop_points(&bc) {
-            let at = [at[0] + f64::from(origin[0]), at[1] + f64::from(origin[1]), at[2] + f64::from(origin[2])];
-            let stack = ItemStack { item: TRACK.into(), count: 1, damage: 0, extra: None };
+        burst_curve(host, &bc);
+    }
+}
+
+/// `BezierConnection.spawnItems`.
+pub fn drop_curve(host: &mut dyn Host, bc: &BezierConnection) {
+    if host.game_rule_bool("block_drops") == Some(false) {
+        return;
+    }
+    for (at, girders) in rules::drop_points(bc) {
+        // `VecHelper.offsetRandomly(.., .125f)`.
+        let at = at.map(|v| v + (f64::from(util::random_unit()) - 0.5) * 0.25);
+        for item in std::iter::once(TRACK).chain(std::iter::repeat_n("create:metal_girder", girders)) {
+            let stack = ItemStack { item: item.into(), count: 1, damage: 0, extra: None };
             util::spawn_item(host, at, &stack, [0.0; 3], 10);
-            for _ in 0..girders {
-                let girder = ItemStack { item: "create:metal_girder".into(), count: 1, damage: 0, extra: None };
-                util::spawn_item(host, at, &girder, [0.0; 3], 10);
-            }
+        }
+    }
+}
+
+/// `BezierConnection.spawnDestroyParticles`.
+pub fn burst_curve(host: &mut dyn Host, bc: &BezierConnection) {
+    let track = host.default_state(TRACK);
+    let girder = bc.has_girder.then(|| host.default_state("create:metal_girder"));
+    let block = ParticleOptions::simple(ParticleType::Block);
+    for at in rules::burst_points(bc) {
+        host.send_particles(&block, track, at, [0.0; 3], 0.0, 1);
+        if let Some(girder) = girder {
+            host.send_particles(&block, girder, [at[0], at[1] - 0.5, at[2]], [0.0; 3], 0.0, 1);
         }
     }
 }
@@ -822,7 +842,7 @@ impl Hooks for Tracks {
             let mut states = lock(&STATE);
             states.entry(dimension.clone()).or_default().known.insert(pos, ends);
         }
-        cut_curves(host, pos, !creative);
+        cut_curves(host, pos, Some(!creative));
         queue_removed(&dimension, pos);
         Flow::Continue
     }
