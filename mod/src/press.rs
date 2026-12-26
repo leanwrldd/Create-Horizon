@@ -27,8 +27,7 @@
 //! - Crafting recipes of four or nine identical ingredients (Create's `canCompress`,
 //!   `allowShapedSquareInPress`) run in a basin like compacting recipes (`machines/basin.rs`,
 //!   `rules::vanilla_recipes`).
-//! - No particles, no advancement, and a press can be placed directly above a basin
-//!   (`MechanicalPressBlock.canSurvive` needs a block read a placement hook doesn't have).
+//! - No particles.
 
 use create_kinetics::belt::Processing;
 use create_kinetics::press::{

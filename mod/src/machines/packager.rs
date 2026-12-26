@@ -718,7 +718,7 @@ impl Hooks for Packagers {
             return None;
         }
         let order = rules::nearest_looking(context.yaw, context.pitch);
-        let facing = rules::preferred_facing(order, &|_| false, context.sneaking);
+        let facing = rules::preferred_facing(order, order[0], &|_| false, context.sneaking);
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 
@@ -732,7 +732,8 @@ impl Hooks for Packagers {
         let Some(player) = host.acting_player() else {
             return;
         };
-        let order = rules::nearest_looking(player.yaw, player.pitch);
+        let nearest = rules::nearest_looking(player.yaw, player.pitch)[0];
+        let order = super::standing::looking_order(pos, player.yaw, player.pitch);
         let mut found = Vec::new();
         for face in order {
             let at = util::add(pos, face.normal());
@@ -740,7 +741,7 @@ impl Hooks for Packagers {
             found.push(!target_inv::is_packager(&block) && inv::is_inventory(host, at));
         }
         let index = |dir: Dir| order.iter().position(|d| *d == dir).unwrap_or(0);
-        let facing = rules::preferred_facing(order, &|dir| found[index(dir)], player.sneaking);
+        let facing = rules::preferred_facing(order, nearest, &|dir| found[index(dir)], player.sneaking);
         if util::facing(&*host, pos, "facing") != Some(facing) {
             host.set_block_property(pos, "facing", facing.name());
         }

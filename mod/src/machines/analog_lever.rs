@@ -21,12 +21,12 @@ use create_kinetics::rules::analog_lever::{
     indicator_colour, tick_timer,
 };
 use create_kinetics::rules::redstone_link::horizontal_angle;
-use create_kinetics::{Dir, Pos, looking};
+use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, CubeFace, Flow, Hooks,
     Host, IsSignalSourceEvent, LevelHost, ModBlockEntity, RightClickBlockEvent, ServerTickEvent,
-    ServerTickPhase, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    ServerTickPhase, StandaloneModelsEvent, Tag,
 };
 
 use super::diodes_signal as signal;
@@ -210,29 +210,6 @@ impl Hooks for AnalogLever {
         if age > SETTLED_AFTER {
             draw.keep();
         }
-    }
-
-    /// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement`: on a floor or a ceiling
-    /// facing the way the player does; on a wall, facing out of it.
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
-            return None;
-        }
-        let face = util::dir(context.face);
-        let (attach, facing) = match face {
-            Dir::Up => ("floor", looking(context.yaw, 0.0)),
-            Dir::Down => ("ceiling", looking(context.yaw, 0.0)),
-            wall => ("wall", wall),
-        };
-        let state = level.state_with_property(event.state, "face", attach)?;
-        level
-            .state_with_property(state, "facing", facing.name())
-            .map(Some)
     }
 
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {

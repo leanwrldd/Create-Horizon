@@ -1,6 +1,6 @@
 //! What a block entity of Create's holds that the game doesn't know of, dropped when the block goes, however it goes
 //! (`SmartBlockEntity.destroy` and each behaviour's `destroy`): the Filter in a value box, an Arm's item, a Basin's overflow, the
-//! package a Packager is sending off, a tunnel's stack. A container's own slots are the game's to drop.
+//! package a Packager is sending off, a tunnel's stack, the gauges of a Factory Gauge beyond the first. A container's own slots are the game's to drop.
 //!
 //! How it works here:
 //! - The game tells of a block entity it is removing from inside the level's own write (`pre_remove_side_effects`), where no item
@@ -8,6 +8,8 @@
 //! - That call names no level, so the last one that ticked or that a player acted in ([`note_dimension`]) is taken, and one of the
 //!   wrong height is not.
 //! - A block that takes itself down in its own tick isn't in the world then, and drops what it holds with [`by_itself`].
+//! - The items of a Clipboard and a Toolbox take its data along, but the game rolls a block's loot once its block entity is
+//!   gone when a player (or their Wrench) broke it: [`data_of`] still has it then.
 //! - A structure picks its blocks up, and a funnel turns into a belt funnel, with `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -15,9 +17,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use create_kinetics::rules::value_box::Slot;
 use create_kinetics::rules::value_box_blocks as table;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, LevelTickPostEvent};
+use crate::compat::{Compound, Hooks, Host, ItemStack, LevelTickPostEvent, Tag, events};
 
-use super::{arm, basin, chain_conveyor, crafter_world, filter, frogport, item_drain, packager, placard, tunnel_world, value_box};
+use super::{
+    arm, backtank, basin, bracket, chain_conveyor, clipboard, copycat, crafter_world, factory_gauge, filter, frogport, item_drain,
+    lectern_controller, packager, placard, schematic_cannon, toolbox, tunnel_world, value_box,
+};
 use crate::util;
 
 /// `Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`: the block entity goes without dropping anything.
@@ -40,6 +45,35 @@ struct Waiting {
     stacks: Vec<ItemStack>,
     /// The chains of a Chain Conveyor: the other end, and where their items fall.
     chains: Vec<(Pos, Vec<[f64; 3]>)>,
+    /// A Factory Gauge's data: its panels are taken off the others they are connected to.
+    gauge: Option<Compound>,
+}
+
+/// The data of a block entity that is gone, how many level ticks ago, for the loot of its block.
+struct Last {
+    pos: Pos,
+    block: String,
+    nbt: Compound,
+    age: u8,
+}
+
+static LAST: Mutex<Vec<Last>> = Mutex::new(Vec::new());
+/// Every level ticks once a tick: long enough for the loot, too short for another block to stand there.
+const LAST_KEPT: u8 = 8;
+
+/// The blocks whose item carries what the block held.
+fn is_carried(block: &str) -> bool {
+    block == clipboard::ID || create_kinetics::rules::toolbox::is_toolbox(block)
+}
+
+/// The data of the `block` at `pos`, or of the one that has just gone from there.
+pub fn data_of(host: &dyn Host, pos: Pos, block: &str) -> Option<Compound> {
+    if let Some(entity) = host.mod_block_entity(pos)
+        && entity.id == block
+    {
+        return Some(entity.nbt);
+    }
+    lock(&LAST).iter().rfind(|last| last.pos == pos && last.block == block).map(|last| last.nbt.clone())
 }
 
 static WAITING: Mutex<Vec<Waiting>> = Mutex::new(Vec::new());
@@ -92,6 +126,7 @@ fn inside(block: &str, nbt: &Compound) -> Vec<ItemStack> {
         crafter_world::ID => out.extend(util::boolean(nbt, crafter_world::COVERED).then(|| ItemStack::new(crafter_world::COVER, 1))),
         frogport::ID => out.extend(frogport::animated(nbt)),
         item_drain::ID => out.extend(item_drain::held(nbt)),
+        factory_gauge::ID => out.extend(factory_gauge::spares(nbt)),
         placard::ID => out.extend(placard::held(nbt)),
         tunnel_world::BRASS => out.extend(util::get(nbt, tunnel_world::STACK).and_then(util::stack_of)),
         _ if packager::is_ours(block) => out.extend(packager::on_the_way(nbt)),
@@ -104,9 +139,58 @@ fn inside(block: &str, nbt: &Compound) -> Vec<ItemStack> {
 pub fn removed(block: &str, pos: Pos, nbt: &Compound, min_y: i32) {
     let stacks = inside(block, nbt);
     let chains = if block == chain_conveyor::ID { chain_conveyor::loose_chains(pos, nbt) } else { Vec::new() };
-    if !stacks.is_empty() || !chains.is_empty() {
+    if is_carried(block) {
+        let mut last = lock(&LAST);
+        last.retain(|last| last.pos != pos);
+        last.push(Last { pos, block: block.to_owned(), nbt: nbt.clone(), age: 0 });
+    }
+    let gauge = (block == factory_gauge::ID).then(|| nbt.clone());
+    if !stacks.is_empty() || !chains.is_empty() || gauge.is_some() {
         let dimension = level_of(&lock(&DIMENSION), min_y);
-        lock(&WAITING).push(Waiting { dimension, pos, stacks, chains });
+        lock(&WAITING).push(Waiting { dimension, pos, stacks, chains, gauge });
+    }
+}
+
+/// `BlockDropsEvent` of a block the level breaks itself (its support went, a piston or water took it): the game asks nobody
+/// about the loot then, so the item is given its data here, and what else the block held waits like the rest.
+pub fn block_drops(level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) {
+    if event.breaker.is_some() || event.breaker_entity.is_some() {
+        return;
+    }
+    let (Some(entity), Some(block)) = (event.block_entity, level.state_block(event.state)) else {
+        return;
+    };
+    let Some(nbt) = level.block_entity_data(entity).filter(|_| block.starts_with("create:")) else {
+        return;
+    };
+    let pos = [event.pos.x, event.pos.y, event.pos.z];
+    let components = item_components(block, pos, &nbt);
+    if !components.is_empty() {
+        for drop in event.drops.iter_mut().filter(|drop| events::item_id(drop.stack.item()) == Some(block)) {
+            let mut patch = drop.stack.components().map(|patch| patch.as_nbt().clone()).unwrap_or_default();
+            patch.extend(components.iter().map(|(id, value)| (id.as_str().into(), value.clone())));
+            let _ = drop.stack.set_components(patch);
+        }
+    }
+    let stacks: Vec<ItemStack> =
+        [bracket::held(block, &nbt), copycat::held(block, &nbt), lectern_controller::held(block, &nbt)].into_iter().flatten().collect();
+    if !stacks.is_empty() {
+        let dimension = level_of(&lock(&DIMENSION), level.min_y());
+        lock(&WAITING).push(Waiting { dimension, pos, stacks, chains: Vec::new(), gauge: None });
+    }
+}
+
+/// What the item of a block takes along of what the block held.
+fn item_components(block: &str, pos: Pos, nbt: &Compound) -> Vec<(String, Tag)> {
+    let named = |(id, value): (&'static str, Tag)| (id.to_owned(), value);
+    match block {
+        clipboard::ID => clipboard::item_components(nbt).into_iter().map(named).collect(),
+        schematic_cannon::ID => {
+            schematic_cannon::carried_options(pos, util::get(nbt, "Options").cloned()).map(named).into_iter().collect()
+        }
+        _ if create_kinetics::rules::toolbox::is_toolbox(block) => toolbox::item_components(nbt).into_iter().map(named).collect(),
+        _ if create_kinetics::rules::backtank::is_backtank(block) => backtank::item_components(nbt),
+        _ => Vec::new(),
     }
 }
 
@@ -123,6 +207,13 @@ fn drop_all(host: &mut dyn Host, pos: Pos, stacks: &[ItemStack]) {
 
 impl Hooks for Removed {
     fn level_tick_post(&self, host: &mut dyn Host, event: &mut LevelTickPostEvent<'_>) {
+        {
+            let mut last = lock(&LAST);
+            last.retain_mut(|last| {
+                last.age += 1;
+                last.age <= LAST_KEPT
+            });
+        }
         let here: Vec<Waiting> = {
             let mut waiting = lock(&WAITING);
             if waiting.is_empty() {
@@ -134,6 +225,9 @@ impl Hooks for Removed {
         let mut fallen: Vec<[Pos; 2]> = Vec::new();
         for gone in here {
             drop_all(host, gone.pos, &gone.stacks);
+            if let Some(nbt) = &gone.gauge {
+                factory_gauge::let_go(host, gone.pos, nbt);
+            }
             for (other, points) in gone.chains {
                 if !fallen.contains(&[other, gone.pos]) {
                     chain_conveyor::drop_chain(host, gone.pos, other, &points);
@@ -147,6 +241,22 @@ impl Hooks for Removed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_block_held_goes_along_when_the_level_breaks_it() {
+        let nbt = |key: &str, value: Tag| Compound::from([(key.into(), value)]);
+        let pages = Tag::Compound(nbt("type", Tag::String("WRITTEN".into())));
+        let carried = item_components(clipboard::ID, [0; 3], &nbt("Content", pages.clone()));
+        assert_eq!(carried, [("create:clipboard_content".to_owned(), pages)]);
+
+        let empty = nbt("Items", Tag::List(Vec::new()));
+        assert!(item_components("create:red_toolbox", [0; 3], &nbt("Inventory", Tag::Compound(empty))).is_empty());
+        let full = Tag::Compound(nbt("Items", Tag::List(vec![util::stack_tag(&ItemStack::new("minecraft:apple", 3))])));
+        assert_eq!(item_components("create:red_toolbox", [0; 3], &nbt("Inventory", full)).len(), 1);
+
+        assert_eq!(item_components("create:copper_backtank", [0; 3], &nbt("Air", Tag::Int(400))), [(create_kinetics::rules::backtank::COMPONENT.to_owned(), Tag::Int(400))]);
+        assert!(item_components("create:copper_backtank", [0; 3], &Compound::new()).is_empty());
+    }
     use crate::machines::chute_inv::{Filter, write_filter};
 
     fn with_filter(item: &str) -> Compound {

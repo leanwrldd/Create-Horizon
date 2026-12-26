@@ -3,8 +3,7 @@
 //! directions. The rules are `create_kinetics::rules::fan_nozzle`.
 //!
 //! Known differences from Create, for the README:
-//! - A nozzle with no fan behind it breaks on its next tick instead of being refused at
-//!   placement (`canSurvive` can't read block entities in Horizon's placement hooks).
+//! - A nozzle breaks on its next tick once its fan is gone or turned, not at once.
 //! - The Wrench only picks it up (as in Create, it never turns it); sneaking picks it up.
 //! - More than 256 pulled entities are removed (players aside) without the explosion.
 //! - No particles; players are pushed through the client half like the fan's.

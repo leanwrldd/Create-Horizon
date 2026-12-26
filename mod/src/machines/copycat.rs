@@ -77,6 +77,12 @@ fn material_of(nbt: &Compound) -> Material {
     material
 }
 
+/// The item its material was made from, of the copycat with this saved data.
+pub(super) fn held(block: &str, nbt: &Compound) -> Option<ItemStack> {
+    let mine = is_mine(block) && material_of(nbt).is_custom();
+    mine.then(|| util::get(nbt, ITEM).and_then(util::stack_of)).flatten()
+}
+
 fn read(host: &dyn Host, pos: Pos) -> (Material, Option<ItemStack>) {
     let Some(entity) = host.mod_block_entity(pos) else {
         return (Material::base(), None);

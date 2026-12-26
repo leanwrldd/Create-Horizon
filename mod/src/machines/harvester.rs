@@ -4,17 +4,15 @@
 //! structure (`actor.rs`, `actor_tools.rs`). The rules are `create_kinetics::rules::harvester`.
 //!
 //! Known differences from Create:
-//! - `AttachedActorBlock.canSurvive` (the block breaks when the wall behind it goes) and its
-//!   waterlogging are not ported; the placement of a block against a neighbouring actor takes the
-//!   clicked face, not the neighbour's own facing.
+//! - `AttachedActorBlock`'s waterlogging is not ported. (Where one may stand is `standing.rs`'s.)
 //! - The Wrench only picks them up (`onWrenched` fails in Create, too).
 //! - The stationary Harvester's blade stands still (`getAnimatedSpeed` is a Ponder detail: a scene sets it, see
 //!   `ponder::ANIMATED_SPEED`).
 
 use create_kinetics::Dir;
 use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
-    StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
+    BlockEntityEvent, BlockEntitySubmitEvent, Compound, Flow, Hooks, Host,
+    StandaloneModelsEvent, UseItemOnEvent,
 };
 
 use crate::util;
@@ -61,28 +59,6 @@ impl Hooks for Harvesters {
         if angle.is_none() {
             event.draw.keep();
         }
-    }
-
-    /// `AttachedActorBlock.getStateForPlacement`: against the wall clicked; on a floor or a ceiling,
-    /// facing the way the player looks.
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        // The Roller overrides `getStateForPlacement` (`roller.rs`).
-        if !matches!(&*context.item, HARVESTER | PLOUGH) {
-            return None;
-        }
-        let clicked = util::dir(context.face);
-        let facing = if clicked.axis() == create_kinetics::Axis::Y {
-            // `context.getHorizontalDirection().getOpposite()`.
-            create_kinetics::looking(context.yaw, 0.0).opposite()
-        } else {
-            clicked
-        };
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 
     /// `IWrenchable.onWrenched` fails for these; sneaking still picks them up.

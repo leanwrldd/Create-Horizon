@@ -20,12 +20,12 @@ use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::placard::{self as rules, Attach, Click};
 use create_kinetics::rules::redstone_link::horizontal_angle;
-use create_kinetics::{Dir, Pos, looking};
+use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, 
+    BlockEntityUpdateTagEvent, BlockSignalEvent, Compound,
     DisplayContext, Flow, Hooks, Host, IsSignalSourceEvent, ItemStack,
-    LeftClickBlockEvent, LevelHost, ParticleOptions, StateForPlacementEvent, Tag, UseItemOnEvent,
+    LeftClickBlockEvent, LevelHost, ParticleOptions, Tag, UseItemOnEvent,
 };
 
 use super::diodes_signal as signal;
@@ -230,23 +230,6 @@ impl Hooks for Placard {
                 table.retain(|_, (_, seen)| now - *seen < MAX_AGE);
             }
         }
-    }
-
-    /// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement`, turned round on a floor.
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
-            return None;
-        }
-        let (face, facing) = rules::placement(util::dir(context.face), looking(context.yaw, 0.0));
-        let state = level.state_with_property(event.state, "face", face.name())?;
-        level
-            .state_with_property(state, "facing", facing.name())
-            .map(Some)
     }
 
     /// `PlacardBlock.getSignal` and `getDirectSignal`.

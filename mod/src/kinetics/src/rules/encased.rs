@@ -4,8 +4,6 @@
 //! Known differences from Create, for the README:
 //! - Encasing doesn't use up the casing, as in Create (`EncasableBlock.tryEncase` never shrinks the
 //!   stack); un-encasing with a sneaking Wrench gives back no casing either.
-//! - A wrenched encased cogwheel isn't refused where `canSurvive` would refuse it
-//!   (`CogWheelBlock.isValidCogwheelPosition`); nothing checks that for any cogwheel yet.
 
 use crate::{Axis, Dir};
 

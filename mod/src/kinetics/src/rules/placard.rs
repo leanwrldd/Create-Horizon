@@ -47,7 +47,8 @@ pub fn connected_direction(face: Attach, facing: Dir) -> Dir {
     }
 }
 
-/// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` with `PlacardBlock`'s change:
+/// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` with `PlacardBlock`'s change, for a Crafting
+/// Blueprint (the Placard itself is placed by `rules::standing`):
 /// the `face` and `facing` for a placement on the `clicked` face of a block by a player looking
 /// towards `player_facing`. On a floor, vanilla gives the player's direction and Create turns it
 /// round, so the plate faces the player.

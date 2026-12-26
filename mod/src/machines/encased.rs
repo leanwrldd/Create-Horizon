@@ -141,7 +141,7 @@ pub(crate) fn rotate_block(host: &mut dyn Host, pos: Pos, face: Dir) {
         return;
     };
     let next = encased::rotate_axis(axis, face.axis());
-    if next != axis {
+    if next != axis && super::standing::survives_turned(&*host, pos, &[("axis", next.name())]) {
         host.set_block_property(pos, "axis", next.name());
     }
 }
@@ -390,9 +390,14 @@ fn wrench(host: &mut dyn Host, pos: Pos, id: &str, face: Dir) -> Flow {
         // A plain shaft or cogwheel: `IWrenchable.onSneakWrenched` picks the block up.
         return util::wrench(host, pos, |_| {});
     }
-    if cog.is_none() {
+    util::wrench(host, pos, |host| turn(host, pos, cog.is_some(), axis, face))
+}
+
+/// `EncasedCogwheelBlock.onWrenched`, and `IWrenchable`'s for a shaft.
+fn turn(host: &mut dyn Host, pos: Pos, cog: bool, axis: Axis, face: Dir) {
+    if !cog {
         rotate_block(host, pos, face);
-        return Flow::Cancel;
+        return;
     }
     let on = |host: &dyn Host, key| host.block_property(pos, key).as_deref() == Some("true");
     let (top, bottom) = (on(host, "top_shaft"), on(host, "bottom_shaft"));
@@ -405,10 +410,12 @@ fn wrench(host: &mut dyn Host, pos: Pos, id: &str, face: Dir) -> Flow {
         }
         CogWrench::Turn => {
             let (next, top, bottom) = encased::rotate_cog(axis, top, bottom, face.axis());
+            if !super::standing::survives_turned(&*host, pos, &[("axis", next.name())]) {
+                return;
+            }
             host.set_block_property(pos, "axis", next.name());
             host.set_block_property(pos, "top_shaft", bool_name(top));
             host.set_block_property(pos, "bottom_shaft", bool_name(bottom));
         }
     }
-    Flow::Cancel
 }

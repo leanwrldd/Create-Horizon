@@ -121,6 +121,12 @@ pub(crate) fn in_nbt(nbt: &Compound) -> bool {
 }
 
 /// The bracket on the block at `pos`: its item's name.
+/// The bracket's item, of the block with this saved data.
+pub(super) fn held(block: &str, nbt: &Compound) -> Option<ItemStack> {
+    let name = from_tag(nbt).filter(|_| can_have_bracket(block))?.0;
+    Some(ItemStack::new(&name, 1))
+}
+
 fn present(host: &dyn Host, pos: Pos) -> Option<String> {
     if !can_have_bracket(&host.block(pos)) {
         return None;

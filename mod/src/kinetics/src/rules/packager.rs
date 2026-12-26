@@ -289,15 +289,15 @@ pub fn nearest_looking(yaw: f32, pitch: f32) -> [Dir; 6] {
 
 /// `PackagerBlock.getStateForPlacement`: the packager faces away from the first inventory it
 /// finds in the order the player looks (`takes_inventory(direction)` says whether the block
-/// there is one, other than a packager); with none, it faces the way they look, or back at
-/// them when sneaking.
-pub fn preferred_facing(order: [Dir; 6], takes_inventory: &dyn Fn(Dir) -> bool, sneaking: bool) -> Dir {
+/// there is one, other than a packager); with none, it faces back at them, or the way they look
+/// (`nearest`, `getNearestLookingDirection`) when sneaking.
+pub fn preferred_facing(order: [Dir; 6], nearest: Dir, takes_inventory: &dyn Fn(Dir) -> bool, sneaking: bool) -> Dir {
     for face in order {
         if takes_inventory(face) {
             return face.opposite();
         }
     }
-    if sneaking { order[0] } else { order[0].opposite() }
+    if sneaking { nearest } else { nearest.opposite() }
 }
 
 // --- redstone ---------------------------------------------------------------------------------------
@@ -493,12 +493,12 @@ mod tests {
     fn a_packager_turns_its_back_on_the_first_inventory_it_sees() {
         let order = nearest_looking(0.0, 0.0);
         // A chest to the east (the third nearest): the packager faces west.
-        assert_eq!(preferred_facing(order, &|d| d == Dir::East, false), Dir::West);
+        assert_eq!(preferred_facing(order, order[0], &|d| d == Dir::East, false), Dir::West);
         // Chests on two sides: the nearer wins.
-        assert_eq!(preferred_facing(order, &|d| d == Dir::South || d == Dir::East, false), Dir::North);
+        assert_eq!(preferred_facing(order, order[0], &|d| d == Dir::South || d == Dir::East, false), Dir::North);
         // Nothing around: it faces back at the player, or the way they look when they sneak.
-        assert_eq!(preferred_facing(order, &|_| false, false), Dir::North);
-        assert_eq!(preferred_facing(order, &|_| false, true), Dir::South);
+        assert_eq!(preferred_facing(order, order[0], &|_| false, false), Dir::North);
+        assert_eq!(preferred_facing(order, order[0], &|_| false, true), Dir::South);
     }
 
     #[test]

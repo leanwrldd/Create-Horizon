@@ -375,7 +375,19 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - **Seen:** one schematic (two cased belts, curve, two chained conveyors, arm, tank, Display Link, copycat, bracket...) printed in Creative unturned, turned
   90 degrees and mirrored, and by the cannon turned 180 degrees out of a chest: every setting and target right, and the items taken matched. After
   printing, a belt carried an item off, an arm moved items to its turned target, and breaking the curve cut the other end and dropped its 15 tracks.
-- **Not seen:** a train on a printed curve, stations and signals, Factory Gauges, sideways and vertical belts, a tilted track.
+- Seen later (`native-fe2aeab-6047ca6083dc`), printed by the cannon turned and mirrored: a station, a signal and an observer on their track (new
+  ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
+  printed curve.
+
+**Standing, turning and what drops** (2026-12-26, played on `native-fe2aeab-3e9e0d387181`).
+- `rules/standing.rs` answers `canSurvive`, `updateShape` and `getStateForPlacement` for the attached blocks, funnels, harvesters and ploughs, cogs,
+  crushing wheels, basins, nozzles and gantry carriages; `machines/standing.rs` only reads the level for it, on both sides, so the client
+  shows no ghost of a refused block. The clicked face comes first in the order of looking directions, as in Minecraft.
+- **Wrench:** kinetic blocks turn about the clicked side (`rules/wrench.rs` `turned`) and only where the turned block may stand.
+- **What a block holds when the level itself breaks it** (support gone, piston, water, `setblock ... destroy`): Horizon doesn't ask `loot_drops` then, only
+  `block_drops`. `removed::block_drops` gives the item its pages, contents, air or settings and drops brackets, copycat materials and
+  controllers. A new block whose item carries data needs a line in `removed::item_components`.
+- A Factory Gauge cuts its connections and drops its spare panels however it is removed.
 
 **Entities in schematics** (2026-12-26, played on `native-fe2aeab-6047ca6083dc`, straight, turned and mirrored).
 - `rules/schematic_entities.rs`: the Schematic and Quill saves item frames, armor stands, paintings and glue (cropped to the box, as Create's

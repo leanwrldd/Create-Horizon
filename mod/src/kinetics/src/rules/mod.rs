@@ -212,6 +212,7 @@ pub mod soundscape;
 pub mod speed_controller;
 pub mod spout;
 pub mod spout_blocks;
+pub mod standing;
 pub mod steam_engine;
 pub mod steam_engine_whistle;
 pub mod sticker;

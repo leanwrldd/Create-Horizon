@@ -16,8 +16,7 @@
 //! - Output never goes into a belt or depot below (`DirectBeltInputBehaviour`): items are thrown
 //!   out, and a belt or depot picks them up as it picks up any item. Belts, funnels and hoppers
 //!   don't feed the controller either; a hopper above does (one item at a time).
-//! - The entity being crushed is forgotten on a reload, and the wheels can't refuse a placement
-//!   next to a controller (`canSurvive`). No particles, no crushing sound.
+//! - The entity being crushed is forgotten on a reload. No particles, no crushing sound.
 //! - The wheel's recipe is Create's mechanical crafting one, which needs the Mechanical Crafter.
 
 use std::collections::HashMap;
@@ -766,11 +765,10 @@ impl Hooks for Crushing {
         if &*event.stack.item != util::WRENCH || host.block(event.pos) != WHEEL {
             return Flow::Continue;
         }
-        let pos = event.pos;
+        let (pos, face) = (event.pos, Dir::from_normal(event.face));
         util::wrench(host, pos, |host| {
-            if let Some(axis) = axis_of(host, pos) {
-                let next = Axis::ALL[(axis.index() + 1) % 3];
-                host.set_block_property(pos, "axis", next.name());
+            if let Some(face) = face {
+                super::encased::rotate_block(host, pos, face);
             }
         })
     }

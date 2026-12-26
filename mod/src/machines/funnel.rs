@@ -8,9 +8,8 @@
 //! Known differences from Create:
 //! - A funnel's state follows its neighbours (the redstone signal every other tick; the belt or
 //!   depot below, turning a funnel into a belt funnel and back, every 4 ticks and when it is
-//!   placed) rather than on each neighbour update. A funnel placed against another funnel is not
-//!   refused (`AbstractFunnelBlock.canSurvive`: the placement hook can't read neighbours), and a
-//!   funnel turning into a belt funnel keeps its filter by copying it over.
+//!   placed) rather than on each neighbour update. A funnel turning into a
+//!   belt funnel keeps its filter by copying it over.
 //! - A funnel looks at an inventory every other tick for something to take (Create waits for the
 //!   inventory to change). An item entity in a funnel's block is caught by a look every 2 ticks,
 //!   not as it touches it (`entityInside`). Items waiting in front of an extracting funnel are
@@ -35,9 +34,9 @@ use create_kinetics::rules::funnel::{self as rules, Activity, Kind, Reaction, Sh
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModBlockEntity, PlaceBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
+    BlockEntityUpdateTagEvent, Compound, Flow, Hooks, Host, ItemStack,
+    ModBlockEntity, PlaceBlockEvent, StandaloneModelsEvent,
+    Tag, UseItemOnEvent,
 };
 
 use super::chute_inv::{self as inv, Filter};
@@ -767,25 +766,6 @@ impl Hooks for Funnels {
         if is_funnel(event.block) {
             draw(host, event);
         }
-    }
-
-    /// `FunnelBlock.getStateForPlacement`: a funnel opens towards the player, extracting unless
-    /// they sneak (`AbstractFunnelBlock` powers it from redstone once it is placed).
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if !matches!(&*context.item, ANDESITE | BRASS) {
-            return None;
-        }
-        let order = rules::nearest_looking(context.yaw, context.pitch);
-        let facing = rules::placement_facing(order, |_| true)?;
-        let state = level.state_with_property(event.state, "facing", facing.name())?;
-        level
-            .state_with_property(state, "extracting", bool_name(!context.sneaking))
-            .map(Some)
     }
 
     /// A funnel placed over a belt or a depot is a belt funnel at once

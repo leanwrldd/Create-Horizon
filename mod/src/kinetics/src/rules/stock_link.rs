@@ -50,18 +50,6 @@ pub fn connected_direction(face: AttachFace, facing: Dir) -> Dir {
     }
 }
 
-/// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` then `PackagerLinkBlock.getStateForPlacement`:
-/// `look` is the first of `getNearestLookingDirections`, `horizontal` is `getHorizontalDirection`. Looking up
-/// attaches to the ceiling, down to the floor, any other way to a wall facing back at the player; a block on the ceiling
-/// faces the opposite way (`facing.getOpposite()`).
-pub fn placement(look: Dir, horizontal: Dir) -> (AttachFace, Dir) {
-    match look {
-        Dir::Up => (AttachFace::Ceiling, horizontal.opposite()),
-        Dir::Down => (AttachFace::Floor, horizontal),
-        wall => (AttachFace::Wall, wall.opposite()),
-    }
-}
-
 /// `NbtUtils.createUUID` / `uuidFromIntArray`: a UUID as four ints, the most significant first.
 pub fn freq_to_ints(freq: Freq) -> [i32; 4] {
     [(freq >> 96) as u32 as i32, (freq >> 64) as u32 as i32, (freq >> 32) as u32 as i32, freq as u32 as i32]
@@ -100,13 +88,6 @@ mod tests {
         assert_eq!(connected_direction(AttachFace::Floor, Dir::North), Dir::Up);
         assert_eq!(connected_direction(AttachFace::Ceiling, Dir::North), Dir::Down);
         assert_eq!(connected_direction(AttachFace::Wall, Dir::East), Dir::East);
-    }
-
-    #[test]
-    fn placement_takes_the_first_looking_direction() {
-        assert_eq!(placement(Dir::Down, Dir::South), (AttachFace::Floor, Dir::South));
-        assert_eq!(placement(Dir::Up, Dir::South), (AttachFace::Ceiling, Dir::North));
-        assert_eq!(placement(Dir::West, Dir::South), (AttachFace::Wall, Dir::East));
     }
 
     #[test]

@@ -202,6 +202,13 @@ fn read_options(cannon: &mut Cannon, options: &Compound) {
     cannon.replace_block_entities = util::boolean(options, "replace_block_entities");
 }
 
+/// The options as the item of a cannon carries them; a new cannon's say nothing, so its item stacks with one never placed.
+pub(super) fn carried_options(pos: Pos, options: Option<Tag>) -> Option<(&'static str, Tag)> {
+    let mut new = Cannon::new(pos);
+    new.skip_missing = true;
+    options.filter(|options| *options != options_tag(&new)).map(|options| (OPTIONS, options))
+}
+
 fn options_tag(cannon: &Cannon) -> Tag {
     let mut options = Compound::new();
     options.insert("replace_mode".into(), Tag::Int(cannon.replace_mode));
@@ -607,11 +614,8 @@ impl Hooks for Cannons {
             let live = host.mod_block_entity(pos).and_then(|entity| util::get(&entity.nbt, "Options").cloned());
             let key = (event.context.dimension.to_owned(), pos);
             let last = lock(&SETTINGS).as_ref().and_then(|settings| settings.get(&key).cloned());
-            // An item with a new cannon's settings says nothing of them, and stacks with one never placed.
-            let mut new = Cannon::new(pos);
-            new.skip_missing = true;
-            if let Some(options) = live.or(last).filter(|options| *options != options_tag(&new)) {
-                let _ = host.set_component(drop, OPTIONS, options);
+            if let Some((id, options)) = carried_options(pos, live.or(last)) {
+                let _ = host.set_component(drop, id, options);
             }
         }
     }
