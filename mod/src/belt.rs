@@ -17,6 +17,7 @@ use create_kinetics::belt::{
     Surroundings, chain_speed, clockwise, connect, entry, foresee, movement_facing, movement_speed,
     part_at, rotation_axis_of, segment_position,
 };
+use create_kinetics::rules::fan::{self, Carried};
 use create_kinetics::rules::{belt_carry, belt_look, belt_slope};
 use create_kinetics::{Axis, Dir, Kind, Networks, Node, Pos};
 use crate::compat::item_data::{decode_components, encode_components};
@@ -139,7 +140,7 @@ fn dir_id(dir: Dir) -> i32 {
     Dir::ALL.iter().position(|d| *d == dir).unwrap_or(1) as i32
 }
 
-/// `TransportedItemStack.serializeNBT`, less the processing fields this slice has no use for.
+/// `TransportedItemStack.serializeNBT`.
 fn item_tag(item: &Item<ItemStack>) -> Tag {
     let mut tag = Compound::new();
     tag.insert("Item".into(), stack_tag(&item.stack));
@@ -154,7 +155,27 @@ fn item_tag(item: &Item<ItemStack>) -> Tag {
     if item.at_tunnel {
         tag.insert("AtTunnel".into(), Tag::Byte(1));
     }
+    write_fan(&mut tag, item.fan);
     Tag::Compound(tag)
+}
+
+/// `FanProcessingType` and `FanProcessingTime` of a carried stack, as Create saves them.
+pub(crate) fn write_fan(tag: &mut Compound, fan: Carried) {
+    if let Some(kind) = fan.kind {
+        tag.insert("FanProcessingType".into(), Tag::String(kind.id().into()));
+        tag.insert("FanProcessingTime".into(), Tag::Int(fan.time));
+    }
+}
+
+pub(crate) fn read_fan<K: Ord + for<'a> From<&'a str>>(nbt: &BTreeMap<K, Tag>) -> Carried {
+    let kind = match get(nbt, "FanProcessingType") {
+        Some(Tag::String(id)) => fan::Kind::parse(&id.to_string_lossy()),
+        _ => None,
+    };
+    match kind {
+        Some(_) => Carried { kind, time: int(nbt, "FanProcessingTime") },
+        None => Carried::default(),
+    }
 }
 
 fn item_of(tag: &Tag) -> Option<Item<ItemStack>> {
@@ -173,6 +194,7 @@ fn item_of(tag: &Tag) -> Option<Item<ItemStack>> {
             .unwrap_or(Dir::Up),
         locked: int(nbt, "Locked") != 0,
         at_tunnel: int(nbt, "AtTunnel") != 0,
+        fan: read_fan(nbt),
     })
 }
 
@@ -901,6 +923,7 @@ fn belt_insert(
         inserted_from: side,
         locked: false,
         at_tunnel: false,
+        fan: item.fan,
     };
     push_incoming(host, controller, vec![new]);
     Some(none)
@@ -1065,6 +1088,7 @@ pub(crate) fn process_held(
         let mut out = item.clone();
         out.stack = stack;
         out.locked = true;
+        out.fan = Carried::default(); // `clearFanProcessingData`
         out.angle = (random() % 360) as i32;
         incoming.push(out);
     }
@@ -1130,6 +1154,7 @@ pub(crate) fn apply_held(
         let mut out = item.clone();
         out.stack = stack;
         out.locked = false;
+        out.fan = Carried::default(); // `clearFanProcessingData`
         out.angle = (random() % 360) as i32;
         incoming.push(out);
     }
@@ -1153,6 +1178,59 @@ pub(crate) fn apply_held(
         entity.nbt.insert(INCOMING.into(), Tag::List(list));
     });
     true
+}
+
+/// `TransportedItemStackHandlerBehaviour.handleProcessingOnAllItems` for the block of the belt at
+/// `pos`, as a fan's air uses it: `work` is given each stack within 0.51 of the block's middle,
+/// where it is in the world and what it remembers of the air, and answers what the stack turns into,
+/// or `None` where it stays. What it turns into goes on where it was, free of any processor.
+pub(crate) fn blow_on(
+    host: &mut dyn Host,
+    pos: Pos,
+    work: &mut dyn FnMut(&mut dyn Host, &ItemStack, &mut Carried, [f64; 3]) -> Option<Vec<ItemStack>>,
+) {
+    let Some(s) = seg(host, pos) else { return };
+    let Some(index) = host.mod_block_entity(pos).map(|e| int(&e.nbt, INDEX)) else { return };
+    let controller = Chain::controller_of(pos, s.facing, s.slope, index);
+    let Some(ctl) = host.mod_block_entity(controller) else { return };
+    let mut inventory = read_inventory(&ctl.nbt);
+    if inventory.items.is_empty() {
+        return;
+    }
+    let chain = Chain { controller, facing: s.facing, slope: s.slope, length: int(&ctl.nbt, LENGTH) };
+    let middle = index as f32 + 0.5;
+    let mut incoming = Vec::new();
+    let mut changed = false;
+    for mut item in std::mem::take(&mut inventory.items) {
+        if (item.pos - middle).abs() < 0.51 {
+            let before = item.fan;
+            let at = belt_slope::vector_for_offset(chain, item.pos);
+            let made = work(host, &item.stack, &mut item.fan, at);
+            changed |= item.fan != before;
+            // `TransportedResult.didntChangeFrom`.
+            if let Some(made) = made.filter(|made| *made != [item.stack.clone()]) {
+                changed = true;
+                incoming.extend(made.into_iter().map(|stack| Item {
+                    stack,
+                    angle: (random() % 360) as i32,
+                    locked: false,
+                    ..item.clone()
+                }));
+                continue;
+            }
+        }
+        inventory.items.push(item);
+    }
+    if !changed {
+        return;
+    }
+    host.change_mod_block_entity(controller, &mut |entity| {
+        entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+    });
+    if !incoming.is_empty() {
+        push_incoming(host, controller, incoming);
+        host.block_entity_sync(controller);
+    }
 }
 
 /// The controller's share of the tick: stacks other blocks handed over get on, stacks dropped on

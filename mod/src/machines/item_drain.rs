@@ -137,6 +137,7 @@ impl Held {
             inserted_from: self.from,
             locked: false,
             at_tunnel: false,
+            fan: Default::default(),
         }
     }
 }
