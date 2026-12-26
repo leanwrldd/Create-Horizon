@@ -437,7 +437,7 @@ To check in game: sit a leashed villager on a carriage seat (and a second one on
 a Blaze Burner in front of Train Controls with a schedule on the train (hat on, off when the schedule goes); a burner on a bearing (head shown);
 a conductor cow, pig, wolf, horse, cat, bee, ghast (hat on the head, sized by the head); a baby of each.
 
-## Glue part 6: tilt, girder, the straight outline, breaking a curve (not played)
+## Glue part 6: tilt, girder, the straight outline, breaking a curve (played on 2026-12-26, see HANDOFF.md)
 
 Rules in `track_tilt.rs`, `track_render.rs` (`baked_girders`), `track_outline.rs`, `curve_interaction.rs` (and `bezier.rs`' `y_offset_at`,
 `track_block.rs`' `TrackView::y_offset`, `graph_helper.rs`' smoothing read); glue in `machines/track.rs`, `track_item.rs`, `track_draw.rs`,
@@ -452,7 +452,9 @@ Rules in `track_tilt.rs`, `track_render.rs` (`baked_girders`), `track_outline.rs
   a changed block's nodes are taken out and made again (`queue_retrack`). A tilted block refuses to start or end a curve (`track.turn_start`).
 - **Girder**: `GirderAngles` gives each piece two beams and four caps; `track_draw.rs` draws a curve saved with `Girder` (the three
   `metal_girder/segment_*` models are imported by `track.py`). A curve is placed with one when a Metal Girder is in the off hand (2026-12-02:
-  `track_item.rs`, `track_paver.rs`: the cost, the girders beside straight runs, `not_enough_pavement`; HANDOFF.md has what to check).
+  `track_item.rs`, `track_paver.rs`: the cost, the girders beside straight runs, `not_enough_pavement`).
+- **Pavement** (`TrackPaver`, 2026-12-26): any block with a collision and no block entity in the off hand is laid under the track. Slabs go down
+  doubled, and in halves where a curve climbs; walls only beside the straight runs. A full block under a curve costs two items, as in Create.
 - **Straight track's selection box** (`TrackBlockOutline.walkShapes`): the shapes of `TrackVoxelShapes` and `AllShapes.TRACK_*` as boxes, their
   edges as `VoxelShape.forAllEdges` finds them, the transforms as `walkShapes` makes them; drawn as world lines under the cursor, coloured as
   `renderShape` does while holding track.

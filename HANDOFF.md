@@ -153,9 +153,29 @@ carriages (`carriage_pose::coupling`, `train_draw::draw_couplings`).
 Track preview, played on 2026-12-26 (`native-fe2aeab-ceafa71a427d`): with a picked track in hand the rails are outlined red or green, the ground
 around shows where it can connect, the line over the hotbar says "Can Connect" or why not, survival shows the tracks it takes, and holding the
 sprint key places the longest turn (`machines/track_preview.rs`, `rules/trains/track_preview.rs`; both the preview and the click ask
-`track_item::attempt`). Sitting on a carriage's seat and driving from it works too. Not checked: too few tracks (gold count), girders in the off
-hand, a dedicated server. Still to play next: breaking a curve by hand and with the Wrench, a signal's type changed with the Wrench, walking
-between carriages. Curves over slabs, walls and other pavement blocks (`paveTracks`) aren't ported.
+`track_item::attempt`). Sitting on a carriage's seat and driving from it works too. Also played since: too few tracks (gold count, refused),
+girders and any other pavement in the off hand.
+
+Paving (`TrackPaver`, `rules/trains/track_paver.rs`), played on `native-fe2aeab-dda0351c8603` in survival: stone under a straight run and a curve
+(69 taken), slabs under a climbing one (86, doubled and in halves), walls beside a straight run (30); the counts matched the preview and were
+taken from the inventory, then the off hand. A chest in the off hand is ignored. The vanilla blocks that can't pave (a block entity or no
+collision) are a generated list: rerun `tools/content/_track_paver_facts_gen.py` when the game version changes.
+
+Curves, played on `native-fe2aeab-65fafbfca62e`: broken by hand (survival with a pickaxe, creative) and by the sneaking Wrench, the tracks and
+girders lie along the curve and the ground stays whole; a curve whose end block is removed some other way falls apart and drops its tracks; a
+track, station or signal clicked on a curve no longer places a block as well. A signal's type changes with the Wrench.
+
+Walking on a train, played on `native-fe2aeab-d813a3d3ce98`: riding round a bend holds its place; the one-block gap between two carriages is
+crossed on foot at a standstill (about 20 times) and against the direction of travel at speed. Walking *with* the direction of travel the player
+drops through the gap: `ContraptionCollider` only carries what touches a surface, so the front carriage pulls away. Create's rule, left as it is.
+
+Crashes, same build: a train driven into a standing one derails both. The Wrench refused to put the moving one back ("Cannot relocate a moving
+Train"), because `crash()` leaves its speed set and a derailed train no longer ticks; `Train::moving_speed` is what to ask now.
+
+Test traps: `/train conductor` toggles, manual driving pauses the schedule (hand it over again), a relocated train lies *ahead* of the clicked
+track, and a train with controls facing one way can't return from the end of a line.
+
+Not checked: a dedicated server or a second player for any of this, the crack stages on a curve, the sounds by ear.
 
 
 Played on 2026-12-26 (`native-fe2aeab-06c8baa083e9`, then `-a3d5c63b8459`): two signals on both sides of one track split it into two blocks; a train
