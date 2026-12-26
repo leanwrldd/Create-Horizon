@@ -205,7 +205,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32
                         use create_kinetics::rules::contraption::World;
                         world.state(cell).is_some_and(|s| s.is(MAGNET))
                     };
-                !magnet && rules::blocked_by(&world, cell)
+                !magnet && rules::blocked_by(&world, cell, states.get(c))
             });
             (found, blocked)
         })
@@ -447,10 +447,7 @@ impl Hooks for Pulley {
                     f64::from(anchor[2]),
                 ];
                 let cell = piston_rules::collision_anchor(position, movement);
-                let colliders = live.colliders(movement);
-                let blocked = HostWorld::new(&*host)
-                    .is_some_and(|world| colliders.iter().any(|c| rules::blocked_by(&world, add(*c, cell))));
-                if blocked {
+                if live.blocked(&*host, movement, cell) {
                     settle_at = Some(pulley_rules::grid_offset(offset, range) as f32);
                 }
             }

@@ -252,6 +252,14 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 - Played, nothing to fix: Clockwork Bearing, Super Glue, Radial and Linear Chassis (a sticky end only takes its own side), Sticker, both
   Portable Interfaces on a piston (20 items and 5000 mB out, then it goes on), Mechanical Crafter (5x5 wheel recipe, a group split and rejoined,
   Slot Cover, chute, a wrong recipe thrown out). `/setblock` over a crafter doesn't drop its cover.
+- **Rope Pulley, elevator, Redstone Contact, gantry** (`native-fe2aeab-fbb621162894`, `-f450d21315fb`, `-3b0f6f7eb092`): all played. The coils and the elevator's belt
+  scroll. Fixed: a stopped pulley drew a second magnet, a broken rope left the pulley's length behind.
+- **Elevator floors:** the contact's screen (`machines/elevator_screen.rs`, rules `elevator_screen.rs`), numbers saved in the contacts (`number_column`), and
+  the floor and dial on the cabin's Controls (rules `elevator_panel.rs`; `contraption_controls::show_floors` hands them to the Controls the cabin
+  draws). The pulley sends the floors as one string, `FloorList`. Client and server each keep the wheel's choice by one rule. Survives a reload mid-ride.
+- **A drill touching a block never set off** (gantry, piston, pulley): `blocked_by` now asks `World::clears` whether the leading drill, saw, plough, roller
+  or harvester can take the block away, as `isCollidingWithWorld` does. Played on the gantry only.
+- A gantry carriage goes on when its redstone is let go or the line grows (`gantry::queues_carriages`).
 - Rig traps: a bearing's centre is its value box, click off it. A piston blocked on its first step says nothing, as in Create.
 
 **`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule

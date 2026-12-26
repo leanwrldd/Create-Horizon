@@ -424,7 +424,7 @@ mod tests {
         let blocked = |offset: f32| {
             let position = self::position([4, 0, 0], Dir::East, offset);
             let cell = collision_anchor(position, Dir::East);
-            cells.iter().any(|c| blocked_by(&grid, [cell[0] + c[0], cell[1] + c[1], cell[2] + c[2]]))
+            cells.iter().any(|c| blocked_by(&grid, [cell[0] + c[0], cell[1] + c[1], cell[2] + c[2]], blocks.get(c)))
         };
         assert!(!blocked(1.9));
         // At offset 2 the chest's next cell (7,1) is stone, whatever the drill has cleared.

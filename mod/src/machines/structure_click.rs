@@ -40,10 +40,9 @@
 //!   (Create saves item stacks). The Controls' button does not sink on a structure,
 //!   and `ContraptionDisableActorPacket` (the client's copy of the list) is not sent: the client draws what the
 //!   server's actors write.
-//! - The elevator's Controls choose the floor on the server (Create keeps `ElevatorFloorSelection` in the
-//!   client's actor context, and draws the floor's name on the Controls): the wheel steps a choice kept for each
-//!   player, the action bar names it, and the click calls it (`ElevatorTargetFloorPacket.handle`'s checks). The
-//!   Controls' screen and indicator are not drawn.
+//! - The elevator's Controls keep the chosen floor on both sides, by one rule (`elevator_panel::selected`): the
+//!   client's is what the Controls show (`contraption_controls.rs`), the server's is what a click calls
+//!   (`ElevatorTargetFloorPacket.handle`'s checks). Create keeps it on the client only.
 //! - `handlePlayerStorageInteraction`: a chest, barrel or shulker box on a structure opens a chest view of its own
 //!   slots (`open_storage`; a double chest only the clicked half, an Item Vault nothing). The Depot's
 //!   `MountedDepotInteractionBehaviour` is not here: a click on such a block is taken (cancelled) and does nothing. The
@@ -59,6 +58,8 @@ use create_kinetics::rules::contraption_click::{
     self as rules, ClickBlock, DeployerClick, FloorClick, Hit, Interaction, Route, Toggle,
 };
 use create_kinetics::rules::nixie_tube::look_vector;
+
+use create_kinetics::rules::elevator_panel::{Choice, selected};
 
 use crate::compat::{Adapter, Compound, Hooks, Host, ItemStack, MenuInputClosedEvent, NetFromClientEvent, Tag, Text};
 use crate::machines::contraption::{self as engine, CONTRAPTION, Moving};
@@ -225,7 +226,9 @@ pub fn right_click_block(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::
             let host: &dyn mod_api::ClientHost = &**host;
             let Some(view) = client_view(host) else { return mod_api::Flow::Continue };
             let aimed = Some(distance(view.eye, click.hit.point));
-            return if client_hit(&view, aimed).is_some() { cancel(event.cancellation_result) } else { mod_api::Flow::Continue };
+            let Some(hit) = client_hit(&view, aimed) else { return mod_api::Flow::Continue };
+            press(&hit);
+            return cancel(event.cancellation_result);
         }
     };
     if click.hand != mod_api::Hand::Main {
@@ -253,9 +256,8 @@ pub fn right_click_item(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::R
             let Some(view) = client_view(&**host) else { return mod_api::Flow::Continue };
             // A click on a real block is `right_click_block`'s: it hears this one first when the block took it.
             let aimed = aimed_distance(&**host, view.eye);
-            if client_hit(&view, aimed).is_none() {
-                return mod_api::Flow::Continue;
-            }
+            let Some(hit) = client_hit(&view, aimed) else { return mod_api::Flow::Continue };
+            press(&hit);
             if click.hand == mod_api::Hand::Main {
                 // A cancelled item use sends nothing: the click goes as a message.
                 let mut adapter = Adapter::ClientMut(&mut **host);
@@ -288,9 +290,8 @@ pub fn interaction_key(host: &mut dyn mod_api::ClientHost, event: &mut mod_api::
     };
     let carrier = super::minecart_view::is_carrier(entity.id());
     let aimed = (!carrier).then(|| distance(view.eye, point));
-    if client_hit(&view, aimed).is_none() {
-        return mod_api::Flow::Continue;
-    }
+    let Some(hit) = client_hit(&view, aimed) else { return mod_api::Flow::Continue };
+    press(&hit);
     if event.hand == mod_api::Hand::Main {
         let mut adapter = Adapter::ClientMut(host);
         let _ = Host::net_send_to_server(&mut adapter, CHANNEL, &[1]);
@@ -304,8 +305,18 @@ pub fn right_click_empty(host: &mut dyn mod_api::ClientHost, event: &mut mod_api
     if event.hand != mod_api::Hand::Main || !registry::client_any() {
         return;
     }
+    if let Some(hit) = client_view(&*host).and_then(|view| client_hit(&view, None)) {
+        press(&hit);
+    }
     let mut adapter = Adapter::ClientMut(host);
     let _ = Host::net_send_to_server(&mut adapter, CHANNEL, &[1]);
+}
+
+/// `ContraptionControlsBlockEntity.pressButton` on a cabin's Controls: seen by the player who clicked.
+fn press(hit: &crate::solid::client::ClientHit) {
+    if hit.elevator && hit.name == CONTROLS {
+        super::contraption_controls::press(hit.controller, hit.local);
+    }
 }
 
 /// `ElevatorControlsHandler.onScroll` (client): the wheel over an elevator's Controls is the floor's, not the hotbar's.
@@ -325,6 +336,7 @@ pub fn mouse_scrolling(host: &mut dyn mod_api::ClientHost, event: &mut mod_api::
     }
     // Rounded away from zero (a touchpad's 0.9 is a step).
     let steps = if delta > 0.0 { delta.ceil() } else { delta.floor() }.clamp(-100.0, 100.0) as i8;
+    super::contraption_controls::scroll(hit.controller, steps);
     let mut adapter = Adapter::ClientMut(host);
     let _ = Host::net_send_to_server(&mut adapter, CHANNEL, &[3, steps as u8]);
     mod_api::Flow::Cancel
@@ -380,37 +392,27 @@ fn client_hit(view: &View, aimed: Option<f64>) -> Option<crate::solid::client::C
 
 /// The floor each player chose on each elevator's Controls (`ElevatorFloorSelection.currentIndex`): by
 /// dimension, controller and player.
-static CHOSEN: std::sync::Mutex<Option<std::collections::HashMap<(String, Pos, u128), usize>>> = std::sync::Mutex::new(None);
+static CHOSEN: std::sync::Mutex<Option<std::collections::HashMap<(String, Pos, u128), Choice>>> = std::sync::Mutex::new(None);
 
-fn chosen(dimension: &str, controller: Pos, who: u128) -> usize {
-    CHOSEN
+fn chosen(dimension: &str, controller: Pos, who: u128, floors: &super::elevator::Floors) -> usize {
+    let choice = CHOSEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
-        .and_then(|map| map.get(&(dimension.to_owned(), controller, who)).copied())
-        .unwrap_or(0)
+        .and_then(|map| map.get(&(dimension.to_owned(), controller, who)).copied());
+    selected(choice, &floors.heights, floors.target)
 }
 
-fn choose(dimension: &str, controller: Pos, who: u128, index: usize) {
+fn choose(dimension: &str, controller: Pos, who: u128, choice: Choice) {
     let mut guard = CHOSEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let map = guard.get_or_insert_with(Default::default);
     if map.len() > 256 {
         map.clear();
     }
-    map.insert((dimension.to_owned(), controller, who), index);
+    map.insert((dimension.to_owned(), controller, who), choice);
 }
 
-/// The line the action bar shows for a floor (Create draws it on the Controls: `currentShortName`,
-/// `currentLongName`, and the unreachable text in place of the long name).
-fn floor_line(short: &str, long: &str, unreachable: bool) -> Text {
-    if unreachable {
-        let reason = Text::translate_with_fallback("create.contraption.controls.floor_unreachable", "Unreachable", vec![]);
-        return Text::translate_with_fallback("create.contraption.controls.floor_line", "%s: %s", vec![Text::literal(short.to_owned()), reason]);
-    }
-    Text::literal(if long.is_empty() { short.to_owned() } else { format!("{short}: {long}") })
-}
-
-/// `ElevatorControlsHandler.onScroll` on the server: the choice moves, and the action bar says where it is.
+/// `ElevatorControlsHandler.onScroll` on the server: the choice moves with the client's.
 fn scroll(host: &mut dyn mod_api::ServerHost, who: u128, steps: i8) {
     if steps == 0 {
         return;
@@ -430,12 +432,9 @@ fn scroll(host: &mut dyn mod_api::ServerHost, who: u128, steps: i8) {
     if floors.heights.is_empty() {
         return;
     }
-    let before = chosen(&dimension, found.controller, who);
+    let before = chosen(&dimension, found.controller, who, &floors);
     let index = rules::scroll_floor(before, f64::from(steps), floors.heights.len());
-    choose(&dimension, found.controller, who, index);
-    let unreachable = floors.heights[index] < floors.min || floors.heights[index] > floors.max;
-    let (short, long) = &floors.names[index];
-    Host::action_bar(&mut adapter, who, floor_line(short, long, unreachable));
+    choose(&dimension, found.controller, who, Choice { index, target: floors.target });
     if index != before {
         // `AllSoundEvents.SCROLL_VALUE.play(.., 1, pitch)`: a rising tick as the choice goes up the list.
         let pitch = 1.0 + 0.5 * index as f32 / floors.heights.len() as f32;
@@ -801,14 +800,11 @@ fn elevator_controls(host: &mut dyn mod_api::ServerHost, dimension: &str, found:
     util::create_sound(&mut adapter, "controller_click", found.world, 1.0, 1.5);
     util::create_sound(&mut adapter, "contraption_assemble", found.world, 0.75, 0.8);
     let Some(floors) = super::elevator::floors_of(&adapter, dimension, nbt) else { return true };
-    let index = chosen(dimension, found.controller, who);
+    let index = chosen(dimension, found.controller, who, &floors);
     match rules::floor_click(&floors.heights, index, floors.target, floors.min, floors.max) {
         FloorClick::Call(y) => super::elevator::call_floor(&mut adapter, dimension, floors.coords, y),
-        FloorClick::Unreachable => {
-            let (short, long) = &floors.names[index.min(floors.names.len() - 1)];
-            Host::action_bar(&mut adapter, who, floor_line(short, long, true));
-        }
-        FloorClick::AlreadyTarget | FloorClick::NoFloors => {}
+        // The Controls say so.
+        FloorClick::Unreachable | FloorClick::AlreadyTarget | FloorClick::NoFloors => {}
     }
     true
 }

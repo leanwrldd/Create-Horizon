@@ -40,6 +40,8 @@ BLOCKS = {
     "elevator_contact": block(CONTACT_STATES, CONTACT_DEFAULT, SOFT_METAL, TERRACOTTA_YELLOW,
                               render_shape="MODEL"),
 }
+# `ElevatorContactBlock.getLight`.
+BLOCKS["elevator_contact"]["state_light"] = {"property": "powering", "values": {"false": 0, "true": 10}}
 
 # What the block entity draws besides the block's model (`AllPartialModels.ELEVATOR_COIL`,
 # `ELEVATOR_BELT`, `ELEVATOR_BELT_HALF`, `ELEVATOR_MAGNET`).

@@ -73,6 +73,8 @@ pub mod diving;
 pub mod drill;
 pub mod drill_hardness;
 pub mod elevator;
+pub mod elevator_panel;
+pub mod elevator_screen;
 pub mod encased;
 pub mod extendo_grip;
 pub mod factory_gauge;

@@ -187,6 +187,20 @@ pub(super) fn can_break(host: &dyn Host, kind: Kind, pos: Pos) -> bool {
     }
 }
 
+/// `ContraptionCollider.isCollidingWithWorld` for an actor at the leading edge: whether the block `mover` gets
+/// what is at `pos` out of the structure's way. `None` when it isn't a breaker or a harvester.
+pub(super) fn clears(host: &dyn Host, mover: &str, pos: Pos) -> Option<bool> {
+    match rules::kind_of(mover)? {
+        kind @ (Kind::Drill | Kind::Saw | Kind::Plough | Kind::Roller) => Some(can_break(host, kind, pos)),
+        Kind::Harvester => {
+            let state = state_at(host, pos);
+            let plant = plant_at(host, &state, pos);
+            Some(harvester::is_valid_crop(DEFAULTS, &plant) || harvester::is_valid_other(&plant))
+        }
+        _ => None,
+    }
+}
+
 fn target_of(host: &dyn Host, kind: Kind, pos: Pos) -> Target {
     let block = host.block(pos);
     Target { hardness: drill_rules::hardness(&block), breakable: can_break(host, kind, pos) }
@@ -409,18 +423,22 @@ fn plough_till(cx: &mut Cx<'_>, _actor: &Actor, pos: Pos) {
 
 // --- the Harvester ---------------------------------------------------------------------------------------------------------
 
+fn plant_at<'a>(host: &dyn Host, state: &'a State, pos: Pos) -> Plant<'a> {
+    Plant {
+        block: &state.name,
+        age: state.get("age").and_then(|v| v.parse().ok()),
+        collision_empty: collision_empty(host, pos),
+        leaves: in_tag(host, &state.name, "minecraft:leaves"),
+        cane_variant: in_tag(host, &state.name, "create:sugar_cane_variants"),
+    }
+}
+
 /// `HarvesterMovementBehaviour.visitNewPosition`.
 fn harvest(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
     let state = state_at(&*cx.host, pos);
     let air = state.is_air();
     let non_harvestable = in_tag(&*cx.host, &state.name, "create:non_harvestable");
-    let plant = Plant {
-        block: &state.name,
-        age: state.get("age").and_then(|v| v.parse().ok()),
-        collision_empty: collision_empty(&*cx.host, pos),
-        leaves: in_tag(&*cx.host, &state.name, "minecraft:leaves"),
-        cane_variant: in_tag(&*cx.host, &state.name, "create:sugar_cane_variants"),
-    };
+    let plant = plant_at(&*cx.host, &state, pos);
     let Reap::Cut { shears, cuttable, .. } = harvester::assess(DEFAULTS, &plant, air, non_harvestable) else {
         return;
     };

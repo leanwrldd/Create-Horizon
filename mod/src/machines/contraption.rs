@@ -215,6 +215,10 @@ impl World for HostWorld<'_> {
     fn chassis(&self, pos: Pos) -> Option<rules::ChassisInfo> {
         chassis_hook(self.host, pos)
     }
+
+    fn clears(&self, mover: &State, pos: Pos) -> Option<bool> {
+        super::actor_tools::clears(self.host, &mover.name, pos)
+    }
 }
 
 /// Reads what a search needs of the level that only the host's `&mut` can reach (the glue,
@@ -732,6 +736,13 @@ impl Live {
             .entry(direction)
             .or_insert_with(|| Arc::new(rules::colliders(&self.states, direction, &solid)))
             .clone()
+    }
+
+    /// `isCollidingWithWorld`: something is in the structure's way along `direction` with its anchor at `at`.
+    pub fn blocked(&self, host: &dyn Host, direction: Dir, at: Pos) -> bool {
+        let colliders = self.colliders(direction);
+        HostWorld::new(host)
+            .is_some_and(|world| colliders.iter().any(|c| rules::blocked_by(&world, rules::add(*c, at), self.states.get(c))))
     }
 }
 
