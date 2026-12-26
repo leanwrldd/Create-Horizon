@@ -21,7 +21,7 @@
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
-use crate::belt::{Part as BeltPart, Slope};
+use crate::belt::Part as BeltPart;
 use crate::rules::belt_slope;
 use crate::rules::contraption_facts::{BLOCKS_PUSH, PUSH_ONLY, REPLACEABLE};
 use crate::rules::drill::{hardness, is_air};
@@ -418,13 +418,9 @@ pub fn movable_empty(state: &State) -> bool {
 
 /// `Contraption.moveBelt`: the blocks before and after the belt block at `pos`.
 fn belt_neighbours(state: &State, pos: Pos) -> Vec<Pos> {
-    let Some((facing, slope)) = belt_shape(state) else { return Vec::new() };
+    let Some((facing, slope)) = belt_slope::shape(state) else { return Vec::new() };
     let Some(part) = state.get("part").and_then(BeltPart::from_name) else { return Vec::new() };
     [true, false].into_iter().filter_map(|forward| belt_slope::next_segment(pos, facing, slope, part, forward)).collect()
-}
-
-fn belt_shape(state: &State) -> Option<(Dir, Slope)> {
-    Some((state.dir("facing")?, Slope::from_name(state.get("slope")?)?))
 }
 
 /// `BlockMovementChecksImpl.isMovementAllowedFallback`.
@@ -1141,18 +1137,14 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
     if quarters == 0 {
         return state.clone();
     }
-    // `AbstractChassisBlock.transform`: the sticky sides turn with the block.
-    if crate::rules::chassis::is_chassis(&state.name) {
-        return crate::rules::chassis::rotate(state, axis, quarters);
-    }
+    let mut out = turn_common(state, axis, quarters);
+    crate::rules::block_transform::finish(state, &mut out, &|dir| rotate_dir(dir, axis, quarters));
+    out
+}
+
+/// [`rotate_state`] for the properties blocks share.
+fn turn_common(state: &State, axis: Axis, quarters: i32) -> State {
     let mut out = state.clone();
-    if state.is("create:belt") {
-        if let Some((facing, slope)) = belt_shape(state).and_then(|(f, s)| belt_slope::turned(f, s, axis, quarters)) {
-            out.set("facing", facing.name());
-            out.set("slope", slope.name());
-        }
-        return out;
-    }
     // A vault lies flat however it is turned: its axis isn't the `axis` of a log (`BlockStateProperties.AXIS`).
     if axis != Axis::Y && state.is("create:item_vault") {
         return out;

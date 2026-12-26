@@ -556,7 +556,7 @@ fn print(host: &mut dyn Host, uuid: u128) {
         let target = util::add(data.anchor, rel);
         let data_tag = layout
             .nbt(rel)
-            .and_then(|nbt| create_kinetics::rules::schematic_cannon::safe_block_entity_data(&state, nbt));
+            .and_then(|nbt| create_kinetics::rules::block_data::safe(&state, nbt));
         if world::place_schematic_block(host, target, &state, data_tag.as_ref()) {
             placed += 1;
         }

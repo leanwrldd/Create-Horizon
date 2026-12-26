@@ -1059,6 +1059,19 @@ fn add_connection(host: &mut dyn Host, pos: Pos, offset: Pos) {
     host.block_entity_sync(pos);
 }
 
+/// A conveyor put down with its chains by a schematic: each is given to its other end too, which let go of it if it was printed
+/// some time before.
+pub fn printed(host: &mut dyn Host, pos: Pos) {
+    let Some(connections) = host.mod_block_entity(pos).map(|entity| connections_of(&entity.nbt)) else { return };
+    for offset in connections {
+        let other = offset_pos(pos, offset);
+        if host.block(other) == ID {
+            add_connection(host, pos, offset);
+            add_connection(host, other, offset.map(|v| -v));
+        }
+    }
+}
+
 /// `removeConnectionTo`: the chain goes, and the boxes on it drop.
 fn remove_connection_at(host: &mut dyn Host, pos: Pos, offset: Pos) {
     if host.block(pos) != ID {

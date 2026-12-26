@@ -360,6 +360,21 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   buckets, a vault, a flat and a sloped belt turned over; a running belt pushed with its motor, running again after. Not seen: a belt with
   tunnels or funnels on it, a sideways belt, a belt on a train or a cart.
 
+**Schematics print what blocks hold, and belts** (2026-12-26, played on `native-fe2aeab-961907436103`). Printed blocks used to keep their data for
+five blocks only, belts were skipped, and Create's own blocks weren't turned right:
+
+- **What is kept, turned and paid for** is one table, `rules/block_data.rs`: `safe` (filters, values, frequencies, targets, brackets, copycat
+  materials, curves, chains, tank windows...), `turn`, `cost`. `rules/block_transform.rs` turns the states, for structures too. The Worldshaper
+  and a Deployer with a Schematic use the same data.
+- **Belts:** `rules/schematic_belt.rs`. The cannon prints the shafts, and the last one carries the belt with its casings. A belt the schematic cuts
+  through leaves its shafts. A Deployer still leaves belts out, as in Create.
+- **Curves and chains** whose other end isn't in the schematic are dropped (`schematic_printer::drop_loose_links`). `track::printed` and
+  `chain_conveyor::printed` give the other end its half when it was printed first.
+- **Seen:** one schematic (two cased belts, curve, two chained conveyors, arm, tank, Display Link, copycat, bracket...) printed in Creative unturned, turned
+  90 degrees and mirrored, and by the cannon turned 180 degrees out of a chest: every setting and target right, and the items taken matched. After
+  printing, a belt carried an item off, an arm moved items to its turned target, and breaking the curve cut the other end and dropped its 15 tracks.
+- **Not seen:** a train on a printed curve, stations and signals, Factory Gauges, sideways and vertical belts, a tilted track.
+
 **Factory Gauge** (2026-12-26, played on `native-fe2aeab-2e6eba8d5e67` and `-a8b7339bf0f2`).
 - It has Create's screens: choosing the item (`FactoryPanelSetItemScreen`), the recipe and restocker settings, and the value board for the
   amount. `rules/gauge_screen.rs`, `gauge_box.rs` and `factory_gauge_geometry.rs` decide; `machines/gauge_screen.rs`, `gauge_connect.rs`

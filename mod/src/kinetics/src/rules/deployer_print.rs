@@ -6,17 +6,17 @@
 //!
 //! Known differences from Create, for the README:
 //! - The same as the Schematicannon's (`schematic_printer`): a block costs what `requirement` says,
-//!   and the block entity's data is what `safe_block_entity_data` allows.
+//!   and the block entity's data is what `block_data::safe` allows.
 //! - No `EventHooks.onBlockPlace` (no other mod can veto the placement), no track advancement.
 //! - `ItemRequirement.isEmpty` (a block that costs nothing: air) and `isInvalid` both end the stroke,
-//!   as in Create; a belt is left out here as in `schematic_printer` (the check Create makes too).
+//!   as in Create, and a belt is left out (Create's check too).
 //! - No Universal Creative Crate on a structure (`hasUniversalCreativeCrate`): the Creative Crate
 //!   can't be carried here, so every printed block takes its items.
 
+use crate::rules::block_data;
 use crate::rules::contraption::{State, replaceable};
-use crate::rules::schematic_cannon::safe_block_entity_data;
 use crate::rules::schematic_nbt::Nbt;
-use crate::rules::schematic_printer::{Layout, Requirement, requirement};
+use crate::rules::schematic_printer::{Layout, Requirement, requirement_of};
 use crate::rules::schematic_structure::Pos;
 
 /// What one stroke places.
@@ -54,7 +54,7 @@ pub fn plan(
         return None;
     }
     let state = layout.state(rel);
-    let items = match requirement(&state, item_exists) {
+    let items = match requirement_of(&state, layout.nbt(rel), item_exists) {
         // `requirement.isInvalid() || requirement.isEmpty()`.
         Requirement::None | Requirement::Invalid => return None,
         Requirement::Items(items) if items.is_empty() => return None,
@@ -64,7 +64,7 @@ pub fn plan(
     if state.name == "create:belt" {
         return None;
     }
-    let data = layout.nbt(rel).and_then(|nbt| safe_block_entity_data(&state, nbt));
+    let data = layout.nbt(rel).and_then(|nbt| block_data::safe(&state, nbt));
     Some(Print { state, data, items })
 }
 

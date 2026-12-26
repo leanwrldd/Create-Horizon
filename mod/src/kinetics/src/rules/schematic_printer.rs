@@ -7,20 +7,19 @@
 //! Known differences from Create, for the README:
 //! - A block costs the item vanilla's data gives it (`Block.asItem`, baked in `schematic_facts`);
 //!   Create's own special cases are kept for the blocks this mod has (encased shafts and cogwheels,
-//!   belts' shafts, belt funnels, blaze burners, glass and encased pipes, nixie tubes), and the
-//!   framed-blocks, copycat, bracket, backtank, clipboard and placard extras are not (those blocks
-//!   cost their own item only).
-//! - Belts are never printed: a belt is built by connecting two shafts, which a schematic can't
-//!   do here, so the cannon leaves `create:belt` blocks out (their shafts print as shafts).
+//!   belts' shafts, belt funnels, blaze burners, glass and encased pipes, nixie tubes), and what is
+//!   in a block costs what `block_data::cost` says (a bracket, a copycat's material, a track's curve).
+//! - A curve or chain whose other end is outside the schematic is left out.
 //! - Entities (item frames, armor stands, glue) are not printed.
 
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::rules::block_data;
 use crate::rules::contraption::{State, is_brittle_name};
 use crate::rules::schematic_facts::{BLOCK_ENTITY, ITEM_OF, SOLID, UNBREAKABLE};
 use crate::rules::schematic_nbt::Nbt;
 use crate::rules::schematic_structure::{Pos, Template};
-use crate::rules::schematic_transform::{Mirror, Rotation, rotate_size, transform_pos, transform_state};
+use crate::rules::schematic_transform::{Mirror, Rotation, rotate_size, transform_dir, transform_pos, transform_state};
 
 fn has_name(list: &[&str], name: &str) -> bool {
     list.binary_search(&name).is_ok()
@@ -126,7 +125,24 @@ pub enum Requirement {
     Items(Vec<(String, u32)>),
 }
 
-/// `ItemRequirement.of(state, be)`. `item_exists` says whether the game has an item of that id.
+/// `ItemRequirement.of(state, be)`: the block, and what is in it.
+pub fn requirement_of(state: &State, nbt: Option<&Nbt>, item_exists: &dyn Fn(&str) -> bool) -> Requirement {
+    let mut items = match requirement(state, item_exists) {
+        Requirement::Invalid => return Requirement::Invalid,
+        Requirement::None => Vec::new(),
+        Requirement::Items(items) => items,
+    };
+    for (item, count) in nbt.map(|nbt| block_data::cost(state, nbt)).unwrap_or_default() {
+        match items.iter_mut().find(|(id, _)| *id == item) {
+            Some((_, have)) => *have += count,
+            None if item_exists(&item) => items.push((item, count)),
+            None => {}
+        }
+    }
+    if items.is_empty() { Requirement::None } else { Requirement::Items(items) }
+}
+
+/// The part of [`requirement_of`] its state says. `item_exists` says whether the game has an item of that id.
 pub fn requirement(state: &State, item_exists: &dyn Fn(&str) -> bool) -> Requirement {
     let items = |list: &[(&str, u32)]| {
         Requirement::Items(list.iter().map(|(id, count)| ((*id).to_owned(), *count)).collect())
@@ -158,6 +174,9 @@ pub fn requirement(state: &State, item_exists: &dyn Fn(&str) -> bool) -> Require
                 return items(&[(if lit { "create:blaze_burner" } else { "create:empty_blaze_burner" }, 1)]);
             }
             "encased_fluid_pipe" | "glass_fluid_pipe" => return items(&[("create:fluid_pipe", 1)]),
+            "lectern_controller" => return items(&[("minecraft:lectern", 1), ("create:linked_controller", 1)]),
+            // One for each gauge on it, which only its data says.
+            "factory_gauge" => return Requirement::None,
             // `NixieTubeBlock.getRequiredItems`: every colour costs the orange tube, whose id is `create:nixie_tube`.
             _ if path.ends_with("_nixie_tube") => return items(&[("create:nixie_tube", 1)]),
             _ => {}
@@ -195,9 +214,9 @@ pub fn should_ignore(state: &State, item_exists: &dyn Fn(&str) -> bool) -> bool 
     if state.name == "minecraft:structure_void" {
         return true;
     }
-    // Printing a belt is not possible here (see the module's differences), so none is attempted.
+    // The rest of a belt comes with its shafts (`schematic_belt`).
     if state.name == "create:belt" {
-        return true;
+        return state.get("part") == Some("middle");
     }
     match requirement(state, item_exists) {
         Requirement::None | Requirement::Invalid => return false,
@@ -275,8 +294,28 @@ impl Layout {
         for block in &template.blocks {
             let at = transform_pos(block.pos, mirror, rotation);
             bounds = bounds.encapsulate(at);
-            let state = transform_state(template.state(block), mirror, rotation);
-            blocks.insert(at, (state, block.nbt.clone()));
+            let before = template.state(block);
+            let state = transform_state(before, mirror, rotation);
+            let mut nbt = block.nbt.clone();
+            if let Some(nbt) = nbt.as_mut().filter(|_| block_data::turns(&before.name) && (mirror, rotation) != UNTURNED) {
+                block_data::turn(before, nbt, &|dir| transform_dir(dir, mirror, rotation), &|state| {
+                    transform_state(state, mirror, rotation)
+                });
+            }
+            blocks.insert(at, (state, nbt));
+        }
+        drop_loose_links(&mut blocks);
+        if (mirror, rotation) != UNTURNED {
+            let from: BTreeMap<Pos, Pos> =
+                template.blocks.iter().map(|block| (transform_pos(block.pos, mirror, rotation), block.pos)).collect();
+            for tank in ["create:fluid_tank", "create:creative_fluid_tank"] {
+                let mut tanks: Vec<(Pos, Pos, &mut Nbt)> = blocks
+                    .iter_mut()
+                    .filter(|(_, (state, _))| state.name == tank)
+                    .filter_map(|(at, (_, nbt))| Some((*from.get(at)?, *at, nbt.as_mut()?)))
+                    .collect();
+                block_data::settle_tanks(&mut tanks);
+            }
         }
         // `calculateRelativePosition(settings, size - 1)`.
         let far = transform_pos(sub(template.size, [1, 1, 1]), mirror, rotation);
@@ -308,6 +347,26 @@ impl Layout {
 
     pub fn len(&self) -> usize {
         self.blocks.len()
+    }
+}
+
+const UNTURNED: (Mirror, Rotation) = (Mirror::None, Rotation::None);
+
+/// Only a chain or curve with both its ends in the schematic is printed.
+fn drop_loose_links(blocks: &mut BTreeMap<Pos, (State, Option<Nbt>)>) {
+    let linked = |state: &State| matches!(state.name.as_str(), "create:chain_conveyor" | "create:track");
+    let ends: BTreeMap<Pos, (State, Nbt)> = blocks
+        .iter()
+        .filter(|(_, (state, _))| linked(state))
+        .filter_map(|(pos, (state, nbt))| Some((*pos, (state.clone(), nbt.clone()?))))
+        .collect();
+    for pos in ends.keys() {
+        if let Some((state, Some(nbt))) = blocks.get_mut(pos) {
+            let name = state.name.clone();
+            block_data::drop_loose_links(*pos, state, nbt, &|other| {
+                ends.get(&other).is_some_and(|(state, nbt)| state.name == name && block_data::links_to(other, state, nbt, *pos))
+            });
+        }
     }
 }
 
@@ -417,7 +476,7 @@ impl Printer {
 
     /// `getCurrentRequirement` for the block at the current target.
     pub fn current_requirement(&self, item_exists: &dyn Fn(&str) -> bool) -> Requirement {
-        requirement(&zero_age(&self.state_at(self.target())), item_exists)
+        requirement_of(&zero_age(&self.state_at(self.target())), self.layout.nbt(self.current), item_exists)
     }
 
     /// `shouldPlaceBlock`: whether the block at `target` is worth placing where the world stands.
@@ -475,7 +534,7 @@ impl Printer {
             if !self.should_place(target, true, &mut ask, decide) {
                 continue;
             }
-            match requirement(&required, item_exists) {
+            match requirement_of(&required, self.layout.nbt(rel), item_exists) {
                 Requirement::None | Requirement::Invalid => continue,
                 Requirement::Items(list) => {
                     for (item, count) in list {
@@ -674,6 +733,7 @@ mod tests {
             Requirement::Invalid
         );
         assert!(ignore("create:belt[part=middle,slope=horizontal,facing=north]"));
+        assert!(!ignore("create:belt[part=pulley,slope=horizontal,facing=north]"));
         assert!(ignore("minecraft:structure_void"));
         // Air is placed (it clears).
         assert!(!ignore("minecraft:air"));
@@ -694,6 +754,33 @@ mod tests {
         assert!(!printer.should_place([0, 0, 0], false, &mut dirt, &always));
         let mut bedrock = |_: Pos| Existing { state: State::new("minecraft:bedrock"), has_block_entity: false };
         assert!(!printer.should_place([0, 0, 0], true, &mut bedrock, &always));
+    }
+
+    #[test]
+    fn a_chain_out_of_the_schematic_is_left_out_and_one_in_it_is_paid_for() {
+        let mut template = template(
+            [6, 1, 1],
+            &[([0, 0, 0], "create:chain_conveyor"), ([5, 0, 0], "create:chain_conveyor"), ([1, 0, 0], "create:shaft[axis=x]")],
+        );
+        let chains = |ends: &[Pos]| {
+            let mut nbt = Nbt::compound();
+            nbt.put("Connections", Nbt::List(ends.iter().map(|end| Nbt::IntArray(end.to_vec())).collect()));
+            Some(nbt)
+        };
+        template.blocks[0].nbt = chains(&[[5, 0, 0], [0, 0, 9]]);
+        template.blocks[1].nbt = chains(&[[-5, 0, 0]]);
+        let mut bracket = Nbt::compound();
+        bracket.put("Name", Nbt::string("create:metal_bracket"));
+        let mut nbt = Nbt::compound();
+        nbt.put("Bracket", bracket);
+        template.blocks[2].nbt = Some(nbt);
+        let layout = Layout::new(&template, Rotation::Clockwise90, Mirror::None);
+        assert_eq!(layout.nbt([0, 0, 0]).unwrap().get("Connections").unwrap().as_list().unwrap(), [Nbt::IntArray(vec![0, 0, 5])]);
+        let cost = |rel: Pos| requirement_of(&layout.state(rel), layout.nbt(rel), &exists);
+        let chain = |count| ("minecraft:iron_chain".to_owned(), count);
+        assert_eq!(cost([0, 0, 5]), Requirement::Items(vec![("create:chain_conveyor".to_owned(), 1), chain(1)]));
+        let shaft = Requirement::Items(vec![("create:shaft".to_owned(), 1), ("create:metal_bracket".to_owned(), 1)]);
+        assert_eq!(cost([0, 0, 1]), shaft);
     }
 
     #[test]

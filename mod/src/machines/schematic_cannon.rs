@@ -16,7 +16,7 @@
 //!   containers beside hold, `play`, `pause` and `stop` are its buttons (the Wrench on the cannon
 //!   toggles play and pause, sneaking with it picks the cannon up), `replace <dont|solid|any|empty>`,
 //!   `skip <on|off>` and `protect <on|off>` its options.
-//! - No Material List printing, no entities, no belts (`schematic_cannon.rs` and `schematic_printer.rs`
+//! - No Material List printing, no entities (`schematic_cannon.rs` and `schematic_printer.rs`
 //!   in the rules). Settings are not copied onto the dropped item.
 //! - The cannon's inventories are read as the chutes read them (`chute_inv.rs`): chests, barrels,
 //!   hoppers, shulker boxes and Create's containers with items in them; a container that is empty

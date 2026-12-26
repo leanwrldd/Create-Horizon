@@ -7,13 +7,14 @@
 //! Known differences from Create, for the README:
 //! - The Material List printer (a Book or a Clipboard in the input slot, `tickPaperPrinter`) is not
 //!   ported: the checklist is told in chat instead.
-//! - Entities are not launched, and belts are not printed (`schematic_printer`).
+//! - Entities are not launched.
 //! - A flying block is a function of the game time since its launch (`Launched`), not a counter
 //!   the block entity ticks down on both sides, so a client draws it with no update per tick.
 //! - The cannon's settings (replace mode, skip missing, replace block entities, play, pause, stop)
 //!   are set from `/schematicannon ...` and the Wrench, not from Create's screen.
 
 use crate::rules::contraption::State;
+use crate::rules::{block_data, schematic_belt};
 use crate::rules::schematic_nbt::Nbt;
 use crate::rules::schematic_printer::{
     Candidate, Checklist, Existing, Printer, Requirement, conductor, has_block_entity, is_air, placement_state,
@@ -246,33 +247,6 @@ pub fn recoil(flying: &[Flying], now: i64, partial: f64) -> f64 {
         }
     }
     recoil
-}
-
-// --- block entity data a schematic carries --------------------------------------------------------
-
-/// `BlockHelper.prepareBlockEntityData`: the saved data of a block entity that is safe to copy
-/// (`create:safe_nbt` blocks, and signs' text), else none. Create's `NBTProcessors` also strip
-/// containers' items and the like; here what is kept is named.
-pub fn safe_block_entity_data(state: &State, nbt: &Nbt) -> Option<Nbt> {
-    let name = state.name.as_str();
-    let path = state.path();
-    let create_safe = matches!(
-        name,
-        "create:creative_motor"
-            | "create:creative_fluid_tank"
-            | "create:mechanical_piston"
-            | "create:sticky_mechanical_piston"
-            | "create:windmill_bearing"
-    );
-    let sign = name.starts_with("minecraft:") && (path.ends_with("_sign") || path.ends_with("_hanging_sign"));
-    if !create_safe && !sign {
-        return None;
-    }
-    let mut data = nbt.clone();
-    for key in ["x", "y", "z", "Items"] {
-        data.remove(key);
-    }
-    Some(data)
 }
 
 // --- the cannon -----------------------------------------------------------------------------------
@@ -634,8 +608,16 @@ impl Cannon {
         self.state = RunState::Running;
         let state = crate::rules::schematic_printer::zero_age(&print.state_at(target));
         let rel = [target[0] - print.anchor[0], target[1] - print.anchor[1], target[2] - print.anchor[2]];
-        let data = print.layout.nbt(rel).and_then(|nbt| safe_block_entity_data(&state, nbt));
+        let (state, data) = if state.name == schematic_belt::BELT {
+            schematic_belt::fired(&print.layout, rel, &state).unwrap_or_else(|| (State::new("minecraft:air"), None))
+        } else {
+            let data = print.layout.nbt(rel).and_then(|nbt| block_data::safe(&state, nbt));
+            (state, data)
+        };
         self.status = if state.name != "minecraft:air" { "placing" } else { "clearing" }.to_owned();
+        if state.name == schematic_belt::BELT {
+            icon = Some("create:belt_connector".to_owned());
+        }
         self.launch(target, icon.unwrap_or_default(), state, data, now);
         effects.push(Effect::Fired);
         self.printer_cooldown = DELAY;
@@ -657,7 +639,13 @@ impl Cannon {
     /// `tickFlyingBlocks` on the server: the blocks that have landed, to be placed
     /// (`LaunchedItem.place`).
     pub fn landed(&mut self, now: i64) -> Vec<Flying> {
-        let (done, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying).into_iter().partition(|f| f.landed(now));
+        let waiting: Vec<Pos> = self.flying.iter().filter(|f| !f.landed(now)).map(|f| f.target).collect();
+        let (mut done, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying).into_iter().partition(|f| {
+            // A belt waits for the shafts it is laid over.
+            let belt = schematic_belt::laid(f.target, &f.state, f.data.as_ref());
+            f.landed(now) && !belt.is_some_and(|belt| belt.connection.chain.iter().any(|at| waiting.contains(at)))
+        });
+        done.sort_by_key(|f| f.state.name == schematic_belt::BELT);
         self.flying = flying;
         done
     }
@@ -1066,18 +1054,5 @@ mod tests {
         let shots = [flying.clone()];
         assert!((recoil(&shots, 100, 0.0) - 10.0).abs() < 1e-9 + 1.0);
         assert_eq!(recoil(&shots, 120, 0.0), 0.0);
-    }
-
-    #[test]
-    fn only_safe_block_entity_data_is_copied() {
-        let mut data = Nbt::compound();
-        data.put("GeneratedSpeed", Nbt::Float(16.0));
-        data.put("Items", Nbt::List(Vec::new()));
-        let motor = State::new("create:creative_motor");
-        let kept = safe_block_entity_data(&motor, &data).unwrap();
-        assert!(kept.get("GeneratedSpeed").is_some());
-        assert!(kept.get("Items").is_none());
-        assert!(safe_block_entity_data(&State::new("minecraft:chest"), &data).is_none());
-        assert!(safe_block_entity_data(&State::new("minecraft:oak_sign"), &data).is_some());
     }
 }

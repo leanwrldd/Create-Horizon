@@ -9,9 +9,10 @@
 //!   stands or glue (`clampGlueBoxes`).
 //! - A block's saved data is read with `Host::block_entity_nbt` (the `/data get block` text) and
 //!   put back with `Host::set_block_tag`: a chest's items travel in the file, but a cannon prints only
-//!   the data Create's `SAFE_NBT` allows (`rules::schematic_cannon::safe_block_entity_data`).
+//!   the data Create's `SAFE_NBT` allows (`rules::block_data::safe`).
 
 use create_kinetics::rules::contraption::State;
+use create_kinetics::rules::schematic_belt;
 use create_kinetics::rules::schematic_nbt::Nbt;
 use create_kinetics::rules::schematic_printer::{Existing, has_block_entity};
 use create_kinetics::rules::schematic_structure::{Pos, Template, WorldBlock, fill_from_world};
@@ -158,6 +159,9 @@ pub fn place_state(host: &mut dyn Host, pos: Pos, state: &State) -> bool {
 /// handed to the block entity it makes.
 pub fn place_schematic_block(host: &mut dyn Host, pos: Pos, state: &State, data: Option<&Nbt>) -> bool {
     let state = create_kinetics::rules::schematic_printer::placement_state(state);
+    if let Some(belt) = schematic_belt::laid(pos, &state, data) {
+        return crate::belt::lay(host, pos, &belt);
+    }
     // `Level.setBlock` replaces what is there: no drops, as in Create.
     if !place_state(host, pos, &state) {
         return false;
@@ -168,9 +172,29 @@ pub fn place_schematic_block(host: &mut dyn Host, pos: Pos, state: &State, data:
         for key in ["id", "x", "y", "z"] {
             tag.remove(&key.into());
         }
-        let dimension = host.dimension();
-        host.set_block_tag(dimension, pos, Tag::Compound(tag));
-        host.block_entity_sync(pos);
+        give_data(host, pos, &state.name, &Tag::Compound(tag));
     }
     true
+}
+
+/// Hands `data` to the block entity of the block `name` just placed at `pos`: Create's own keep what they started with and take the
+/// keys in it, a vanilla one is replaced.
+pub fn give_data(host: &mut dyn Host, pos: Pos, name: &str, data: &Tag) {
+    let Tag::Compound(tag) = data else { return };
+    if name.starts_with("create:") {
+        host.change_mod_block_entity(pos, &mut |entity| {
+            for (key, value) in tag {
+                entity.nbt.insert(key.clone(), value.clone());
+            }
+        });
+    } else {
+        let dimension = host.dimension();
+        host.set_block_tag(dimension, pos, data.clone());
+    }
+    host.block_entity_sync(pos);
+    match name {
+        "create:track" => super::track::printed(host, pos),
+        "create:chain_conveyor" => super::chain_conveyor::printed(host, pos),
+        _ => {}
+    }
 }

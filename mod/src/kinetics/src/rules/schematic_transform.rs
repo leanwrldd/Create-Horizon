@@ -6,11 +6,12 @@
 //! Known differences from Create, for the README:
 //! - `BlockState.rotate` and `mirror` are not callable, so [`transform_state`] turns the properties
 //!   vanilla's and Create's blocks turn with (`facing`, `axis`, `rotation`, the four sides, rails,
-//!   stairs' shape, doors' hinge, `orientation`, `axis_along_first`, `horizontal_axis`) by name; a
-//!   block of another mod with a property of its own that needs turning isn't.
-//! - Create's own `transform` of a few blocks (the chassis' sticky sides, vertical belts) is not
-//!   applied: those blocks keep the turn their `facing` gets.
+//!   stairs' shape, doors' hinge, `orientation`, `axis_along_first`, `horizontal_axis`) by name, and
+//!   Create's own blocks' other properties as `block_transform` says; a block of another mod with a
+//!   property of its own that needs turning isn't.
 
+use crate::Dir;
+use crate::rules::block_transform;
 use crate::rules::contraption::State;
 use crate::rules::schematic_structure::Pos;
 
@@ -182,7 +183,7 @@ fn move_sides(state: &mut State, f: &dyn Fn(&str) -> Option<&'static str>) {
 }
 
 /// `Block.rotate(state, rotation)` by property names.
-fn rotate_state(state: &State, rotation: Rotation) -> State {
+fn rotate_common(state: &State, rotation: Rotation) -> State {
     let q = rotation.quarters();
     if q == 0 {
         return state.clone();
@@ -236,7 +237,7 @@ fn rotate_state(state: &State, rotation: Rotation) -> State {
 }
 
 /// `Block.mirror(state, mirror)` by property names.
-fn mirror_state(state: &State, mirror: Mirror) -> State {
+fn mirror_common(state: &State, mirror: Mirror) -> State {
     if mirror == Mirror::None {
         return state.clone();
     }
@@ -301,6 +302,33 @@ fn mirror_state(state: &State, mirror: Mirror) -> State {
         out.set("hinge", if state.get("hinge") == Some("left") { "right" } else { "left" });
     }
     out
+}
+
+fn rotate_state(state: &State, rotation: Rotation) -> State {
+    let mut out = rotate_common(state, rotation);
+    if rotation != Rotation::None {
+        block_transform::finish(state, &mut out, &|dir| {
+            turn_name(dir.name(), rotation.quarters()).and_then(Dir::from_name).unwrap_or(dir)
+        });
+    }
+    out
+}
+
+fn mirror_state(state: &State, mirror: Mirror) -> State {
+    let mut out = mirror_common(state, mirror);
+    if mirror != Mirror::None {
+        block_transform::finish(state, &mut out, &|dir| {
+            reflect_name(dir.name(), mirror).and_then(Dir::from_name).unwrap_or(dir)
+        });
+    }
+    out
+}
+
+/// Where a direction goes: mirrored, then turned.
+pub fn transform_dir(dir: Dir, mirror: Mirror, rotation: Rotation) -> Dir {
+    let named = |name: Option<&'static str>, old: Dir| name.and_then(Dir::from_name).unwrap_or(old);
+    let dir = named(reflect_name(dir.name(), mirror), dir);
+    named(turn_name(dir.name(), rotation.quarters()), dir)
 }
 
 /// What `StructureTemplate.placeInWorld` does to a state: `mirror`, then `rotate`.

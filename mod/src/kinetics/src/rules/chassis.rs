@@ -151,8 +151,12 @@ pub fn update_shape(state: &State, side: Dir, other: Option<(&str, Axis)>) -> Op
 /// (`rotate` about Y, `transformInner` about the others): the axis turns, the sticky sides are
 /// cleared, and each side that was sticky is set on the face it moved to.
 pub fn rotate(state: &State, about: Axis, quarters: i32) -> State {
-    let quarters = quarters.rem_euclid(4);
-    if quarters == 0 || !is_chassis(&state.name) {
+    moved(state, &|dir| rotate_dir(dir, about, quarters.rem_euclid(4)))
+}
+
+/// [`rotate`] and `AbstractChassisBlock.mirror`: `to` is where each direction goes.
+pub fn moved(state: &State, to: &dyn Fn(Dir) -> Dir) -> State {
+    if !is_chassis(&state.name) {
         return state.clone();
     }
     let radial = state.is(RADIAL);
@@ -162,7 +166,7 @@ pub fn rotate(state: &State, about: Axis, quarters: i32) -> State {
         Axis::Y => Dir::Up,
         Axis::Z => Dir::South,
     };
-    let new_axis = rotate_dir(positive, about, quarters).axis();
+    let new_axis = to(positive).axis();
     let mut out = state.clone();
     out.set("axis", new_axis.name());
     for face in Dir::ALL {
@@ -174,7 +178,7 @@ pub fn rotate(state: &State, about: Axis, quarters: i32) -> State {
         if !is_sticky(state, face) {
             continue;
         }
-        let moved = rotate_dir(face, about, quarters);
+        let moved = to(face);
         if let Some(key) = glueable_side(radial, new_axis, moved) {
             out.set(key, "true");
         }

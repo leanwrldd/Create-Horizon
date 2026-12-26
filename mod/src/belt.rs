@@ -1923,6 +1923,22 @@ fn create_belt(host: &mut dyn Host, connection: &Connection) {
     }
 }
 
+/// `LaunchedItem.ForBelt.place`: a schematic's belt landing on its last shaft, laid over the others that were printed before it.
+/// False, laying nothing, over a block that can't be broken.
+pub(crate) fn lay(host: &mut dyn Host, landed: Pos, belt: &create_kinetics::rules::schematic_belt::Laid) -> bool {
+    if belt.connection.chain.iter().any(|&at| create_kinetics::rules::drill::hardness(&host.block(at)) < 0.0) {
+        return false;
+    }
+    if !crate::machines::schematic_world::place_state(host, landed, &belt.shaft) {
+        return false;
+    }
+    create_belt(host, &belt.connection);
+    for &(at, casing) in &belt.casings {
+        set_casing(host, at, casing);
+    }
+    true
+}
+
 /// The belt block at `pos` as something that stands on it sees it (`BeltMovementHandler`): where it
 /// is, how it faces and slopes, and how fast it turns. None for another block, or a belt that only
 /// turns. The belt's speed is its block entity's.
