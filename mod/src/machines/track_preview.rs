@@ -28,8 +28,6 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Preview)
 }
 
-const GIRDER: &str = "create:metal_girder";
-
 /// What decides the ground's colours.
 #[derive(Clone, Debug, PartialEq)]
 struct Aim {
@@ -136,9 +134,9 @@ pub(crate) fn client_tick(client_host: &dyn mod_api::ClientHost) {
         return;
     };
     let maximise = sprint_down(client_host);
-    let girder = host.equipment(EquipmentSlot::OffHand).is_some_and(|s| &*s.item == GIRDER);
+    let pave = track_item::paving(host, host.equipment(EquipmentSlot::OffHand).as_ref());
     let connect = |end| {
-        let mut tried = track_item::attempt(host, &Ask { from, end, look, girder, maximise, client: true });
+        let mut tried = track_item::attempt(host, &Ask { from, end, look, pave: pave.as_deref(), maximise, client: true });
         let need = tried.need();
         let slots = rules::settle(&mut tried.info, need, stock);
         (tried.info, slots)
@@ -215,6 +213,7 @@ pub(crate) fn gui_layer_post(client_host: &dyn mod_api::ClientHost, event: &mut 
             draw.text(&line, [x, size[1] - 72.0], alpha << 24 | rgb, true);
         }
     }
+    let pave = host.equipment(EquipmentSlot::OffHand).map(|s| s.item.to_string()).unwrap_or_default();
     // `TrackPlacementOverlay.render`.
     if let Some([argb, key_argb]) = tip.colours()
         && let Some(parts) = tip_parts(client_host)
@@ -231,7 +230,7 @@ pub(crate) fn gui_layer_post(client_host: &dyn mod_api::ClientHost, event: &mut 
     for (slot, frame) in slots.iter().zip(rules::slot_frames(&slots, size)) {
         gui_draw::blit(host, &mut batch, &frame);
         let [x, y, ..] = frame.dst;
-        host.item(&mut batch, if slot.girder { GIRDER } else { TRACK }, [x + 3.0, y + 3.0], 16.0);
+        host.item(&mut batch, if slot.pavement { &pave } else { TRACK }, [x + 3.0, y + 3.0], 16.0);
         if slot.count > 1 || !slot.enough {
             let count = slot.count.to_string();
             let at = [x + 3.0 + 17.0 - host.text_width(&count), y + 3.0 + 9.0];

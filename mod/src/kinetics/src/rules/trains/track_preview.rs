@@ -156,11 +156,11 @@ impl Hints {
 
 // --- what it takes -------------------------------------------------------------------------------------------------------
 
-/// The tracks and girders a placement takes.
+/// The tracks and off-hand blocks a placement takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Need {
     pub tracks: i32,
-    pub girders: i32,
+    pub pavement: i32,
 }
 
 /// What the player has of them.
@@ -168,14 +168,14 @@ pub struct Need {
 pub struct Stock {
     pub creative: bool,
     pub tracks: i32,
-    pub girders: i32,
+    pub pavement: i32,
 }
 
 impl Stock {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = vec![u8::from(self.creative)];
         out.extend(self.tracks.to_le_bytes());
-        out.extend(self.girders.to_le_bytes());
+        out.extend(self.pavement.to_le_bytes());
         out
     }
 
@@ -184,14 +184,14 @@ impl Stock {
             return None;
         }
         let read = |i: usize| bytes[i..i + 4].try_into().ok().map(i32::from_le_bytes);
-        Some(Self { creative: bytes[0] != 0, tracks: read(1)?, girders: read(5)? })
+        Some(Self { creative: bytes[0] != 0, tracks: read(1)?, pavement: read(5)? })
     }
 }
 
-/// A slot of the requirements: girders or tracks, how many, and whether the player has them.
+/// A slot of the requirements: the off hand's block or tracks, how many, and whether the player has them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
-    pub girder: bool,
+    pub pavement: bool,
     pub count: i32,
     pub enough: bool,
 }
@@ -202,7 +202,7 @@ pub fn settle(info: &mut PlacementInfo, need: Need, stock: Option<Stock>) -> Vec
     let Some(stock) = stock.filter(|s| !s.creative && info.valid) else { return Vec::new() };
     let short = if stock.tracks < need.tracks {
         Some(PlacementError::NotEnoughTracks)
-    } else if stock.girders < need.girders {
+    } else if stock.pavement < need.pavement {
         Some(PlacementError::NotEnoughPavement)
     } else {
         None
@@ -213,12 +213,12 @@ pub fn settle(info: &mut PlacementInfo, need: Need, stock: Option<Stock>) -> Vec
         info.error = short;
     }
     let mut out = Vec::new();
-    for (girder, mut left, missing) in [
+    for (pavement, mut left, missing) in [
         (false, need.tracks, PlacementError::NotEnoughTracks),
-        (true, need.girders, PlacementError::NotEnoughPavement),
+        (true, need.pavement, PlacementError::NotEnoughPavement),
     ] {
         while left > 0 {
-            out.push(Slot { girder, count: left.min(64), enough: short != Some(missing) });
+            out.push(Slot { pavement, count: left.min(64), enough: short != Some(missing) });
             left -= 64;
         }
     }
@@ -421,12 +421,12 @@ mod tests {
 
     #[test]
     fn too_few_tracks_refuse_a_good_connection_and_show_what_is_missing() {
-        let need = Need { tracks: 70, girders: 4 };
-        let has = |tracks, girders, creative| Some(Stock { creative, tracks, girders });
+        let need = Need { tracks: 70, pavement: 4 };
+        let has = |tracks, pavement, creative| Some(Stock { creative, tracks, pavement });
         let mut info = connect([10, 0, 0], TrackShape::Xo, [-1.0, 0.0, 0.0], false);
         let fine = settle(&mut info, need, has(70, 4, false));
         assert!(info.valid);
-        assert_eq!(fine.iter().map(|s| (s.girder, s.count, s.enough)).collect::<Vec<_>>(), [(false, 64, true), (false, 6, true), (true, 4, true)]);
+        assert_eq!(fine.iter().map(|s| (s.pavement, s.count, s.enough)).collect::<Vec<_>>(), [(false, 64, true), (false, 6, true), (true, 4, true)]);
         let mut poor = info.clone();
         assert!(!settle(&mut poor, need, has(69, 4, false))[0].enough);
         assert_eq!(message(&poor).unwrap().0, "track.not_enough_tracks");
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn stock_survives_the_wire() {
-        let stock = Stock { creative: false, tracks: 130, girders: 7 };
+        let stock = Stock { creative: false, tracks: 130, pavement: 7 };
         assert_eq!(Stock::decode(&stock.encode()), Some(stock));
         assert_eq!(Stock::decode(&[1, 2]), None);
     }

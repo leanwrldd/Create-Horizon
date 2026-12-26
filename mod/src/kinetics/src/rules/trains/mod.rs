@@ -41,6 +41,7 @@ pub mod train_cargo;
 pub mod track_block;
 pub mod track_outline;
 pub mod track_paver;
+pub mod track_paver_facts;
 pub mod track_overlay;
 pub mod track_preview;
 pub mod train_controls;
