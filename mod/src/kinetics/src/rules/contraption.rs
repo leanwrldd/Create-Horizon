@@ -186,6 +186,12 @@ pub trait World {
     fn chassis(&self, _pos: Pos) -> Option<ChassisInfo> {
         None
     }
+    /// Whether the block `mover` of a structure breaks or harvests what is at `pos` out of its way
+    /// (`BlockBreakingMovementBehaviour.canBreak`, `HarvesterMovementBehaviour.isValidCrop` and
+    /// `isValidOther`). `None` for a block that is neither.
+    fn clears(&self, _mover: &State, _pos: Pos) -> Option<bool> {
+        None
+    }
 }
 
 /// A chassis block as the search sees it (`ChassisBlockEntity`).
@@ -1070,13 +1076,17 @@ pub fn colliders(
 }
 
 /// `ContraptionCollider.isCollidingWithWorld` for one collider cell: the world block the moved
-/// block would overlap is neither replaceable nor without collision.
-pub fn blocked_by(world: &dyn World, cell: Pos) -> bool {
+/// block (`mover`) would overlap is neither replaceable nor without collision. For a drill, saw,
+/// plough, roller or harvester only what it can't clear is in the way.
+pub fn blocked_by(world: &dyn World, cell: Pos, mover: Option<&State>) -> bool {
     let Some(state) = world.state(cell) else {
         return true; // `!world.isLoaded`
     };
     if state.path() == "cocoa" && state.name.starts_with("minecraft:") {
         return false;
+    }
+    if let Some(clears) = mover.and_then(|mover| world.clears(mover, cell)) {
+        return !clears && !world.collision_empty(cell);
     }
     !replaceable(&state) && !world.collision_empty(cell)
 }
@@ -1702,6 +1712,27 @@ mod tests {
         assert_eq!(colliders(&blocks, Dir::North, &solid), vec![[0, 0, 0]]);
         // Moving sideways, every block leads.
         assert_eq!(colliders(&blocks, Dir::East, &solid).len(), 3);
+    }
+
+    #[test]
+    fn a_drill_is_not_blocked_by_what_it_can_break() {
+        struct Wall;
+        impl World for Wall {
+            fn state(&self, pos: Pos) -> Option<State> {
+                Some(State::new(if pos[0] == 0 { "minecraft:stone" } else { "minecraft:bedrock" }))
+            }
+            fn collision_empty(&self, _: Pos) -> bool {
+                false
+            }
+            fn clears(&self, mover: &State, pos: Pos) -> Option<bool> {
+                mover.is("create:mechanical_drill").then_some(pos[0] == 0)
+            }
+        }
+        let (drill, planks) = (State::new("create:mechanical_drill"), State::new("minecraft:oak_planks"));
+        assert!(!blocked_by(&Wall, [0, 0, 0], Some(&drill)));
+        assert!(blocked_by(&Wall, [1, 0, 0], Some(&drill)));
+        assert!(blocked_by(&Wall, [0, 0, 0], Some(&planks)));
+        assert!(blocked_by(&Wall, [0, 0, 0], None));
     }
 
     #[test]

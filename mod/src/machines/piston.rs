@@ -163,7 +163,7 @@ fn assemble(
             let first = relative(anchor, movement, 1);
             let blocked = rules::colliders(&states, movement, &engine::solid)
                 .iter()
-                .any(|c| rules::blocked_by(&world, add(first, *c)));
+                .any(|c| rules::blocked_by(&world, add(first, *c), states.get(c)));
             (collected, found, blocked)
         })
     };
@@ -430,11 +430,7 @@ impl Hooks for Piston {
             let movement = if velocity > 0.0 { facing } else { facing.opposite() };
             let position = piston_rules::position(live.moving.anchor, facing, next);
             let cell = piston_rules::collision_anchor(position, movement);
-            let colliders = live.colliders(movement);
-            let blocked = HostWorld::new(&*host).is_some_and(|world| {
-                colliders.iter().any(|c| rules::blocked_by(&world, add(*c, cell)))
-            });
-            if blocked {
+            if live.blocked(&*host, movement, cell) {
                 // `collided`: back to the grid cell the structure left.
                 settle_at = Some(piston_rules::grid_offset(offset, state.range) as f32);
             }

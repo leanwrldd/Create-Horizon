@@ -3,10 +3,9 @@
 //! redstone power turns it off, a filter names the kind of actor it is for, and the button sinks
 //! and the dial turns half way round when it is off.
 //!
-//! What it is *for*, switching the actors (drills, saws...) of a moving contraption by that filter, needs
-//! actors on contraptions, which this port does not have yet: until then it holds the state and the filter
-//! (in Create's keys `Disabled`, `Powered`, `Filter`, as an assembled contraption would carry them) and shows
-//! them, and does nothing else. The rules are `create_kinetics::rules::contraption_controls`; its header lists
+//! What it does on a moving structure, switching its actors (drills, saws...) by that filter or calling an
+//! elevator to a floor, is `structure_click.rs`; in a cabin it shows the chosen floor's name and its dial turns
+//! while the cabin travels ([`show_floors`], rules `elevator_panel`). The rules are `create_kinetics::rules::contraption_controls`; its header lists
 //! the known differences. The ones that live here:
 //!
 //! - **The filter is set by clicking with an item** in `create:contraption_controlled` in hand (Create's
@@ -19,10 +18,14 @@
 use create_kinetics::rules::contraption_controls::{
     self as rules, Controls, FILTER_TAG, button_axis, button_at_rest, button_value, model_turn,
 };
+use create_kinetics::rules::belt_look::horizontal_angle;
+use create_kinetics::rules::contraption_click::scroll_floor;
+use create_kinetics::rules::elevator_panel::{self as panel, Choice, Floors};
+use create_kinetics::rules::nixie_tube::tube_colors;
 use create_kinetics::{Axis, Dir, Pos, looking};
 use crate::compat::TextExt;
 use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
     RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
@@ -40,6 +43,123 @@ const PRESSED_AT: &str = "PressedAt";
 /// `SoundSource.BLOCKS`.
 const BLOCKS: usize = 4;
 const CENTRE: [f32; 3] = [0.5; 3];
+
+// --- in an elevator's cabin (client) -----------------------------------------------------------------------------
+
+/// The cabin being drawn, for the Controls in it.
+struct Cabin {
+    controller: Pos,
+    label: panel::Label,
+    dial: usize,
+    /// Where the structure's own origin is in the world.
+    origin: [f64; 3],
+}
+
+thread_local! {
+    static CABIN: std::cell::RefCell<Option<Cabin>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What this client knows and chose of one elevator, by its pulley.
+#[derive(Default)]
+struct Elevator {
+    floors: Floors,
+    choice: Option<Choice>,
+    /// The Controls last pressed, and the client tick of it.
+    pressed: Option<(Pos, i64)>,
+}
+
+static ELEVATORS: std::sync::Mutex<std::collections::BTreeMap<Pos, Elevator>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn elevators() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Pos, Elevator>> {
+    ELEVATORS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The Controls drawn from here to [`end_floors`] are in the cabin of the pulley at `controller`.
+pub(super) fn show_floors(controller: Pos, floors: Floors, dial: usize, origin: [f64; 3]) {
+    let mut all = elevators();
+    if all.len() > 256 && !all.contains_key(&controller) {
+        all.clear();
+    }
+    let known = all.entry(controller).or_default();
+    known.floors = floors;
+    let index = panel::selected(known.choice, &known.floors.heights(), known.floors.target);
+    CABIN.with(|cabin| {
+        *cabin.borrow_mut() =
+            Some(Cabin { controller, label: panel::label(&known.floors, index, UNREACHABLE), dial, origin });
+    });
+}
+
+pub(super) fn end_floors() {
+    CABIN.with(|cabin| *cabin.borrow_mut() = None);
+}
+
+/// `ElevatorControlsHandler.onScroll`: the wheel turned over a cabin's Controls.
+pub(super) fn scroll(controller: Pos, steps: i8) {
+    let mut all = elevators();
+    let Some(known) = all.get_mut(&controller) else { return };
+    let heights = known.floors.heights();
+    let now = panel::selected(known.choice, &heights, known.floors.target);
+    let index = scroll_floor(now, f64::from(steps), heights.len());
+    known.choice = Some(Choice { index, target: known.floors.target });
+}
+
+/// `elevatorInteraction` on the client: the button goes down when the floor shown isn't the cabin's already.
+pub(super) fn press(controller: Pos, local: Pos) {
+    let mut all = elevators();
+    let Some(known) = all.get_mut(&controller) else { return };
+    let heights = known.floors.heights();
+    let index = panel::selected(known.choice, &heights, known.floors.target);
+    if heights.get(index).copied() != known.floors.target {
+        known.pressed = Some((local, crate::solid::registry::client_now()));
+    }
+}
+
+/// Stands for Create's word until the drawing, which can look it up.
+const UNREACHABLE: &str = "\u{0}";
+
+/// `renderInContraption`: the floor's name and description on the slanted panel, glowing.
+fn write_floor(host: &dyn Host, draw: &mut BlockEntityDraw, facing: Dir, local: Pos, cabin: &Cabin, depth: f32) {
+    let away = host.new_client().and_then(|client| client.camera()).map_or(0.0, |camera| {
+        (0..3).map(|i| (cabin.origin[i] + f64::from(local[i]) + 0.5 - camera.position[i]).powi(2)).sum::<f64>()
+    });
+    if away >= panel::SHORT_SEEN {
+        return;
+    }
+    let [x, y, z] = local.map(|c| c as u64);
+    let seed = (draw.game_time as u64).wrapping_add(x ^ (y << 8) ^ (z << 16)).wrapping_mul(0x9E37_79B9);
+    let flicker = ((seed >> 7) & 0xFF) as f32 / 255.0;
+    let (bright, _, shadow) = tube_colors(if cabin.label.at_target { "white" } else { "orange" }, flicker);
+    let long = match cabin.label.long.as_str() {
+        UNREACHABLE => super::goggles::lang(host).tr("contraption.controls.floor_unreachable", &[]),
+        long => long.to_owned(),
+    };
+    draw.push();
+    draw.rotate_about(Axis::Y.unit(), horizontal_angle(facing), CENTRE);
+    draw.translate([0.4, 1.125, 0.5]);
+    draw.rotate_about([-1.0, 0.0, 0.0], 67.5, [0.0; 3]);
+    let mut write = |text: &str, line: panel::Line, shaded: bool| {
+        let shown = Text::literal(text.to_owned());
+        draw.push();
+        draw.translate([line.at[0], line.at[1], depth - 0.25]);
+        draw.scale([line.scale, -line.scale, line.scale]);
+        draw.translate([line.inset[0], line.inset[1], 0.0]);
+        host.draw_text(draw, &shown, [0.0, 0.0], bright, true, 0);
+        if shaded {
+            draw.translate([0.5, 0.5, -1.0 / 16.0]);
+            host.draw_text(draw, &shown, [0.0, 0.0], shadow, true, 0);
+        }
+        draw.pop();
+    };
+    let short = cabin.label.short.trim();
+    if !short.is_empty() {
+        write(short, panel::short_line(host.text_width(short)), true);
+    }
+    if !long.trim().is_empty() && away < panel::LONG_SEEN {
+        write(&long, panel::long_line(host.text_width(&long)), false);
+    }
+    draw.pop();
+}
 
 struct ContraptionControls;
 
@@ -149,7 +269,16 @@ impl Hooks for ContraptionControls {
         let disabled = util::boolean(&event.entity.nbt, DISABLED);
         let pressed_at = util::long(&event.entity.nbt, PRESSED_AT);
         let draw = &mut *event.draw;
-        let ticks = draw.game_time as f64 + f64::from(draw.partial) - pressed_at as f64;
+        let cabin = CABIN.with(|cabin| cabin.borrow_mut().take());
+        let ticks = match &cabin {
+            // Pressed in the cabin: the client's own ticks.
+            Some(cabin) => elevators()
+                .get(&cabin.controller)
+                .and_then(|known| known.pressed)
+                .filter(|(local, _)| *local == event.pos)
+                .map_or(f64::MAX, |(_, at)| (crate::solid::registry::client_now() - at) as f64 + f64::from(draw.partial)),
+            None => draw.game_time as f64 + f64::from(draw.partial) - pressed_at as f64,
+        };
         let sink = button_value(ticks) * rules::BUTTON_DEPTH;
         let axis = button_axis(facing);
         let turn = model_turn(facing);
@@ -163,8 +292,17 @@ impl Hooks for ContraptionControls {
         let controls = Controls { disabled, powered: false };
         draw.push();
         draw.rotate_about(Axis::Y.unit(), -turn, CENTRE);
-        host.draw_model(draw, &indicator_model(controls.indicator()), 0xFF_FFFF);
+        let dial = cabin.as_ref().map_or(controls.indicator(), |cabin| cabin.dial);
+        host.draw_model(draw, &indicator_model(dial), 0xFF_FFFF);
         draw.pop();
+        if let Some(cabin) = cabin {
+            if let Some(facing) = Dir::from_name(&facing) {
+                write_floor(host, draw, facing, event.pos, &cabin, -button_value(ticks) * rules::BUTTON_DEPTH);
+            }
+            // The next Controls in this cabin.
+            CABIN.with(|slot| *slot.borrow_mut() = Some(cabin));
+            return;
+        }
         if button_at_rest(ticks) {
             draw.keep();
         }

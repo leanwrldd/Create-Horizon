@@ -130,6 +130,9 @@ fn shaft_part(level: &dyn LevelHost, id: BlockStateId) -> Option<Part> {
 /// Each shaft's last own signal: the line is read only when it changes.
 static LAST_SIGNAL: LazyLock<Mutex<HashMap<(String, Pos), bool>>> = LazyLock::new(Mutex::default);
 
+/// Each shaft's part and power when it last ticked (`queues_carriages`).
+static LAST_STATE: LazyLock<Mutex<HashMap<(String, Pos), (Part, bool)>>> = LazyLock::new(Mutex::default);
+
 /// `GantryShaftBlock.neighborChanged`, polled: when this shaft's own signal changed, or a powered
 /// neighbour of its line should power it, the line is read and the shafts that change are set.
 fn poll_power(host: &mut dyn Host, nbt: &mut Compound, pos: Pos, facing: Dir, powered: bool) {
@@ -262,7 +265,7 @@ fn try_assemble(
                 let first = relative(carriage, movement, 1);
                 let blocked = rules::colliders(&states, movement, &engine::solid)
                     .iter()
-                    .any(|c| rules::blocked_by(&world, add(first, *c)));
+                    .any(|c| rules::blocked_by(&world, add(first, *c), states.get(c)));
                 (found, blocked)
             })
         };
@@ -380,10 +383,7 @@ fn check_collision(
     let movement = if held > 0.0 { facing } else { facing.opposite() };
     let next = gantry::offset_at(state.offset, state.time, held, (now + 1) as f64);
     let at = piston_rules::collision_anchor(piston_rules::position(anchor, facing, next), movement);
-    let colliders = live.colliders(movement);
-    let blocked = HostWorld::new(&*host)
-        .is_some_and(|world| colliders.iter().any(|c| rules::blocked_by(&world, add(*c, at))));
-    blocked.then_some(cell)
+    live.blocked(&*host, movement, at).then_some(cell)
 }
 
 /// `GantryContraptionEntity.tickContraption` after `checkPinionShaft`: the actors (`tickActors`)
@@ -751,6 +751,16 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             state.assemble = 1;
         }
         host.block_entity_sync(pos);
+    }
+    let before = {
+        let mut last = lock(&LAST_STATE);
+        if last.len() > 4096 {
+            last.clear();
+        }
+        last.insert((host.dimension().to_owned(), pos), (part, powered))
+    };
+    if !state.running && state.assemble == 0 && before.is_some_and(|before| gantry::queues_carriages(before, (part, powered))) {
+        state.assemble = 1;
     }
 
     if !state.running {

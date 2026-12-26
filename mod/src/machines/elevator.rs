@@ -29,6 +29,8 @@ use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::contraption::{self as rules, Transform, World, add};
 use create_kinetics::rules::elevator::{self as elevator, Column, ColumnCoords, Snapshot};
+use create_kinetics::rules::elevator_panel::{self as panel, Floor};
+use create_kinetics::rules::elevator_screen::Message;
 use create_kinetics::rules::pulley as pulley_rules;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 use crate::compat::{
@@ -56,6 +58,8 @@ const PULLEY: &str = elevator::PULLEY;
 const CONTACT: &str = elevator::CONTACT;
 /// `AllPartialModels.ELEVATOR_COIL`, `ELEVATOR_BELT`, `ELEVATOR_BELT_HALF`, `ELEVATOR_MAGNET`.
 const COIL: &str = "create:block/elevator_pulley/rope_coil";
+const COIL_SPRITE: &str = "create:block/elevator_pulley_coil";
+const BELT_SPRITE: &str = "create:block/elevator_pulley_belt";
 const BELT: &str = "create:block/elevator_pulley/rope";
 const BELT_HALF: &str = "create:block/elevator_pulley/rope_half";
 const MAGNET: &str = "create:block/elevator_pulley/pulley_magnet";
@@ -74,6 +78,10 @@ const SHORT_NAME: &str = "ShortName";
 const LONG_NAME: &str = "LongName";
 const COLUMN_TARGET: &str = "ColumnTarget";
 const COLUMN_ACTIVE: &str = "ColumnActive";
+/// The cabin's floors as its Controls show them (`namesList`, `elevator_panel::Floors`), told to the clients.
+const FLOORS: &str = "FloorList";
+/// How often the names are looked at again (`ElevatorContraption.tickStorage`).
+const NAMES_EVERY: i64 = 10;
 
 struct Elevators;
 
@@ -182,21 +190,85 @@ pub(super) fn floors_of(host: &dyn Host, dimension: &str, nbt: &Compound) -> Opt
         let column = columns.get(&(dimension.to_owned(), state.column))?;
         (column.floors(), column.targeted())
     };
-    let given: Vec<(String, String)> = heights
+    // A contact broken a moment ago is still in the column (`STALE`).
+    let (heights, names) = heights
+        .into_iter()
+        .filter_map(|y| {
+            let entity = host.mod_block_entity(state.column.contact_at(y))?;
+            Some((y, (text(&entity.nbt, SHORT_NAME), text(&entity.nbt, LONG_NAME))))
+        })
+        .unzip();
+    Some(Floors { coords: state.column, heights, names, target, min: state.min_contact_y, max: state.max_contact_y })
+}
+
+/// The floors of a running cabin as one line of text for its clients (`ElevatorFloorListPacket`).
+fn floor_list(host: &dyn Host, dimension: &str, nbt: &Compound) -> Option<String> {
+    let floors = floors_of(host, dimension, nbt)?;
+    let named = floors.heights.iter().zip(&floors.names);
+    let list = panel::Floors {
+        floors: named.map(|(y, (short, long))| Floor { y: *y, short: short.clone(), long: long.clone() }).collect(),
+        target: floors.target,
+        min: floors.min,
+        max: floors.max,
+    };
+    Some(list.encode())
+}
+
+fn text(nbt: &Compound, key: &str) -> String {
+    match util::get(nbt, key) {
+        Some(Tag::String(s)) => s.to_string_lossy(),
+        _ => String::new(),
+    }
+}
+
+/// `ElevatorColumn.initNames`, for a contact with no short name (`own`, which is ticking and so out of the
+/// world): the column's contacts are numbered and keep their numbers. Returns the one `own` gets.
+fn number_column(host: &mut dyn Host, coords: ColumnCoords, own: i32, floors: &[i32]) -> Option<String> {
+    let given: Vec<(i32, String)> = floors
         .iter()
-        .map(|y| {
-            let entity = host.mod_block_entity(state.column.contact_at(*y));
-            let name = |key: &str| entity.as_ref().and_then(|e| util::get(&e.nbt, key).map(|t| match t {
-                Tag::String(s) => s.to_string_lossy(),
-                _ => String::new(),
-            }));
-            (name(SHORT_NAME).unwrap_or_default(), name(LONG_NAME).unwrap_or_default())
+        .filter_map(|y| {
+            if *y == own {
+                return Some((*y, String::new()));
+            }
+            host.mod_block_entity(coords.contact_at(*y)).map(|e| (*y, text(&e.nbt, SHORT_NAME)))
         })
         .collect();
-    let shorts: Vec<String> = given.iter().map(|(short, _)| short.clone()).collect();
-    let numbered = elevator::number_floors(&shorts);
-    let names = numbered.into_iter().zip(given).map(|(short, (_, long))| (short, long)).collect();
-    Some(Floors { coords: state.column, heights, names, target, min: state.min_contact_y, max: state.max_contact_y })
+    let names: Vec<String> = given.iter().map(|(_, name)| name.clone()).collect();
+    let mut mine = None;
+    for ((y, before), name) in given.iter().zip(elevator::number_floors(&names)) {
+        if *y == own {
+            mine = Some(name);
+        } else if *before != name {
+            host.change_mod_block_entity(coords.contact_at(*y), &mut |entity| {
+                put(entity, SHORT_NAME, Tag::String(name.as_str().into()));
+            });
+        }
+    }
+    mine
+}
+
+/// What the contact's screen opens with: its names and the door control.
+pub(super) fn contact_screen(host: &dyn Host, pos: Pos) -> Option<Message> {
+    contact_state(host, pos)?;
+    let entity = host.mod_block_entity(pos)?;
+    Some(Message {
+        pos,
+        door: train_doors::saved_mode(&entity),
+        short: text(&entity.nbt, SHORT_NAME),
+        long: text(&entity.nbt, LONG_NAME),
+    })
+}
+
+/// `ElevatorContactEditPacket.applySettings`.
+pub(super) fn edit_contact(host: &mut dyn Host, message: &Message) {
+    if host.block(message.pos) != CONTACT {
+        return;
+    }
+    host.change_mod_block_entity(message.pos, &mut |entity| {
+        put(entity, SHORT_NAME, Tag::String(message.short.as_str().into()));
+        put(entity, LONG_NAME, Tag::String(message.long.as_str().into()));
+        put(entity, train_doors::DOOR_CONTROL, Tag::String(message.door.constant().into()));
+    });
 }
 
 /// `ElevatorTargetFloorPacket.handle` once it is allowed: calls the contact at `y` if it is still one.
@@ -232,9 +304,10 @@ fn tick_contact(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         restored
     };
     let _ = restored;
+    let known;
     {
         let mut seen = lock(&SEEN);
-        seen.insert((dimension.clone(), pos), now);
+        known = seen.insert((dimension.clone(), pos), now).is_some();
         if now % 100 == 0 {
             let stale: Vec<(String, Pos)> = seen
                 .iter()
@@ -251,6 +324,14 @@ fn tick_contact(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
                 }
             }
             columns.retain(|_, column| !column.is_empty());
+        }
+    }
+
+    // `deferNameGenerator`: a floor with no name is numbered once the whole column has reported.
+    if known && text(&event.entity.nbt, SHORT_NAME).trim().is_empty() {
+        let floors = lock(&COLUMNS).get(&key).map(Column::floors).unwrap_or_default();
+        if let Some(name) = number_column(host, coords, pos[1], &floors) {
+            put(event.entity, SHORT_NAME, Tag::String(name.as_str().into()));
         }
     }
 
@@ -504,7 +585,9 @@ fn stop(entity: &mut ModBlockEntity, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
     psi_motion::clear(&mut entity.nbt);
     entity.nbt.remove(&CONTRAPTION.into());
-    util::set_float(&mut entity.nbt, OFFSET, 0.0);
+    entity.nbt.remove(&FLOORS.into());
+    // `ElevatorPulleyBlockEntity.disassemble`: the end of the belt shows, not the magnet.
+    util::set_float(&mut entity.nbt, OFFSET, -1.0);
     util::set_float(&mut entity.nbt, SPEED, 0.0);
     entity.nbt.insert(TARGET.into(), Tag::Int(0));
     entity.nbt.insert(INITIAL_OFFSET.into(), Tag::Int(0));
@@ -554,7 +637,8 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         .filter(|y| !elevator::target_unreachable(*y, state.min_contact_y, state.max_contact_y))
         .map(|y| elevator::target_offset(pos[1], y, state.contact_y));
     let target = wanted.unwrap_or(state.snapshot.target);
-    if changed || target != state.snapshot.target {
+    let sent = target != state.snapshot.target;
+    if changed || sent {
         // A new target or speed: the cabin up to now at the old ones, then from here.
         let (offset, speed, _) = site(&state.snapshot);
         let snapshot = Snapshot { offset, speed, time: now, target };
@@ -564,6 +648,14 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         entity.nbt.insert(TARGET.into(), Tag::Int(target));
         state.snapshot = snapshot;
         host.block_entity_sync(pos);
+    }
+    if sent || now % NAMES_EVERY == 0 || !util::has(&entity.nbt, FLOORS) {
+        if let Some(list) = floor_list(&*host, &dimension, &entity.nbt) {
+            if text(&entity.nbt, FLOORS) != list || !util::has(&entity.nbt, FLOORS) {
+                entity.nbt.insert(FLOORS.into(), Tag::String(list.as_str().into()));
+                host.block_entity_sync(pos);
+            }
+        }
     }
 
     // A click on a running elevator sets the cabin down.
@@ -690,6 +782,8 @@ impl Hooks for Elevators {
         tag.insert(SYNC_TIME.into(), Tag::Long(state.snapshot.time));
         tag.insert(TARGET.into(), Tag::Int(state.snapshot.target));
         tag.insert(INITIAL_OFFSET.into(), Tag::Int(state.initial));
+        tag.insert(CONTACT_Y.into(), Tag::Int(state.contact_y));
+        tag.insert(FLOORS.into(), Tag::String(text(&entity.nbt, FLOORS).as_str().into()));
         let line = match util::get(&entity.nbt, LAST_EXCEPTION) {
             Some(Tag::String(s)) => s.to_string_lossy(),
             _ => String::new(),
@@ -719,10 +813,6 @@ impl Hooks for Elevators {
             Dir::North => 180.0,
             _ => 270.0,
         };
-        draw.push();
-        draw.rotate_about([0.0, 1.0, 0.0], -angle, [0.5; 3]);
-        host.draw_model(draw, COIL, 0xFF_FFFF);
-        draw.pop();
         let now = draw.game_time as f64 + f64::from(draw.partial);
         // A held cabin (an actor or an interface stalls it) stands still; its speed, for the
         // heads of the actors on it, is what it has built up.
@@ -735,13 +825,18 @@ impl Hooks for Elevators {
             cabin_speed = speed;
             if held { offset } else { offset + speed * (now - whole) as f32 }
         } else {
-            0.0
+            state.snapshot.offset
         };
+        draw.push();
+        draw.rotate_about([0.0, 1.0, 0.0], -angle, [0.5; 3]);
+        crate::draw::draw_shifted(host, draw, COIL, pulley_rules::coil_shift(COIL_SPRITE, offset, 2.0).as_ref());
+        draw.pop();
+        let belt = pulley_rules::belt_shift(BELT_SPRITE, offset);
         let turned = |draw: &mut crate::compat::BlockEntityDraw, y: f32, model: &str| {
             draw.push();
             draw.translate([0.0, -y, 0.0]);
             draw.rotate_about([0.0, 1.0, 0.0], -(180.0 + angle), [0.5; 3]);
-            host.draw_model(draw, model, 0xFF_FFFF);
+            crate::draw::draw_shifted(host, draw, model, (model != MAGNET).then_some(&belt));
             draw.pop();
         };
         if state.running || offset == 0.0 {
@@ -779,7 +874,15 @@ impl Hooks for Elevators {
         } else {
             actor_draw::Motion::Slide(cabin_speed.abs())
         });
+        // What the Controls in the cabin show.
+        let floors = panel::Floors::decode(&text(&event.entity.nbt, FLOORS)).unwrap_or_default();
+        let level = event.pos[1] as f32 - offset + (state.contact_y - 1) as f32;
+        let dial = panel::travelling(floors.target, level)
+            .map_or(0, |below| panel::dial(now.floor() as i64 - state.snapshot.time, below));
+        let origin = [0, 1, 2].map(|i| f64::from(event.pos[i]) + f64::from(base[i]));
+        super::contraption_controls::show_floors(event.pos, floors, dial, origin);
         engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
+        super::contraption_controls::end_floors();
     }
 
     fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
@@ -924,7 +1027,8 @@ impl Hooks for Elevators {
     }
 
     /// `ElevatorPulleyBlock.useItemOn`: an empty hand starts the cabin or sets it down. An empty hand on an Elevator Contact
-    /// is `ElevatorContactBlock.useItemOn` (it opens the contact's screen): it picks the contact `/elevator doors` sets.
+    /// is `ElevatorContactBlock.useItemOn`: it opens the contact's screen (`elevator_screen.rs`), and picks the contact
+    /// `/elevator doors` sets.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) == CONTACT {
@@ -940,8 +1044,7 @@ impl Hooks for Elevators {
             }
             let dimension = host.dimension().to_owned();
             lock(&OPEN).insert(player.uuid, (dimension, pos));
-            let mode = train_doors::mode_at(&*host, pos).unwrap_or_default();
-            super::train_net::tell(host, player.uuid, format!("Elevator Contact: Onboard Door Control: {} (/elevator doors <all | north | east | south | west | none>)", mode.long()));
+            super::elevator_screen::open(host, player.uuid, pos);
             return Flow::Cancel;
         }
         if host.block(pos) != PULLEY {

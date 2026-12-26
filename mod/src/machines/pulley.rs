@@ -43,6 +43,7 @@ const ROPE: &str = pulley_rules::ROPE;
 const MAGNET: &str = pulley_rules::MAGNET;
 /// `AllPartialModels.ROPE_COIL`, `ROPE_HALF`, `ROPE_HALF_MAGNET`.
 const COIL: &str = "create:block/rope_pulley/rope_coil";
+const COIL_SPRITE: &str = "create:block/rope_pulley_coil";
 const ROPE_HALF: &str = "create:block/rope_pulley/rope_half";
 const MAGNET_HALF: &str = "create:block/rope_pulley/rope_half_magnet";
 
@@ -204,7 +205,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32
                         use create_kinetics::rules::contraption::World;
                         world.state(cell).is_some_and(|s| s.is(MAGNET))
                     };
-                !magnet && rules::blocked_by(&world, cell)
+                !magnet && rules::blocked_by(&world, cell, states.get(c))
             });
             (found, blocked)
         })
@@ -446,10 +447,7 @@ impl Hooks for Pulley {
                     f64::from(anchor[2]),
                 ];
                 let cell = piston_rules::collision_anchor(position, movement);
-                let colliders = live.colliders(movement);
-                let blocked = HostWorld::new(&*host)
-                    .is_some_and(|world| colliders.iter().any(|c| rules::blocked_by(&world, add(*c, cell))));
-                if blocked {
+                if live.blocked(&*host, movement, cell) {
                     settle_at = Some(pulley_rules::grid_offset(offset, range) as f32);
                 }
             }
@@ -513,12 +511,6 @@ impl Hooks for Pulley {
         let rpm = kinetic::speed(event.entity);
         let draw = &mut *event.draw;
         kinetic::draw_shaft(host, draw, axis, rpm, event.pos);
-        draw.push();
-        if axis == Axis::X {
-            draw.rotate_about([0.0, 1.0, 0.0], 90.0, [0.5; 3]);
-        }
-        host.draw_model(draw, COIL, 0xFF_FFFF);
-        draw.pop();
         let state = saved(event.entity);
         let range = pulley_rules::extension_range(event.pos[1], pulley_rules::min_build_height(host.dimension()));
         let now = draw.game_time as f64 + f64::from(draw.partial);
@@ -532,8 +524,15 @@ impl Hooks for Pulley {
         } else if state.running {
             pulley_rules::offset_at(state.offset, state.time, moved, now, range)
         } else {
-            0.0
+            // Rope that is out hangs there as blocks.
+            state.offset
         };
+        draw.push();
+        if axis == Axis::X {
+            draw.rotate_about([0.0, 1.0, 0.0], 90.0, [0.5; 3]);
+        }
+        crate::draw::draw_shifted(host, draw, COIL, pulley_rules::coil_shift(COIL_SPRITE, offset, 1.0).as_ref());
+        draw.pop();
         let plan = pulley_rules::plan(offset, state.running || scripted.is_some());
         if let Some((y, half)) = plan.magnet {
             draw.push();
@@ -684,9 +683,7 @@ impl Hooks for Pulley {
             return Flow::Continue;
         }
         if block == ROPE || block == MAGNET {
-            break_rope(host, pos, Dir::Up);
-            break_rope(host, pos, Dir::Down);
-            // The pulley at the top of the rope no longer has one.
+            // The pulley at the top of the rope no longer has one: found before the rope is gone.
             let mut top = pos;
             while matches!(host.block(relative_up(top)).as_str(), ROPE | MAGNET) {
                 top = relative_up(top);
@@ -699,6 +696,8 @@ impl Hooks for Pulley {
                 });
                 host.block_entity_sync(pulley);
             }
+            break_rope(host, pos, Dir::Up);
+            break_rope(host, pos, Dir::Down);
         }
         Flow::Continue
     }

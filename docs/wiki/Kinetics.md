@@ -43,7 +43,7 @@ How far each module has been tried in game is on [Status](Status.md).
 | Flywheel | A brass wheel on a shaft axis, drawn on the shaft it sits on. It turns with the network and keeps turning after the power goes (each tick it closes 1/64 of the gap to the shaft's speed, as Create's does); no stress of its own. Recipe: 8 brass ingots round a shaft |
 | Sequenced Gearshift | A casing with a shaft out of each end that runs a list of up to five instructions (turn by an angle, turn to move a piston, pulley or gantry, delay, await a redstone pulse, end), each at the input's speed forward or back, normal or double, when redstone starts it; the input end is the one the rotation comes in by, the output turns by the instruction's modifier and stands still in a delay, a wait and when idle. The comparator reads the instruction running. Edited with clicks ([Settings](Settings.md)) |
 | Rotation Speed Controller | A shaft through a casing that, under a large cogwheel across it, drives that cogwheel (and whatever it meshes with) at its target speed, -256 to 256 RPM, as long as its own shaft turns, at any speed. The output costs stress out of the input's generators, as one network ([Settings](Settings.md)) |
-| Contraption Controls | A panel with a button and a dial, facing the player: a click turns it off and on (the button sinks, the dial turns half way round), redstone power turns it off, and an item from `create:contraption_controlled` sets the filter. It keeps its state and filter in Create's keys, but nothing reads them yet: what it switches, the actors of a moving contraption, isn't ported |
+| Contraption Controls | A panel with a button and a dial, facing the player: a click turns it off and on (the button sinks, the dial turns half way round), redstone power turns it off, and an item from `create:contraption_controlled` sets the filter. On a moving structure it switches the actors its filter names, and in an elevator's cabin it picks the floor ([Contraptions](Contraptions.md)) |
 
 Sand Paper and sequenced assembly's known differences from Create (`native/api/src/machines/sand_paper.rs`,
 `sequenced.rs`; the rules are `native/kinetics/src/rules/sandpaper.rs` and `sequenced.rs`): Create takes the item to
@@ -79,6 +79,5 @@ and unit-tested only.
   input's capacity and, if it is more, stops both sides. The bracket and the axis under a cogwheel are fixed from the
   server's tick and the placement hook, and Create's `PlacementHelper` (right-click the controller with a large cogwheel)
   is not here.
-- **Contraption Controls**: nothing reads the block yet; Create's Ponder scene for it plays on a block that does
-  nothing. The filter is set by clicking with an item of `create:contraption_controlled` and cleared with a sneaking
-  empty hand. No waterlogging, no `open` or `virtual` states and no elevator floor display.
+- **Contraption Controls**: the filter is set by clicking with an item of `create:contraption_controlled` and cleared with a sneaking
+  empty hand. No waterlogging, no `open` or `virtual` states.

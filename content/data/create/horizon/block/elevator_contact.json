@@ -36,5 +36,12 @@
     "powered": "false",
     "calling": "false",
     "powering": "false"
+  },
+  "state_light": {
+    "property": "powering",
+    "values": {
+      "false": 0,
+      "true": 10
+    }
   }
 }

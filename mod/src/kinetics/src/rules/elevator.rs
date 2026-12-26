@@ -12,8 +12,7 @@
 //! - The cabin's contact is a Redstone Contact, as Create's; the Wrench makes one that faces the
 //!   column of floors an Elevator Contact (`RedstoneContactBlock.onWrenched`), but the item doesn't
 //!   do so when placed (`RedstoneContactItem`).
-//! - No floor screen (`ElevatorContactScreen`), no door controls, no Contraption Controls panel
-//!   and no Display Link source: a contact's names are only kept and numbered by `initNames`.
+//! - A contact whose name is taken away is numbered again at once, not when the world next loads.
 //! - A contact keeps being a signal source only for the pulse an arrival gives it
 //!   (`RedstoneContactBlock.hasValidContact` has no Redstone Contact to find).
 

@@ -76,6 +76,15 @@ pub fn can_assemble_on(powered: bool, part: Part, pinion_speed: f32) -> bool {
     }
 }
 
+/// Whether a shaft whose part and power went from `before` to `after` asks the carriages on it to set
+/// off, though its speed is the same: the line grew past them (`GantryShaftBlock.onPlace`), or the
+/// redstone let go (Create takes the shaft off its network and back on, so `onSpeedChanged` runs).
+pub fn queues_carriages(before: (Part, bool), after: (Part, bool)) -> bool {
+    (before.1 && !after.1)
+        || (before.0 != Part::Middle && after.0 == Part::Middle)
+        || (before.0 == Part::Single && after.0 != Part::Single)
+}
+
 /// `GantryCarriageBlockEntity.getGantryPinionModifier`: how the carriage and a powered shaft turn
 /// against each other (1 or -1).
 pub fn pinion_modifier(shaft: Dir, pinion: Dir) -> f32 {
@@ -333,6 +342,15 @@ pub fn shaft_to_check(offset: f32, speed: f32) -> Option<i32> {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_line_that_grows_or_loses_its_power_asks_the_carriages_again() {
+        assert!(queues_carriages((Part::Middle, true), (Part::Middle, false)));
+        assert!(!queues_carriages((Part::Middle, false), (Part::Middle, true)));
+        assert!(queues_carriages((Part::End, false), (Part::Middle, false)));
+        assert!(queues_carriages((Part::Single, false), (Part::Start, false)));
+        assert!(!queues_carriages((Part::Middle, false), (Part::End, false)));
+    }
 
     #[test]
     fn the_carriage_moves_a_five_hundred_and_twelfth_of_the_rpm_a_tick_up_to_half_a_block() {

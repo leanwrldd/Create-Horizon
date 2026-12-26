@@ -12,10 +12,10 @@ The engine that lifts a group of blocks out of the world, moves or turns it and 
 | Linear Chassis, Secondary Linear Chassis, Radial Chassis | Hold on to the blocks in a line (up to their range, on each sticky end) or in a ball (the radius around a radial one, through its sticky sides) when a structure gathers them. A slime ball or Super Glue on a side makes it sticky, a sneaking empty hand takes the glue off, the Wrench steps the range ([Settings](Settings.md)); the sticky sides turn with a rotating structure. Played |
 | Super Glue | Right-click a block, then another: the box between them is glued when the blocks in it hold together (one use of the glue's 99, free in Creative); sneak-click forgets the first corner; a left click takes off the glue you look at. Blocks in a glued box move together when a structure gathers one of them, and the structure takes the glue along and puts it back where it lands. The glue is saved in a level attachment (see the module's header) and shown with dust to whoever holds the glue. Played |
 | Windmill Bearing, Windmill Sail Frame, Windmill Sails (white and 15 dyes) | The Windmill Bearing is the Mechanical Bearing that makes the rotation: 1 RPM for each 8 sail blocks (wool and sails) in its structure, up to 16, 512 su per RPM, clockwise or the other way (the Wrench on a side of the bearing toggles it); it assembles by hand with nothing turning it and refuses fewer than 8 sails. A sail faces the way you look; a dye recolours it (again: the sail beside the click, then the whole plane), shears take the canvas off, a sail or frame used on a sail lays the next of a row. Played with 49 white sails (dye, shears and colours not) |
-| Gantry Shaft, Gantry Carriage | A carriage on a turning, unpowered gantry shaft takes what it holds and runs along the rail at RPM / 512 blocks a tick (0.49 at most) until the shaft's end, something in the way, the shaft gone or powered; redstone powers the whole line of shafts, and a powered shaft turns with the carriage instead. The shafts join into start, middle, end and single parts. An empty hand on the carriage asks it to start. Unplayed |
-| Rope Pulley, Rope, Pulley Magnet | Takes what hangs from the magnet (or lowers the rope alone and picks up what it meets) and pays the rope out or in at RPM / 512 blocks a tick, drawn as it goes; sets the structure down and the rope back as blocks where it stops, reaches its length (384, or the world's floor) or meets something. Breaking a rope takes the rest of it. Unplayed |
+| Gantry Shaft, Gantry Carriage | A carriage on a turning, unpowered gantry shaft takes what it holds and runs along the rail at RPM / 512 blocks a tick (0.49 at most) until the shaft's end, something in the way, the shaft gone or powered; redstone powers the whole line of shafts, and a powered shaft turns with the carriage instead. The shafts join into start, middle, end and single parts. An empty hand on the carriage asks it to start. Played, with a drill on it: both ways, stopped and sent on by redstone, sent on when the line is made longer |
+| Rope Pulley, Rope, Pulley Magnet | Takes what hangs from the magnet (or lowers the rope alone and picks up what it meets) and pays the rope out or in at RPM / 512 blocks a tick, drawn as it goes; sets the structure down and the rope back as blocks where it stops, reaches its length (384, or the world's floor) or meets something. Breaking a rope takes the rest of it. Played |
 | Portable Storage Interface, Portable Fluid Interface | A stationary interface links with one on a structure that stops facing it (in its cell or the next, not powered) and stands for all the structure's chests, barrels, shulker boxes and Item Vaults (items) or Fluid Tanks (fluids) while linked: funnels and chutes insert into and take from it, pumps and pipes fill and drain it. The structure is held still beside it (a stall the piston and the bearing, so the windmill, follow) and goes on once nothing has moved for 60 ticks (`psiTimeout`). Redstone keeps one from linking and lets go of one that has. The middle and the top come out as the link forms. Played on a piston |
-| Elevator Pulley, Elevator Contact | An empty hand on a turning pulley takes the cabin under it (exactly one horizontal contact in it) and makes the contacts in a line in front of that contact its floors; redstone on a floor's contact calls the cabin, which speeds up and brakes onto the floor, and the contact there powers while it stands. An empty hand again sets the cabin down. Unplayed |
+| Elevator Pulley, Elevator Contact | An empty hand on a turning pulley takes the cabin under it (exactly one horizontal contact in it) and makes the contacts in a line in front of that contact its floors; redstone on a floor's contact calls the cabin, which speeds up and brakes onto the floor, and the contact there powers while it stands. An empty hand again sets the cabin down. An empty hand on a contact opens its screen: the floor's short name (up to 4 letters), its description and which doors open there; a floor with no name is numbered. In the cabin, the Contraption Controls show the chosen floor (white where the cabin is or goes, orange otherwise), the wheel over them picks another and a click calls it. Played |
 
 A structure is saved in the controller's block entity in Create's layout (`Anchor`, `Blocks.Palette`,
 `Blocks.BlockList`), is out of the world while it moves, and is drawn by the controller's block entity;
@@ -26,7 +26,7 @@ in (see below), belts and the Creative Fluid Tank can't be moved (a Fluid Tank c
 game (build `8d883ba`): extend and retract, sticky pistons and the slime ball, stopping at an obstacle, slime
 structures, the bearing turning and setting down every way, save and reload mid-stroke, and breaking a
 controller while it runs. The gantry, Rope Pulley and Elevator Pulley
-are type-checked and unit-tested only: each module's header lists its own
+were played on 2026-12-26: each module's header lists its own
 differences. The ones worth knowing:
 
 - **Chassis**: the range is the Wrench's stand-in for the scroll value, each chassis keeping its own (Create sets
@@ -41,11 +41,11 @@ differences. The ones worth knowing:
   that shaft can't be moved and a shaft runs one carriage at a time; the carriage's wheels aren't drawn; no shaft
   placement assist; powering and a carriage losing its shaft are polled.
 - **Rope Pulley**: no mirrored pulleys (several on one structure), no waterlogged rope, the world's floor is
-  taken as -64 in the Overworld and 0 elsewhere, the coil doesn't scroll.
+  taken as -64 in the Overworld and 0 elsewhere.
 - **Portable Interfaces**: the structure's storage is chests, trapped chests, barrels, shulker boxes, Item Vaults and Fluid Tanks (no Creative Crate, Depot, Dispenser, Toolbox or another mod's container; a double chest is two storages); it is read and changed in the controller's saved structure, in position order; every controller (piston, bearing, gantry, rope pulley, elevator) holds a structure still for an interface (unplayed on the gantry, rope pulley and elevator); the comparator reads nothing; a hopper beside the stationary interface can't reach the structure's items (Horizon's hoppers see only a block's own container), nor can the Mechanical Arm; the moving interface is drawn at rest, not reaching out; the top's yaw about its axis may differ from Create's.
 - **Elevator**: the cabin's contact is a Redstone Contact, as Create's (the Wrench makes one that faces the floors
-  an Elevator Contact; the placed item doesn't); no floor screen, door controls, Contraption Controls or Display Link source; a contact
-  doesn't light while it powers; the draw's orientation is unchecked.
+  an Elevator Contact; the placed item doesn't); a name taken away is numbered again at once (Create leaves it empty until the
+  world is loaded again).
 
 The Contraption Controls block itself is on [Kinetics](Kinetics.md#machines), with the modules it was ported with; what it does on a moving structure is under Actors below.
 
@@ -95,10 +95,8 @@ Known differences from Create:
   actor holds the structure still while it works, which keeps it from reaching that block.
 - Contexts (`MovementContext`) live in memory, not in the structure's NBT: a reload begins every actor again
   (a half-broken block starts over). What actors collect and a Deployer's hand are saved in the structure.
-- The Mechanical Roller, the Seat's riders (`SeatMovementBehaviour`), `DeployerMovementBehaviour`'s
-  schematic printing, bells, campfires, dispensers and the moving interactions (clicking a door, lever or the
-  Controls on a structure to toggle them) are not here: nobody can click a moving structure, so the Controls
-  only start the actors enabled or disabled as their data says.
+- Clicks on a moving structure (doors, levers, chests, Deployers, the Controls) go to the block the player's
+  line of sight meets first (`machines/structure_click.rs`, which lists what is taken).
 - Hurting entities looks at the cell the actor enters; there is no collision, so `isPassengerOfSameVehicle`
   does not matter. Players are hurt but not thrown (a server mod can't move a player). No hit sounds.
 - The Harvester's replant is the crop at age 0 without `canSurvive`; Farmer's Delight's mushrooms are another
@@ -112,7 +110,7 @@ Known differences from Create:
 |---|---|
 | Sticker | Each rise of the redstone signal toggles it; extended, it glues the block in front of it to a structure that moves (the structure takes that block along, and the block takes the Sticker if it is the one gathered: Contraption.moveBlock, BlockMovementChecksImpl); retracted, nothing is supported on its face. The head slides out and in. The Wrench turns it. Played. Differences: the signal is polled by the block entity, no hit sound or glue particles, no slime bounce on an upright Sticker |
 | Clockwork Bearing | An empty hand assembles it: the block in front of it and what holds to it is the hour hand, and past that hand's line (the first cell in line with no block of it) a second, unglued structure is the minute hand. Turning, they show the day time (the hour hand a 12-hour dial, 24-hour or minute-hand-first with a sneaking empty-hand click that steps the setting), each chasing the time at no more than the bearing's speed; an empty hand again, the Wrench, a broken bearing or no rotation sets both down unturned. 4 su per RPM. Played. Differences: no actors on a hand, the day time on a client is the game time plus an offset renewed every 5 seconds, a dimension other than the Overworld runs its dial 24 times faster |
-| Redstone Contact | Two facing each other power each other (15 on every side but the one they face through, polled each tick); on a moving structure a contact powers the contact it faces as it passes (held until it moves on, ContactMovementBehaviour). The cabin of an Elevator Pulley uses one; the Wrench turns it and makes one that faces a column of floors an Elevator Contact. Unplayed. Differences: polled rather than on block updates, the item doesn't turn into an Elevator Contact when placed |
+| Redstone Contact | Two facing each other power each other (15 on every side but the one they face through, polled each tick); on a moving structure a contact powers the contact it faces as it passes (held until it moves on, ContactMovementBehaviour). The cabin of an Elevator Pulley uses one; the Wrench turns it and makes one that faces a column of floors an Elevator Contact. Played. Differences: polled rather than on block updates, the item doesn't turn into an Elevator Contact when placed |
 
 ### Cart Assembler and minecart contraptions
 
