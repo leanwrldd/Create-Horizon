@@ -476,8 +476,8 @@ impl Hooks for Crafters {
         })
     }
 
-    /// `MechanicalCrafterBlock.onRemove`: the cover pops out, the grid is thrown out, and the
-    /// group parts around the crafter.
+    /// `MechanicalCrafterBlock.onRemove`: the grid is thrown out, and the group parts around the crafter. The cover pops out in
+    /// `removed.rs`.
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -486,10 +486,6 @@ impl Hooks for Crafters {
         let Some(facing) = util::facing(&*host, pos, "facing") else {
             return Flow::Continue;
         };
-        let covered = host.mod_block_entity(pos).is_some_and(|e| util::boolean(&e.nbt, COVERED));
-        if covered {
-            util::spawn_item(host, util::centre(pos), &ItemStack::new(COVER, 1), [0.0; 3], 10);
-        }
         world::eject_whole_grid(host, pos);
         world::part_from_neighbours(host, pos, facing);
         Flow::Continue

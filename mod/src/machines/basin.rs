@@ -75,7 +75,7 @@ const FLUIDS: &str = "fluids";
 // Create's keys (`BasinBlockEntity.write`).
 const PREFERRED: &str = "PreferredSpoutput";
 const DISABLED: &str = "DisabledSpoutput";
-const OVERFLOW: &str = "Overflow";
+pub(super) const OVERFLOW: &str = "Overflow";
 const FLUID_OVERFLOW: &str = "FluidOverflow";
 /// Whether the mixer above is whirling the contents (`areFluidsMoving`), sent to clients.
 const MOVING: &str = "Moving";
@@ -1706,18 +1706,11 @@ impl Hooks for Basin {
         })
     }
 
-    /// `BasinBlockEntity.destroy`: what waits in the spout's buffer drops with the contents.
+    /// What waits in the spout's buffer drops in `removed.rs`, the contents with the container.
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
             return Flow::Continue;
-        }
-        if let Some(contents) = contents(host, pos) {
-            for stack in &contents.overflow {
-                let [x, y, z] = pos;
-                let at = [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5];
-                util::spawn_item(host, at, stack, [0.0; 3], 10);
-            }
         }
         notify_removed(host, pos);
         Flow::Continue

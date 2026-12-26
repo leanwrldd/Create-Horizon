@@ -229,6 +229,52 @@ pub fn connect(first: Pos, second: Pos, axis: Axis, second_axis: Axis) -> Result
     Ok(Connection { facing, slope, chain })
 }
 
+/// `BeltConnectorHandler.tick`: the points between the picked shaft at `first`, turning about `axis`, and the block at `selected`
+/// where a speck may show, a sixteenth of a block apart, in the way a belt could go that is nearest to it. Each shows one time in
+/// ten.
+pub fn connector_line(first: Pos, selected: Pos, axis: Axis) -> Vec<[f64; 3]> {
+    let mut diff = [0, 1, 2].map(|i| f64::from(selected[i] - first[i]));
+    diff[axis.index()] = 0.0;
+    let [x, y, z] = diff.map(f64::abs);
+    let length = x.max(y).max(z);
+    if length == 0.0 {
+        return Vec::new();
+    }
+    let size = diff.iter().map(|d| d * d).sum::<f64>().sqrt();
+    let mut step = diff.map(|d| d / size);
+    if x != y && y != z && z != x {
+        // The nearest of the eight ways round the axis, or the four of an upright shaft.
+        let mut closest = f64::MAX;
+        let toward = step;
+        for i in -1..=1 {
+            for j in -1..=1 {
+                for k in -1..=1 {
+                    let way = [i, j, k];
+                    if way[axis.index()] != 0 || way == [0, 0, 0] || (axis == Axis::Y && i != 0 && k != 0) {
+                        continue;
+                    }
+                    let way = way.map(f64::from);
+                    let distance = (0..3).map(|n| (toward[n] - way[n]).powi(2)).sum::<f64>();
+                    if distance < closest {
+                        closest = distance;
+                        step = way;
+                    }
+                }
+            }
+        }
+    }
+    if axis == Axis::Y && step[0] != 0.0 && step[2] != 0.0 {
+        return Vec::new();
+    }
+    let step = step.map(|s| if s == 0.0 { 0.0 } else { s.signum() });
+    (0..(length * 16.0) as i32)
+        .map(|n| {
+            let along = f64::from(n) / 16.0;
+            [0, 1, 2].map(|i| f64::from(first[i]) + 0.5 + step[i] * along)
+        })
+        .collect()
+}
+
 /// Where an item rides, as `BeltRenderer.renderItem` puts it: from the block `controller` corner,
 /// the item is moved `offset` along the facing, `vertical` up, then tilted `tilt` degrees about
 /// `tilt_axis` and lifted `lift`.
@@ -485,5 +531,21 @@ mod tests {
         }
         let flat = item_pose(Dir::South, Slope::Horizontal, 4, 2.5);
         assert!(!flat.on_slope && flat.vertical == 0.0);
+    }
+
+    #[test]
+    fn the_connectors_specks_go_the_way_a_belt_could() {
+        // Straight along x: a speck's place every sixteenth, from the first shaft's middle.
+        let line = connector_line([0, 64, 0], [3, 64, 0], Axis::Z);
+        assert_eq!((line.len(), line[0], line[47]), (48, [0.5, 64.5, 0.5], [3.4375, 64.5, 0.5]));
+        // What lies along the shafts' own axis doesn't count.
+        assert_eq!(connector_line([0, 64, 0], [3, 64, 5], Axis::Z), line);
+        // Five along and one up is nearest to flat, five and four to the diagonal.
+        assert!(connector_line([0, 64, 0], [5, 65, 0], Axis::Z).iter().all(|at| at[1] == 64.5));
+        let last = *connector_line([0, 64, 0], [5, 68, 0], Axis::Z).last().expect("a line");
+        assert_eq!(last, [5.4375, 69.4375, 0.5]);
+        // An upright shaft has no diagonal, and a block beside the first along the axis has no line.
+        assert!(connector_line([0, 64, 0], [3, 64, 3], Axis::Y).is_empty());
+        assert!(connector_line([0, 64, 0], [0, 64, 2], Axis::Z).is_empty());
     }
 }

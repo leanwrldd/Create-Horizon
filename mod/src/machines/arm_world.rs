@@ -9,8 +9,7 @@
 //!   a funnel's chest (read from its saved `Items` and sized by the block) are worked out here
 //!   with the handlers' rules (`insert_into_slots`) and the real insertion is left to the game.
 //! - A belt that is stopped can't be taken from (the belt hands its items out while it moves).
-//! - The Mechanical Saw and the Crushing Wheels take items but give none back; a funnel's flap
-//!   doesn't swing for the arm.
+//! - The Mechanical Saw and the Crushing Wheels take items but give none back.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -524,7 +523,11 @@ fn funnel(host: &mut dyn Host, pos: Pos, stack: ItemStack, simulate: bool) -> It
     }
     let behind = util::add(pos, facing.opposite().normal());
     if !simulate {
-        return inv::insert(host, behind, facing, &stack, false).unwrap_or(stack);
+        let rest = inv::insert(host, behind, facing, &stack, false);
+        if rest.as_ref().is_some_and(|rest| rest.count != stack.count) {
+            super::funnel::arm_inserted(host, pos, &stack);
+        }
+        return rest.unwrap_or(stack);
     }
     // Belts, depots and chutes answer a simulation; a container is worked out from its slots.
     if let Some(rest) = inv::insert(host, behind, facing, &stack, true)

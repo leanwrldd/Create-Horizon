@@ -6,7 +6,7 @@
 //! `lib.rs`'s `right_click_block` calls it. The packet still goes to the server, which decides.
 
 use create_kinetics::Dir;
-use create_kinetics::rules::click::{block_takes, never_placed, skips_block as skips};
+use create_kinetics::rules::click::{block_takes, never_placed, skips_block as skips, takes_sneaking};
 
 use crate::compat::{Flow, Hooks};
 use crate::compat::adapter::Adapter;
@@ -71,10 +71,10 @@ fn taken(host: &dyn mod_api::ClientHost, click: &mod_api::BlockClick<'_>) -> Opt
         return Some(true);
     }
     // A sneaking player's item skips the block's `useItemOn`.
-    if host.camera_entity().and_then(|entity| entity.is_shift_key_down(host)).unwrap_or(false) {
-        return Some(false);
-    }
     let block = host.level(host.dimension())?.block_state(host, click.pos)?.block().id(host);
+    if host.camera_entity().and_then(|entity| entity.is_shift_key_down(host)).unwrap_or(false) {
+        return Some(takes_sneaking(&block, &item));
+    }
     let hit = &click.hit;
     Some(
         block_takes(&block, &item, Dir::from_normal(hit.face))

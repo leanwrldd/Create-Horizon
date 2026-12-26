@@ -816,6 +816,12 @@ impl mod_api::Hooks for Mod {
         compat::events::server_tick(host, event)
     }
 
+    fn level_tick_pre(&self, host: mod_api::HostSide<'_>, _: &mut mod_api::LevelTickPreEvent) {
+        if let mod_api::HostSide::Server(server) = host {
+            machines::removed::note_dimension(server.dimension());
+        }
+    }
+
     fn level_tick_post(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::LevelTickPostEvent) {
         // Create's `ContraptionHandler.tick`: the entities near each moving structure, at the end of the level tick.
         if let mod_api::HostSide::Server(server) = &mut host {

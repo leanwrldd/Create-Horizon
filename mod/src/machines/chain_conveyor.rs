@@ -257,6 +257,11 @@ fn ensure(host: &dyn Host, dimension: &str, pos: Pos) -> bool {
     true
 }
 
+/// The packages going round the conveyor at `pos` (`getLoopingPackages`).
+pub(super) fn looping_packages(host: &dyn Host, pos: Pos) -> Vec<ItemStack> {
+    with_conveyor(host, pos, |rt| rt.conveyor.looping.iter().map(|boxed| boxed.item.clone()).collect()).unwrap_or_default()
+}
+
 /// Runs `f` on the conveyor at `pos`, if there is one.
 fn with_conveyor<R>(host: &dyn Host, pos: Pos, f: impl FnOnce(&mut Runtime) -> R) -> Option<R> {
     let dimension = host.dimension();
@@ -768,6 +773,11 @@ impl Hooks for Conveyors {
         for boxed in conveyor.travelling.values_mut().flat_map(|b| b.drain(..)) {
             util::spawn_item(host, at, &boxed.item, [0.0; 3], 10);
         }
+        // They are out: `removed.rs` drops the saved ones where no player broke it.
+        host.change_mod_block_entity(pos, &mut |entity| {
+            util::remove(&mut entity.nbt, LOOPING);
+            util::remove(&mut entity.nbt, TRAVELLING);
+        });
         for connection in &conveyor.connections {
             let other = offset_pos(pos, *connection);
             // `chainDestroyed` (the cost comes back as chains) and `removeConnectionTo` on the other end.

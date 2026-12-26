@@ -19,7 +19,7 @@ STYLES = [
     "creeper", "darcy", "evan", "jinx", "kryppers", "simi", "starlotte", "thunder", "up", "vector")]
 
 ITEMS = {name: {"template": "minecraft:iron_ingot", "max_stack_size": 1} for name, _ in STYLES}
-ITEMS["package_filter"] = {"template": "minecraft:iron_ingot", "max_stack_size": 1}
+ITEMS["package_filter"] = {"template": "minecraft:iron_ingot", "max_stack_size": 64}
 
 # Each item has its own key here, but they all read as the two `PackageItem.getDescriptionId`s.
 NAMES = {f"item.create.{name}": "Rare Package" if rare else "Cardboard Package" for name, rare in STYLES}

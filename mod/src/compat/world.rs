@@ -28,6 +28,7 @@ fn player_uuid(entity: i32) -> Option<u128> {
 
 /// `Hooks::break_block` (NeoForge's `BlockEvent.BreakEvent`, a player breaking a block): the old `destroy_block`.
 pub fn break_block(host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> mod_api::Flow {
+    crate::machines::removed::note_dimension(host.dimension());
     let mut old = DestroyBlockEvent { pos: event.pos, state: event.state.into() };
     create().destroy_block(&mut Adapter::Server(host), &mut old)
 }

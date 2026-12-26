@@ -9,7 +9,7 @@ option lists are `native/kinetics/src/rules/value_box*.rs`, ported from `ValueBo
 at the bottom of the screen.
 
 - **Filter slot** (Smart Chute, Brass Funnel and Brass Belt Funnel, each open side of a Brass Tunnel, Mechanical Saw
-  (the recipe filter), Deployer, Smart Observer, Stockpile Switch, Smart Fluid Pipe): right-click it with an item to
+  (the recipe filter), Deployer, Smart Observer, Threshold Switch, Item Hatch, Smart Fluid Pipe): right-click it with an item to
   set that item as the filter, with an empty hand to clear it. A List or Attribute Filter is taken from your hand
   (survival) and the old one handed back. The filter item is drawn on the slot. Where the block shows an amount (a
   Smart Chute that pulls from an inventory, a Brass Funnel that extracts or pushes) the slot waits to tell a short

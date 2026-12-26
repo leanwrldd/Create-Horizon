@@ -90,7 +90,7 @@ pub(super) fn hint(host: &mut dyn Host, uuid: u128, key: &'static str, english: 
 
 // --- what a player looks at -------------------------------------------------------------------------------
 
-pub(super) struct Looked {
+pub(crate) struct Looked {
     pub pos: Pos,
     pub face: Dir,
     pub at: [f64; 3],
@@ -98,7 +98,7 @@ pub(super) struct Looked {
 }
 
 /// `Minecraft.hitResult`: the block under the crosshair.
-pub(super) fn looked_at(host: &dyn Host, player: &NativeServerPlayer) -> Option<Looked> {
+pub(crate) fn looked_at(host: &dyn Host, player: &NativeServerPlayer) -> Option<Looked> {
     let [x, y, z] = player.position;
     let reach = if player.game_mode == util::CREATIVE { 5.0 } else { 4.5 };
     let hit = host.pick_block([x, y + f64::from(player.eye_height), z], view_vector(player.yaw, player.pitch), reach, false)?;
@@ -133,7 +133,7 @@ pub(super) fn round_block(host: &dyn Host, pos: Pos, colour: u32) -> Option<Outl
 }
 
 /// One speck of the dust `colour`, for this player only.
-pub(super) fn dust(host: &mut dyn Host, uuid: u128, colour: u32, at: [f64; 3]) {
+pub(crate) fn dust(host: &mut dyn Host, uuid: u128, colour: u32, at: [f64; 3]) {
     let rgb = [16, 8, 0].map(|shift| ((colour >> shift) & 0xFF) as f32 / 255.0);
     host.send_particles_to(uuid, &ParticleOptions::dust(rgb, 1.0), None, at, [0.0; 3], 0.0, 1, false);
 }

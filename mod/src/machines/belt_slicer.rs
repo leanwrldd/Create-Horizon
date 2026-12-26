@@ -11,7 +11,7 @@ use create_kinetics::rules::belt_slope::{self, Chain};
 use create_kinetics::{Dir, Pos};
 
 use crate::belt::{self, Seg};
-use crate::compat::{Flow, Hooks, Host, ItemStack, NativeServerPlayer, ParticleOptions, ParticleType};
+use crate::compat::{Flow, Hooks, Host, ItemStack, NativeServerPlayer};
 use crate::util;
 
 use super::value_box;
@@ -130,11 +130,8 @@ fn shorten(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, click: &C
         }
     }
 
-    // `LevelEvent.PARTICLES_DESTROY_BLOCK`: the belt's break particles and sound.
+    belt::break_effects(host, pos);
     let centre = util::centre(pos);
-    let state = host.default_state(belt::ID);
-    host.send_particles(&ParticleOptions::simple(ParticleType::Block), state, centre, [0.25; 3], 0.05, 40);
-    host.play_sound("minecraft:block.wool.break", centre, BLOCKS, 1.0, 0.8);
 
     set_part(host, next, click.seg.part);
     let left: Vec<Pos> = blocks(click.chain).into_iter().filter(|at| *at != pos).collect();

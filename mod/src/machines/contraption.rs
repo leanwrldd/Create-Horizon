@@ -135,7 +135,7 @@ pub const SYNC_TIME: &str = "SyncTime";
 /// `Level.setBlock`'s flags for taking a block out of a structure and putting it in
 /// (`UPDATE_NEIGHBORS | UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE | UPDATE_SUPPRESS_DROPS |
 /// UPDATE_MOVE_BY_PISTON`).
-const MOVE_FLAGS: i32 = 1 | 2 | 16 | 32 | 64;
+const MOVE_FLAGS: i32 = 1 | 2 | 16 | 32 | 64 | super::removed::SKIP_DROPS;
 
 struct Contraptions;
 

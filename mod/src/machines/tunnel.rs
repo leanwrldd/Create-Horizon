@@ -31,7 +31,7 @@ use create_kinetics::rules::tunnel_brass::Mode;
 use create_kinetics::{Axis, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, EquipmentSlot, Flow, Hooks,
     Host, LevelHost, ModBlockEntity, PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent,
     StateForPlacementEvent, Tag, UseItemOnEvent,
 };
@@ -62,20 +62,13 @@ fn salt(pos: Pos) -> i64 {
 
 // --- keeping the shape and the sides ----------------------------------------------------------
 
-/// Pops what a Brass Tunnel holds (`BrassTunnelBlockEntity.destroy`).
-fn pop_stack(host: &mut dyn Host, pos: Pos, nbt: &Compound) {
-    if let Some(stack) = world::read_state(pos, nbt).1 {
-        util::spawn_item(host, util::centre(pos), &stack, [0.0; 3], 10);
-    }
-}
-
 /// `BeltTunnelBlock.neighborChanged`, `getTunnelState` and `updateTunnelConnections` once:
 /// breaks the tunnel when its belt is gone, follows the belt's axis and what is beside it, and
 /// keeps the sides, the flaps and a Brass Tunnel's connections. True when the tunnel broke.
 fn refresh(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, view: &View) -> bool {
     if !world::can_survive(&*host, pos) {
         if view.brass {
-            pop_stack(host, pos, &entity.nbt);
+            super::removed::by_itself(host, BRASS, pos, &entity.nbt);
         }
         host.destroy_block(pos, None, false);
         return true;
@@ -269,22 +262,6 @@ impl Hooks for Tunnels {
         if belt::below(&*host, under).is_some() && belt::casing(&*host, under) == 0 {
             belt::set_casing(host, under, if brass { BRASS_CASING } else { ANDESITE_CASING });
         }
-    }
-
-    /// A Brass Tunnel's stack comes out with it (`BrassTunnelBlockEntity.destroy`).
-    fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
-        let pos = event.pos;
-        if host.block(pos) != BRASS {
-            return Flow::Continue;
-        }
-        if let Some(entity) = host.mod_block_entity(pos) {
-            let nbt = entity.nbt.clone();
-            pop_stack(host, pos, &nbt);
-            host.change_mod_block_entity(pos, &mut |e| {
-                util::remove(&mut e.nbt, world::STACK);
-            });
-        }
-        Flow::Continue
     }
 
     /// The Wrench (`BeltTunnelBlock.onWrenched`, `IWrenchable.onSneakWrenched`).

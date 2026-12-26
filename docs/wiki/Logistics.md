@@ -24,8 +24,8 @@ RPM / 480 blocks a tick (`BeltBlockEntity.getBeltMovementSpeed`).
 Drop items on it and each stack (up to its maximum size) rides as one, keeping a block from the one ahead
 (`BeltInventory.tick`). At the end, an open block lets it fly off as an item entity (`eject`); a block whose face
 towards the belt is full holds it 0.45 blocks short, and the stacks behind queue up (`Ending.BLOCKED`). An empty hand
-takes the stacks off the block clicked. Breaking a block drops its Belt Connector, a shaft where it had a pulley, and
-everything the belt carried; the rest of the belt goes too, leaving shafts at the pulleys. Rules and tests are in
+takes the stacks off the block clicked. Breaking a block takes the whole belt down at once: it drops one Belt Connector and
+everything the belt carried, and leaves shafts at the pulleys. Rules and tests are in
 `native/kinetics/src/belt.rs`, the hooks in `native/api/src/belt.rs`.
 
 A belt ending at another belt, a depot, a basin or an upright saw hands its items on (`Ending.INSERT`), a press
@@ -51,9 +51,8 @@ further in it cuts the belt in two, for the shafts the new ends need and a Belt 
 Connector on the outer half of an end adds a block, or joins the belt that is there and gives two shafts and a connector
 back. A Shaft on a middle block goes through it, and the Wrench on the side of such a block takes it out again.
 
-Not yet: upright items. The rest of a broken belt goes one block a tick, not
-all at once, and only a player's break drops its items (an explosion loses them). The first shaft is remembered per
-player rather than on the item, with no outline shown.
+Not yet: upright items. The first shaft is remembered per player rather than on the item; until you click the second one,
+specks run to where you look, green where a belt can go and red where it can't.
 
 ## Machines
 
@@ -66,7 +65,7 @@ How far each module has been tried in game is on [Status](Status.md). Filter ite
 | Chutes, Funnels | Chute and Smart Chute (items fall, fans push them up, hoppers and belts feed them); Andesite and Brass Funnels taking from and putting into the block behind, and on belts and depots as belt funnels; filters in Create's filter slot (a value box) |
 | Andesite and Brass Tunnels | A casing over a belt block (it puts a casing on the belt if there is none) that takes the shape of what is beside the belt: straight, T, cross, or a window between tunnels and funnels (the Wrench closes and opens a window). Flaps swing as items pass. The Andesite Tunnel splits one item off a stack to each side output (belts, depots, funnels). The Brass Tunnel takes whole stacks and gives them out by its mode (split, forced split, round robin, forced round robin, prefer nearest, randomize, synchronize inputs) across the group of tunnels side by side, with a filter on each side; an empty hand takes back what the group holds. The distribution mode is the value box on top, each open side has a filter slot. Played: the Andesite Tunnel and the Brass Tunnel's split |
 | Mechanical Arm | Picks up from inputs and puts down into outputs selected by clicking blocks with the arm in hand (within 5 blocks): belts, depots, ejectors, funnels, chutes, basins, Blaze Burners, deployers, millstones, crushing wheels, the upright saw, campfires, Mechanical Crafters, Packagers and Re-Packagers, composter, jukebox and respawn anchor; round robin, forced round robin or prefer-first (its value box); redstone locks it; a record in a jukebox point makes it dance. As in Create, chests and vaults are reached through a funnel. The chosen blocks are outlined, blue to take from and yellow to deposit to, and again for a placed arm looked at with the Wrench. Played with depots and Packagers |
-| Storage blocks | Item Vault (merges up to 3 wide and 3 times as long, 20 stacks a block; chutes, funnels and comparators see the whole vault), Creative Crate (endless supply of the item it's clicked with), Smart Observer, Threshold Switch (reads an inventory, a tank or a pulley's height; a click opens Create's screen for the two thresholds, items or stacks, and the flip) |
+| Storage blocks | Item Vault (merges up to 3 wide and 3 times as long, 20 stacks a block; chutes, funnels and comparators see the whole vault), Creative Crate (endless supply of the item it's clicked with), Smart Observer (lights for a block, an inventory, a belt, a Depot, a tank, the fluid in a pipe, packages on a Chain Conveyor and what a funnel moves, all by its filter), Threshold Switch (reads an inventory, a belt, a Depot, a Weighted Ejector, a tank or a pulley's height; a click opens Create's screen for the two thresholds, items or stacks, and the flip) |
 
 Broad gaps across these modules:
 

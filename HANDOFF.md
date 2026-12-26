@@ -265,7 +265,7 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 **Threshold Switch screen, Display Link sources** (2026-12-26, screen played on `native-fe2aeab-c13709ce1805`).
 - The Threshold Switch has Create's screen (`machines/threshold_screen.rs`, rules `threshold_screen.rs`): the server sends what it reads every 10
   ticks while the screen is open, and each change goes back at once. Seen: items, stacks, flip, a tank in buckets, a Rope Pulley's height,
-  the redstone. It doesn't read belts or depots (`read_level`).
+  the redstone. Belts, Depots and Weighted Ejectors: see "Broken blocks, observers and the Item Hatch".
 - New sources: Elevator Contact, boiler, tunnels, package address, enchanting level, deaths, scoreboard (`rules/display_link_readings.rs`). What a tunnel's link
   counted is in its saved source (`Config::passed`), fed by `tunnel_cross.rs` through `display_link::items_passed`. Horizon can't list an
   objective's holders, so deaths and scores are those of the players online. All played on `native-fe2aeab-3f7165ea47cd`, on signs, with the
@@ -306,6 +306,24 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   vertical and sideways belts, a belt with casings or tunnels on it.
 - A block of a belt placed on its own takes itself down: lay test belts with two shafts and the Belt Connector, not with `setblock`.
 - A minecart that is picked for a coupling has Create's dust and sparks round it, for the player who picked it alone, and the messages are Create's.
+
+**Broken blocks, observers and the Item Hatch** (2026-12-26, played on `native-fe2aeab-79e00d122390` and `-a21b7225dc7f`).
+- What a block holds beside its slots drops however the block goes, TNT and `/setblock ... destroy` too: Filters in value boxes, the Arm's
+  item, a Basin's overflow, the Crafter's cover, packages in a Frogport, Packager or Chain Conveyor, the Item Drain, Placard and Brass Tunnel.
+  `machines/removed.rs` hears it from `parts.rs` `pre_remove_side_effects`, which has no `Host` and names no level: what drops is queued there and
+  spawned in `level_tick_post`. A block that swaps itself (`funnel.rs` `swap`) or that a structure picks up sets flag 256 (`SKIP_DROPS`), or
+  its Filter would be there twice. Plain `/setblock` and `/fill` have that flag, as in vanilla. A new block with such contents needs an arm in
+  `removed::inside`. Not seen: TNT on a Packager, Frogport, Chain Conveyor or Brass Tunnel.
+- A broken belt comes down at once, keeps its shafts and drops one connector and its items. With a connector in the hand, specks run from the
+  first shaft to where you look: green where a belt can go, red where it can't.
+- The Threshold Switch reads belts, Depots and Weighted Ejectors. An ejector whose stack size was never set reads 0, as in Create.
+- The Smart Observer also reads a belt that stands still, the fluid in a pipe (`pipe_flow::arrived`), packages going round a Chain Conveyor
+  and what a funnel moves (`content_observer::funnel_transfer`, called by `funnel.rs` wherever something went through, and for the Arm).
+  All seen, the last three with a Filter that passes and one that doesn't; not seen: the Arm, and putting in by hand. A funnel's light
+  lasts 4 ticks: slow the game with `/tick rate 4` to catch it.
+- The Item Hatch has Create's filter slot, takes the whole inventory but the hotbar on a sneak-click (`rules/item_hatch.rs`; a block in the
+  hand doesn't stop it) and says what it did. The Wrench picks it up with its Filter.
+- List, Attribute and Package Filters stack to 64.
 
 **Factory Gauge** (2026-12-26, played on `native-fe2aeab-2e6eba8d5e67` and `-a8b7339bf0f2`).
 - It has Create's screens: choosing the item (`FactoryPanelSetItemScreen`), the recipe and restocker settings, and the value board for the

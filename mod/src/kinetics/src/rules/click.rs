@@ -81,7 +81,7 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         // `PlacardBlock.useItemOn` and `PackagerBlock.useItemOn` let nothing through but what goes on a packager.
         "create:placard" => true,
         // `FactoryPanelBlock.useItemOn`: a click beside the panels' boxes is taken too.
-        "create:factory_gauge" => true,
+        "create:factory_gauge" | "create:item_hatch" => true,
         "create:packager" | "create:repackager" => {
             !matches!(item, "create:stock_link" | "create:factory_gauge" | "create:package_frogport")
         }
@@ -91,6 +91,12 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         "create:fluid_pipe" => item == "create:copper_casing",
         _ => encased::encased_by(item, block).is_some(),
     }
+}
+
+/// Whether the block takes a sneaking player's click with `item` too: the Item Hatch
+/// (`ItemHatchHandler.useOnItemHatchIgnoresSneak`).
+pub fn takes_sneaking(block: &str, item: &str) -> bool {
+    block == "create:item_hatch" && item != "create:wrench"
 }
 
 /// `BracketBlockItem.useOn`: a Bracket goes on a shaft, a cogwheel or a pipe and is never placed as a block, sneaking or
@@ -121,6 +127,12 @@ mod tests {
         assert!(skips_block("create:display_link", "create:depot") && !skips_block("create:display_link", "create:display_link"));
         assert!(skips_block("create:super_glue", "minecraft:barrel") && !skips_block("create:super_glue", "create:linear_chassis"));
         assert!(!skips_block("create:wrench", "minecraft:chest"));
+    }
+
+    #[test]
+    fn the_item_hatch_takes_a_sneaking_click() {
+        assert!(takes_sneaking("create:item_hatch", "minecraft:stone") && !takes_sneaking("create:item_hatch", "create:wrench"));
+        assert!(!takes_sneaking("create:depot", "minecraft:stone") && block_takes("create:item_hatch", "minecraft:stone", None));
     }
 
     const AT: Pos = [4, 70, -3];
