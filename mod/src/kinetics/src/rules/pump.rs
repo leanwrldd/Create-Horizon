@@ -11,9 +11,10 @@
 //! - A pipe network holds no pressure or flow state between ticks: the glue solves the graph
 //!   now and then and moves fluid each tick from the sources behind the pump to the targets in
 //!   front, after a start-up delay worked out from the same flow speeds.
-//! - Open pipe ends (spilling into the world, picking up sources), other pumps joined into the
-//!   network (their throughputs adding) and fluid reactions are not part of the graph: they
-//!   count as dead ends.
+//! - Other pumps joined into the network (their throughputs adding) and fluids meeting inside the
+//!   pipes are not part of the graph: they count as dead ends.
+//!
+//! What a pump does at an open pipe end is `rules/open_pipe.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,6 +38,8 @@ pub enum Cell {
     Pump(Dir),
     /// A block with fluid tanks on that side (`FluidPropagator.hasFluidCapability`).
     Handler,
+    /// A block a pipe's end is open against, on the faces named (`FluidPropagator.isOpenEnd`).
+    Open(Faces),
 }
 
 /// A set of faces, a bit per [`Dir::ALL`] entry.
@@ -78,15 +81,27 @@ pub fn pulls_on(facing: Dir, side: Dir) -> bool {
     side != facing
 }
 
-/// A tank at the end of a network.
+/// A tank or an open pipe end at the end of a network.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Endpoint {
-    /// The block holding the fluid.
+    /// The block holding the fluid, or the one an open end is against.
     pub handler: Pos,
     /// Its face the network touches (`FlowSource.FluidHandler`: `location.getOppositeFace()`).
     pub face: Dir,
     /// The pressure on the pipe face there (`PipeConnection.pressure`).
     pub pressure: f32,
+    /// An open pipe end (`OpenEndedPipe`), not a tank.
+    pub open: bool,
+}
+
+/// Whether a network ends at `cell`, entered through its `face`: in a tank (`Some(false)`) or in the open
+/// (`Some(true)`).
+fn ends(cell: Cell, face: Dir) -> Option<bool> {
+    match cell {
+        Cell::Handler => Some(false),
+        Cell::Open(faces) if faces.has(face) => Some(true),
+        _ => None,
+    }
 }
 
 /// What one side of a pump reaches.
@@ -135,8 +150,7 @@ fn reached_endpoint(cells: &mut impl FnMut(Pos) -> Cell, pos: Pos, face: Dir, pu
         }
         // Another pipe is no end.
         Cell::Pipe(_) if can_flow(connected, face.opposite()) => false,
-        Cell::Handler => true,
-        _ => false,
+        _ => ends(connected, face.opposite()).is_some(),
     }
 }
 
@@ -212,11 +226,12 @@ pub fn solve_side(
     }
     // A tank right against the pump: the pump's own connection has all the pressure.
     if reached_endpoint(cells, pump, side, pull) {
-        if cells(add(pump, side)) == Cell::Handler {
+        if let Some(open) = ends(cells(add(pump, side)), side.opposite()) {
             result.endpoints.push(Endpoint {
                 handler: add(pump, side),
                 face: side.opposite(),
                 pressure,
+                open,
             });
             result.pressures.push((0, pressure));
         }
@@ -278,11 +293,12 @@ pub fn solve_side(
             if *pos == pump || !targets.contains(&(*pos, *face)) {
                 continue;
             }
-            if cells(add(*pos, *face)) == Cell::Handler {
+            if let Some(open) = ends(cells(add(*pos, *face)), face.opposite()) {
                 result.endpoints.push(Endpoint {
                     handler: add(*pos, *face),
                     face: face.opposite(),
                     pressure: share,
+                    open,
                 });
             }
         }
@@ -382,6 +398,28 @@ mod tests {
         assert_eq!(front.endpoints[0].handler, [2, 0, 0]);
         assert_eq!(transfer_speed(16.0), 8);
         assert_eq!(transfer_speed(1.0), 1);
+    }
+
+    #[test]
+    fn a_pipe_against_the_open_is_an_end_too() {
+        let all = Faces::of(&Dir::ALL);
+        let (mut world, pump) = line(2, 2);
+        world.0.insert([0, 0, 0], Cell::Open(all));
+        let far = [pump[0] + 3, 0, 0];
+        world.0.insert(far, Cell::Open(Faces::of(&[Dir::Up])));
+        let mut cells = |p| world.cell(p);
+        let back = solve_side(&mut cells, pump, Dir::West, true, 64.0, RANGE);
+        assert_eq!((back.endpoints[0].handler, back.endpoints[0].open), ([0, 0, 0], true));
+        // Shut on the side the pipe comes from.
+        assert!(solve_side(&mut cells, pump, Dir::East, false, 64.0, RANGE).endpoints.is_empty());
+        world.0.insert(far, Cell::Open(all));
+        let mut cells = |p| world.cell(p);
+        assert_eq!(solve_side(&mut cells, pump, Dir::East, false, 64.0, RANGE).endpoints[0].handler, far);
+        // Right against the pump.
+        let (mut world, pump) = line(0, 0);
+        world.0.insert([2, 0, 0], Cell::Open(all));
+        let mut cells = |p| world.cell(p);
+        assert!(solve_side(&mut cells, pump, Dir::East, false, 64.0, RANGE).endpoints[0].open);
     }
 
     #[test]

@@ -129,7 +129,7 @@ These are the places where the new API has no equivalent in the context the old 
 * `update_tag` / `submit` events have no host that reads item slots, so `ModBlockEntity::items` is empty there.
 * `parse_snbt` — no text NBT parser reaches a mod: always an error (schematic text files).
 * `Text::colored`, `with_color` — the new API doesn't export `TextStyle`: plain text.
-* `brewing::potion_color` — no read of vanilla's potion colours: water's.
+* `brewing::potion_color` — no read of vanilla's potion colours or effects: baked in (`rules/potion_facts.rs`).
 * Block entity ticks clone the NBT and items into the old struct and write back only what changed.
 * `Host::new_server` off the server panics (a client hook cannot be given a `ServerHost`). `compat::guarded` wraps
   every module's hook call and, since the first smoke run showed it, remembers a (hook, module) pair that panicked and skips

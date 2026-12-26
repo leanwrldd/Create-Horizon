@@ -142,9 +142,9 @@ fn replaceable_by_fluid(host: &dyn Host, pos: Pos, name: &str) -> bool {
 }
 
 /// A read-only view of the level.
-struct World<'a> {
-    host: &'a dyn Host,
-    dimension: &'a str,
+pub(super) struct World<'a> {
+    pub host: &'a dyn Host,
+    pub dimension: &'a str,
 }
 
 impl Level for World<'_> {

@@ -30,6 +30,7 @@ use crate::compat::{
 };
 
 use super::fluids::{self, MECHANICAL_PUMP, direction};
+use super::open_pipe;
 use crate::{kinetic, util};
 
 type Pos = [i32; 3];
@@ -60,6 +61,8 @@ struct State {
     /// each source reaches is worked out for that fluid (`by_fluid`).
     filtered: bool,
     by_fluid: HashMap<String, (Side, Side)>,
+    /// What its open pipe ends hold; saved in the pump (`open_pipe::save`).
+    open: open_pipe::Tanks,
 }
 
 static STATES: Mutex<Option<HashMap<(String, Pos), State>>> = Mutex::new(None);
@@ -104,7 +107,12 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
     let sources = state.pull.endpoints.clone();
     for source in &sources {
         let face = direction(source.face);
-        let Some((fluid, have)) = fluids::contents(host, source.handler, face) else {
+        let offer = if source.open {
+            open_pipe::offer(&*host, &state.open, source)
+        } else {
+            fluids::contents(host, source.handler, face)
+        };
+        let Some((fluid, have)) = offer else {
             continue;
         };
         let (pressure, ends) = if state.filtered {
@@ -126,15 +134,28 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
         let targets: Vec<&Endpoint> = ends.iter().filter(|t| t.handler != source.handler).collect();
         let rooms: Vec<i32> = targets
             .iter()
-            .map(|t| fluids::room(host, t.handler, direction(t.face), &fluid))
+            .map(|t| {
+                if t.open {
+                    open_pipe::drip(host, t, &fluid, false);
+                    open_pipe::room(host, &state.open, t, &fluid)
+                } else {
+                    fluids::room(host, t.handler, direction(t.face), &fluid)
+                }
+            })
             .collect();
         let given = distribute(want, &rooms);
         let total: i32 = given.iter().sum();
         if total <= 0 {
             continue;
         }
-        let dimension = host.dimension();
-        let Some((taken, amount)) = host.fluid_extract(dimension, source.handler, face, total) else {
+        let extracted = if source.open {
+            open_pipe::drip(host, source, &fluid, true);
+            open_pipe::draw(host, &mut state.open, source, total)
+        } else {
+            let dimension = host.dimension();
+            host.fluid_extract(dimension, source.handler, face, total)
+        };
+        let Some((taken, amount)) = extracted else {
             continue;
         };
         let mut remaining = amount;
@@ -143,17 +164,25 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
             if share <= 0 {
                 continue;
             }
+            if target.open {
+                remaining -= open_pipe::pour(host, &mut state.open, target, &taken, share);
+                continue;
+            }
             let rest = host.fluid_insert(target.handler, direction(target.face), &taken, share);
             remaining -= share - rest;
         }
         if remaining > 0 {
             // What no target took goes back where it came from.
-            host.fluid_insert(source.handler, face, &taken, remaining);
+            if source.open {
+                open_pipe::give_back(&mut state.open, source, &taken, remaining);
+            } else {
+                host.fluid_insert(source.handler, face, &taken, remaining);
+            }
         }
     }
 }
 
-fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
+fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32, nbt: &mut Compound) {
     let key = (host.dimension().to_owned(), pos);
     let now = util::game_time(host);
     let speed = rpm.abs();
@@ -179,7 +208,12 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
         } else {
             warmup_ticks(&[&pull, &push])
         };
+        let mut open = state.map_or_else(|| open_pipe::load(nbt), |s| s.open);
+        open.retain(|(at, face), _| {
+            pull.endpoints.iter().chain(&push.endpoints).any(|e| e.open && e.handler == *at && e.face == *face)
+        });
         state = Some(State {
+            open,
             facing,
             speed,
             solved: now,
@@ -198,6 +232,7 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
     } else {
         transfer(host, pos, &mut state);
     }
+    open_pipe::save(nbt, &state.open);
     with_states(|states| {
         states.insert(key, state);
         // A pump that stopped ticking was broken or unloaded.
@@ -250,7 +285,7 @@ impl Hooks for Pump {
         if changed {
             host.block_entity_sync(pos);
         }
-        flow(host, pos, facing, rpm);
+        flow(host, pos, facing, rpm, &mut event.entity.nbt);
     }
 
     fn block_entity_update_tag(

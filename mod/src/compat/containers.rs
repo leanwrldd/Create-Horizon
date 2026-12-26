@@ -235,6 +235,80 @@ fn fluid_new(host: &dyn mod_api::Host, stack: &NativeFluidStack) -> Option<Fluid
     Some(FluidStack::new(host.fluid_key(&stack.fluid)?, stack.amount.max(0) as u32))
 }
 
+/// Whether the block at `pos` is one whose tanks the modules serve from code.
+fn serves(host: &dyn mod_api::Host, pos: [i32; 3]) -> bool {
+    let block = Adapter::Base(host).block(pos);
+    serves_fluids_from_code(&block)
+}
+
+/// `fill` of such a block, past the capability: how much it took, or `None` for any other block.
+pub(super) fn fill_served(host: &mut dyn ServerHost, pos: [i32; 3], face: Direction, offered: &NativeFluidStack) -> Option<i32> {
+    if !serves(&*host, pos) {
+        return None;
+    }
+    let mut event = CustomFluidFillEvent { pos, side: Some(face), resource: offered, action: NativeFluidAction::Execute };
+    let mut adapter = Adapter::Server(host);
+    Some(guarded("custom_fluid_fill", usize::MAX, None, || create().custom_fluid_fill(&mut adapter, &mut event)).unwrap_or(0))
+}
+
+/// `drain` of such a block: what it gave, or `None` for any other block.
+pub(super) fn drain_served(host: &mut dyn ServerHost, pos: [i32; 3], face: Direction, amount: i32) -> Option<Option<NativeFluidStack>> {
+    if !serves(&*host, pos) {
+        return None;
+    }
+    let request = NativeFluidDrain::Any(amount.max(0));
+    let mut event = CustomFluidDrainEvent { pos, side: Some(face), request: &request, action: NativeFluidAction::Execute };
+    let mut adapter = Adapter::Server(host);
+    Some(guarded("custom_fluid_drain", usize::MAX, None, || create().custom_fluid_drain(&mut adapter, &mut event)))
+}
+
+impl Adapter<'_> {
+    /// Moves a fluid Horizon has no key for (tea, milk, potions) into or out of the declared tanks of the block entity
+    /// at `pos` (basin, spout, drain): its storage can't name it, but the saved list the modules read holds any id.
+    /// `choose` says which tank, what it holds afterwards and how much moved; returns the last.
+    pub(super) fn move_unnamed(
+        &mut self,
+        pos: [i32; 3],
+        face: Direction,
+        choose: impl Fn(&[create_kinetics::rules::fluids::TankView]) -> Option<(usize, i32, i32)>,
+        fluid: &str,
+    ) -> i32 {
+        const KEY: &str = "fluids";
+        let dimension = self.dimension();
+        let Some(tanks) = self.fluid_tanks(dimension, pos, face) else { return 0 };
+        let views: Vec<_> = tanks
+            .into_iter()
+            .map(|t| create_kinetics::rules::fluids::TankView {
+                tank: t.tank,
+                fluid: t.fluid,
+                amount: t.amount,
+                capacity: t.capacity,
+                can_fill: t.can_fill,
+                can_drain: t.can_drain,
+            })
+            .collect();
+        let Some((tank, holds, moved)) = choose(&views) else { return 0 };
+        let changed = self.change_mod_block_entity(pos, &mut |entity| {
+            let mut list = match crate::util::get(&entity.nbt, KEY) {
+                Some(Tag::List(list)) => list.clone(),
+                _ => Vec::new(),
+            };
+            let content = |fluid: &str, amount| {
+                let mut tag = Compound::new();
+                tag.insert("Fluid".into(), Tag::String(fluid.into()));
+                tag.insert("Amount".into(), Tag::Int(amount));
+                Tag::Compound(tag)
+            };
+            while list.len() <= tank {
+                list.push(content("minecraft:empty", 0));
+            }
+            list[tank] = if holds > 0 { content(fluid, holds) } else { content("minecraft:empty", 0) };
+            entity.nbt.insert(KEY.into(), Tag::List(list));
+        });
+        if changed { moved } else { 0 }
+    }
+}
+
 impl CustomFluids {
     fn tanks(&self, host: &dyn mod_api::Host) -> Vec<NativeFluidTankView> {
         let mut adapter = Adapter::Base(host);

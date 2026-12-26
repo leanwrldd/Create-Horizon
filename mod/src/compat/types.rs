@@ -156,9 +156,9 @@ pub mod item_data {
 
 /// `horizon_client::brewing` of the old API.
 pub mod brewing {
-    /// A potion's colour. The old table is vanilla's; the new API has no read of it (a gap): water's colour.
-    pub fn potion_color(_potion: Option<&str>) -> u32 {
-        0x385DC6
+    /// A potion's colour. The new API has no read of it (a gap): from vanilla's table (`rules/potion_facts.rs`).
+    pub fn potion_color(potion: Option<&str>) -> u32 {
+        create_kinetics::rules::open_pipe::potion_colour(potion)
     }
 }
 
