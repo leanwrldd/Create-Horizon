@@ -237,3 +237,4 @@ pub mod weighted_ejector;
 pub mod wheel_material;
 pub mod windmill;
 pub mod worldshaper;
+pub mod worldshaper_screen;

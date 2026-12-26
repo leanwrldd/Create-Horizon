@@ -36,6 +36,12 @@ pub fn item_tooltip(client: &dyn mod_api::ClientHost, event: &mut mod_api::ItemT
     let at = event.lines.len().min(1);
     event.lines.splice(at..at, description.iter().map(text));
 
+    // `ZapperItem.appendHoverText`.
+    if let Some(block) = super::worldshaper::block_used(&stack) {
+        let line = Text::colored(lang.tr("terrainzapper.usingBlock", &[lang.block_name(&block)]), 0x55_5555);
+        event.lines.push((line, u32::MAX));
+    }
+
     let wearing = host.equipment(EquipmentSlot::Head).is_some_and(|worn| &*worn.item == goggles::GOGGLES);
     let stats = rules::kinetic_stats(&lang, &stack.item, wearing);
     if !stats.is_empty() {

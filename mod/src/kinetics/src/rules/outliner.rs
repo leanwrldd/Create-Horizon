@@ -8,6 +8,7 @@
 //! Known difference from Create, for the README: the edges aren't shaded by the light (`disableLineNormals` everywhere).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::Pos;
 
@@ -45,6 +46,22 @@ pub enum Shape {
     Box([f64; 3], [f64; 3]),
     /// `showCluster`: whole blocks, outlined round their outside.
     Cluster(Vec<Pos>),
+    /// A cluster whose outside is worked out already, moved to where it stands: for a client's own, which may be big and move
+    /// every tick. It isn't sent.
+    Hull(Arc<Hull>, Pos),
+}
+
+/// What is seen of a cluster of blocks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hull {
+    pub edges: Vec<(Pos, usize, i32)>,
+    pub faces: Vec<(Pos, usize, bool)>,
+}
+
+impl Hull {
+    pub fn of(blocks: &[Pos]) -> Self {
+        Self { edges: cluster_edges(blocks), faces: cluster_faces(blocks) }
+    }
 }
 
 /// One outline and its `OutlineParams`.
@@ -74,6 +91,10 @@ impl Outline {
     pub fn cluster(id: u64, blocks: impl IntoIterator<Item = Pos>, colour: u32, width: f32) -> Self {
         let blocks: BTreeSet<Pos> = blocks.into_iter().take(MAX_CLUSTER).collect();
         Self { shape: Shape::Cluster(blocks.into_iter().collect()), ..Self::around(id, [0.0; 3], [0.0; 3], colour, width) }
+    }
+
+    pub fn hull(id: u64, hull: Arc<Hull>, at: Pos, colour: u32, width: f32) -> Self {
+        Self { shape: Shape::Hull(hull, at), ..Self::around(id, [0.0; 3], [0.0; 3], colour, width) }
     }
 
     pub fn textured(self, texture: Option<Texture>) -> Self {
@@ -116,6 +137,8 @@ pub fn encode(group: &str, outlines: &[Outline]) -> Vec<u8> {
                 out.extend((blocks.len() as u32 + 1).to_le_bytes());
                 out.extend(blocks.iter().flatten().flat_map(|n| n.to_le_bytes()));
             }
+            // Never sent: an empty cluster.
+            Shape::Hull(..) => out.extend(1u32.to_le_bytes()),
         }
     }
     out
@@ -209,7 +232,7 @@ impl Outliner {
             let key = (group.to_owned(), outline.id);
             let target = match &outline.shape {
                 Shape::Box(low, high) => (*low, *high),
-                Shape::Cluster(_) => ([0.0; 3], [0.0; 3]),
+                Shape::Cluster(_) | Shape::Hull(..) => ([0.0; 3], [0.0; 3]),
             };
             let (from, now) = match self.entries.get(&key) {
                 Some(old) if outline.chase => (old.from, old.now),
@@ -249,7 +272,8 @@ impl Outliner {
                     let at = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * f64::from(partial));
                     drawn.put_box(camera, at(entry.from.0, entry.now.0), at(entry.from.1, entry.now.1), outline, argb);
                 }
-                Shape::Cluster(blocks) => drawn.put_cluster(camera, blocks, outline, argb),
+                Shape::Cluster(blocks) => drawn.put_hull(camera, &Hull::of(blocks), [0; 3], outline, argb),
+                Shape::Hull(hull, at) => drawn.put_hull(camera, hull, *at, outline, argb),
             }
         }
         drawn
@@ -354,15 +378,16 @@ impl Drawn {
     }
 
     /// `BlockClusterOutline`: the edges and faces that blocks don't share.
-    fn put_cluster(&mut self, camera: [f64; 3], blocks: &[Pos], outline: &Outline, argb: u32) {
+    fn put_hull(&mut self, camera: [f64; 3], hull: &Hull, by: Pos, outline: &Outline, argb: u32) {
+        let moved = |at: Pos| -> [f64; 3] { std::array::from_fn(|i| f64::from(at[i] + by[i])) };
         if outline.width > 0.0 {
-            for (start, axis, length) in cluster_edges(blocks) {
-                self.edge(camera, start.map(f64::from), axis, f64::from(length), outline.width, argb);
+            for &(start, axis, length) in &hull.edges {
+                self.edge(camera, moved(start), axis, f64::from(length), outline.width, argb);
             }
         }
         let Some(texture) = outline.texture else { return };
-        for (at, axis, positive) in cluster_faces(blocks) {
-            let mut origin = at.map(f64::from);
+        for &(at, axis, positive) in &hull.faces {
+            let mut origin = moved(at);
             let plane = origin[axis];
             if (camera[axis] > plane) != positive {
                 continue;
@@ -429,6 +454,21 @@ mod tests {
 
     fn unit(id: u64) -> Outline {
         Outline::around(id, [0.0; 3], [1.0; 3], 0x68C586, 1.0 / 16.0)
+    }
+
+    #[test]
+    fn a_hull_is_drawn_as_the_same_cluster_moved() {
+        let blocks = [[0, 0, 0], [1, 0, 0], [1, 1, 0]];
+        let hull = Outline::hull(1, Arc::new(Hull::of(&blocks)), [5, -3, 2], 0xBF_BFBF, 1.0 / 32.0).textured(Some(Texture::Checkered));
+        let cluster = Outline::cluster(1, blocks.map(|[x, y, z]| [x + 5, y - 3, z + 2]), 0xBF_BFBF, 1.0 / 32.0).textured(Some(Texture::Checkered));
+        let draw = |outline: Outline| {
+            let mut outliner = Outliner::default();
+            outliner.set("a", vec![outline]);
+            outliner.draw(FAR, 0.0)
+        };
+        let drawn = draw(hull);
+        assert!(!drawn.quads.is_empty() && !drawn.tiles.is_empty());
+        assert_eq!(drawn, draw(cluster));
     }
 
     #[test]

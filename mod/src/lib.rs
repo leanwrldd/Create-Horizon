@@ -833,6 +833,7 @@ impl mod_api::Hooks for Mod {
         machines::minecart_view::client_tick(&*host);
         machines::coupling::client_tick(&*host);
         machines::chain_interaction::client_tick(&mut *host);
+        machines::worldshaper::client_tick(&*host);
         solid::registry::client_tick_over();
         machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
