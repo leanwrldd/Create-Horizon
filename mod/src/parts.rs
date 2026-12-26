@@ -82,10 +82,14 @@ impl BlockPart for CreateBlock {
         events::is_signal_source(level, event)
     }
     fn has_analog_output(&self, level: &dyn LevelHost, event: &mut HasAnalogOutputEvent) {
-        events::has_analog_output(level, event)
+        events::has_analog_output(self.id, level, event)
     }
     fn analog_output(&self, level: &dyn LevelHost, event: &mut AnalogOutputEvent) {
-        events::analog_output(level, event)
+        events::analog_output(self.id, level, event)
+    }
+    /// `getCloneItemStack`: a Toolbox is picked with its contents (`machines/toolbox.rs`).
+    fn clone_item_stack(&self, host: &dyn Host, event: &mut mod_api::CloneItemStackEvent<'_>) -> Option<mod_api::ItemStack> {
+        crate::machines::toolbox::clone_item_stack(host, event)
     }
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
         events::use_item_on(host, event)

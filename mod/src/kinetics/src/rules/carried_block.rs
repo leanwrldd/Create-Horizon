@@ -4,9 +4,15 @@
 //! was assembled, with a kinetic one's speed set to 0. A block whose `MovementBehaviour` says
 //! `disableBlockEntityRendering` has a renderer of its own for a structure instead.
 
+use super::trains::train_doors::is_sliding_door;
+
 /// Whether the block's own block entity renderer draws it on a structure.
 pub fn draws_entity(name: &str) -> bool {
     let Some(path) = name.strip_prefix("create:") else { return false };
+    // A sliding door's moving renderer is `sliding_door.rs`.
+    if is_sliding_door(name) {
+        return false;
+    }
     !matches!(
         path,
         // `disableBlockEntityRendering`. (A Deployer has it too, but its moving renderer isn't ported: at rest it is
@@ -82,7 +88,7 @@ mod tests {
 
     #[test]
     fn actors_have_renderers_of_their_own() {
-        for name in ["create:mechanical_drill", "create:mechanical_saw", "create:blaze_burner", "minecraft:chest"] {
+        for name in ["create:mechanical_drill", "create:train_door", "create:mechanical_saw", "create:blaze_burner", "minecraft:chest"] {
             assert!(!draws_entity(name), "{name}");
         }
         for name in ["create:fluid_tank", "create:analog_lever", "create:copycat_step", "create:shaft"] {

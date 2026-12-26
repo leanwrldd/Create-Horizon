@@ -250,6 +250,7 @@ fn slot_count(host: &mut dyn Host, pos: Pos) -> Option<usize> {
         "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker" => 3,
         "minecraft:chiseled_bookshelf" => 6,
         "create:creative_crate" => 2,
+        n if create_kinetics::rules::toolbox::is_toolbox(n) => create_kinetics::rules::toolbox::SLOTS,
         _ => {
             // Another of Create's containers, or a mod's: as many slots as its last stack's.
             if !inv::is_inventory(host, pos) {

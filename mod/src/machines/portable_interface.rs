@@ -18,10 +18,9 @@
 //! come out of the base as the link forms and go back in as it lets go.
 //!
 //! Known differences from Create: see `rules/portable_interface.rs` and `portable_interface_motion.rs`.
-//! Also, the comparator reads nothing (`getAnalogOutputSignal`), a hopper beside the interface
-//! can't reach the structure's items (Horizon's hoppers see only a block's own container), the
-//! Mechanical Arm has no point type for it, a Packager is not in this port, and the top's yaw about
-//! its axis may differ from Create's (the partial models are turned to the facing by one rotation).
+//! Also, the top's yaw about its axis may differ from Create's (the partial models are turned to the facing by one
+//! rotation). A hopper reaches the structure through `portable_interface_items.rs`; a Mechanical Arm and a Packager don't
+//! work with an interface in Create either.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -30,10 +29,10 @@ use create_kinetics::rules::bearing::up_to;
 use create_kinetics::rules::portable_interface::{self as rules, Link, TIMEOUT};
 use create_kinetics::{Axis, Dir, Pos, looking};
 use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, CustomBlockFluidsEvent,
     CustomFluidDrainEvent, CustomFluidFillEvent, CustomFluidTanksEvent, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModBlockEntity, NativeFluidAction, NativeFluidDrain, NativeFluidStack, NativeFluidTankView,
+    LevelHost, ModBlockEntity, NativeFluidAction, NativeFluidDrain, NativeFluidStack, NativeFluidTankView, HasAnalogOutputEvent,
     StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
@@ -79,6 +78,8 @@ pub(crate) fn is_ours(block: &str) -> bool {
 struct Entry {
     link: Link,
     seen: i64,
+    /// Whether the comparators beside it know it as connected; none until they were first told.
+    told: Option<bool>,
 }
 
 type Key = (String, Pos);
@@ -96,7 +97,7 @@ pub(crate) fn with_link<R>(dimension: &str, pos: Pos, now: i64, f: impl FnOnce(&
     with_table(|table| {
         let entry = table
             .entry((dimension.to_owned(), pos))
-            .or_insert_with(|| Entry { link: Link::default(), seen: now });
+            .or_insert_with(|| Entry { link: Link::default(), seen: now, told: None });
         entry.seen = now;
         f(&mut entry.link)
     })
@@ -105,6 +106,13 @@ pub(crate) fn with_link<R>(dimension: &str, pos: Pos, now: i64, f: impl FnOnce(&
 /// A copy of the link, if the interface has one.
 pub(crate) fn peek(dimension: &str, pos: Pos) -> Option<Link> {
     with_table(|table| table.get(&(dimension.to_owned(), pos)).map(|entry| entry.link))
+}
+
+/// Whether the comparators are to be told that the interface is `connected`, or no longer.
+fn is_news(dimension: &str, pos: Pos, connected: bool) -> bool {
+    with_table(|table| {
+        table.get_mut(&(dimension.to_owned(), pos)).is_some_and(|entry| entry.told.replace(connected) != Some(connected))
+    })
 }
 
 fn prune(now: i64) {
@@ -299,6 +307,24 @@ impl Hooks for Interfaces {
         }
     }
 
+    /// `PortableStorageInterfaceBlock.hasAnalogOutputSignal`.
+    fn has_analog_output(&self, _: &dyn LevelHost, event: &mut HasAnalogOutputEvent) {
+        if is_ours(event.block) {
+            event.output = true;
+        }
+    }
+
+    /// `PortableStorageInterfaceBlock.getAnalogOutputSignal`.
+    fn analog_output(&self, _: &dyn LevelHost, event: &mut AnalogOutputEvent) {
+        if !is_ours(event.block) {
+            return;
+        }
+        let dimension = ["minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"]
+            [usize::from(super::diodes_signal::level_index(event.dimension))];
+        let link = peek(dimension, [event.pos.x, event.pos.y, event.pos.z]);
+        event.output = rules::analog_output(link.is_some_and(|link| link.is_connected(TIMEOUT)));
+    }
+
     /// `PortableStorageInterfaceBlockEntity.tick` and `neighbourChanged` (power, from the neighbour event: `signals`).
     fn block_entity_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         if !is_ours(&event.entity.id) {
@@ -317,6 +343,9 @@ impl Hooks for Interfaces {
             if write_snapshot(event.entity, &link, now) {
                 host.block_entity_sync(pos);
             }
+        }
+        if is_news(dimension, pos, link.is_connected(TIMEOUT)) {
+            host.update_output_neighbors(dimension, pos);
         }
         if now.rem_euclid(200) == 0 {
             prune(now);

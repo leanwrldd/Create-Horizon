@@ -1,6 +1,7 @@
 adjustable_chain_gearshift
 analog_lever
 andesite_belt_funnel
+andesite_door
 andesite_encased_cogwheel
 andesite_encased_large_cogwheel
 andesite_encased_shaft
@@ -21,6 +22,7 @@ blue_table_cloth
 blue_toolbox
 blue_valve_handle
 brass_belt_funnel
+brass_door
 brass_encased_cogwheel
 brass_encased_large_cogwheel
 brass_encased_shaft
@@ -44,6 +46,7 @@ content_observer
 contraption_controls
 controller_rail
 copper_backtank
+copper_door
 copper_table_cloth
 copper_valve_handle
 copycat_panel
@@ -75,6 +78,7 @@ fluid_pipe
 fluid_tank
 fluid_valve
 flywheel
+framed_glass_door
 gantry_carriage
 gantry_shaft
 gearbox
@@ -201,6 +205,7 @@ track
 track_observer
 track_signal
 track_station
+train_door
 turntable
 water_wheel
 water_wheel_structure

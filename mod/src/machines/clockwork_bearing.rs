@@ -377,7 +377,7 @@ impl Hooks for Clockwork {
             draw.push();
             draw.rotate_about(axis, hour, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
-            engine::draw_blocks(host, draw, &parsed, base);
+            engine::draw_blocks(host, draw, &parsed, base, Some(pos));
             draw.pop();
         }
         if let Some(parsed) = engine::parsed_with(minute_key(pos), event.entity, MINUTE) {
@@ -386,7 +386,7 @@ impl Hooks for Clockwork {
             draw.push();
             draw.rotate_about(axis, minute, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
-            engine::draw_blocks(host, draw, &parsed, base);
+            engine::draw_blocks(host, draw, &parsed, base, Some(minute_key(pos)));
             draw.pop();
         }
         // The angles change every frame: nothing is kept.

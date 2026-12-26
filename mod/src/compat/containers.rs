@@ -75,6 +75,15 @@ pub fn register_entity(r: &mut dyn Registrar, block: &'static str, kind: &BlockE
             Some(Box::new(CreateItems { block, container: handler.clone(), at }))
         });
     }
+    // A Toolbox keeps its items in its saved data and has rules of its own for them.
+    if create_kinetics::rules::toolbox::is_toolbox(block) {
+        r.block_entity_capability(&ITEMS, kind, |_, at| Some(Box::new(crate::machines::toolbox_access::BoxItems { at })));
+    }
+    if block == create_kinetics::rules::portable_interface::ITEM_INTERFACE {
+        r.block_entity_capability(&ITEMS, kind, |_, at| {
+            Some(Box::new(crate::machines::portable_interface_items::InterfaceItems::new(at)))
+        });
+    }
     if let Some(tanks) = tanks_of(block) {
         r.block_fluids(&key, tanks);
     }

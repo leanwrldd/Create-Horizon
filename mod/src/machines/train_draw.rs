@@ -231,6 +231,7 @@ fn draw_structure(
     for (index, block) in parsed.moving.blocks.iter().enumerate() {
         draw.push();
         draw.translate([block.local[0] as f32, block.local[1] as f32, block.local[2] as f32]);
+        super::sliding_door::on_structure(carriage, block.local);
         // `ControlsBlock.updateShape`: the block is `open` in a contraption.
         if block.state.is(create_kinetics::rules::trains::carriage_contraption::CONTROLS) {
             let mut open: State = block.state.clone();
@@ -247,6 +248,7 @@ fn draw_structure(
         super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
         draw.pop();
     }
+    super::sliding_door::off_structure();
 }
 
 /// `StandardBogeyRenderer`: the parts under the bogey's own pose.

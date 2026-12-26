@@ -9,39 +9,42 @@
 //!   to the compartment that item belongs to (again to unlink); with an empty hand it steps through the compartments
 //!   that hold something, and past the last unlinks. (`toolbox_radial.rs` is Create's own menu for that, and
 //!   `toolbox_screen.rs` the screen.)
-//! - Links are kept in memory, not in the player's data: a world reload unlinks every slot. The
-//!   hotbar keeps what it holds; nothing is deposited when the link ends (Create deposits the
-//!   stack when it ends by choice), because Horizon can't change a player's slots from their own
-//!   click.
+//! - A link ended by a sneak click or by taking the box leaves the hotbar as it is (Create deposits the stack when it ends
+//!   by choice), because Horizon can't change a player's slots from their own click. The radial menu does deposit it.
 //! - Breaking: a left click picks the toolbox up at once with its contents, as `ToolboxBlock.attack`
 //!   does, creative included. An explosion's drops get the contents from the block entity if it
 //!   is still readable then (untried).
-//! - No hopper, funnel or chute access (`ToolboxInventory` is an item handler capability in Create),
-//!   no comparator reading, no waterlogging, no `ToolboxMountedStorage` for contraptions, and
-//!   no custom name or `TOOLBOX_UUID`. The dyeing recipe is `minecraft:crafting_transmute`,
-//!   which keeps the components, in place of Create's `create:toolbox_dyeing`.
+//! - No waterlogging, and no `TOOLBOX_UUID` (nothing here tells two boxes apart by it). The dyeing recipe is
+//!   `minecraft:crafting_transmute`, which keeps the components, in place of Create's `create:toolbox_dyeing`.
+//! - A name with colours or styles is shown as plain text; the item keeps it whole.
 //! - Whether items with components (enchantments) tell apart, and tools (`isDamageableItem`),
 //!   is by name: see `rules::toolbox::damageable_id`.
+//!
+//! What reaches a box besides a player (hoppers, funnels, comparators) and the links' saved form are in `toolbox_access.rs`.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use create_kinetics::rules::toolbox_screen as screen_rules;
 use create_kinetics::rules::toolbox::{self as rules, Click, Item, Stack, Step, Toolbox};
+use crate::compat::events::stack_new;
 use crate::compat::item_data::encode_components;
 use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, ComponentTypesEvent, Flow,
+    Adapter, BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, ComponentTypesEvent, Flow,
     Hooks, Host, ItemStack, LeftClickBlockEvent, LevelHost, LevelTickPostEvent, LootDropsEvent,
     NativeInventoryKind, PlaceBlockEvent, PlayerTickEvent, RightClickBlockEvent,
     StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
 };
 
 use crate::util;
-use super::{toolbox_radial, toolbox_screen};
+use super::{toolbox_access, toolbox_radial, toolbox_screen};
 
 /// `AllDataComponents.TOOLBOX_INVENTORY`.
 const COMPONENT: &str = "create:toolbox_inventory";
-const INVENTORY: &str = "Inventory";
+pub(super) const INVENTORY: &str = "Inventory";
+/// `ToolboxBlockEntity.customName`, saved as the component the item had.
+const NAME: &str = "CustomName";
+const NAME_COMPONENT: &str = "minecraft:custom_name";
 const DRAWER: &str = "create:block/toolbox/drawer";
 /// `SoundSource.BLOCKS`.
 const BLOCKS: usize = 4;
@@ -92,7 +95,7 @@ pub(super) fn to_real(palette: &Palette, stack: &Stack) -> Option<ItemStack> {
 
 // ---- saved form (`Inventory`: Items with Slot, and Compartments) --------------------------------
 
-fn load(host: &dyn Host, nbt: &Compound) -> (Toolbox, Palette) {
+pub(super) fn load(host: &dyn Host, nbt: &Compound) -> (Toolbox, Palette) {
     let mut toolbox = Toolbox::default();
     let mut palette = Palette::new();
     let Some(Tag::Compound(inventory)) = util::get(nbt, INVENTORY) else {
@@ -121,7 +124,7 @@ fn load(host: &dyn Host, nbt: &Compound) -> (Toolbox, Palette) {
     (toolbox, palette)
 }
 
-fn save(toolbox: &Toolbox, palette: &Palette) -> Compound {
+pub(super) fn save(toolbox: &Toolbox, palette: &Palette) -> Compound {
     let mut items = Vec::new();
     for (slot, stack) in toolbox.slots.iter().enumerate() {
         let Some(real) = stack.as_ref().and_then(|s| to_real(palette, s)) else {
@@ -162,7 +165,54 @@ pub(super) fn write_box(host: &mut dyn Host, pos: [i32; 3], toolbox: &Toolbox, p
         }
     });
     toolbox_screen::refresh(host, pos);
+    toolbox_access::changed(&*host, pos);
     written
+}
+
+/// What a box's item carries into the block entity (`setPlacedBy`): the contents and the name.
+fn carried(stack: &ItemStack) -> Compound {
+    let mut out = Compound::new();
+    let Some(data) = stack.data() else { return out };
+    if let Some(inventory @ Tag::Compound(_)) = data.other(COMPONENT) {
+        out.insert(INVENTORY.into(), inventory.clone());
+    }
+    if let Some(name) = data.other(NAME_COMPONENT) {
+        out.insert(NAME.into(), name.clone());
+    }
+    out
+}
+
+/// `collectComponents`: gives `stack` what the box with this saved data holds and is called.
+fn carry(host: &dyn Host, stack: &mut ItemStack, nbt: &Compound) {
+    if let Some(inventory @ Tag::Compound(_)) = util::get(nbt, INVENTORY) {
+        let (toolbox, _) = load(host, nbt);
+        if toolbox.slots.iter().any(Option::is_some) || toolbox.filters.iter().any(Option::is_some) {
+            let _ = host.set_component(stack, COMPONENT, inventory.clone());
+        }
+    }
+    if let Some(name) = util::get(nbt, NAME) {
+        let _ = host.set_component(stack, NAME_COMPONENT, name.clone());
+    }
+}
+
+/// The name the box at `pos` was given, as plain text.
+pub(super) fn name_at(host: &dyn Host, pos: [i32; 3]) -> Option<String> {
+    let entity = host.mod_block_entity(pos)?;
+    let mut named = ItemStack { item: entity.id.as_str().into(), count: 1, damage: 0, extra: None };
+    named.data_mut().set_other(NAME_COMPONENT, Some(util::get(&entity.nbt, NAME)?.clone()));
+    named.data()?.custom_name_plain().filter(|name| !name.is_empty())
+}
+
+/// `ToolboxBlock.getCloneItemStack`: picking the block gives the box with what it holds.
+pub(crate) fn clone_item_stack(host: &dyn mod_api::Host, event: &mod_api::CloneItemStackEvent<'_>) -> Option<mod_api::ItemStack> {
+    if !rules::is_toolbox(event.block) {
+        return None;
+    }
+    let host = Adapter::Base(host);
+    let entity = host.mod_block_entity([event.pos.x, event.pos.y, event.pos.z])?;
+    let mut stack = ItemStack { item: event.block.into(), count: 1, damage: 0, extra: None };
+    carry(&host, &mut stack, &entity.nbt);
+    stack_new(host.new_host(), &stack)
 }
 
 fn tell(host: &mut dyn Host, line: &str) {
@@ -193,7 +243,7 @@ pub(super) struct State {
     pub(super) links: BTreeMap<u128, BTreeMap<usize, Link>>,
     /// Players ticked lately, where, so the level tick can find them in a world with no player list.
     pub(super) seen: BTreeMap<u128, Seen>,
-    /// Contents waiting for a placed toolbox's block entity: position, dimension, the saved inventory.
+    /// Contents and names waiting for a placed toolbox's block entity: position, dimension, the saved data.
     pending: Vec<([i32; 3], &'static str, Compound, u32)>,
 }
 
@@ -280,15 +330,15 @@ impl Hooks for Toolboxes {
         if !rules::is_toolbox(&event.stack.item) {
             return;
         }
-        let Some(Tag::Compound(inventory)) = event.stack.data().and_then(|d| d.other(COMPONENT)).cloned() else {
-            return;
-        };
         let pos = event.pos;
-        let applied = host.change_mod_block_entity(pos, &mut |entity| {
-            entity.nbt.insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
-        });
+        toolbox_access::changed(&*host, pos);
+        let carried = carried(event.stack);
+        if carried.is_empty() {
+            return;
+        }
+        let applied = host.change_mod_block_entity(pos, &mut |entity| entity.nbt.extend(carried.clone()));
         if !applied {
-            state().pending.push((pos, host.dimension(), inventory, 0));
+            state().pending.push((pos, host.dimension(), carried, 0));
         }
     }
 
@@ -328,12 +378,7 @@ impl Hooks for Toolboxes {
         };
         let dimension = host.dimension();
         let mut stack = ItemStack { item: block.as_str().into(), count: 1, damage: 0, extra: None };
-        if let Some(Tag::Compound(inventory)) = util::get(&entity.nbt, INVENTORY) {
-            let (toolbox, _) = load(&*host, &entity.nbt);
-            if toolbox.slots.iter().any(Option::is_some) || toolbox.filters.iter().any(Option::is_some) {
-                let _ = host.set_component(&mut stack, COMPONENT, Tag::Compound(inventory.clone()));
-            }
-        }
+        carry(&*host, &mut stack, &entity.nbt);
         let Some(air) = host.default_state("minecraft:air") else {
             return Flow::Continue;
         };
@@ -351,7 +396,7 @@ impl Hooks for Toolboxes {
         Flow::Cancel
     }
 
-    /// An explosion's drops: the contents, if the block entity can still be read.
+    /// An explosion's drops: the contents and the name, if the block entity can still be read.
     fn loot_drops(&self, host: &mut dyn Host, event: &mut LootDropsEvent<'_>) {
         let Some((pos, _)) = event.context.block else {
             return;
@@ -360,10 +405,8 @@ impl Hooks for Toolboxes {
             if !rules::is_toolbox(&drop.item) || drop.data().and_then(|d| d.other(COMPONENT)).is_some() {
                 continue;
             }
-            if let Some(entity) = host.mod_block_entity(pos)
-                && let Some(Tag::Compound(inventory)) = util::get(&entity.nbt, INVENTORY)
-            {
-                let _ = host.set_component(drop, COMPONENT, Tag::Compound(inventory.clone()));
+            if let Some(entity) = host.mod_block_entity(pos) {
+                carry(&*host, drop, &entity.nbt);
             }
         }
     }
@@ -385,6 +428,10 @@ impl Hooks for Toolboxes {
         // The Wrench picks the toolbox up, as it does every block of Create's.
         if held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH) {
             return Flow::Continue;
+        }
+        // One press links once: the button still held would unlink the slot again.
+        if player.sneaking && util::held_click(&*host, player.uuid, pos) {
+            return Flow::Cancel;
         }
         if util::click_repeated(&*host, player.uuid, pos) {
             return Flow::Cancel;
@@ -416,10 +463,10 @@ fn recolour(host: &mut dyn Host, pos: [i32; 3], colour: &str) {
     };
     let nbt = entity.nbt.clone();
     let dimension = host.dimension();
-    let Some(state) = host.default_state(&format!("create:{colour}_toolbox")) else {
+    let Some(recoloured) = host.default_state(&format!("create:{colour}_toolbox")) else {
         return;
     };
-    if !host.set_block(dimension, pos, state, util::UPDATE_ALL) {
+    if !host.set_block(dimension, pos, recoloured, util::UPDATE_ALL) {
         return;
     }
     if let Some(facing) = facing {
@@ -431,16 +478,11 @@ fn recolour(host: &mut dyn Host, pos: [i32; 3], colour: &str) {
         entity.nbt = saved.clone();
     });
     if !restored {
-        state_pending(pos, host.dimension(), nbt);
+        state().pending.push((pos, host.dimension(), nbt, 0));
     }
+    toolbox_access::changed(&*host, pos);
     host.block_entity_sync(pos);
     toolbox_screen::refresh(host, pos);
-}
-
-fn state_pending(pos: [i32; 3], dimension: &'static str, nbt: Compound) {
-    if let Some(Tag::Compound(inventory)) = util::get(&nbt, INVENTORY) {
-        state().pending.push((pos, dimension, inventory.clone(), 0));
-    }
 }
 
 /// `ToolboxHandler`/`ToolboxEquipPacket`: link or unlink the selected hotbar slot.
@@ -490,12 +532,12 @@ fn apply_pending(host: &mut dyn Host, dimension: &str) {
         state.pending = rest;
         mine
     };
-    for (pos, dim, inventory, tries) in jobs {
-        let applied = host.change_mod_block_entity(pos, &mut |entity| {
-            entity.nbt.insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
-        });
-        if !applied && tries < 40 {
-            state().pending.push((pos, dim, inventory, tries + 1));
+    for (pos, dim, carried, tries) in jobs {
+        let applied = host.change_mod_block_entity(pos, &mut |entity| entity.nbt.extend(carried.clone()));
+        if applied {
+            toolbox_access::changed(&*host, pos);
+        } else if tries < 40 {
+            state().pending.push((pos, dim, carried, tries + 1));
         }
     }
 }

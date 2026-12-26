@@ -8,15 +8,22 @@
 //!
 //! This file has no hooks of its own.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use create_kinetics::Pos;
+use create_kinetics::rules::creative_crate;
 use create_kinetics::rules::fluid_tank::CAPACITY;
-use create_kinetics::rules::portable_interface::{self as rules, Inventory, Slot, Stack, StorageTank, Tanks};
+use create_kinetics::rules::portable_interface::{self as rules, Inventory, MountedBox, Slot, Stack, StorageTank, Tanks};
+use create_kinetics::rules::toolbox;
+use create_kinetics::rules::trains::train_cargo::items_path;
 use crate::compat::{Compound, Hooks, Host, ItemStack, Tag};
 
 use super::contraption::{self as engine, CONTRAPTION, Moving, RUNNING};
 use crate::util;
+
+/// Where a Toolbox saves what each compartment is for.
+const COMPARTMENTS: [&str; 2] = ["Inventory", "Compartments"];
 
 struct Shared;
 
@@ -45,6 +52,25 @@ pub(crate) fn save(host: &mut dyn Host, controller: Pos, moving: Moving) {
         entity.nbt.insert(CONTRAPTION.into(), tag.clone());
     });
     engine::set_live(host.dimension(), controller, moving);
+    WRITES.fetch_add(1, Ordering::Relaxed);
+}
+
+/// How often a structure's storage was written, for whoever keeps a reading of one.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn writes() -> u64 {
+    WRITES.load(Ordering::Relaxed)
+}
+
+/// [`save`] inside a transaction that may yet be undone: the cached copy isn't replaced but left alone for the rest of the
+/// tick (`contraption::doubt`). Whether it was written.
+pub(crate) fn save_in_doubt(host: &mut dyn Host, controller: Pos, moving: &Moving) -> bool {
+    let tag = Tag::Compound(moving.to_nbt(false));
+    engine::doubt(host.dimension(), controller);
+    WRITES.fetch_add(1, Ordering::Relaxed);
+    host.change_mod_block_entity(controller, &mut |entity| {
+        entity.nbt.insert(CONTRAPTION.into(), tag.clone());
+    })
 }
 
 // --- items ------------------------------------------------------------------------------------------------
@@ -70,7 +96,7 @@ fn slot_index(entry: &Tag) -> Option<usize> {
 /// The combined inventory of a structure: each storage block's slots, the blocks in order of
 /// their position in the structure.
 pub(crate) fn items_of(host: &dyn Host, moving: &Moving) -> Items {
-    items_of_with(host, moving, &rules::slots_of_block, &|_| &["Items"])
+    items_of_with(host, moving, &rules::slots_of_block, &items_path)
 }
 
 /// The saved list of slots at `path` of a block's data (`Items`, or `Inventory.Items` for a Toolbox).
@@ -88,7 +114,7 @@ fn list_at<'a>(data: &'a Compound, path: &[&str]) -> Option<&'a Vec<Tag>> {
 }
 
 /// [`items_of`] for a different set of storage blocks: `slots_of` says how many slots a block has, `path_of` where its
-/// saved slots are (a train's carriages also count the Depot, the Toolbox and the Creative Crate).
+/// saved slots are (a train's carriages also count the Depot and the Creative Crate).
 pub(crate) fn items_of_with(
     host: &dyn Host,
     moving: &Moving,
@@ -97,11 +123,25 @@ pub(crate) fn items_of_with(
 ) -> Items {
     let mut templates: HashMap<String, ItemStack> = HashMap::new();
     let mut blocks: BTreeMap<Pos, (usize, Vec<Option<Stack>>)> = BTreeMap::new();
+    let mut filters: BTreeMap<Pos, [Option<String>; toolbox::COMPARTMENTS]> = BTreeMap::new();
+    let mut crates: BTreeSet<Pos> = BTreeSet::new();
     for block in &moving.blocks {
         let Some(count) = slots_of(&block.state.name) else {
             continue;
         };
         let mut slots: Vec<Option<Stack>> = vec![None; count];
+        // A Creative Crate supplies what its filter says; it has no items of its own.
+        if rules::is_bottomless(&block.state.name) {
+            crates.insert(block.local);
+            if let Some(stack) = block.data.as_ref().and_then(|data| super::chute_inv::filter_of(data).item) {
+                let key = key_of(&stack);
+                let max = host.max_stack_size(&stack.item).unwrap_or(64) as i32;
+                slots[creative_crate::SUPPLY] = Some(Stack { key: key.clone(), count: max, max });
+                templates.entry(key).or_insert(stack);
+            }
+            blocks.insert(block.local, (count, slots));
+            continue;
+        }
         if let Some(data) = &block.data
             && let Some(list) = list_at(data, path_of(&block.state.name))
         {
@@ -118,10 +158,26 @@ pub(crate) fn items_of_with(
                 templates.entry(key).or_insert(stack);
             }
         }
+        if toolbox::is_toolbox(&block.state.name) {
+            let kept = block.data.as_ref().and_then(|data| list_at(data, &COMPARTMENTS)).map(Vec::as_slice).unwrap_or_default();
+            let kept: [Option<String>; toolbox::COMPARTMENTS] = std::array::from_fn(|index| {
+                let stack = kept.get(index).and_then(util::stack_of)?;
+                let key = key_of(&stack);
+                templates.entry(key.clone()).or_insert(stack);
+                Some(key)
+            });
+            filters.insert(block.local, kept);
+        }
         blocks.insert(block.local, (count, slots));
     }
     let mut inventory = Inventory::default();
     for (local, (_, slots)) in blocks {
+        if crates.contains(&local) {
+            inventory.crates.push(inventory.slots.len());
+        }
+        if let Some(filters) = filters.remove(&local) {
+            inventory.boxes.push(MountedBox { first: inventory.slots.len(), filters });
+        }
         for (index, stack) in slots.into_iter().enumerate() {
             inventory.slots.push(Slot { block: local, index, stack });
         }
@@ -147,7 +203,7 @@ impl Items {
 
 /// Writes the inventory's slots into the blocks' saved `Items`.
 pub(crate) fn apply_items(moving: &mut Moving, items: &Items) {
-    apply_items_with(moving, items, &|_| &["Items"]);
+    apply_items_with(moving, items, &items_path);
 }
 
 /// [`apply_items`] for storages saved at another path. Entries of the saved list past the slots the inventory has for a
@@ -168,6 +224,9 @@ pub(crate) fn apply_items_with(moving: &mut Moving, items: &Items, path_of: &dyn
         entries.push(Tag::Compound(tag));
     }
     for block in &mut moving.blocks {
+        if rules::is_bottomless(&block.state.name) {
+            continue;
+        }
         let Some(mut entries) = by_block.remove(&block.local) else {
             continue;
         };
@@ -179,6 +238,15 @@ pub(crate) fn apply_items_with(moving: &mut Moving, items: &Items, path_of: &dyn
             entries.extend(old.iter().filter(|e| slot_index(e).is_some_and(|i| i >= count)).cloned());
         }
         set_list_at(data, path, entries);
+        // A Toolbox's compartments, which an insertion may have given an item.
+        let kept = items.inventory.boxes.iter().find(|b| items.inventory.slots.get(b.first).is_some_and(|s| s.block == block.local));
+        if let Some(kept) = kept {
+            let filters = kept.filters.iter().map(|filter| {
+                let stack = filter.as_ref().and_then(|key| items.templates.get(key)).map(|stack| stack.with_count(1));
+                stack.map_or_else(|| Tag::Compound(Compound::new()), |stack| util::stack_tag(&stack))
+            });
+            set_list_at(data, &COMPARTMENTS, filters.collect());
+        }
     }
 }
 

@@ -233,7 +233,9 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
     }
     draw.rotate_about([0.0, 1.0, 0.0], initial, [0.0; 3]);
     super::actor_draw::set_motion(super::actor_draw::Motion::Slide(speed));
-    engine::draw_blocks(&adapter, &mut draw, &parsed, [-0.5, 0.0, -0.5]);
+    // No block has this place: the doors of this cart's structure.
+    let doors = Some([event.entity.id as i32, i32::MIN, 0]);
+    engine::draw_blocks(&adapter, &mut draw, &parsed, [-0.5, 0.0, -0.5], doors);
     draw.pop();
     mod_api::Flow::Cancel
 }

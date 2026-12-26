@@ -18,8 +18,8 @@
 //! Known differences from Create:
 //! - Which blocks of a structure are storage is by name: the chest and trapped chest (a double
 //!   chest is two halves, each its own storage as Create mounts them), the barrel, the shulker boxes,
-//!   the Item Vault and the Fluid Tank (its controller). The Creative Crate, the Creative Fluid
-//!   Tank, the Depot, the Dispenser and the Toolbox aren't mounted, nor are another mod's containers
+//!   the Item Vault, the Toolbox and the Fluid Tank (its controller). The Creative Crate, the Creative
+//!   Fluid Tank, the Depot and the Dispenser aren't mounted, nor are another mod's containers
 //!   (`FallbackMountedStorage`).
 //! - The combined inventory lists the storages by their position in the structure, as a sorted map
 //!   does; Create's is a hash map's order.
@@ -28,6 +28,7 @@
 //!   it).
 
 use crate::rules::contraption::rotate_pos;
+use crate::rules::{creative_crate, toolbox};
 use crate::{Axis, Dir, Pos};
 
 pub const ITEM_INTERFACE: &str = "create:portable_storage_interface";
@@ -385,9 +386,28 @@ pub fn item_slots(block: &str) -> Option<usize> {
 /// `CLogistics.vaultCapacity`: the slots of one Item Vault block.
 pub const VAULT_SLOTS: usize = 20;
 
-/// The slots a block of this name contributes to the combined inventory.
+/// `DepotMountedStorageType`: a Depot is one slot, the item it holds (`DepotMountedStorage.fromDepot`).
+pub const DEPOT_SLOTS: usize = 1;
+
+/// The Creative Crate's storage never runs out and voids what is put in (`CreativeCrateMountedStorage`).
+pub fn is_bottomless(block: &str) -> bool {
+    block == "create:creative_crate"
+}
+
+/// The slots a block of this name contributes to the combined inventory (`MountedStorageManager.items`: a dispenser's or
+/// dropper's storage is internal, so not among them).
 pub fn slots_of_block(block: &str) -> Option<usize> {
-    if block == "create:item_vault" { Some(VAULT_SLOTS) } else { item_slots(block) }
+    if block == "create:item_vault" {
+        Some(VAULT_SLOTS)
+    } else if toolbox::is_toolbox(block) {
+        Some(toolbox::SLOTS)
+    } else if block == "create:depot" {
+        Some(DEPOT_SLOTS)
+    } else if is_bottomless(block) {
+        Some(creative_crate::SLOTS)
+    } else {
+        item_slots(block)
+    }
 }
 
 /// One slot of a structure's combined inventory.
@@ -399,10 +419,33 @@ pub struct Slot {
     pub stack: Option<Stack>,
 }
 
+/// A Toolbox among the storages (`ToolboxMountedStorage`): its compartments take one kind of item each.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountedBox {
+    /// Where its slots start in the combined inventory.
+    pub first: usize,
+    /// The key of the item each compartment is for.
+    pub filters: [Option<String>; toolbox::COMPARTMENTS],
+}
+
 /// The structure's inventories as one (`MountedStorageManager.getAllItems`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inventory {
     pub slots: Vec<Slot>,
+    pub boxes: Vec<MountedBox>,
+    /// Where the slots of each Creative Crate start: its supply, and the slot that voids what it is given.
+    pub crates: Vec<usize>,
+}
+
+/// The item's name in a stack's key (`item|damage|components`).
+fn id_of(key: &str) -> &str {
+    key.split('|').next().unwrap_or(key)
+}
+
+/// `ToolboxInventory.canItemsShareCompartment` for two keys of items that stack to `max`.
+fn can_share(filter: &str, key: &str, max: i32) -> bool {
+    let id = id_of(key);
+    filter == key || id_of(filter) == id && (id == toolbox::BELT_CONNECTOR || max == 1 && toolbox::damageable_id(id))
 }
 
 /// An ItemStackHandler's per-slot limit.
@@ -413,8 +456,64 @@ impl Inventory {
         stack.max.min(SLOT_LIMIT)
     }
 
+    /// The Toolbox and the compartment slot `at` belongs to.
+    fn compartment(&self, at: usize) -> Option<(usize, usize)> {
+        let index = self.boxes.iter().position(|b| (b.first..b.first + toolbox::SLOTS).contains(&at))?;
+        Some((index, (at - self.boxes[index].first) / toolbox::STACKS_PER_COMPARTMENT))
+    }
+
+    /// Whether slot `at` is a Creative Crate's.
+    fn is_endless(&self, at: usize) -> bool {
+        self.crates.iter().any(|first| (*first..*first + creative_crate::SLOTS).contains(&at))
+    }
+
+    /// `ToolboxInventory.isItemValid`: what a Toolbox's slot may hold (any other slot takes anything).
+    fn accepts(&self, at: usize, stack: &Stack) -> bool {
+        self.compartment(at).is_none_or(|(index, compartment)| {
+            toolbox::fits_inside_containers(id_of(&stack.key))
+                && self.boxes[index].filters[compartment].as_ref().is_none_or(|filter| can_share(filter, &stack.key, stack.max))
+        })
+    }
+
+    /// `ToolboxInventory.settle` for the compartment slot `at` is in: full stacks first, the rest after them, no gaps.
+    fn settle(&mut self, at: usize) {
+        let Some((index, compartment)) = self.compartment(at) else { return };
+        let base = self.boxes[index].first + compartment * toolbox::STACKS_PER_COMPARTMENT;
+        let end = (base + toolbox::STACKS_PER_COMPARTMENT).min(self.slots.len());
+        let mut packed: Vec<Stack> = Vec::new();
+        for slot in &mut self.slots[base..end] {
+            let Some(mut stack) = slot.stack.take() else { continue };
+            for have in packed.iter_mut().filter(|have| have.key == stack.key) {
+                let moved = (Self::limit(have) - have.count).clamp(0, stack.count);
+                have.count += moved;
+                stack.count -= moved;
+            }
+            if stack.count > 0 {
+                packed.push(stack);
+            }
+        }
+        for (slot, stack) in self.slots[base..end].iter_mut().zip(packed) {
+            slot.stack = Some(stack);
+        }
+    }
+
     /// `ItemStackHandler.insertItem` into one slot: how many of `stack` stay out.
     fn insert_slot(&mut self, at: usize, stack: &Stack, left: i32, simulate: bool) -> i32 {
+        if self.is_endless(at) {
+            return creative_crate::inserted_leftover() as i32;
+        }
+        if !self.accepts(at, stack) {
+            return left;
+        }
+        let rest = self.fill_slot(at, stack, left, simulate);
+        if !simulate && rest != left && let Some((index, compartment)) = self.compartment(at) {
+            self.boxes[index].filters[compartment].get_or_insert_with(|| stack.key.clone());
+            self.settle(at);
+        }
+        rest
+    }
+
+    fn fill_slot(&mut self, at: usize, stack: &Stack, left: i32, simulate: bool) -> i32 {
         let slot = &mut self.slots[at];
         match &mut slot.stack {
             Some(have) => {
@@ -436,6 +535,29 @@ impl Inventory {
                 left - moved
             }
         }
+    }
+
+    /// `isItemValid`: whether slot `at` may hold the item at all.
+    pub fn may_hold(&self, at: usize, stack: &Stack) -> bool {
+        at < self.slots.len() && self.accepts(at, stack)
+    }
+
+    /// `insertItem` into slot `at` alone: how many are left over.
+    pub fn insert_at(&mut self, at: usize, stack: &Stack) -> i32 {
+        if at < self.slots.len() && stack.count > 0 { self.insert_slot(at, stack, stack.count, false) } else { stack.count }
+    }
+
+    /// What a hopper does (`VanillaInventoryCodeHooks.insertHook`): every slot in turn takes what it can. How many are
+    /// left over.
+    pub fn insert_in_order(&mut self, stack: &Stack) -> i32 {
+        let mut left = stack.count.max(0);
+        for at in 0..self.slots.len() {
+            if left == 0 {
+                break;
+            }
+            left = self.insert_slot(at, stack, left, false);
+        }
+        left
     }
 
     /// `ItemHandlerHelper.insertItemStacked`: into the slots that hold the item first, then the
@@ -468,6 +590,7 @@ impl Inventory {
 
     /// `ItemStackHandler.extractItem`: up to `amount` of the slot's stack.
     pub fn extract(&mut self, at: usize, amount: i32, simulate: bool) -> Option<Stack> {
+        let simulate = simulate || self.is_endless(at);
         let slot = self.slots.get_mut(at)?;
         let have = slot.stack.as_mut()?;
         let taken = amount.min(have.count);
@@ -480,6 +603,7 @@ impl Inventory {
             if have.count <= 0 {
                 slot.stack = None;
             }
+            self.settle(at);
         }
         Some(out)
     }
@@ -622,7 +746,95 @@ mod tests {
     fn inventory(slots: usize) -> Inventory {
         Inventory {
             slots: (0..slots).map(|i| Slot { block: [0, 0, 0], index: i, stack: None }).collect(),
+            boxes: Vec::new(), crates: Vec::new(),
         }
+    }
+
+    /// Two chest slots, then a Toolbox whose first compartment is for `a` and holds a stack and a bit.
+    fn with_a_toolbox() -> Inventory {
+        let mut inventory = inventory(2 + toolbox::SLOTS);
+        let mut filters: [Option<String>; toolbox::COMPARTMENTS] = Default::default();
+        filters[0] = Some("a|0|None".into());
+        inventory.boxes.push(MountedBox { first: 2, filters });
+        inventory.slots[2].stack = Some(stack("a|0|None", 64, 64));
+        inventory.slots[3].stack = Some(stack("a|0|None", 10, 64));
+        inventory
+    }
+
+    #[test]
+    fn a_mounted_toolbox_keeps_one_kind_of_item_to_a_compartment() {
+        let mut inventory = with_a_toolbox();
+        // Both chest slots are full, so only the box has room.
+        for slot in 0..2 {
+            inventory.slots[slot].stack = Some(stack("x|0|None", 64, 64));
+        }
+        // Another item leaves the first compartment alone and claims the second.
+        assert_eq!(inventory.insert_stacked(&stack("b|0|None", 5, 64), false), 0);
+        assert_eq!(inventory.slots[6].stack, Some(stack("b|0|None", 5, 64)));
+        assert_eq!(inventory.boxes[0].filters[1].as_deref(), Some("b|0|None"));
+        // A simulation claims nothing.
+        assert_eq!(inventory.insert_stacked(&stack("c|0|None", 5, 64), true), 0);
+        assert_eq!(inventory.boxes[0].filters[2], None);
+        // A box doesn't go into a box.
+        assert_eq!(inventory.insert_stacked(&stack("minecraft:shulker_box|0|None", 1, 1), false), 1);
+        // Worn tools of one kind share a compartment, one to a slot.
+        for damage in 0..3 {
+            assert_eq!(inventory.insert_stacked(&stack(&format!("minecraft:iron_pickaxe|{damage}|None"), 1, 1), false), 0);
+        }
+        assert!((10..13).all(|slot| inventory.slots[slot].stack.is_some()));
+        assert_eq!(inventory.boxes[0].filters[3], None);
+    }
+
+    #[test]
+    fn a_mounted_toolbox_closes_the_gap_an_extraction_leaves() {
+        let mut inventory = with_a_toolbox();
+        assert_eq!(inventory.extract(2, 64, false), Some(stack("a|0|None", 64, 64)));
+        assert_eq!(inventory.slots[2].stack, Some(stack("a|0|None", 10, 64)));
+        assert_eq!(inventory.slots[3].stack, None);
+        // The compartment stays the item's once it is empty.
+        assert!(inventory.extract(2, 64, false).is_some());
+        assert_eq!(inventory.boxes[0].filters[0].as_deref(), Some("a|0|None"));
+    }
+
+    #[test]
+    fn a_creative_crate_gives_without_end_and_swallows_what_comes() {
+        let mut inventory = inventory(3);
+        inventory.crates.push(1);
+        inventory.slots[1].stack = Some(stack("a|0|None", 64, 64));
+        for _ in 0..3 {
+            assert_eq!(inventory.extract(1, 64, false), Some(stack("a|0|None", 64, 64)));
+        }
+        assert_eq!(inventory.extract(2, 64, false), None);
+        inventory.slots[0].stack = Some(stack("x|0|None", 64, 64));
+        assert_eq!(inventory.insert_stacked(&stack("b|0|None", 50, 64), false), 0);
+        assert_eq!(inventory.insert_in_order(&stack("b|0|None", 50, 64)), 0);
+        assert_eq!(inventory.slots[2].stack, None);
+        assert_eq!(slots_of_block("create:creative_crate"), Some(2));
+        assert_eq!((slots_of_block("create:depot"), slots_of_block("minecraft:dispenser")), (Some(1), None));
+    }
+
+    #[test]
+    fn a_hopper_fills_the_first_slot_with_room_and_a_stacking_insertion_the_items_own() {
+        let mut inventory = inventory(3);
+        inventory.slots[1].stack = Some(stack("a|0|None", 10, 64));
+        let mut stacked = inventory.clone();
+        assert_eq!(inventory.insert_in_order(&stack("a|0|None", 1, 64)), 0);
+        assert_eq!(inventory.slots[0].stack, Some(stack("a|0|None", 1, 64)));
+        assert_eq!(stacked.insert_stacked(&stack("a|0|None", 1, 64), false), 0);
+        assert_eq!(stacked.slots[1].stack, Some(stack("a|0|None", 11, 64)));
+        // What doesn't fit stays out.
+        assert_eq!(inventory.insert_in_order(&stack("a|0|None", 200, 64)), 200 - (63 + 54 + 64));
+        assert_eq!(inventory.insert_in_order(&stack("a|0|None", 1, 64)), 1);
+    }
+
+    #[test]
+    fn one_slot_takes_what_it_may_hold_and_no_more() {
+        let mut inventory = with_a_toolbox();
+        assert!(inventory.may_hold(0, &stack("b|0|None", 1, 64)) && inventory.may_hold(3, &stack("a|0|None", 1, 64)));
+        assert!(!inventory.may_hold(3, &stack("b|0|None", 1, 64)) && !inventory.may_hold(999, &stack("b|0|None", 1, 64)));
+        assert_eq!(inventory.insert_at(3, &stack("b|0|None", 7, 64)), 7);
+        assert_eq!(inventory.insert_at(3, &stack("a|0|None", 60, 64)), 6);
+        assert_eq!(inventory.insert_at(999, &stack("a|0|None", 5, 64)), 5);
     }
 
     #[test]
@@ -849,9 +1061,9 @@ mod tests {
         assert_eq!(slots_of_block("minecraft:red_shulker_box"), Some(27));
         assert_eq!(slots_of_block("minecraft:shulker_box"), Some(27));
         assert_eq!(slots_of_block("create:item_vault"), Some(20));
+        assert_eq!(slots_of_block("create:red_toolbox"), Some(32));
         assert_eq!(slots_of_block("minecraft:ender_chest"), None);
         assert_eq!(slots_of_block("minecraft:hopper"), None);
-        assert_eq!(slots_of_block("create:creative_crate"), None);
     }
 
     #[test]

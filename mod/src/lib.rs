@@ -726,6 +726,7 @@ impl mod_api::Hooks for Mod {
 
     fn server_about_to_start(&self, host: &mut dyn mod_api::ServerHost, _: &mut mod_api::ServerAboutToStartEvent) {
         machines::layered_ore::server_about_to_start(&*host);
+        machines::toolbox_access::forget();
     }
 
     /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their

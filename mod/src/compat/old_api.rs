@@ -570,11 +570,15 @@ pub struct IsSignalSourceEvent {
 }
 
 pub struct HasAnalogOutputEvent {
+    /// The block's name.
+    pub block: &'static str,
     pub state: BlockStateId,
     pub output: bool,
 }
 
 pub struct AnalogOutputEvent {
+    /// The block's name.
+    pub block: &'static str,
     pub dimension: LevelDimension,
     pub pos: BlockPos,
     pub state: BlockStateId,
@@ -1740,6 +1744,10 @@ pub trait Host {
     /// `level.getGameRules().getBoolean(rule)`, by the rule's id, on a server.
     fn game_rule_bool(&self, _rule: &str) -> Option<bool> {
         gap("game_rule_bool");
+        None
+    }
+    /// What the player's own use key is called: a translation key, or the name itself.
+    fn use_key_name(&self) -> Option<String> {
         None
     }
     /// Whether the player holds the use button (`mc.options.keyUse.isDown()`), on a client.

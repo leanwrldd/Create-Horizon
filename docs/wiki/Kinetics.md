@@ -14,7 +14,7 @@
 
 Also: Andesite Alloy, recipes, loot tables and a creative tab. Right-click with the Wrench to turn a kinetic block
 to its next axis. A Creative Motor's speed is its value box (hold the right button on it, see [Settings](Settings.md)).
-Sneak-right-click to remove a kinetic block and recover it in Survival.
+Sneak-right-click to pick up any block of Create's, and Observers, Hoppers, rails, redstone and the like, in Survival too.
 
 Network rules follow Create's `RotationPropagator`: the fastest generator sets a network's speed, a block asked for
 two speeds at once or for more than 256 RPM breaks, and a network with more stress than capacity stops. Nothing in

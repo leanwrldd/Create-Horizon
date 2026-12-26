@@ -84,8 +84,8 @@
 //! - Actors (`MovementBehaviour`: drills, saws, harvesters, ploughs, deployers, funnels) act on the
 //!   structures of pistons, bearings, windmills, gantries, rope pulleys and elevators through one
 //!   hook, `actor.rs` (`actor::tick` each tick the structure runs, `actor::stop` first thing in the
-//!   controller's `set_down`); every one of them can be held still by its actors. Seats don't carry riders, and movement
-//!   interactions (doors, levers on a structure) are not clickable. Belts, fluid tanks and the other blocks whose block entity holds the position of
+//!   controller's `set_down`); every one of them can be held still by its actors. Seats carry riders (`seat.rs`) and doors,
+//!   levers, chests and the like are clicked through `structure_click.rs`. Belts, fluid tanks and the other blocks whose block entity holds the position of
 //!   another block can't be moved (`rules::contraption::movement_allowed`).
 //! - A structure whose controller disappears without the `destroy_block` hook (an explosion, a
 //!   command) is lost, and one in a chunk that unloads stops until it loads.
@@ -98,13 +98,14 @@
 #![allow(dead_code, unused_imports)]
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use create_kinetics::rules::contraption::{
     self as rules, Fail, State, Transform, World, pack, unpack,
 };
 use create_kinetics::rules::carried_block;
+use create_kinetics::rules::trains::train_doors::is_sliding_door;
 use create_kinetics::rules::ct_faces::Drawn;
 use create_kinetics::rules::super_glue::GlueBox;
 use create_kinetics::rules::drill::hardness;
@@ -766,23 +767,44 @@ pub fn live(dimension: &str, pos: Pos, nbt: &Compound) -> Option<Arc<Live>> {
 /// name the structure has in the NBT.
 pub fn live_with(dimension: &str, pos: Pos, nbt: &Compound, key_in_nbt: &str) -> Option<Arc<Live>> {
     let key = (dimension.to_owned(), pos);
-    if let Some(known) = lock(&LIVE).get(&key) {
+    let doubted = lock(&DOUBTED).contains(&key);
+    if !doubted && let Some(known) = lock(&LIVE).get(&key) {
         return Some(known.clone());
     }
     let Some(Tag::Compound(saved)) = util::get(nbt, key_in_nbt) else {
         return None;
     };
     let live = Arc::new(Live::new(Moving::from_nbt(saved)?));
-    lock(&LIVE).insert(key, live.clone());
+    if !doubted {
+        lock(&LIVE).insert(key, live.clone());
+    }
     Some(live)
 }
 
+/// The controllers whose saved structure was written in a transaction this tick. An undone one puts the saved data back
+/// and tells nobody, so until the tick is over the structure is read from there each time.
+static DOUBTED: LazyLock<Mutex<HashSet<Key>>> = LazyLock::new(Mutex::default);
+
+/// The saved structure of the controller at `pos` is about to be written, for now.
+pub(super) fn doubt(dimension: &str, pos: Pos) {
+    let key = (dimension.to_owned(), pos);
+    lock(&LIVE).remove(&key);
+    lock(&DOUBTED).insert(key);
+}
+
+/// The tick is over: what is saved holds.
+pub(super) fn settle_doubts(dimension: &str) {
+    lock(&DOUBTED).retain(|(of, _)| of != dimension);
+}
+
 pub fn set_live(dimension: &str, pos: Pos, moving: Moving) {
+    lock(&DOUBTED).remove(&(dimension.to_owned(), pos));
     lock(&LIVE).insert((dimension.to_owned(), pos), Arc::new(Live::new(moving)));
 }
 
 pub fn forget_live(dimension: &str, pos: Pos) {
     let key = (dimension.to_owned(), pos);
+    lock(&DOUBTED).remove(&key);
     lock(&LIVE).remove(&key);
     lock(&QUIET).remove(&key);
     // The structure is set down: it is no longer solid (`solid`).
@@ -864,6 +886,11 @@ impl Parsed {
     /// Whether a part of it turns on its own while it moves (a Drill's head).
     pub fn has_turning_part(&self) -> bool {
         self.moving.blocks.iter().any(|block| carried_block::has_turning_part(&block.state.name))
+    }
+
+    /// Whether it carries one of Create's sliding doors, which move on their own (`sliding_door.rs`).
+    pub fn has_sliding_door(&self) -> bool {
+        self.moving.blocks.iter().any(|block| is_sliding_door(&block.state.name))
     }
 
     fn entity(&self, host: &dyn Host, index: usize) -> Option<&(BlockStateId, crate::compat::SceneBlockEntity)> {
@@ -957,6 +984,9 @@ pub fn parsed_with(pos: Pos, entity: &ModBlockEntity, key_in_nbt: &str) -> Optio
 
 /// Draws one block of a structure at the pose in force: its baked model with its state.
 pub fn draw_state(host: &dyn Host, draw: &mut BlockEntityDraw, state: &State) {
+    if super::sliding_door::draw_carried(host, draw, state) {
+        return;
+    }
     let path = state.path();
     if state.name.starts_with("minecraft:")
         && (matches!(path, "chest" | "trapped_chest" | "ender_chest") || path.ends_with("shulker_box"))
@@ -1010,14 +1040,26 @@ fn draw_entity_block(host: &dyn Host, draw: &mut BlockEntityDraw, state: &State)
 
 /// Draws every block of a structure, each at `base` + its position (blocks, from the
 /// controller's corner), under the pose in force. `skip` leaves a block out (a piston's pole at
-/// the piston's own cell, which Create draws too: it's the shaft inside).
-pub fn draw_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, base: [f32; 3]) {
-    draw_blocks_at(host, draw, parsed, base, None);
+/// the piston's own cell, which Create draws too: it's the shaft inside). `doors` tells its sliding doors from every other
+/// structure's; without it they are drawn open or shut, not on their way.
+pub fn draw_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, base: [f32; 3], doors: Option<Pos>) {
+    draw_each(host, draw, parsed, base, None, doors);
 }
 
 /// [`draw_blocks`] for a structure that only slides (a piston's, a pulley's, a gantry's, an elevator's): with the controller's
 /// position `pos` its Blaze Burners' heads can turn to the camera.
 pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, base: [f32; 3], pos: Option<[i32; 3]>) {
+    draw_each(host, draw, parsed, base, pos, pos);
+}
+
+fn draw_each(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    parsed: &Parsed,
+    base: [f32; 3],
+    pos: Option<Pos>,
+    doors: Option<Pos>,
+) {
     // How the structure moves, for the actors' turning heads (`actor_draw.rs`).
     let motion = super::actor_draw::take_motion();
     // The camera in the structure's own frame: only slid, so the controller's corner and the offset.
@@ -1034,6 +1076,7 @@ pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Pars
             base[2] + block.local[2] as f32,
         ]);
         super::portable_interface_motion::at_block(block.local);
+        super::sliding_door::on_structure(doors, block.local);
         draw_carried(host, draw, parsed, index, &block.state);
         // `BlazeBurnerMovementBehaviour.renderInContraption`: the burner's head (the block entity doesn't render here).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
@@ -1042,6 +1085,7 @@ pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Pars
         draw.pop();
     }
     super::portable_interface_motion::end_reach();
+    super::sliding_door::off_structure();
 }
 
 // --- the hooks of the two blocks without a machine -----------------------------------------------------

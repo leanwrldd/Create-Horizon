@@ -93,6 +93,10 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
     if name == "create:creative_crate" {
         return Some(true);
     }
+    // A Toolbox's compartments take one kind of item each.
+    if create_kinetics::rules::toolbox::is_toolbox(&name) {
+        return Some(super::toolbox_access::fits(&*host, pos, items));
+    }
     // A grid of Mechanical Crafters takes one item each.
     if name == super::crafter_world::ID {
         return Some(items.iter().map(|stack| stack.count as usize).sum::<usize>() <= super::crafter_world::room(host, pos));

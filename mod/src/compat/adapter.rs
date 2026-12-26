@@ -152,6 +152,33 @@ fn face_normal(face: mod_api::BlockFace) -> [i32; 3] {
     }
 }
 
+impl Adapter<'_> {
+    /// What the block at `pos` would drop for a survival player whose held item can't harvest it: their own break gives
+    /// nothing then, but the Wrench always hands the block over (`Block.getDrops` in `IWrenchable.onSneakWrenched`).
+    fn drops_without_the_tool(&mut self, uuid: u128, pos: [i32; 3]) -> Vec<ItemStack> {
+        let held = self.held_stack(uuid);
+        let Some(level) = self.level_here() else { return Vec::new() };
+        let Some(host) = self.server_mut() else { return Vec::new() };
+        let Some(player) = host.player(uuid) else { return Vec::new() };
+        let Some(state) = level.block_state(&*host, pos) else { return Vec::new() };
+        if host_services::player_view(&*host, player).game_mode == crate::util::CREATIVE
+            || player.has_correct_tool_for_drops(&*host, state) != Some(false)
+        {
+            return Vec::new();
+        }
+        let tool = held.and_then(|stack| events::stack_new(&*host, &stack));
+        let drops = level.block_drops(host, pos, tool.as_ref(), Some(player.entity())).ok().flatten().unwrap_or_default();
+        drops.iter().filter_map(|stack| events::stack_old(&*host, stack)).collect()
+    }
+
+    fn give_or_drop(&mut self, uuid: u128, stack: ItemStack, pos: [i32; 3]) {
+        if let Some(rest) = self.give_stack(uuid, stack) {
+            let at = pos.map(|v| f64::from(v) + 0.5);
+            let _ = crate::util::spawn_item(self, at, &rest, [0.0; 3], 0);
+        }
+    }
+}
+
 impl Host for Adapter<'_> {
     fn new_host(&self) -> &dyn mod_api::Host {
         match self {
@@ -624,8 +651,12 @@ impl Host for Adapter<'_> {
         host.living(entity).is_some_and(|living| living.set_attribute_base(host, attribute, base))
     }
     fn player_break_block(&mut self, uuid: u128, pos: [i32; 3], into_inventory: bool) -> bool {
+        let unharvested = if into_inventory { self.drops_without_the_tool(uuid, pos) } else { Vec::new() };
         let Some(host) = self.server_mut() else { return false };
         if host.player(uuid).is_some_and(|player| player.destroy_block(host, pos, into_inventory)) {
+            for stack in unharvested {
+                self.give_or_drop(uuid, stack, pos);
+            }
             return true;
         }
         // The player's own break refused (it did for a sneak-click with a Wrench, whose tool component the check
@@ -633,10 +664,7 @@ impl Host for Adapter<'_> {
         let Some(drops) = self.destroy_block(pos, None, true) else { return false };
         if into_inventory {
             for stack in drops {
-                if let Some(rest) = self.give_stack(uuid, stack) {
-                    let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
-                    let _ = crate::util::spawn_item(self, at, &rest, [0.0; 3], 0);
-                }
+                self.give_or_drop(uuid, stack, pos);
             }
         }
         true
@@ -985,6 +1013,13 @@ impl Host for Adapter<'_> {
     fn game_rule_bool(&self, rule: &str) -> Option<bool> {
         match self.level_here()?.game_rule(self.new_host(), rule).ok()?? {
             mod_api::GameRuleValue::Bool(on) => Some(on),
+            _ => None,
+        }
+    }
+    fn use_key_name(&self) -> Option<String> {
+        match self.client_host()?.mapping("key.use").ok()??.label.content {
+            mod_api::text::TextContent::Translatable { key, .. } => Some(key),
+            mod_api::text::TextContent::Literal(name) => Some(name),
             _ => None,
         }
     }
