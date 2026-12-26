@@ -18,7 +18,7 @@ OPTIONS = (
     + [(c, 1) for c in range(6, 12)]  # the bearing's, piston's and pulley's movement modes
 )
 # Each glyph with its cell in `font/ascii.png` (16 by 16 cells); the degree sign isn't at its own code there.
-GLYPHS = {c: (ord(c) % 16, ord(c) // 16) for c in "0123456789*-tsm"} | {"\u00b0": (8, 15)}
+GLYPHS = {c: (ord(c) % 16, ord(c) // 16) for c in "0123456789*-tsm/?"} | {"\u00b0": (8, 15)}
 
 
 def flat(texture, cell):
@@ -39,10 +39,45 @@ def flat(texture, cell):
     }
 
 
+# The marks of a Factory Gauge's box, which the game writes in its other fonts: drawn here, pixels per row from the glyph's top,
+# `size` of them to the eight of a cell.
+DRAWN = {
+    "\u25a4": (16, 6, ["1111111", "1.....1", "1111111", "1.....1", "1111111", "1.....1", "1111111"]),
+    "\u23f6": (16, 6, [".....1", "....111", "...11111", "..1111111", ".111111111", "11111111111"]),
+    "\u221e": (8, 2, [".11.11.", "1..1..1", "1..1..1", ".11.11."]),
+}
+
+
+def drawn(size, top, rows):
+    """The runs of `rows` as squares of the font sheet's full block."""
+    texel = 16 / size
+    white = {"uv": [11.25, 13.25, 11.75, 13.75], "texture": "#sheet"}
+    elements = []
+    for y, row in enumerate(rows, top):
+        x = 0
+        while x < len(row):
+            end = x
+            while end < len(row) and row[end] == "1":
+                end += 1
+            if end > x:
+                elements.append({
+                    "from": [x * texel, y * texel, 0],
+                    "to": [end * texel, (y + 1) * texel, 0],
+                    "shade": False,
+                    "faces": {"south": white, "north": white},
+                })
+            x = end + 1
+    texture = "minecraft:font/ascii"
+    return {"ambientocclusion": False, "textures": {"sheet": texture, "particle": texture}, "elements": elements}
+
+
 FILES = {
     f"assets/create/models/block/value_box/icon_{c}_{r}.json": flat("create:gui/icons", (c, r))
     for c, r in OUTLINES + OPTIONS
 } | {
     f"assets/create/models/block/value_box/glyph_{ord(g):x}.json": flat("minecraft:font/ascii", cell)
     for g, cell in GLYPHS.items()
+} | {
+    f"assets/create/models/block/value_box/glyph_{ord(g):x}.json": drawn(*look)
+    for g, look in DRAWN.items()
 }

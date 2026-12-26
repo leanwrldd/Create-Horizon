@@ -297,7 +297,26 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 - The dust that stood in for them is gone, except where Create has particles itself.
 - The Worldshaper's outline is a client's own: `outliner::show_here` (from `worldshaper::client_tick`) with `Shape::Hull`, whose faces are
   found once and then only moved. 32x32x32 costs no frame rate.
-- Not done: Create's outlines for factory gauge links and trains. Couplings have only dust in Create too.
+- Not done: Create's outlines for trains. Couplings have only dust in Create too.
+
+**Belts changed by hand, and couplings** (2026-12-26, played on `native-fe2aeab-a8b7339bf0f2`).
+- The Wrench shortens a belt or cuts it in two, a Belt Connector lengthens or joins belts, a Shaft goes into a middle block and comes out
+  again, and a package in the hand goes on (`rules/belt_slicer.rs`, `machines/belt_slicer.rs`). Items stay where they lay. Seen on flat
+  and rising belts, in Survival with the shafts and connectors counted, joined end to end and with a belt that ran the other way. Not seen:
+  vertical and sideways belts, a belt with casings or tunnels on it.
+- A block of a belt placed on its own takes itself down: lay test belts with two shafts and the Belt Connector, not with `setblock`.
+- A minecart that is picked for a coupling has Create's dust and sparks round it, for the player who picked it alone, and the messages are Create's.
+
+**Factory Gauge** (2026-12-26, played on `native-fe2aeab-2e6eba8d5e67` and `-a8b7339bf0f2`).
+- It has Create's screens: choosing the item (`FactoryPanelSetItemScreen`), the recipe and restocker settings, and the value board for the
+  amount. `rules/gauge_screen.rs`, `gauge_box.rs` and `factory_gauge_geometry.rs` decide; `machines/gauge_screen.rs`, `gauge_connect.rs`
+  (connecting and moving, with the outlines) and `factory_gauge.rs` apply. `/gauge` still works.
+- Played from end to end: four ingredients connected to a piston panel, crafting switched on, the order packed by the Packager with its
+  crafting pattern, and that package unpacked by a Packager into nine Mechanical Crafters, which made the piston. Also a restocker, moving
+  a panel, a Redstone Link, the Wrench on an arrow and sneaking on a panel.
+- The clicked panel is found by the eye ray against the panels' boxes, then what the gauge hangs on; the events carry no hit point.
+- Not seen: a Display Link on a gauge, the outline of a network from a tuned item, two players on one panel. Create asks for the
+  player's own use key in "Release … to Confirm"; the mod API has no way to read a binding, so it names the right button.
 
 **Creative Worldshaper** (2026-12-26, played on `native-fe2aeab-27732ff7aa2e`; the block's place in the screen was moved after it).
 - It has Create's screen, sizes per dimension, patterns, the Flatten tool, block states and block entity data (`create:safe_nbt` only), and
@@ -518,7 +537,7 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
   draws no item in Create either), the ejector's `activateDeferred` (`LaunchedAt`, the lid from `rules::scene_lid`), the hose
   pulley's `fill` (its `Tank` data; nothing in Create or here draws it, the pump's later drain is scripted by the scene), table
   cloth items and shops (`Items`, `RequestData`, `Facing`; the shop shows its goods). Counted as nothing to draw: the three
-  Factory Gauge panel edits (the port's gauge draws only its arrows, not the item, bulb or count). **Still skipped (5
+  Factory Gauge panel edits (a scene doesn't replay them yet; the gauge itself draws its item, bulb and count since 2026-12-26). **Still skipped (5
   `modifyBlockEntity`, all in `package_frogport`):** `FrogportBlockEntity.startAnimation(box, true)` twice (the port's frog
   aims its tongue from the real world's chain conveyor, `chain_conveyor::exact_location`, and a scene has no conveyor), the
   chain conveyor's `boxTransfer` twice (packages riding the chain are in-memory runtime state the structure file's data is

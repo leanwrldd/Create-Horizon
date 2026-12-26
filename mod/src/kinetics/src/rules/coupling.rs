@@ -50,12 +50,13 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// The line `CouplingHandler.status` shows, none for the quiet refusals.
-    pub fn message(self) -> Option<&'static str> {
+    /// `CouplingHandler.status`: the end of the language key (`create.minecart_coupling.…`) and its English, none for the quiet
+    /// refusals.
+    pub fn message(self) -> Option<(&'static str, &'static str)> {
         match self {
-            Self::TooFar => Some("Minecarts are too far apart"),
-            Self::TwoCouplingsMax => Some("Minecarts cannot have more than two couplings each"),
-            Self::NoLoops => Some("Couplings cannot form a loop"),
+            Self::TooFar => Some(("too_far", "The minecarts are too far from each other")),
+            Self::TwoCouplingsMax => Some(("two_couplings_max", "A minecart takes two couplings at most")),
+            Self::NoLoops => Some(("no_loops", "That would close a loop")),
             Self::Already | Self::Same => None,
         }
     }
@@ -66,6 +67,11 @@ pub fn decouple(links: &mut Vec<Link>, cart: u32) -> usize {
     let before = links.len();
     links.retain(|link| link.a != cart && link.b != cart);
     before - links.len()
+}
+
+/// `MinecartController.isFullyCoupled`.
+pub fn is_fully_coupled(links: &[Link], cart: u32) -> bool {
+    degree(links, cart) >= MAX_PER_CART
 }
 
 fn degree(links: &[Link], cart: u32) -> usize {
@@ -199,7 +205,7 @@ mod tests {
     fn a_pair_too_far_apart_is_refused() {
         assert_eq!(try_couple(&[], 1, 2, 32.0, MAX_LENGTH).unwrap().length, 32);
         assert_eq!(try_couple(&[], 1, 2, 33.0, MAX_LENGTH), Err(Refusal::TooFar));
-        assert_eq!(Refusal::TooFar.message(), Some("Minecarts are too far apart"));
+        assert_eq!(Refusal::TooFar.message().map(|(key, _)| key), Some("too_far"));
     }
 
     #[test]

@@ -93,6 +93,10 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
     if name == "create:creative_crate" {
         return Some(true);
     }
+    // A grid of Mechanical Crafters takes one item each.
+    if name == super::crafter_world::ID {
+        return Some(items.iter().map(|stack| stack.count as usize).sum::<usize>() <= super::crafter_world::room(host, pos));
+    }
     // Belts and depots can be asked.
     if name == crate::belt::ID || name == crate::depot::ID {
         let mut fits = true;
@@ -118,8 +122,14 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
     Some(rules::unpack_fits(&targets, &big, &max))
 }
 
-/// `unwrapBox(box, true)`: whether `items` would all go into the inventory at `target`.
-pub fn can_unpack(host: &mut dyn Host, target: Pos, items: &[ItemStack]) -> bool {
+/// `unwrapBox(box, true)`: whether `items` would all go into the inventory at `target`; `pattern` is how the package says they are
+/// crafted, which only Mechanical Crafters read.
+pub fn can_unpack(host: &mut dyn Host, target: Pos, items: &[ItemStack], pattern: Option<&[ItemStack]>) -> bool {
+    if let Some(pattern) = pattern
+        && host.block(target) == super::crafter_world::ID
+    {
+        return super::crafter_world::unpack(host, target, items, pattern, true);
+    }
     !is_packager(&host.block(target)) && inv::is_inventory(host, target) && fits(host, target, items) != Some(false)
 }
 
@@ -134,9 +144,15 @@ pub fn can_take_whole(host: &mut dyn Host, target: Pos) -> bool {
 
 /// `PackagerBlockEntity.unwrapBox` into the inventory at `target` (reached through its side
 /// `face`): puts the items in if they all fit. `at` is where what doesn't fit drops.
-pub fn unpack(host: &mut dyn Host, target: Pos, face: Dir, items: &[ItemStack], at: Pos) -> Unpack {
-    if !can_unpack(host, target, items) {
+pub fn unpack(host: &mut dyn Host, target: Pos, face: Dir, items: &[ItemStack], pattern: Option<&[ItemStack]>, at: Pos) -> Unpack {
+    if !can_unpack(host, target, items, pattern) {
         return Unpack::Refused;
+    }
+    if let Some(pattern) = pattern
+        && host.block(target) == super::crafter_world::ID
+    {
+        super::crafter_world::unpack(host, target, items, pattern, false);
+        return Unpack::Done;
     }
     for stack in items {
         let rest = inv::insert(host, target, face, stack, false);

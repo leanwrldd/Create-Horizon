@@ -11,7 +11,6 @@
 //! Known differences from Create, for the README:
 //! - Ctrl doesn't show the range of a whole group of chassis.
 //! - A crafter's edge is a frame on the face, not Create's icon, and its hint is a line over the hotbar.
-//! - A Factory Gauge on the network is outlined as a block, not panel by panel.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -24,7 +23,7 @@ use create_kinetics::Pos;
 use crate::compat::{Hooks, Host, ItemStack, NativeServerPlayer, PlayerTickEvent, state_text};
 use super::contraption::HostWorld;
 use super::outliner::{self, Looked, dust, hint, looked_at, round_block, show};
-use super::{arm, chassis as chassis_block, crafter as crafter_block, frogport, girder as girder_block, logistics, train_mail};
+use super::{arm, chassis as chassis_block, crafter as crafter_block, factory_gauge, frogport, girder as girder_block, logistics, train_mail};
 use super::weighted_ejector as ejector_block;
 use crate::util;
 
@@ -149,7 +148,9 @@ fn network(host: &dyn Host, player: &NativeServerPlayer, stack: &ItemStack, grou
         if away > 64.0 * 64.0 {
             continue;
         }
-        for (i, (low, high)) in outliner::boxes_at(host, pos).into_iter().enumerate() {
+        // `tickPanel`: a Factory Gauge has its panels of this network outlined, not the block.
+        let boxes = if host.block(pos) == factory_gauge::ID { factory_gauge::boxes_on(host, pos, freq) } else { outliner::boxes_at(host, pos) };
+        for (i, (low, high)) in boxes.into_iter().enumerate() {
             let (low, high) = (low.map(|n| n + rules::STAND_OFF), high.map(|n| n - rules::STAND_OFF));
             let id = slot_of(pos).wrapping_add(i as u64);
             outlines.push(Outline::around(id, low, high, NETWORK[0], 1.0 / 32.0).blinking(NETWORK[1]));

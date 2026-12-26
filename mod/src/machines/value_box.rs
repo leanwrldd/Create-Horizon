@@ -34,7 +34,7 @@ use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::chute as chute_rules;
 use create_kinetics::rules::value_box::{self as geo, Props, Slot, Vec3};
-use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind};
+use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, FilterKind, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Values};
 use create_kinetics::rules::value_box_input::{self as input, Hand, Message, Short};
 use create_kinetics::{Axis, Dir, Pos};
@@ -43,7 +43,7 @@ use crate::compat::{
     PlayerTickEvent, RightClickBlockEvent, Tag,
 };
 
-use super::{chute_inv, filter, portable_interface_motion, smart_fluid_pipe, tunnel_distribute, tunnel_world};
+use super::{chute_inv, factory_gauge, filter, portable_interface_motion, smart_fluid_pipe, tunnel_distribute, tunnel_world};
 use crate::{int, util};
 
 /// `Player.blockInteractionRange` plus a little for lag: how far a box may be from the player's eyes.
@@ -129,6 +129,10 @@ fn fact_of(host: &dyn Host, pos: Pos, block: &str, nbt: Option<&Compound>, fact:
         "shaft_driven" => flag(super::steam_engine::shaft_driven(host, pos)),
         // `HandCrankBlockEntity.inUse` of a Valve Handle.
         "in_use" => flag(int(nbt?, "InUse") > 0),
+        // `FactoryPanelBehaviour.isActive`.
+        panel if panel.starts_with("panel_") => {
+            flag(factory_gauge::panel_in(nbt?, panel["panel_".len()..].parse().ok()?).is_some())
+        }
         // `BrassTunnelBlockEntity.hasDistributionBehaviour`.
         "distribution" => {
             let axis = host.block_property(pos, "axis").as_deref().and_then(Axis::from_name).unwrap_or(Axis::X);
@@ -159,7 +163,8 @@ pub struct Hit {
 /// has none, the point the ray crosses the face `face` the game reported.
 pub fn hit_of(host: &dyn Host, eye: Vec3, look: Vec3, pos: Pos, face: Pos) -> Option<Hit> {
     let origin = [eye[0] - f64::from(pos[0]), eye[1] - f64::from(pos[1]), eye[2] - f64::from(pos[2])];
-    let boxes = host.block_collision(pos);
+    let block = host.block(pos);
+    let boxes = if block == factory_gauge::ID { factory_gauge::shape(host, pos) } else { host.block_collision(pos) };
     if let Some((local, side)) = geo::ray_boxes(&boxes, origin, look, REACH + 2.0) {
         return Some(Hit { side, local });
     }
@@ -183,7 +188,7 @@ fn holds_wrench(host: &dyn Host, uuid: u128) -> bool {
     host.held_stack(uuid).is_some_and(|stack| &*stack.item == util::WRENCH)
 }
 
-fn eye_of(player: &NativeServerPlayer) -> (Vec3, Vec3) {
+pub(super) fn eye_of(player: &NativeServerPlayer) -> (Vec3, Vec3) {
     let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
     (eye, geo::view_vector(f64::from(player.yaw), f64::from(player.pitch)))
 }
@@ -199,6 +204,8 @@ pub fn can_interact(player: &NativeServerPlayer) -> bool {
 pub fn filter_item(nbt: &Compound, def: &BoxDef, side: Dir) -> Option<ItemStack> {
     if def.slot == Slot::BrassTunnelFilter {
         tunnel_world::filter_item(nbt, side)
+    } else if let Slot::Panel(slot) = def.slot {
+        factory_gauge::panel_in(nbt, slot)?.0.filter
     } else {
         chute_inv::filter_of(nbt).item
     }
@@ -211,18 +218,30 @@ pub fn values_of(host: &dyn Host, nbt: &Compound, def: &BoxDef, side: Dir) -> Va
     let max_stack = filter_item(nbt, def, side)
         .and_then(|stack| host.max_stack_size(&stack.item))
         .map_or(64, |max| max as i32);
+    if let Slot::Panel(slot) = def.slot {
+        let panel = factory_gauge::panel_in(nbt, slot).map(|(panel, _)| panel);
+        let (count, up_to) = panel.map_or((0, true), |panel| (panel.count, panel.up_to));
+        return Values { scroll, count, up_to, max_stack };
+    }
     let amount = chute_inv::filter_of(nbt).amount;
     let (count, up_to) = if amount.count == 0 { (max_stack, true) } else { (amount.count, amount.up_to) };
     Values { scroll, count, up_to, max_stack }
 }
 
 /// Whether a box takes a value board: always for a scroll value or option; for a filter, when the block
-/// shows its amount and the item stacks (`FilteringBehaviour.acceptsValueSettings` = `isCountVisible`).
-pub fn takes_board(def: &BoxDef, p: &Props, values: &Values) -> bool {
+/// shows its amount and the item stacks (`FilteringBehaviour.acceptsValueSettings` = `isCountVisible`); for a gauge's panel,
+/// when it watches an item.
+pub fn takes_board(def: &BoxDef, p: &Props, values: &Values, filled: bool) -> bool {
     match def.kind {
+        Kind::Filter { kind: FilterKind::Panel, .. } => filled,
         Kind::Value { .. } => true,
         Kind::Filter { .. } => def.shows_count(p) && values.max_stack > 1,
     }
+}
+
+/// [`takes_board`] of a box as it is saved.
+fn board_on(host: &dyn Host, def: &BoxDef, p: &Props, nbt: &Compound, side: Dir) -> bool {
+    takes_board(def, p, &values_of(host, nbt, def, side), def.is_filter() && filter_item(nbt, def, side).is_some())
 }
 
 // --- storing ------------------------------------------------------------------------------------------------
@@ -313,6 +332,10 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
 /// `FilteringBehaviour.onShortInteract`: the held item becomes the filter, an empty hand clears it.
 pub fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, def: &BoxDef, side: Dir) {
     let uuid = player.uuid;
+    if let Slot::Panel(slot) = def.slot {
+        factory_gauge::click_panel(host, uuid, pos, slot);
+        return;
+    }
     let (hand, stack) = hand_of(&*host, uuid);
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
@@ -356,7 +379,7 @@ pub fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, d
 }
 
 /// `ValueSettingsBehaviour.setValueSettings`, from a settings message already checked.
-fn apply_settings(host: &mut dyn Host, pos: Pos, block: &str, def: &BoxDef, side: Dir, settings: board::Settings) {
+fn apply_settings(host: &mut dyn Host, uuid: u128, pos: Pos, block: &str, def: &BoxDef, side: Dir, settings: board::Settings) {
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
     };
@@ -369,6 +392,12 @@ fn apply_settings(host: &mut dyn Host, pos: Pos, block: &str, def: &BoxDef, side
     };
     match def.kind {
         Kind::Value { .. } => write_scroll(host, pos, block, next.scroll),
+        Kind::Filter { kind: FilterKind::Panel, .. } => {
+            let Slot::Panel(slot) = def.slot else { return };
+            if !factory_gauge::set_target(host, uuid, pos, slot, next.count, next.up_to) {
+                return;
+            }
+        }
         Kind::Filter { .. } => {
             let mut current = chute_inv::filter_of(&entity.nbt);
             current.amount = chute_rules::Amount { count: next.count, up_to: next.up_to };
@@ -404,7 +433,7 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     let wrench = holds_wrench(&*host, player.uuid);
     let found = with_props(&*host, pos, &block, |p, nbt| {
         let def = table::hit_box(&block, p, hit.side, hit.local, wrench)?;
-        let board = nbt.is_some_and(|nbt| takes_board(def, p, &values_of(&*host, nbt, def, hit.side)));
+        let board = nbt.is_some_and(|nbt| board_on(&*host, def, p, nbt, hit.side));
         Some((def, board))
     });
     let Some((def, board)) = found else {
@@ -448,7 +477,7 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
         let def = table::boxes(&block).iter().find(|d| {
             d.net_id == net_id && (d.active)(p) && (wrench || !d.needs_wrench) && d.slot.exists(p, side)
         })?;
-        Some((def, takes_board(def, p, &values_of(&*host, nbt?, def, side))))
+        Some((def, board_on(&*host, def, p, nbt?, side)))
     });
     let Some((def, board)) = found else {
         return;
@@ -461,7 +490,7 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
                 super::fluid_valve_handle::short_click(host, player, pos, &block);
             }
         }
-        Some(settings) if board => apply_settings(host, pos, &block, def, side, settings),
+        Some(settings) if board => apply_settings(host, player.uuid, pos, &block, def, side, settings),
         Some(_) => {}
     }
 }

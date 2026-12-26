@@ -313,8 +313,55 @@ pub(crate) fn chain_of(host: &dyn Host, pos: Pos) -> Option<Chain> {
     Some(Chain { controller, facing: s.facing, slope: s.slope, length })
 }
 
+/// Everything on the belt whose controller is at `controller`.
+pub(crate) fn contents(host: &dyn Host, controller: Pos) -> Inventory<ItemStack> {
+    host.mod_block_entity(controller).map(|e| read_all(&e.nbt)).unwrap_or_default()
+}
+
+/// The blocks of belts that were cut, joined or made longer or shorter: each finds its place and its belt's length again on its
+/// next tick (`beltLength = 0`), and the blocks named in `carrying`, the new controllers, have the items.
+pub(crate) fn lay_again(host: &mut dyn Host, blocks: &[Pos], carrying: &[(Pos, Inventory<ItemStack>)]) {
+    for &pos in blocks {
+        let items = carrying.iter().find(|(at, _)| *at == pos).map(|(_, items)| inventory_tag(items));
+        host.change_mod_block_entity(pos, &mut |entity| {
+            entity.nbt.insert(LENGTH.into(), Tag::Int(0));
+            crate::util::remove(&mut entity.nbt, INCOMING);
+            match &items {
+                Some(items) => {
+                    entity.nbt.insert(INVENTORY.into(), items.clone());
+                }
+                None => {
+                    crate::util::remove(&mut entity.nbt, INVENTORY);
+                }
+            }
+        });
+    }
+}
+
+/// `BeltBlockEntity.color` of the block at `pos`, and giving it to others.
+pub(crate) fn dye(host: &dyn Host, pos: Pos) -> Option<String> {
+    host.mod_block_entity(pos).and_then(|e| dye_of(&e))
+}
+
+pub(crate) fn set_dye(host: &mut dyn Host, pos: Pos, color: Option<&str>) {
+    host.change_mod_block_entity(pos, &mut |entity| match color {
+        Some(name) => {
+            entity.nbt.insert(DYE.into(), Tag::String(name.into()));
+        }
+        None => {
+            crate::util::remove(&mut entity.nbt, DYE);
+        }
+    });
+}
+
+/// The speed of the belt block at `pos`, and `eject` for an item of its belt.
+pub(crate) fn throw_off(host: &mut dyn Host, chain: Chain, item: &Item<ItemStack>) {
+    let rpm = host.mod_block_entity(chain.controller).and_then(|e| float(&e.nbt, SPEED)).unwrap_or(0.0);
+    eject(host, chain, rpm, item);
+}
+
 /// Whether a block can be built over (`BlockState.canBeReplaced`), for the ones a belt meets.
-fn replaceable(host: &dyn Host, block: &str) -> bool {
+pub(crate) fn replaceable(host: &dyn Host, block: &str) -> bool {
     matches!(block, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
         || host
             .block_name_in_tag(block, "minecraft:replaceable")
@@ -535,7 +582,7 @@ fn eject(host: &mut dyn Host, chain: Chain, rpm: f32, item: &Item<ItemStack>) {
     spawn_item(host, out, &item.stack, motion);
 }
 
-fn spawn_item(host: &mut dyn Host, at: [f64; 3], stack: &ItemStack, motion: [f64; 3]) {
+pub(crate) fn spawn_item(host: &mut dyn Host, at: [f64; 3], stack: &ItemStack, motion: [f64; 3]) {
     // A refused summon (a package's components) falls back to a plain one, set whole after.
     crate::util::spawn_item(host, at, stack, motion, PICKUP_DELAY);
 }

@@ -396,7 +396,9 @@ fn unwrap(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, boxed: &I
     } else {
         let contents = items::contents_of(boxed);
         // `items.isEmpty()`: an empty package is accepted without a word.
-        contents.is_empty() || target_inv::unpack(host, target, face, &contents, pos) == target_inv::Unpack::Done
+        let pattern = items::pattern_in(boxed);
+        contents.is_empty()
+            || target_inv::unpack(host, target, face, &contents, pattern.as_deref(), pos) == target_inv::Unpack::Done
     };
     if ok {
         let mut one = boxed.clone();
@@ -435,7 +437,7 @@ fn would_unwrap(host: &mut dyn Host, pos: Pos, boxed: &ItemStack) -> bool {
         return target_inv::can_take_whole(host, target);
     }
     let contents = items::contents_of(boxed);
-    contents.is_empty() || target_inv::can_unpack(host, target, &contents)
+    contents.is_empty() || target_inv::can_unpack(host, target, &contents, items::pattern_in(boxed).as_deref())
 }
 
 /// `PackagerItemHandler.extractItem`: the held box, once it has come out.

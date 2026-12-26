@@ -14,6 +14,8 @@
 //! - `Dual` transforms (`ValueBoxTransform.Dual`, two slots on one face) aren't ported: no block of this
 //!   port has one yet (the Redstone Link's frequency slots keep their own rule in `redstone_link.rs`).
 
+use super::factory_gauge_geometry as gauge;
+use super::stock_link::AttachFace;
 use crate::{Axis, Dir};
 
 /// A point or vector, in blocks.
@@ -198,6 +200,17 @@ pub enum Slot {
     SteamEngine,
     /// `ValveHandleBlockEntity.ValveHandleValueBox`: the front of the handle.
     ValveHandle,
+    /// `FactoryPanelSlotPositioning`: a panel of a Factory Gauge, by its place in `factory_gauge::Slot::ALL`. Not sided.
+    Panel(u8),
+}
+
+/// The panel numbered `slot` of a Factory Gauge.
+pub fn panel_slot(slot: u8) -> Option<super::factory_gauge::Slot> {
+    super::factory_gauge::Slot::ALL.get(usize::from(slot)).copied()
+}
+
+fn panel_face(p: &Props) -> Option<(AttachFace, Dir)> {
+    Some((AttachFace::from_name(&p.text("face")?)?, p.dir("facing")?))
 }
 
 /// `SteamEngineBlock.getFacing` (`FaceAttachedHorizontalDirectionalBlock.getConnectedDirection`): the way an engine
@@ -256,6 +269,7 @@ impl Slot {
                 | Slot::TrackObserver
                 | Slot::CreativeCrate
                 | Slot::BrassDiode
+                | Slot::Panel(_)
         )
     }
 
@@ -315,6 +329,7 @@ impl Slot {
             | Slot::SmartPipe
             | Slot::Roller { .. }
             | Slot::TrackObserver
+            | Slot::Panel(_)
             | Slot::CreativeCrate
             | Slot::BrassDiode => true,
             Slot::Extender { shaft } => {
@@ -444,6 +459,10 @@ impl Slot {
             }
             Slot::Ejector => Some(sided_offset(voxel_space(8.0, 6.0, 15.5), side)),
             Slot::BrassDiode => Some(voxel_space(8.0, 2.6, 8.0)),
+            Slot::Panel(slot) => {
+                let (face, facing) = panel_face(p)?;
+                Some(gauge::center_of_slot(face, facing, panel_slot(slot)?))
+            }
             Slot::SteamEngine => {
                 let facing = engine_facing(p)?;
                 let roll = pointing_roll(facing, side) + if facing == Dir::Up { 180.0 } else { 0.0 };
@@ -522,6 +541,12 @@ impl Slot {
                 let y = horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0;
                 vec![(Axis::Y, y), (Axis::X, 90.0)]
             }
+            Slot::Panel(_) => match panel_face(p) {
+                Some((face, facing)) => {
+                    vec![(Axis::Y, gauge::y_rot(face, facing) + 180.0), (Axis::X, -gauge::x_rot(face))]
+                }
+                None => Vec::new(),
+            },
             Slot::SteamEngine => match engine_facing(p) {
                 Some(facing) if facing.axis() != Axis::Y => vec![
                     (Axis::Y, horizontal_angle(facing)),

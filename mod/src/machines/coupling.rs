@@ -18,8 +18,8 @@ use mod_api::AttachmentQueries;
 use create_kinetics::rules::coupling::{self as rules, Link};
 use create_kinetics::rules::coupling_draw as ends;
 use crate::compat::{
-    Adapter, AttachmentCodec, AttachmentType, BlockEntityDraw, Compound, Flow, Holder, Hooks, Host,
-    InteractEntityEvent, LevelTickPostEvent, StandaloneModelsEvent, Tag, Text,
+    Adapter, AttachmentCodec, AttachmentType, BlockEntityDraw, Compound, EquipmentSlot, Flow, Holder, Hooks, Host,
+    InteractEntityEvent, LevelTickPostEvent, ParticleOptions, ParticleType, PlayerTickEvent, StandaloneModelsEvent, Tag, Text,
 };
 
 use crate::util;
@@ -156,9 +156,11 @@ fn is_minecart(kind: &str) -> bool {
     kind.starts_with("minecraft:") && kind.ends_with("minecart")
 }
 
-fn tell(host: &mut dyn Host, line: &str) {
+/// `CouplingHandler.status`: Create's line, or `english` where its language file isn't there.
+fn tell(host: &mut dyn Host, (key, english): (&str, &str)) {
     if let Some(player) = host.acting_player() {
-        host.action_bar(player.uuid, Text::literal(line.to_owned()));
+        let key = format!("create.minecart_coupling.{key}");
+        host.action_bar(player.uuid, Text::translate_with_fallback(key, english.to_owned(), vec![]));
     }
 }
 
@@ -217,7 +219,35 @@ pub(super) fn couple(host: &mut dyn Host, first: u32, second: u32) -> bool {
     }
 }
 
+/// `spawnSelectionParticles`, for the player who picked the cart alone. Whether the cart is there.
+fn specks(host: &mut dyn Host, uuid: u128, cart: u32, clicked: bool) -> bool {
+    let Some(at) = host.entity(cart).and_then(|cart| host.entity_position(cart)) else { return false };
+    let (options, amount) = if clicked {
+        (ParticleOptions::simple(ParticleType::EndRod), ends::CLICKED_SPECKS)
+    } else {
+        (ParticleOptions::dust([1.0; 3], 1.0), ends::PICKED_SPECKS)
+    };
+    for _ in 0..amount {
+        let random = std::array::from_fn(|_| f64::from(util::random_unit()));
+        host.send_particles_to(uuid, &options, None, ends::speck(at, random), [0.0; 3], 0.0, 1, false);
+    }
+    true
+}
+
 impl Hooks for Coupling {
+    /// `CouplingHandlerClient.tick`: the picked cart, until the coupling leaves the hands.
+    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
+        let Some(player) = host.acting_player() else { return };
+        let Some(cart) = lock(&FIRST).get(&player.uuid).copied() else { return };
+        let shown = specks(host, player.uuid, cart, false);
+        let held = [EquipmentSlot::MainHand, EquipmentSlot::OffHand]
+            .into_iter()
+            .any(|slot| host.player_equipment(player.uuid, slot).is_some_and(|stack| &*stack.item == ID));
+        if !shown || !held {
+            lock(&FIRST).remove(&player.uuid);
+        }
+    }
+
     /// `MinecartCouplingItem.handleInteractionWithMinecart`.
     fn interact_entity(&self, host: &mut dyn Host, event: &mut InteractEntityEvent<'_>) -> Flow {
         if !is_minecart(event.kind) {
@@ -252,27 +282,33 @@ impl Hooks for Coupling {
             if player.game_mode != util::CREATIVE && items > 0 {
                 host.give_items(ID, items as u32);
             }
-            tell(host, "Removed all couplings from minecart");
+            tell(host, ("removed", "The minecart is free of couplings"));
             return Flow::Cancel;
         }
         if util::click_repeated_anywhere(host, player.uuid) {
             return Flow::Cancel;
         }
         util::click_taken(host, player.uuid, [0, 0, 0]);
+        let links: Vec<Link> = saved.iter().map(|s| s.link).collect();
+        if rules::is_fully_coupled(&links, cart) {
+            if let Some(line) = rules::Refusal::TwoCouplingsMax.message() {
+                tell(host, line);
+            }
+            return Flow::Cancel;
+        }
+        specks(host, player.uuid, cart, true);
         let first = lock(&FIRST).remove(&player.uuid);
         let Some(first) = first.filter(|first| *first != cart) else {
             // `CouplingHandlerClient.onCartClicked`: the first click picks the cart.
             lock(&FIRST).insert(player.uuid, cart);
-            tell(host, "Now click the second minecart");
             return Flow::Cancel;
         };
-        let links: Vec<Link> = saved.iter().map(|s| s.link).collect();
         let positions = host
             .entity(first)
             .zip(host.entity(cart))
             .and_then(|(a, b)| host.entity_position(a).zip(host.entity_position(b)));
         let Some((pa, pb)) = positions else {
-            tell(host, "Parts of your train seem to be in unloaded chunks");
+            tell(host, ("unloaded", "Part of the train isn't loaded"));
             return Flow::Cancel;
         };
         let distance = ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();

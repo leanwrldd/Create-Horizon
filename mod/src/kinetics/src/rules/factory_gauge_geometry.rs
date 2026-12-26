@@ -193,16 +193,108 @@ pub fn arrow_color(count: i32, missing_address: bool, redstone_powered: bool, wa
     }
 }
 
+/// `Color.mixColors`: `share` of the way from one colour to the other.
+fn mix(from: u32, to: u32, share: f32) -> u32 {
+    [16, 8, 0].into_iter().fold(0, |out, shift| {
+        let (a, b) = ((from >> shift & 0xFF) as f32, (to >> shift & 0xFF) as f32);
+        out | ((a + (b - a) * share) as u32 & 0xFF) << shift
+    })
+}
+
+/// An ingredient's arrow while the bulb still glows from the last request (`renderPath`): its colour and height. `success` is how
+/// that request went for this ingredient.
+pub fn pulse(colour: u32, height: f64, glow: f32, success: bool, promised_satisfied: bool) -> (u32, f64) {
+    let share = 1.0 - (1.0 - glow) * (1.0 - glow);
+    let lifted = if promised_satisfied { height } else { height + if success { 1.0 } else { 2.0 } * f64::from(share) };
+    (mix(colour, if success { 0xEA_F2EC } else { 0xE5_654B }, share), lifted)
+}
+
+/// The bulb's glow `ticks` later (`LerpedFloat.chase(.., 0.175, Chaser.EXP)`).
+pub fn chase_glow(glow: f32, lit: bool, ticks: f64) -> f32 {
+    let target = if lit { 1.0 } else { 0.0 };
+    target + (glow - target) * (1.0 - 0.175_f32).powf(ticks.max(0.0) as f32)
+}
+
+/// A moving piece of an arrow (`AllSpriteShifts.FACTORY_PANEL_CONNECTIONS`): the box and its top's place on the sheet, in texels.
+/// A line lies in the sheet's left half and an arrowhead in its right.
+pub fn moving_piece(head: bool, dir: Dir) -> ([f32; 3], [f32; 3], [f32; 4]) {
+    let (from, to, [u, v, w, h]) = match dir {
+        Dir::North => ([-2.0, 0.1, -8.0], [2.0, 0.15, 0.0], [4.0, 0.0, 4.0, 8.0]),
+        Dir::South => ([-2.0, 0.1, 0.0], [2.0, 0.15, 8.0], [0.0, 0.0, 4.0, 8.0]),
+        Dir::West => ([-8.0, 0.1, -2.0], [0.0, 0.15, 2.0], [0.0, 12.0, 8.0, 4.0]),
+        _ => ([0.0, 0.1, -2.0], [8.0, 0.15, 2.0], [0.0, 8.0, 8.0, 4.0]),
+    };
+    let u = if head { u + 8.0 } else { u };
+    // Turned by half a turn on the model.
+    (from, to, [u + w, v + h, u, v])
+}
+
 /// `renderPath`'s `yOffset` for an ingredient arrow.
 pub fn arrow_height(satisfied: bool, promised_satisfied: bool) -> f64 {
     1.0 + if promised_satisfied { 1.0 } else if satisfied { 0.0 } else { 2.0 }
 }
 
+/// `renderPath` for an attached link: a Display Link's dots, or a Redstone Link's line, which is lit while a signal runs through it.
+/// `output`: the link listens and powers the panel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinkArrow {
+    pub color: u32,
+    pub height: f64,
+    pub dots: bool,
+    /// The arrow points at the link.
+    pub reversed: bool,
+}
+
+pub fn link_arrow(display: bool, output: bool, count: i32, satisfied: bool, redstone_powered: bool) -> LinkArrow {
+    if display {
+        return LinkArrow { color: 0x3C_9852, height: 0.0, dots: true, reversed: true };
+    }
+    let lit = if output { redstone_powered } else { satisfied };
+    let color = match lit {
+        _ if !output && count == 0 => 0x88_8898,
+        true => 0xEF_0000,
+        false => 0x58_0101,
+    };
+    LinkArrow { color, height: 0.5, dots: false, reversed: !output }
+}
+
+/// `FactoryPanelModel.addPanel`: which of the four panel models.
+pub fn panel_model(count: i32, restocker: bool) -> &'static str {
+    match (restocker, count > 0) {
+        (false, false) => "panel",
+        (false, true) => "panel_with_bulb",
+        (true, false) => "panel_restocker",
+        (true, true) => "panel_restocker_with_bulb",
+    }
+}
+
+/// `renderBulb`: the bulb of a panel with a target amount.
+pub fn bulb(count: i32, missing_address: bool, redstone_powered: bool) -> Option<&'static str> {
+    (count > 0).then_some(if redstone_powered || missing_address { "bulb_red" } else { "bulb_light" })
+}
+
+/// The box a panel fills (`FactoryPanelBlockEntity.getShape`): what the look meets.
+pub fn panel_shape(face: AttachFace, facing: Dir, slot: Slot) -> [f64; 6] {
+    let centre = slot_point(face, facing, slot, 1.0 / 16.0);
+    let flat = super::stock_link::connected_direction(face, facing).axis().index();
+    let half = |i: usize| if i == flat { 1.0 / 16.0 } else { 4.0 / 16.0 };
+    std::array::from_fn(|i| if i < 3 { centre[i] - half(i) } else { centre[i - 3] + half(i - 3) })
+}
+
+/// The outline of a panel (`FactoryPanelConnectionHandler.getBB`) in the block's coordinates: 3/16 round its centre, flat.
+pub fn panel_box(face: AttachFace, facing: Dir, slot: Slot) -> (Vec3, Vec3) {
+    let centre = center_of_slot(face, facing, slot);
+    let flat = super::stock_link::connected_direction(face, facing).axis().index();
+    let size = |i: usize| if i == flat { 0.0 } else { 3.0 / 16.0 };
+    (std::array::from_fn(|i| centre[i] - size(i)), std::array::from_fn(|i| centre[i] + size(i)))
+}
+
 /// The pose of one path segment (`renderPath`'s translations, before the three centred turns): the segment's offset on the panel's
-/// own plane, for step `i` of `path`, and the direction its model is named after (`direction.getOpposite()`).
-pub fn segment(target: Slot, path: &[Dir], i: usize, height: f64) -> (Vec3, Dir) {
+/// own plane, for step `i` of `path`, and the direction its model is named after (`direction.getOpposite()`). An arrow that runs from
+/// the panel to a link is `reversed`: its head is at the path's other end.
+pub fn segment(target: Slot, path: &[Dir], i: usize, height: f64, reversed: bool) -> (Vec3, Dir) {
     let (mut x, mut z) = (0.0, 0.0);
-    for d in &path[..=i] {
+    for d in &path[..if reversed { i } else { i + 1 }] {
         let n = d.normal();
         x += f64::from(n[0]) * 0.5;
         z += f64::from(n[2]) * 0.5;
@@ -216,7 +308,7 @@ pub fn segment(target: Slot, path: &[Dir], i: usize, height: f64) -> (Vec3, Dir)
     };
     (
         [f64::from(target.x_offset()) * 0.5 + 0.25 + x, (height + f64::from(two_d % 2) * 0.125) / 512.0, f64::from(target.y_offset()) * 0.5 + 0.25 + z],
-        d.opposite(),
+        if reversed { d } else { d.opposite() },
     )
 }
 
@@ -225,7 +317,7 @@ pub fn segment(target: Slot, path: &[Dir], i: usize, height: f64) -> (Vec3, Dir)
 pub enum MoveRefusal {
     /// `FactoryPanelBehaviour.at(level, newPos) != null`.
     Occupied,
-    /// The block there is neither air nor a gauge in the same state (this port only moves onto a gauge block).
+    /// The block there is neither air nor a gauge.
     NotAGauge,
     /// A gauge block with another face or facing.
     OtherState,
@@ -240,7 +332,7 @@ pub enum MoveRefusal {
 /// `moveTo`'s checks. `connected` are the blocks of every panel and link the panel is connected to.
 pub fn check_move(
     target_active: bool,
-    target_is_gauge: bool,
+    target_is_free_or_gauge: bool,
     same_state: bool,
     connected: &[[i32; 3]],
     new_pos: [i32; 3],
@@ -250,7 +342,7 @@ pub fn check_move(
     if target_active {
         return Some(MoveRefusal::Occupied);
     }
-    if !target_is_gauge {
+    if !target_is_free_or_gauge {
         return Some(MoveRefusal::NotAGauge);
     }
     if !same_state {
@@ -400,13 +492,58 @@ mod tests {
     }
 
     #[test]
+    fn links_and_panels_show_their_state() {
+        let path = [Dir::East, Dir::East];
+        // Drawn from the panel out: the first piece is at the panel, named after its own direction.
+        let (first, model) = segment(Slot::BottomLeft, &path, 0, 0.0, true);
+        let (second, _) = segment(Slot::BottomLeft, &path, 1, 0.0, true);
+        assert_eq!((model, second[0] - first[0]), (Dir::East, 0.5));
+        assert_eq!(first[0], f64::from(Slot::BottomLeft.x_offset()) * 0.5 + 0.25);
+        // A listening link that stops the panel, a transmitter that waits, and one without a target.
+        assert_eq!(link_arrow(false, true, 5, true, true), LinkArrow { color: 0xEF_0000, height: 0.5, dots: false, reversed: false });
+        assert_eq!(link_arrow(false, false, 5, false, true).color, 0x58_0101);
+        assert_eq!(link_arrow(false, false, 0, true, false).color, 0x88_8898);
+        assert!(link_arrow(true, false, 0, false, false).dots);
+        assert_eq!(bulb(0, true, true), None);
+        assert_eq!(bulb(3, true, false), Some("bulb_red"));
+        assert_eq!(bulb(3, false, false), Some("bulb_light"));
+        let (lo, hi) = panel_box(AttachFace::Wall, Dir::South, Slot::TopLeft);
+        assert_eq!(lo[2], hi[2]);
+        assert!((hi[0] - lo[0] - 0.375).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_panel_fills_its_quarter_of_the_face() {
+        // On a floor: two pixels high, a quarter of the block, the four beside each other.
+        let boxes = Slot::ALL.map(|slot| panel_shape(AttachFace::Floor, Dir::South, slot));
+        for b in boxes {
+            assert!(b[1].abs() < 1e-9 && (b[4] - 0.125).abs() < 1e-9, "{b:?}");
+            assert!((b[3] - b[0] - 0.5).abs() < 1e-9 && (b[5] - b[2] - 0.5).abs() < 1e-9);
+            assert!(b.iter().all(|v| (-1e-9..=1.0 + 1e-9).contains(v)));
+        }
+        assert_eq!(boxes.iter().map(|b| ((b[0] * 2.0).round() as i32, (b[2] * 2.0).round() as i32)).collect::<std::collections::BTreeSet<_>>().len(), 4);
+    }
+
+    #[test]
+    fn a_request_makes_the_arrows_flash() {
+        assert_eq!(pulse(0x3D_6EBD, 3.0, 0.0, true, false), (0x3D_6EBD, 3.0));
+        assert_eq!(pulse(0x3D_6EBD, 3.0, 1.0, true, false), (0xEA_F2EC, 4.0));
+        assert_eq!(pulse(0x3D_6EBD, 3.0, 1.0, false, false), (0xE5_654B, 5.0));
+        assert_eq!(pulse(0x3D_6EBD, 2.0, 1.0, false, true).1, 2.0);
+        assert!((chase_glow(1.0, false, 1.0) - 0.825).abs() < 1e-6);
+        assert!(chase_glow(0.0, true, 60.0) > 0.99);
+        assert_eq!(moving_piece(true, Dir::North).2, [16.0, 8.0, 12.0, 0.0]);
+        assert_eq!(moving_piece(false, Dir::East).2, [8.0, 12.0, 0.0, 8.0]);
+    }
+
+    #[test]
     fn segments_advance_half_a_block_each() {
         let path = [Dir::East, Dir::East, Dir::South];
-        let (a, model) = segment(Slot::TopRight, &path, 0, 0.0);
+        let (a, model) = segment(Slot::TopRight, &path, 0, 0.0, false);
         assert_eq!(model, Dir::West);
-        let (b, _) = segment(Slot::TopRight, &path, 1, 0.0);
+        let (b, _) = segment(Slot::TopRight, &path, 1, 0.0, false);
         assert!((b[0] - a[0] - 0.5).abs() < 1e-9);
-        let (c, _) = segment(Slot::TopRight, &path, 2, 0.0);
+        let (c, _) = segment(Slot::TopRight, &path, 2, 0.0, false);
         assert!((c[2] - b[2] - 0.5).abs() < 1e-9);
     }
 }

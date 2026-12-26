@@ -14,8 +14,9 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use create_kinetics::rules::gauge_box;
 use create_kinetics::rules::gui_textures as tex;
-use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
+use create_kinetics::rules::value_box_blocks::{BoxDef, FilterKind, Kind};
 use create_kinetics::rules::ui_sounds::HoverSound;
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Layout, Settings};
 use create_kinetics::rules::value_box_face as face;
@@ -174,6 +175,7 @@ impl Hooks for Screen {
                 };
                 let current = board::settings_of(behaviour, &item.values);
                 let title = match target.def.kind {
+                    Kind::Filter { kind: FilterKind::Panel, .. } => say(&*host, gauge_box::TITLE),
                     Kind::Filter { .. } => say(&*host, "create.logistics.filter.extracted_amount"),
                     Kind::Value { .. } => say(&*host, target.def.label()),
                 };
@@ -311,7 +313,9 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     let b = &layout.board;
     let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
     let icon = b.icon_mode;
-    let tip = say(host, "create.gui.value_settings.release_to_confirm").replace("%1$s", "Right Button");
+    // Create names the player's own use key; a mod can't ask which one it is.
+    let button = say(host, "key.mouse.right");
+    let tip = super::goggles::lang(host).translate("create.gui.value_settings.release_to_confirm", &[button]);
     let additional = if icon { 46.0 } else { 33.0 };
     let mut fattest = host.text_width(&tip).max(host.text_width(&open.title));
     if icon {

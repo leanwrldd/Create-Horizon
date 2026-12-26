@@ -11,8 +11,10 @@
 //!   enchanted item is frozen and the hover fade of the hint is a plain on and off.
 //! - The checkered face highlight of Create's filter box (`AllSpecialTextures.THIN_CHECKERED`) isn't drawn.
 
-use create_kinetics::rules::value_box::{Pose, Props};
-use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind};
+use create_kinetics::rules::factory_gauge::Gauge;
+use create_kinetics::rules::gauge_box;
+use create_kinetics::rules::value_box::{Pose, Props, Slot};
+use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, FilterKind, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Values};
 use create_kinetics::rules::value_box_face::{self as face, Held};
 use create_kinetics::{Axis, Dir, Pos};
@@ -21,6 +23,7 @@ use crate::compat::{
     WorldPrimitivesEvent,
 };
 
+use super::factory_gauge;
 use super::value_box::{self as vb, Hit};
 
 struct Draw;
@@ -64,6 +67,8 @@ pub struct Shown {
     pub filter: Option<ItemStack>,
     /// `FilteringBehaviour.isCountVisible`.
     pub counts: bool,
+    /// The Factory Gauge's panel the box is on, and whether the gauge restocks.
+    pub panel: Option<(Gauge<ItemStack>, bool)>,
 }
 
 /// The boxes of the looked-at block that are there on the face looked at.
@@ -86,12 +91,17 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
                 continue;
             };
             let values = vb::values_of(host, nbt, def, side);
+            let filter = def.is_filter().then(|| vb::filter_item(nbt, def, side)).flatten();
             out.push(Shown {
                 def,
                 pose,
                 hovered: def.slot.test_hit(p, side, looked.hit.local),
-                counts: vb::takes_board(def, p, &values),
-                filter: def.is_filter().then(|| vb::filter_item(nbt, def, side)).flatten(),
+                counts: vb::takes_board(def, p, &values, filter.is_some()),
+                panel: match def.slot {
+                    Slot::Panel(slot) => factory_gauge::panel_in(nbt, slot),
+                    _ => None,
+                },
+                filter,
                 values,
             });
         }
@@ -106,6 +116,12 @@ fn say(host: &dyn Host, key: &str) -> String {
 
 /// `ValueSettingsClient.showHoverTip`: a box's label and what a click does, as language keys.
 pub(super) fn hover_tip(host: &mut dyn Host, event: &mut HudEvent<'_>, keys: &[&str]) {
+    let lines: Vec<(String, Option<u32>)> = keys.iter().map(|key| (say(&*host, key), None)).collect();
+    hover_lines(host, event, &lines);
+}
+
+/// [`hover_tip`] with the lines worded, each in the colour given or its own.
+fn hover_lines(host: &mut dyn Host, event: &mut HudEvent<'_>, lines: &[(String, Option<u32>)]) {
     let Some(client) = host.client_state() else {
         return;
     };
@@ -113,14 +129,26 @@ pub(super) fn hover_tip(host: &mut dyn Host, event: &mut HudEvent<'_>, keys: &[&
         return;
     }
     let (w, h) = (client.gui_size[0], client.gui_size[1]);
-    let mut y = h - 75.0 - keys.len() as f32 * 12.0;
-    for (i, key) in keys.iter().enumerate() {
-        let line = say(&*host, key);
-        let width = host.text_width(&line);
-        let rgb = if i == 0 { 0xFB_DC7D } else { 0xFF_FFFF };
-        host.text(event.batch, &line, [(w - width) / 2.0, y], rgb, true);
+    let mut y = h - 75.0 - lines.len() as f32 * 12.0;
+    for (i, (line, colour)) in lines.iter().enumerate() {
+        let width = host.text_width(line);
+        let rgb = colour.unwrap_or(if i == 0 { 0xFB_DC7D } else { 0xFF_FFFF });
+        host.text(event.batch, line, [(w - width) / 2.0, y], rgb, true);
         y += 12.0;
     }
+}
+
+/// `FactoryPanelBehaviour.getLabel` and its tips.
+fn panel_lines(host: &dyn Host, panel: &Gauge<ItemStack>, restocker: bool) -> Vec<(String, Option<u32>)> {
+    let first = match gauge_box::label(panel, restocker) {
+        gauge_box::Label::Line { key, colour } => (say(host, key), colour),
+        gauge_box::Label::Item { state } => {
+            let name = panel.filter.as_ref().map(|item| super::goggles::lang(host).item_name(&item.item)).unwrap_or_default();
+            (state.map_or(name.clone(), |state| format!("{name} {}", say(host, state))), None)
+        }
+    };
+    let tips = gauge_box::tips(panel.filter.is_some());
+    std::iter::once(first).chain(tips.iter().map(|key| (say(host, key), None))).collect()
 }
 
 // --- the world --------------------------------------------------------------------------------------------
@@ -168,6 +196,11 @@ impl Hooks for Draw {
                 Kind::Value { behaviour, .. } => {
                     copies.extend(face::number(&item.pose, &board::box_text(behaviour, &item.values), &advance, tint));
                 }
+                Kind::Filter { kind: FilterKind::Panel, .. } => {
+                    let pieces = item.panel.as_ref().map(|(panel, _)| gauge_box::amounts(panel, item.values.max_stack.max(1) as u32));
+                    let held = held(host, item.filter.as_ref());
+                    copies.extend(face::amounts(&item.pose, &pieces.unwrap_or_default(), held, &advance));
+                }
                 Kind::Filter { .. } => {
                     let label = board::count_label(item.counts, &item.values);
                     copies.extend(face::amount(&item.pose, &label, held(host, item.filter.as_ref()), &advance));
@@ -190,6 +223,11 @@ impl Hooks for Draw {
         let Some(item) = shown(&*host, &looked).into_iter().find(|item| item.hovered) else {
             return;
         };
+        if let Some((panel, restocker)) = &item.panel {
+            let lines = panel_lines(&*host, panel, *restocker);
+            hover_lines(host, event, &lines);
+            return;
+        }
         let mut lines = vec![item.def.label()];
         match item.def.kind {
             Kind::Value { .. } => lines.push("create.gui.value_settings.hold_to_edit"),
