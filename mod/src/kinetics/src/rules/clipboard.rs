@@ -8,6 +8,9 @@
 //! `read_only` and `previously_opened_page`.
 
 pub const COMPONENT: &str = "create:clipboard_content";
+/// `ClipboardType`'s names of a clipboard with nothing on it and of one written on.
+pub const EMPTY_TYPE: &str = "empty_clipboard";
+pub const WRITTEN_TYPE: &str = "clipboard";
 pub const CLIPBOARD: &str = "create:clipboard";
 /// What a page holds in `ClipboardScreen`: seven lines fit the board.
 pub const MAX_ENTRIES_PER_PAGE: usize = 7;

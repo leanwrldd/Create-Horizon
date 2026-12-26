@@ -501,6 +501,7 @@ pub struct UseItemOnEvent<'a> {
 
 pub struct UseItemEvent<'a> {
     pub stack: &'a ItemStack,
+    pub off_hand: bool,
 }
 
 pub struct InteractEntityEvent<'a> {
@@ -790,6 +791,9 @@ pub struct PerformCommandEvent<'a> {
 }
 
 pub struct MovementInputEvent {
+    /// The player's own forward, back, left, right, jump and sneak keys, held or not (`ControlsUtil.getControls`), as they
+    /// were before any module changed the movement.
+    pub keys: [bool; 6],
     pub forward: f32,
     pub strafe: f32,
     pub jump: bool,

@@ -340,8 +340,21 @@ C_ITEM_TAGS = {
 }
 
 
+# Create's tools with parts of their own: `held_tools.rs` draws them (`rules::held_item`).
+HELD_TOOLS = ("extendo_grip", "potato_cannon", "wand_of_symmetry", "handheld_worldshaper", "linked_controller")
+# `ClipboardOverrides`: the picture by the content's type.
+CLIPBOARD_TYPES = {"empty_clipboard": 0, "clipboard": 1, "clipboard_and_quill": 2}
+
+
 def item_model(name):
     model = {"type": "minecraft:model", "model": f"create:item/{name}"}
+    if name in HELD_TOOLS:
+        return {"type": "minecraft:special", "base": model["model"], "model": {"type": "create:held_tool"}}
+    if name == "clipboard":
+        return {"type": "minecraft:select", "property": "create:clipboard_type", "cases": [
+            {"when": kind, "model": {"type": "minecraft:model", "model": f"create:item/clipboard_{i}"}}
+            for kind, i in CLIPBOARD_TYPES.items()
+        ], "fallback": {"type": "minecraft:model", "model": "create:item/clipboard_0"}}
     if name == "wrench":
         return {"type": "minecraft:composite", "models": [
             model, {"type": "minecraft:model", "model": "create:item/wrench/gear"},

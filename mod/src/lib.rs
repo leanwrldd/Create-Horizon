@@ -726,6 +726,34 @@ impl mod_api::Hooks for Mod {
         connected_textures::keep_faces(event)
     }
 
+    fn register_entity_renderers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterEntityRenderersEvent<'_>) {
+        machines::potato_projectile::register_entity_renderers(event)
+    }
+
+    fn register_special_model_renderer(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterSpecialModelRendererEvent<'_>,
+    ) {
+        machines::held_tools::register_special_model_renderer(event)
+    }
+
+    fn register_select_item_model_property(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterSelectItemModelPropertyEvent<'_>,
+    ) {
+        event.properties.push(machines::clipboard::TYPE_PROPERTY.into());
+    }
+
+    fn item_model_select_property(&self, _: &dyn mod_api::ClientHost, event: &mut mod_api::ItemModelSelectPropertyEvent<'_>) {
+        machines::clipboard::item_model_select_property(event)
+    }
+
+    fn get_arm_pose(&self, _: &dyn mod_api::ClientHost, event: &mut mod_api::GetArmPoseEvent<'_>) -> Option<mod_api::ArmPose> {
+        machines::held_tools::arm_pose(event)
+    }
+
     fn standalone_models(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
         compat::events::standalone_models(event)
     }
@@ -749,6 +777,8 @@ impl mod_api::Hooks for Mod {
 
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         machines::cog_placement::client_tick(&*host);
+        machines::held_tools::client_tick(&*host);
+        machines::potato_projectile::client_tick(&mut *host);
         machines::train_overlay::client_tick(&mut *host);
         machines::track_preview::client_tick(&*host);
         machines::soundscape::client_tick(&*host);
@@ -837,6 +867,9 @@ impl mod_api::Hooks for Mod {
     fn entity_join_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> mod_api::Flow {
         machines::minecart_contraption::entity_join_level(host, event);
         machines::seat::entity_join_level(event);
+        if machines::potato_projectile::is_stale(event) {
+            return mod_api::Flow::Cancel;
+        }
         mod_api::Flow::Continue
     }
 
@@ -929,7 +962,11 @@ impl mod_api::Hooks for Mod {
     }
 
     fn entity_place(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
-        compat::world::entity_place(host, event)
+        let flow = compat::world::entity_place(host, event);
+        if matches!(flow, mod_api::Flow::Continue) {
+            machines::extendo_grip::placed(host, event);
+        }
+        flow
     }
 
     fn interaction_key_mapping_triggered(
@@ -940,7 +977,11 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::train_overlay::interaction_key(&mut *host, event) {
             return mod_api::Flow::Cancel;
         }
-        machines::structure_click::interaction_key(host, event)
+        if let mod_api::Flow::Cancel = machines::structure_click::interaction_key(&mut *host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        machines::linked_controller::interaction_key(host, event);
+        mod_api::Flow::Continue
     }
 
     fn entity_interact(
@@ -1098,7 +1139,10 @@ impl mod_api::Hooks for Mod {
     }
 
     fn render_hand(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderHandEvent<'_, '_>) -> mod_api::Flow {
-        sand_paper_hand::render_hand(host, event)
+        match sand_paper_hand::render_hand(host, event) {
+            mod_api::Flow::Continue => machines::held_tools::render_hand(host, event),
+            cancelled => cancelled,
+        }
     }
 }
 

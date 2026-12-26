@@ -206,8 +206,9 @@ pub fn mouse_button_post(host: &mut dyn ClientHost, event: &mut mod_api::MouseBu
 }
 
 pub fn movement_input(host: &dyn ClientHost, event: &mut mod_api::MovementInputEvent) {
+    let keys = [event.forward_key, event.backward_key, event.left_key, event.right_key, event.jump, event.sneak];
     let mut old =
-        MovementInputEvent { forward: event.forward, strafe: event.strafe, jump: event.jump, sneak: event.sneak };
+        MovementInputEvent { keys, forward: event.forward, strafe: event.strafe, jump: event.jump, sneak: event.sneak };
     create().movement_input(&Adapter::Client(host), &mut old);
     event.forward = old.forward;
     event.strafe = old.strafe;

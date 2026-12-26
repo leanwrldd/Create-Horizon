@@ -2,8 +2,6 @@
 //! each hand), more knockback, and wear that a worn Backtank can take instead. No game types.
 
 pub const EXTENDO_GRIP: &str = "create:extendo_grip";
-/// `ExtendoGripItem.MAX_DAMAGE`.
-pub const MAX_DAMAGE: u32 = 200;
 /// `singleRangeAttributeModifier` and `doubleRangeAttributeModifier`: `ADD_VALUE` to
 /// `Attributes.BLOCK_INTERACTION_RANGE`.
 pub const SINGLE_RANGE: f64 = 3.0;
@@ -20,38 +18,38 @@ pub fn grips(main: bool, off: bool) -> u8 {
     u8::from(main) + u8::from(off)
 }
 
-/// The reach base a player holding that many grips should have.
-pub fn wanted_base(grips: u8) -> f64 {
-    match grips {
-        0 => BASE_REACH,
-        1 => BASE_REACH + SINGLE_RANGE,
-        _ => BASE_REACH + DOUBLE_RANGE,
-    }
+/// A modifier the grips put on a player: the attribute, the modifier's id, and what it adds while it is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    pub attribute: &'static str,
+    pub id: &'static str,
+    pub adds: Option<f64>,
 }
 
-/// What to set the reach base to, when it is one this item makes or the normal one (any other base is
-/// something else's, and left alone): none when it is right already.
-pub fn needs_update(base: f64, grips: u8) -> Option<f64> {
-    let wanted = wanted_base(grips);
-    let ours = [0u8, 1, 2].iter().any(|g| (base - wanted_base(*g)).abs() < 1e-6);
-    (ours && (base - wanted).abs() > 1e-6).then_some(wanted)
+pub const BLOCK_REACH: &str = "minecraft:block_interaction_range";
+pub const ENTITY_REACH: &str = "minecraft:entity_interaction_range";
+
+/// `singleRangeAttributeModifier`, `doubleRangeAttributeModifier`, and what stands for
+/// `dontMissEntitiesWhenYouHaveHighReachDistance`: Create lets a click on nothing reach entities as far as blocks (half a block
+/// less outside creative), which here is the entity reach itself. Vanilla's are 4.5 and 3, and 5 and 5 in creative.
+pub fn reach(grips: u8, creative: bool) -> [Reach; 3] {
+    let (one, two) = ((grips == 1).then_some(SINGLE_RANGE), (grips > 1).then_some(DOUBLE_RANGE));
+    let entities = one.or(two).map(|adds| if creative { adds } else { BASE_REACH + adds - 0.5 - 3.0 });
+    [
+        Reach { attribute: BLOCK_REACH, id: "create:single_range_attribute_modifier", adds: one },
+        Reach { attribute: BLOCK_REACH, id: "create:double_range_attribute_modifier", adds: two },
+        Reach { attribute: ENTITY_REACH, id: "create:extendo_grip_entity_range", adds: entities },
+    ]
+}
+
+/// Whether a player's reach base is one that earlier builds of this port left behind (they changed the base itself).
+pub fn left_behind(base: f64) -> bool {
+    [SINGLE_RANGE, DOUBLE_RANGE].iter().any(|adds| (base - BASE_REACH - adds).abs() < 1e-6)
 }
 
 /// `BacktankUtil.canAbsorbDamage`'s cost: `max(airInBacktank / usesPerTank, 1)`; free with no limit.
 pub fn backtank_cost(max_air: i32, uses_per_tank: i32) -> Option<i32> {
     (uses_per_tank != 0).then(|| (max_air / uses_per_tank).max(1))
-}
-
-/// What one more use does to the grip.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wear {
-    Damaged(u32),
-    Broken,
-}
-
-pub fn wear(damage: u32, uses: u32) -> Wear {
-    let total = damage.saturating_add(uses);
-    if total >= MAX_DAMAGE { Wear::Broken } else { Wear::Damaged(total) }
 }
 
 #[cfg(test)]
@@ -64,20 +62,19 @@ mod tests {
         assert_eq!(grips(false, true), 1);
         assert_eq!(grips(true, true), 2);
         assert_eq!(grips(false, false), 0);
-        assert_eq!(wanted_base(0), 4.5);
-        assert_eq!(wanted_base(1), 7.5);
-        assert_eq!(wanted_base(2), 9.5);
+        let adds = |grips| reach(grips, false).map(|reach| reach.adds);
+        assert_eq!(adds(0), [None; 3]);
+        // Blocks to 7.5 and 9.5, entities to 7 and 9.
+        assert_eq!(adds(1), [Some(3.0), None, Some(4.0)]);
+        assert_eq!(adds(2), [None, Some(5.0), Some(6.0)]);
+        // In creative both reach 8.
+        assert_eq!(reach(1, true)[2].adds, Some(3.0));
     }
 
     #[test]
-    fn the_base_is_only_changed_when_it_is_ours_and_wrong() {
-        assert_eq!(needs_update(4.5, 1), Some(7.5));
-        assert_eq!(needs_update(7.5, 2), Some(9.5));
-        assert_eq!(needs_update(9.5, 0), Some(4.5));
-        assert_eq!(needs_update(7.5, 1), None);
-        assert_eq!(needs_update(4.5, 0), None);
-        // A base something else set stays.
-        assert_eq!(needs_update(6.0, 1), None);
+    fn a_base_an_older_build_left_is_known() {
+        assert!(left_behind(7.5) && left_behind(9.5));
+        assert!(!left_behind(4.5) && !left_behind(6.0));
     }
 
     #[test]
@@ -85,13 +82,5 @@ mod tests {
         assert_eq!(backtank_cost(900, 1000), Some(1));
         assert_eq!(backtank_cost(900, 10), Some(90));
         assert_eq!(backtank_cost(900, 0), None);
-    }
-
-    #[test]
-    fn the_grip_breaks_after_two_hundred_uses() {
-        assert_eq!(wear(0, 1), Wear::Damaged(1));
-        assert_eq!(wear(198, 1), Wear::Damaged(199));
-        assert_eq!(wear(199, 1), Wear::Broken);
-        assert_eq!(wear(150, 100), Wear::Broken);
     }
 }

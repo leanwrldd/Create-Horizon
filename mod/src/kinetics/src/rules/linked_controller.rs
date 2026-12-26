@@ -8,18 +8,10 @@
 
 use std::collections::BTreeSet;
 
-/// The keys, in `ControlsUtil.getControls` order, by their vanilla names (the default bindings:
-/// Horizon gives a mod no way to read the player's own).
-pub const KEYS: [&str; 6] = [
-    "key.keyboard.w",
-    "key.keyboard.s",
-    "key.keyboard.a",
-    "key.keyboard.d",
-    "key.keyboard.space",
-    "key.keyboard.left.shift",
-];
-/// What the bind-mode hint calls them.
-pub const KEY_LABELS: [&str; 6] = ["W", "S", "A", "D", "Space", "Shift"];
+use crate::Dir;
+
+/// The key mappings, in `ControlsUtil.getControls` order: what a hint names them by, so that it shows the player's own keys.
+pub const MAPPINGS: [&str; 6] = ["key.forward", "key.back", "key.left", "key.right", "key.jump", "key.sneak"];
 /// `LinkedControllerClientHandler.PACKET_RATE`: ticks between keepalives of a held key.
 pub const PACKET_RATE: u32 = 5;
 /// `LinkedControllerServerHandler.TIMEOUT`: ticks an entry lives without a keepalive.
@@ -29,12 +21,32 @@ pub const FREQUENCY_SLOTS: usize = 12;
 /// What a transmitting entry gives (`ManualFrequencyEntry.getTransmittedStrength`).
 pub const STRENGTH: i32 = 15;
 
+/// `AllSoundEvents.CONTROLLER_CLICK` for keys pressed and for keys let go.
+pub const PRESS_PITCH: f32 = 0.75;
+pub const RELEASE_PITCH: f32 = 0.5;
+
+/// The outline of the link a key is being bound to (`Outliner.showAABB(..).colored(0xB73C2D)`), and its shape
+/// (`REDSTONE_BRIDGE`) in the block.
+pub const BIND_COLOUR: u32 = 0xFF_B73C2D;
+pub fn link_bounds(facing: Dir) -> [[f64; 3]; 2] {
+    // On a wall the tablet is 10 wide and 14 high, on a floor or ceiling 12 by 12; it is 3 thick.
+    let (axis, out) = (facing.axis().index(), facing.sign() > 0);
+    let texels: [[f64; 2]; 3] = std::array::from_fn(|i| {
+        if i == axis {
+            if out { [0.0, 3.0] } else { [13.0, 16.0] }
+        } else if axis == 1 {
+            [2.0, 14.0]
+        } else if i == 1 {
+            [1.0, 15.0]
+        } else {
+            [3.0, 13.0]
+        }
+    });
+    [texels.map(|t| t[0] / 16.0), texels.map(|t| t[1] / 16.0)]
+}
+
 pub const CONTROLLER: &str = "create:linked_controller";
 pub const COMPONENT: &str = "create:linked_controller_items";
-
-pub fn key_slot(name: &str) -> Option<usize> {
-    KEYS.iter().position(|k| *k == name)
-}
 
 /// Which frequency item slot holds a key's first (`true`) or second frequency
 /// (`LinkedControllerItem.toFrequency`, `LinkedControllerBindPacket`).
@@ -134,9 +146,13 @@ pub struct Client {
     pub mode: Mode,
     /// Keys held down now.
     pub down: BTreeSet<usize>,
+    /// Keys still held from binding: they don't move the player until pressed again (`kb.setDown(false)`).
+    pub spent: BTreeSet<usize>,
     /// What the server was last told is pressed (`currentlyPressed`).
     pub sent: BTreeSet<usize>,
     pub cooldown: u32,
+    /// The pitches of the clicks the last ticks made (`CONTROLLER_CLICK`), for the glue to take.
+    pub clicks: Vec<f32>,
 }
 
 impl Client {
@@ -201,18 +217,15 @@ impl Client {
         }
     }
 
-    /// A control key went down or up.
-    pub fn key(&mut self, key: usize, pressed: bool) {
-        if pressed {
-            self.down.insert(key);
-        } else {
-            self.down.remove(&key);
-        }
+    /// The keys held this tick (`ControlsUtil.isActuallyPressed`).
+    pub fn hold(&mut self, keys: [bool; 6]) {
+        self.down = (0..keys.len()).filter(|key| keys[*key]).collect();
+        self.spent.retain(|key| self.down.contains(key));
     }
 
     /// Whether the keys are the controller's now (the movement keys are zeroed).
     pub fn captures_keys(&self) -> bool {
-        self.mode != Mode::Idle
+        self.mode != Mode::Idle || !self.spent.is_empty()
     }
 
     /// `tick`: `holding` says a controller is in a hand, `blocked` that a screen is open or the
@@ -242,10 +255,12 @@ impl Client {
                 };
                 if !released.is_empty() {
                     out.push(input(released, false));
+                    self.clicks.push(RELEASE_PITCH);
                 }
                 if !new.is_empty() {
                     out.push(input(new, true));
                     self.cooldown = PACKET_RATE;
+                    self.clicks.push(PRESS_PITCH);
                 }
                 if self.cooldown == 0 && !pressed.is_empty() {
                     out.push(input(pressed.iter().copied().collect(), true));
@@ -256,6 +271,7 @@ impl Client {
                 if let Some(key) = new.first() {
                     out.push(Message::Bind { key: *key, pos: link });
                     self.mode = Mode::Idle;
+                    self.spent = pressed.clone();
                 }
             }
             Mode::Idle => {}
@@ -366,12 +382,53 @@ impl<K: Clone + PartialEq> Server<K> {
 mod tests {
     use super::*;
 
+    fn press(client: &mut Client, key: usize, pressed: bool) {
+        let mut keys = std::array::from_fn(|k| client.down.contains(&k));
+        keys[key] = pressed;
+        client.hold(keys);
+    }
+
+    #[test]
+    fn a_press_and_a_release_click_and_a_held_key_does_not() {
+        let mut client = Client::default();
+        client.toggle();
+        client.hold([true, false, false, false, false, false]);
+        client.tick(true, false);
+        assert_eq!(std::mem::take(&mut client.clicks), [PRESS_PITCH]);
+        for _ in 0..12 {
+            client.tick(true, false);
+        }
+        assert!(client.clicks.is_empty());
+        client.hold([false; 6]);
+        client.tick(true, false);
+        assert_eq!(client.clicks, [RELEASE_PITCH]);
+    }
+
+    #[test]
+    fn the_key_that_binds_does_not_walk_the_player() {
+        let mut client = Client::default();
+        client.toggle_bind([1, 2, 3]);
+        client.hold([false, false, true, false, false, false]);
+        assert_eq!(client.tick(true, false), [Message::Bind { key: 2, pos: [1, 2, 3] }]);
+        assert!(client.mode == Mode::Idle && client.captures_keys());
+        client.hold([false; 6]);
+        assert!(!client.captures_keys());
+    }
+
+    #[test]
+    fn a_links_outline_is_its_shape() {
+        assert_eq!(link_bounds(Dir::South), [[0.1875, 0.0625, 0.0], [0.8125, 0.9375, 0.1875]]);
+        assert_eq!(link_bounds(Dir::West), [[0.8125, 0.0625, 0.1875], [1.0, 0.9375, 0.8125]]);
+        assert_eq!(link_bounds(Dir::Down), [[0.125, 0.8125, 0.125], [0.875, 1.0, 0.875]]);
+    }
+
     #[test]
     fn keys_map_to_slots_in_create_order() {
-        assert_eq!(key_slot("key.keyboard.w"), Some(0));
-        assert_eq!(key_slot("key.keyboard.s"), Some(1));
-        assert_eq!(key_slot("key.keyboard.left.shift"), Some(5));
-        assert_eq!(key_slot("key.keyboard.q"), None);
+        let mut client = Client::default();
+        client.hold([true, false, false, false, false, true]);
+        assert_eq!(client.down.iter().copied().collect::<Vec<_>>(), [0, 5]);
+        client.hold([false, true, false, false, false, false]);
+        assert_eq!(client.down.iter().copied().collect::<Vec<_>>(), [1]);
         assert_eq!(frequency_slot(0, true), 0);
         assert_eq!(frequency_slot(0, false), 1);
         assert_eq!(frequency_slot(5, false), 11);
@@ -398,7 +455,7 @@ mod tests {
         let mut c = Client::default();
         assert!(c.toggle().is_empty());
         assert_eq!(c.mode, Mode::Active);
-        c.key(0, true);
+        press(&mut c, 0, true);
         let sent = c.tick(true, false);
         assert_eq!(sent, vec![Message::Input { keys: vec![0], pressed: true }]);
         // Using it again puts it away and releases what is pressed.
@@ -411,14 +468,14 @@ mod tests {
     fn a_held_key_is_repeated_every_five_ticks_and_a_released_one_is_sent_once() {
         let mut c = Client::default();
         c.toggle();
-        c.key(1, true);
+        press(&mut c, 1, true);
         assert_eq!(c.tick(true, false).len(), 1); // pressed
         let mut keepalives = 0;
         for _ in 0..10 {
             keepalives += c.tick(true, false).len();
         }
         assert_eq!(keepalives, 2);
-        c.key(1, false);
+        press(&mut c, 1, false);
         assert_eq!(c.tick(true, false), vec![Message::Input { keys: vec![1], pressed: false }]);
         assert!(c.tick(true, false).is_empty());
     }
@@ -427,13 +484,13 @@ mod tests {
     fn putting_the_controller_away_or_opening_a_screen_resets() {
         let mut c = Client::default();
         c.toggle();
-        c.key(4, true);
+        press(&mut c, 4, true);
         c.tick(true, false);
         let sent = c.tick(false, false);
         assert_eq!(sent, vec![Message::Input { keys: vec![4], pressed: false }]);
         assert_eq!(c.mode, Mode::Idle);
         c.toggle();
-        c.key(4, true);
+        press(&mut c, 4, true);
         c.tick(true, false);
         assert_eq!(c.tick(true, true).len(), 1);
         assert!(!c.captures_keys());
@@ -455,7 +512,7 @@ mod tests {
         c.activate_in_lectern([5, 64, 5]);
         assert_eq!(c.mode, Mode::Lectern([5, 64, 5]));
         assert!(c.captures_keys() && c.in_lectern());
-        c.key(2, true);
+        press(&mut c, 2, true);
         // Nothing in a hand, still active.
         let sent = c.tick(false, false);
         assert_eq!(sent, vec![Message::LecternInput { lectern: [5, 64, 5], keys: vec![2], pressed: true }]);
@@ -492,7 +549,7 @@ mod tests {
         assert!(c.toggle_bind([1, 2, 3]).is_empty());
         assert!(c.captures_keys());
         assert!(c.tick(true, false).is_empty());
-        c.key(3, true);
+        press(&mut c, 3, true);
         assert_eq!(c.tick(true, false), vec![Message::Bind { key: 3, pos: [1, 2, 3] }]);
         assert_eq!(c.mode, Mode::Idle);
         // A second use while in bind mode cancels it.

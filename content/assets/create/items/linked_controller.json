@@ -1,6 +1,9 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "create:item/linked_controller"
+    "type": "minecraft:special",
+    "base": "create:item/linked_controller",
+    "model": {
+      "type": "create:held_tool"
+    }
   }
 }

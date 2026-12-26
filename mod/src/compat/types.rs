@@ -26,11 +26,6 @@ pub struct ItemStack {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StackData {
     pub patch: Compound,
-    pub enchantments: Vec<(Arc<str>, u32)>,
-    pub stored_enchantments: Vec<(Arc<str>, u32)>,
-    pub written: Option<WrittenBook>,
-    pub custom_name: Option<Tag>,
-    pub container: Vec<(u8, ItemStack)>,
 }
 
 impl StackData {
@@ -51,12 +46,58 @@ impl StackData {
     pub fn is_empty(&self) -> bool {
         self.patch.is_empty()
     }
-    /// `minecraft:custom_name` as plain text, when it is a plain string.
+    /// `minecraft:custom_name` as plain text: a plain string, or a text component of one `text`.
     pub fn custom_name_plain(&self) -> Option<String> {
         match self.other("minecraft:custom_name")? {
             Tag::String(text) => text.to_string().ok(),
+            Tag::Compound(text) => match text.get(&"text".into())? {
+                Tag::String(text) => text.to_string().ok(),
+                _ => None,
+            },
             _ => None,
         }
+    }
+    /// `minecraft:enchantments` or `minecraft:stored_enchantments`: each one's id and level.
+    fn levels(&self, id: &str) -> Vec<(Arc<str>, u32)> {
+        let Some(Tag::Compound(levels)) = self.other(id) else { return Vec::new() };
+        let level = |tag: &Tag| match tag {
+            Tag::Int(level) => u32::try_from(*level).ok(),
+            Tag::Short(level) => u32::try_from(*level).ok(),
+            Tag::Byte(level) => u32::try_from(*level).ok(),
+            _ => None,
+        };
+        levels.iter().filter_map(|(id, tag)| Some((Arc::from(id.to_string().ok()?), level(tag)?))).collect()
+    }
+    /// `minecraft:written_book_content`: who wrote it, and how often it was copied.
+    pub fn written(&self) -> Option<WrittenBook> {
+        let Some(Tag::Compound(book)) = self.other("minecraft:written_book_content") else { return None };
+        let author = match book.get(&"author".into())? {
+            Tag::String(author) => author.to_string().ok()?,
+            _ => return None,
+        };
+        let generation = match book.get(&"generation".into()) {
+            Some(Tag::Int(copies)) => u8::try_from(*copies).ok()?,
+            Some(Tag::Byte(copies)) => u8::try_from(*copies).ok()?,
+            _ => 0,
+        };
+        Some(WrittenBook { author, generation })
+    }
+    /// `minecraft:container`: the slots in use and their stacks.
+    pub fn container(&self) -> Vec<(u8, ItemStack)> {
+        let Some(Tag::List(entries)) = self.other("minecraft:container") else { return Vec::new() };
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let Tag::Compound(entry) = entry else { return None };
+                let slot = match entry.get(&"slot".into())? {
+                    Tag::Int(slot) => u8::try_from(*slot).ok()?,
+                    Tag::Byte(slot) => u8::try_from(*slot).ok()?,
+                    _ => return None,
+                };
+                let Tag::Compound(item) = entry.get(&"item".into())? else { return None };
+                Some((slot, ItemStack::from_tag(item)?))
+            })
+            .collect()
     }
 }
 
@@ -995,6 +1036,9 @@ impl WorldPrimitives {
             self.quads.push(mod_api::WorldQuad::new(corners, argb, mod_api::WorldDepth::Tested));
         }
     }
+    pub fn quad(&mut self, corners: [[f64; 3]; 4], argb: u32) {
+        self.quads.push(mod_api::WorldQuad::new(corners, argb, mod_api::WorldDepth::Tested));
+    }
     /// A full-bright copy of the standalone model `name`, moved by the row-major 3x4 `transform` and then to `origin`.
     pub fn model(&mut self, name: String, origin: [f64; 3], transform: [f32; 12], argb: u32) {
         let copy = mod_api::ModelInstance::new(
@@ -1009,12 +1053,41 @@ impl WorldPrimitives {
 }
 
 impl ItemStack {
-    pub fn enchantments(&self) -> &[(Arc<str>, u32)] {
-        self.data().map_or(&[], |d| &d.enchantments)
+    pub fn enchantments(&self) -> Vec<(Arc<str>, u32)> {
+        self.data().map(|d| d.levels("minecraft:enchantments")).unwrap_or_default()
     }
-    pub fn stored_enchantments(&self) -> &[(Arc<str>, u32)] {
-        self.data().map_or(&[], |d| &d.stored_enchantments)
+    pub fn stored_enchantments(&self) -> Vec<(Arc<str>, u32)> {
+        self.data().map(|d| d.levels("minecraft:stored_enchantments")).unwrap_or_default()
     }
+}
+
+#[test]
+fn a_stack_tells_its_enchantments_name_author_and_contents() {
+    let compound = |entries: Vec<(&str, Tag)>| Tag::Compound(entries.into_iter().map(|(key, tag)| (key.into(), tag)).collect());
+    let stack = ItemStack::from_tag(&match compound(vec![
+        ("id", Tag::String("minecraft:shulker_box".into())),
+        ("count", Tag::Int(1)),
+        ("components", compound(vec![
+            ("minecraft:enchantments", compound(vec![("create:capacity", Tag::Int(2))])),
+            ("minecraft:stored_enchantments", compound(vec![("minecraft:power", Tag::Int(5))])),
+            ("minecraft:custom_name", compound(vec![("text", Tag::String("Tanky".into()))])),
+            ("minecraft:written_book_content", compound(vec![("author", Tag::String("Me".into())), ("generation", Tag::Int(1))])),
+            ("minecraft:container", Tag::List(vec![compound(vec![
+                ("slot", Tag::Int(4)),
+                ("item", compound(vec![("id", Tag::String("minecraft:stone".into())), ("count", Tag::Int(12))])),
+            ])])),
+        ])),
+    ]) {
+        Tag::Compound(tag) => tag,
+        _ => unreachable!(),
+    })
+    .unwrap();
+    assert_eq!(stack.enchantments(), [(Arc::from("create:capacity"), 2)]);
+    assert_eq!(stack.stored_enchantments(), [(Arc::from("minecraft:power"), 5)]);
+    let data = stack.data().unwrap();
+    assert_eq!(data.custom_name_plain().as_deref(), Some("Tanky"));
+    assert_eq!(data.written().map(|book| (book.author, book.generation)), Some(("Me".to_owned(), 1)));
+    assert_eq!(data.container(), [(4, ItemStack::new("minecraft:stone", 12))]);
 }
 
 impl ModBlockEntity {

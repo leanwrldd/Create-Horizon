@@ -13,7 +13,7 @@ ITEMS = {
     name: {
         "template": "minecraft:iron_ingot",
         "max_stack_size": 1,
-        "components": {"minecraft:max_damage": 8},
+        "components": {"minecraft:max_damage": 8, "minecraft:damage": 0},
     }
     for name in ("sand_paper", "red_sand_paper")
 }
@@ -42,6 +42,7 @@ RECIPES = {
 }
 
 TAGS = {
+    "minecraft:item/enchantable/durability": ["#create:sandpaper"],
     # `AllItemTags.SANDPAPER`.
     "create:item/sandpaper": ["create:sand_paper", "create:red_sand_paper"],
     # NeoForge's `c:sands/colorless` and `c:sands/red` (`Tags.Items.SANDS_COLORLESS`, `SANDS_RED`).

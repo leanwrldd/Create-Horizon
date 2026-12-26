@@ -1,6 +1,9 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "create:item/potato_cannon"
+    "type": "minecraft:special",
+    "base": "create:item/potato_cannon",
+    "model": {
+      "type": "create:held_tool"
+    }
   }
 }

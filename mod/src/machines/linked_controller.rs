@@ -8,19 +8,14 @@
 //! Known differences from Create, for the README:
 //! - The Lectern Controller (`lectern_controller.rs`) uses this module's client and server halves: its messages carry
 //!   the lectern's position, and the keys then belong to the controller on that lectern, not the one in the hand.
-//! - **No manual frequency screen** (`LinkedControllerMenu`, a sneaking right click): frequencies are
-//!   set only by binding. Nothing happens on a sneaking right click.
-//! - The keys are the default bindings (W, S, A, D, Space, Shift): Horizon gives a mod no way to read
-//!   the player's own, so a rebound movement key doesn't work. Bind mode shows its hint as a line on
-//!   the HUD, not as Create's tooltip box; no controller click sound; the item model doesn't show
-//!   its buttons moving (`LinkedControllerItemRenderer`).
+//! - The manual frequency screen (`LinkedControllerMenu`, a sneaking right click) is `item_screen.rs`'s, and the buttons'
+//!   movement in the hand (`LinkedControllerItemRenderer`) `held_tools.rs`'s.
 //! - The player's position goes to the link network as the block they stand in at each key
 //!   message, as `player.blockPosition()` does. Entries are kept by the controller's own frequency
 //!   pair, so two keys bound to the same pair share one entry.
 //! - A bind (the Redstone Link's two frequency items copied to the key) is written to the held
 //!   controller on the next inventory tick: Horizon can't change a held stack from a message.
-//! - The player's own mouse button decides: a right click while the controller is in the main hand
-//!   and no screen is open, so it also toggles when a block's own use takes the click.
+//! - A held use key toggles once; in Create it keeps toggling every few ticks.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -29,9 +24,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use create_kinetics::rules::linked_controller::{self as rules, Client, Effect, Message, Mode, Server};
 use create_kinetics::rules::redstone_link::Key;
 use crate::compat::{
-    Compound, ComponentTypesEvent, EquipmentSlot, Flow, Hooks, Host, HudEvent, InventoryTickEvent,
-    ItemStack, KeyEvent, MovementInputEvent, NativeScreenKind, NetFromClientEvent, PlayerTickEvent,
-    Tag, Text, UseItemOnEvent,
+    Adapter, Compound, ComponentTypesEvent, EquipmentSlot, Flow, Hooks, Host, HudEvent, InventoryTickEvent,
+    ItemStack, MovementInputEvent, NativeScreenKind, NetFromClientEvent, PlayerTickEvent,
+    Tag, Text, TextExt, UseItemOnEvent, WorldPrimitivesEvent,
 };
 
 use super::diodes_signal as signal;
@@ -45,6 +40,11 @@ const LECTERN: &str = "minecraft:lectern";
 const LECTERN_CONTROLLER: &str = "create:lectern_controller";
 /// How far a player reaches for a link (the block interaction range).
 const REACH: f32 = 4.5;
+/// The hint's colours (`ChatFormatting.GOLD`, `Palette.ALL_GRAY`), its widest line and a line's height.
+const GOLD: u32 = 0xFF_AA00;
+const GRAY: u32 = 0xAA_AAAA;
+const HINT_WIDTH: i32 = 200;
+const LINE_HEIGHT: f32 = 9.0;
 
 struct Controller;
 
@@ -109,8 +109,10 @@ fn key_of(items: &[Option<ItemStack>], key: usize) -> Key {
 static CLIENT: Mutex<Client> = Mutex::new(Client {
     mode: Mode::Idle,
     down: std::collections::BTreeSet::new(),
+    spent: std::collections::BTreeSet::new(),
     sent: std::collections::BTreeSet::new(),
     cooldown: 0,
+    clicks: Vec::new(),
 });
 
 /// Messages from clients, by player, waiting for that player's tick.
@@ -151,6 +153,59 @@ pub(super) fn lectern_off(host: &mut dyn Host) {
     send(host, messages);
 }
 
+/// Whether the client's controller is on (one on a lectern too), and waiting for a key to bind, for its look
+/// (`held_tools.rs`).
+pub(super) fn in_use() -> (bool, bool) {
+    let mode = lock(&CLIENT).mode;
+    (mode != Mode::Idle, matches!(mode, Mode::Bind(_)))
+}
+
+pub(super) fn is_down(key: usize) -> bool {
+    lock(&CLIENT).down.contains(&key)
+}
+
+/// The name of the player's own key for `mapping` (`KeyMapping.getTranslatedKeyMessage`).
+pub(super) fn key_name(mapping: &str) -> Text {
+    let mut text = Text::literal(String::new());
+    text.content = mod_api::text::TextContent::Keybind(mapping.to_owned());
+    text
+}
+
+/// `AllSoundEvents.CONTROLLER_CLICK.playAt(level, player.blockPosition(), 1, pitch, true)`: heard by this player only.
+fn click(client: &dyn mod_api::ClientHost, at: [f64; 3], pitch: f32) {
+    for play in create_kinetics::rules::sound_entries::plays("controller_click", 1.0, pitch) {
+        let sound = mod_api::SoundPlay::at(&play.event, mod_api::SoundSource::Blocks, at);
+        client.play_local_sound(&sound.with_volume(play.volume).with_pitch(play.pitch), 0);
+    }
+}
+
+/// `LinkedControllerItem.use`/`onItemUseFirst` on the client, asked as the use key is pressed: on a Redstone Link it is bind
+/// mode; on a lectern the controller goes there (or is used there); anywhere else it switches the controller on or off. The
+/// click itself goes on, as Create's `PASS` lets it.
+pub(crate) fn interaction_key(host: &mut dyn mod_api::ClientHost, event: &mod_api::InteractionKeyMappingTriggeredEvent) {
+    if event.key != mod_api::InteractionKey::Use || event.attempt != mod_api::InteractionAttempt::Press {
+        return;
+    }
+    let host = &mut Adapter::ClientMut(host);
+    let holds = |host: &Adapter<'_>, slot| Host::equipment(host, slot).is_some_and(|stack| is_controller(&stack));
+    let main = holds(host, EquipmentSlot::MainHand);
+    // Each hand is asked in turn; one controller answers a click.
+    let held = if event.hand == mod_api::Hand::Main { main } else { !main && holds(host, EquipmentSlot::OffHand) };
+    if !held || !playing(host) || host.sneaking() {
+        return;
+    }
+    let hit = host.raycast(REACH);
+    if hit.as_ref().is_some_and(|hit| hit.block == LECTERN || hit.block == LECTERN_CONTROLLER) {
+        return;
+    }
+    let link = hit.filter(|hit| hit.block == LINK).map(|hit| [hit.block_x, hit.block_y, hit.block_z]);
+    let messages = match link {
+        Some(pos) => lock(&CLIENT).toggle_bind(pos),
+        None => lock(&CLIENT).toggle(),
+    };
+    send(host, messages);
+}
+
 fn holds_controller(host: &dyn Host) -> bool {
     [EquipmentSlot::MainHand, EquipmentSlot::OffHand]
         .into_iter()
@@ -184,50 +239,37 @@ impl Hooks for Controller {
 
     // ---- the client --------------------------------------------------------------------------------
 
-    /// The six keys' state, and `LinkedControllerItem.use`/`onItemUseFirst`'s toggle on a right click.
-    fn key(&self, host: &mut dyn Host, event: &mut KeyEvent<'_>) {
-        if !host.window() {
-            return;
-        }
-        if let Some(slot) = rules::key_slot(event.key) {
-            lock(&CLIENT).key(slot, event.pressed);
-            return;
-        }
-        if event.key != "key.mouse.right" || !event.pressed || !playing(&*host) || host.sneaking() {
-            return;
-        }
-        if !host.equipment(EquipmentSlot::MainHand).is_some_and(|stack| is_controller(&stack)) {
-            return;
-        }
-        // On a Redstone Link it is bind mode; on a lectern the controller goes there (or is used there), not toggled;
-        // anywhere else it toggles the controller.
-        let hit = host.raycast(REACH);
-        if hit.as_ref().is_some_and(|hit| hit.block == LECTERN || hit.block == LECTERN_CONTROLLER) {
-            return;
-        }
-        let at_link = hit
-            .filter(|hit| hit.block == LINK)
-            .map(|hit| [hit.block_x, hit.block_y, hit.block_z]);
-        let messages = match at_link {
-            Some(pos) => lock(&CLIENT).toggle_bind(pos),
-            None => lock(&CLIENT).toggle(),
-        };
-        send(host, messages);
-    }
-
     fn client_tick_post(&self, host: &mut dyn Host, _: &mut crate::compat::ClientTickPostEvent) {
         if !host.window() || lock(&CLIENT).mode == Mode::Idle {
             return;
         }
         let holding = holds_controller(&*host);
         let blocked = !playing(&*host);
-        let messages = lock(&CLIENT).tick(holding, blocked);
+        let (messages, clicks) = {
+            let mut client = lock(&CLIENT);
+            (client.tick(holding, blocked), std::mem::take(&mut client.clicks))
+        };
         send(host, messages);
+        if clicks.is_empty() {
+            return;
+        }
+        if let Some(client) = host.new_client()
+            && let Some(at) = client.local_player().and_then(|player| player.entity().position(client))
+        {
+            for pitch in clicks {
+                click(client, at.map(|v| v.floor() + 0.5), pitch);
+            }
+        }
     }
 
     /// `kb.setDown(false)`: the movement keys belong to the controller while it is on.
     fn movement_input(&self, host: &dyn Host, event: &mut MovementInputEvent) {
-        if host.window() && lock(&CLIENT).captures_keys() {
+        if !host.window() {
+            return;
+        }
+        let mut client = lock(&CLIENT);
+        client.hold(event.keys);
+        if client.captures_keys() {
             event.forward = 0.0;
             event.strafe = 0.0;
             event.jump = false;
@@ -240,16 +282,38 @@ impl Hooks for Controller {
         if !matches!(lock(&CLIENT).mode, Mode::Bind(_)) {
             return;
         }
-        let Some(client) = host.client_state() else {
+        let Some(state) = host.client_state() else {
             return;
         };
-        if client.screen != NativeScreenKind::Playing || client.gui_hidden {
+        if state.screen != NativeScreenKind::Playing || state.gui_hidden {
             return;
         }
-        let line = format!("Bind mode: press {} to bind this link's frequency", rules::KEY_LABELS.join(", "));
-        let width = host.text_width(&line);
-        let (w, h) = (client.gui_size[0] as f32, client.gui_size[1] as f32);
-        host.text(event.batch, &line, [(w - width) / 2.0, h - 60.0], 0xFF_AA00, true);
+        let Some(client) = host.new_client() else {
+            return;
+        };
+        let title = Text::translate("create.linked_controller.bind_mode", vec![]);
+        let hint = Text::translate("create.linked_controller.press_keybind", rules::MAPPINGS.map(key_name).to_vec());
+        let mut lines = vec![title.with_color(GOLD)];
+        lines.extend(client.text_split(&hint, HINT_WIDTH).unwrap_or_default().into_iter().map(|line| line.with_color(GRAY)));
+        let width = lines.iter().filter_map(|line| client.text_width(line).ok()).max().unwrap_or(0) as f32;
+        let (w, h) = (state.gui_size[0] as f32, state.gui_size[1] as f32);
+        let at = [(w / 3.0).floor() - (width / 2.0).floor(), h - lines.len() as f32 * LINE_HEIGHT - 24.0];
+        host.gui_tooltip(event.batch, &lines, at);
+    }
+
+    /// Bind mode's outline round the link (`Outliner.showAABB("controller", ..)`).
+    fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
+        let Mode::Bind(pos) = lock(&CLIENT).mode else {
+            return;
+        };
+        if host.block(pos) != LINK {
+            return;
+        }
+        let Some(facing) = util::facing(host, pos, "facing") else {
+            return;
+        };
+        let [low, high] = rules::link_bounds(facing).map(|corner| [0, 1, 2].map(|i| corner[i] + f64::from(pos[i])));
+        event.primitives.box_outline(low, high, rules::BIND_COLOUR, 2.0);
     }
 
     // ---- the server --------------------------------------------------------------------------------
@@ -335,7 +399,8 @@ impl Hooks for Controller {
                     let stacks = link::link_stacks(&entity.nbt);
                     lock(&BINDS).insert(uuid, (key, stacks));
                     BIND_COUNT.store(lock(&BINDS).len(), Ordering::Relaxed);
-                    host.action_bar(uuid, Text::literal(format!("Frequency bound to {}", rules::KEY_LABELS[key])));
+                    let name = rules::MAPPINGS.get(key).map(|mapping| key_name(mapping)).into_iter().collect();
+                    host.action_bar(uuid, Text::translate("create.linked_controller.key_bound", name));
                 }
             }
         }

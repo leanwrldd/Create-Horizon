@@ -1,6 +1,9 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "create:item/handheld_worldshaper"
+    "type": "minecraft:special",
+    "base": "create:item/handheld_worldshaper",
+    "model": {
+      "type": "create:held_tool"
+    }
   }
 }

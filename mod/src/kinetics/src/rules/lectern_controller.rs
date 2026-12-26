@@ -11,7 +11,7 @@
 //! - the player's "is using a lectern" mark (`IsUsingLecternController` in their persistent data) is kept in memory,
 //!   so a restart ends a session as a reload does in Create (`tick` finds no such player);
 //! - the block's drop of the controller comes from the break itself (`destroy_block`), and from the loot table's
-//!   drops for what is not a player breaking it; the buttons don't animate under the held keys, as the item's don't.
+//!   drops for what is not a player breaking it.
 
 /// `AllBlocks.LECTERN_CONTROLLER`.
 pub const BLOCK: &str = "create:lectern_controller";

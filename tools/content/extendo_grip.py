@@ -9,7 +9,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllItems.EXTENDO_GRIP` (`ExtendoGripItem`: `d
 ITEMS = {
     "extendo_grip": {
         "template": "minecraft:iron_ingot", "max_stack_size": 1, "rarity": "uncommon",
-        "components": {"minecraft:max_damage": 200},
+        "components": {"minecraft:max_damage": 200, "minecraft:damage": 0},
     },
 }
 
@@ -28,5 +28,7 @@ RECIPES = {
         "show_notification": False,
     },
 }
+
+TAGS = {"minecraft:item/enchantable/durability": ["create:extendo_grip"]}
 
 TAB = ["extendo_grip"]

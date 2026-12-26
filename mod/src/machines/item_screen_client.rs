@@ -19,7 +19,7 @@ use create_kinetics::rules::item_screen::{
 use create_kinetics::rules::trains::station_screen::{wrap, Rect, TextField};
 use crate::compat::{
     ClientTickPostEvent, Flow, Hooks, Host, NetFromServerEvent, ScreenCharTypedPreEvent, ScreenClosingEvent, ScreenKeyPressedPreEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
+    ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text, TextExt,
 };
 
 use super::gui_draw::{blit, blit_all};
@@ -378,7 +378,7 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     let kind = open.view.kind;
     let mouse = event.screen.mouse;
     let bg = kind.background();
-    let mut tip: Option<Vec<String>> = None;
+    let mut tip: Option<Vec<Text>> = None;
 
     // `renderPlayerInventory`.
     let (ix, iy) = layout.inventory_texture();
@@ -430,7 +430,7 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
                     lines.push("Hold [Shift] for Summary".to_owned());
                 }
             }
-            tip = Some(lines);
+            tip = Some(lines.into_iter().map(Text::literal).collect());
         }
     }
 
@@ -442,7 +442,7 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
                 let shown = trim(host, label, SELECTOR_LABEL_WIDTH);
                 host.text(event.batch, &shown, [lx as f32, ly as f32], 0xF3_EBDE, true);
                 if SELECTOR.contains(left, top, mouse) {
-                    tip = Some(open.view.options.iter().cloned().collect());
+                    tip = Some(open.view.options.iter().cloned().map(Text::literal).collect());
                 }
             } else {
                 host.text(event.batch, "Add Reference Item", [lx as f32, ly as f32], 0xF3_EBDE, true);
@@ -495,7 +495,7 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
             if open.carried.is_none()
                 && let Some((id, _)) = &open.view.inventory[slot]
             {
-                tip = Some(vec![name_of(id)]);
+                tip = Some(vec![Text::literal(name_of(id))]);
             }
         }
     }
@@ -504,24 +504,24 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     if let Some(id) = open.carried.and_then(|slot| open.view.inventory_item(slot)) {
         host.item(event.batch, id, [mouse[0] - 8.0, mouse[1] - 8.0], 16.0);
     } else if let Some(lines) = tip {
-        let lines: Vec<Text> = lines.into_iter().map(Text::literal).collect();
         host.gui_tooltip(event.batch, &lines, mouse);
     }
 }
 
 /// `ghost slot` tooltip: the item's name, and for the Linked Controller which frequency the slot is.
-fn ghost_tip(view: &View, slot: usize) -> Option<Vec<String>> {
+fn ghost_tip(view: &View, slot: usize) -> Option<Vec<Text>> {
     if view.kind == Kind::Attribute && slot == 1 {
         let mut lines = vec![if view.selected.is_empty() { "No Attributes selected" } else { "Selected Attributes:" }.to_owned()];
         lines.extend(view.selected.iter().map(|s| format!("- {}", s.label)));
-        return Some(lines);
+        return Some(lines.into_iter().map(Text::literal).collect());
     }
     let mut lines = Vec::new();
     if let Some(id) = view.shown(slot) {
-        lines.push(name_of(id));
+        lines.push(Text::literal(name_of(id)));
     }
     if view.kind == Kind::Controller {
-        lines.push(rules::frequency_line(slot));
+        let (text, mapping) = rules::frequency_line(slot);
+        lines.push(Text::translate(text, vec![super::linked_controller::key_name(mapping)]).with_color(0xFF_AA00));
     }
     (!lines.is_empty()).then_some(lines)
 }

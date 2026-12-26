@@ -151,6 +151,10 @@ impl ItemPart for CreateItem {
     fn use_item(&self, host: HostSide, event: &mut mod_api::UseItemEvent<'_>) -> Option<InteractionResult> {
         items::use_item(host, event)
     }
+    /// The Linked Controller on a lectern (`machines/lectern_controller.rs`).
+    fn on_item_use_first(&self, host: &mut dyn ServerHost, event: &mut mod_api::OnItemUseFirstEvent<'_>) -> Option<InteractionResult> {
+        crate::machines::lectern_controller::item_use_first(host, event)
+    }
     fn use_on(&self, mut host: HostSide, event: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
         // The Press, Mixer, Spout and Deployer go two up over a depot, basin, ejector or flat belt.
         if let Some(result) = crate::machines::assembly_operator::use_on(&mut host, event) {
@@ -166,6 +170,9 @@ impl ItemPart for CreateItem {
         if let Some(sound) = create_kinetics::rules::sound_entries::equip_sound(self.id) {
             *event.sound = mod_api::Identifier::parse(sound).ok();
         }
+    }
+    fn item_decorations(&self, host: &dyn ClientHost, event: &mut mod_api::ItemDecorationsEvent<'_>) {
+        crate::machines::held_tools::decorations(host, event)
     }
     fn item_bar(&self, host: &dyn ClientHost, event: &mut mod_api::ItemBarEvent<'_>) {
         items::item_bar(host, event)

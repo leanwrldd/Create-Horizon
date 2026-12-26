@@ -1,6 +1,9 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "create:item/wand_of_symmetry"
+    "type": "minecraft:special",
+    "base": "create:item/wand_of_symmetry",
+    "model": {
+      "type": "create:held_tool"
+    }
   }
 }
