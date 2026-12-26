@@ -134,7 +134,7 @@ fn nearest_train(dimension: &str, at: [f64; 3], range: f64) -> Option<(Uuid, Str
                     .filter_map(|c| c.dimensions.get(&did)?.position_anchor)
                     .map(|p| (0..3).map(|i| (p[i] - at[i]).powi(2)).sum::<f64>().sqrt())
                     .min_by(f64::total_cmp)?;
-                (distance <= range).then(|| (distance, train.id, train.name.clone(), train.speed))
+                (distance <= range).then(|| (distance, train.id, train.name.clone(), train.moving_speed()))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, id, name, speed)| (id, name, speed))
@@ -143,7 +143,7 @@ fn nearest_train(dimension: &str, at: [f64; 3], range: f64) -> Option<(Uuid, Str
 }
 
 fn speed_of(dimension: &str, train: Uuid) -> Option<f64> {
-    world::with_railways(dimension, |rails| rails.trains.get(&train).map(|t| t.speed)).flatten()
+    world::with_railways(dimension, |rails| rails.trains.get(&train).map(|t| t.moving_speed())).flatten()
 }
 
 fn name_of(dimension: &str, train: Uuid) -> Option<String> {

@@ -1502,7 +1502,7 @@ fn command(host: &mut dyn Host, uuid: u128, rest: &str) {
                         t.name,
                         t.carriages.len(),
                         if t.carriages.len() == 1 { "" } else { "s" },
-                        t.speed * 20.0,
+                        t.moving_speed() * 20.0,
                         if t.derailed { ", derailed" } else { "" },
                         t.current_station_in(&r.nets).and_then(|p| p.station()).map_or(String::new(), |s| format!(", at {}", s.name))
                     )
