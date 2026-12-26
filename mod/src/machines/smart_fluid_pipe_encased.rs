@@ -7,8 +7,6 @@
 //! - The casing isn't used up (`EncasedPipeBlock.handleEncasing` doesn't shrink it, as Create's).
 //! - The encased pipe's sides are kept as they were when it was encased and are never refreshed from
 //!   its neighbours (`EncasedPipeBlock` has no `updateShape`), as Create's.
-//! - The casing's connected textures (`EncasedCTBehaviour`, `casingConnectivity`) are not applied:
-//!   a plain Copper Casing face, as a Fluid Tank's.
 //! - Structure rotation and mirroring (`FluidPipeBlockRotation`) are not ported (nothing places
 //!   structures), and no waterlogging.
 

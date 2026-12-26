@@ -296,6 +296,46 @@ pub fn render_level_stage(host: &dyn ClientHost, event: &mut mod_api::RenderLeve
     if !primitives.quads.is_empty() {
         let _ = event.draw.quads(&primitives.quads);
     }
+    let mut by_model = std::collections::BTreeMap::<String, Vec<mod_api::ModelInstance>>::new();
+    for (name, copy) in primitives.models {
+        by_model.entry(name).or_default().push(copy);
+    }
+    for (name, copies) in by_model {
+        if let Some(model) = super::adapter::model(&name) {
+            let _ = event.draw.draw_model_instances(model, &copies);
+        }
+    }
+}
+
+/// The local player's eye. The camera stands there in first person; behind or before the player, it is worked out from
+/// where the player is.
+pub(crate) fn player_eye(host: &dyn ClientHost) -> Option<[f64; 3]> {
+    let camera = host.camera()?;
+    let seen = host.camera_entity().and_then(|entity| entity.position_at(host, camera.partial_tick)).map(|p| {
+        [p[0], p[1] + f64::from(camera.eye_height), p[2]]
+    });
+    Some(eye_of_view(camera.position, seen))
+}
+
+/// The camera, unless the eye of whoever it follows is further off than a step's bob or a crouch explains.
+fn eye_of_view(camera: [f64; 3], entity: Option<[f64; 3]>) -> [f64; 3] {
+    let far = |eye: [f64; 3]| (0..3).map(|i| (eye[i] - camera[i]).powi(2)).sum::<f64>() > 0.75;
+    entity.filter(|eye| far(*eye)).unwrap_or(camera)
+}
+
+#[cfg(test)]
+mod eye_tests {
+    use super::eye_of_view;
+
+    #[test]
+    fn the_camera_is_the_eye_in_first_person_only() {
+        let eye = [0.5, 201.62, 0.5];
+        assert_eq!(eye_of_view(eye, Some(eye)), eye);
+        // Crouching: the camera glides down.
+        assert_eq!(eye_of_view([0.5, 201.4, 0.5], Some(eye)), [0.5, 201.4, 0.5]);
+        assert_eq!(eye_of_view([0.5, 202.0, 4.5], Some(eye)), eye);
+        assert_eq!(eye_of_view(eye, None), eye);
+    }
 }
 
 // --- mod screens ------------------------------------------------------------------------------------------------

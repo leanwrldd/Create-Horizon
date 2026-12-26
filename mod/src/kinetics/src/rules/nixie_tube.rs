@@ -11,6 +11,15 @@ use crate::{Dir, Pos};
 
 use super::content_observer_target::ordered_by_nearest;
 
+/// Whether `eye` looks at the front of the glyphs of the tube at `pos`, which the renderer turned by `y_rot` degrees about
+/// the vertical. Create draws a front and a mirrored back copy and lets the game leave out whichever is seen from behind;
+/// Horizon draws text from both sides, and the two copies together turn an R into an A.
+pub fn seen_from_front(pos: Pos, y_rot: f32, eye: [f64; 3]) -> bool {
+    let (sin, cos) = f64::from(y_rot).to_radians().sin_cos();
+    let off = |i: usize| eye[i] - (f64::from(pos[i]) + 0.5);
+    off(0) * sin + off(2) * cos >= 0.0
+}
+
 /// `DoubleFaceAttachedBlock.DoubleAttachFace`, in Create's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Face {
@@ -290,6 +299,16 @@ mod tests {
         assert_eq!(displayed(Some("HELLO"), 0, 5), (" ".into(), " ".into()));
         assert_eq!(full_text(None, 9), "9");
         assert_eq!(full_text(Some("hi"), 9), "hi");
+    }
+
+    #[test]
+    fn only_the_copy_on_the_viewers_side_is_drawn() {
+        // Turned by 180 the glyphs face north, unturned south, by 90 east.
+        let pos = [10, 5, -3];
+        let (north, south, east) = ([10.5, 6.0, -5.0], [10.5, 6.0, 0.0], [12.0, 6.0, -2.4]);
+        assert!(seen_from_front(pos, 180.0, north) && !seen_from_front(pos, 180.0, south));
+        assert!(seen_from_front(pos, 0.0, south) && !seen_from_front(pos, 0.0, north));
+        assert!(seen_from_front(pos, 90.0, east) && !seen_from_front(pos, 270.0, east));
     }
 
     #[test]

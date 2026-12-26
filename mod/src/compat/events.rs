@@ -331,7 +331,45 @@ pub fn block_entity_update_tag(event: &mut mod_api::BlockEntityUpdateTagEvent<'_
         data: event.entity.data.clone(),
     };
     let mut e = BlockEntityUpdateTagEvent { pos: event.pos, entity: &old };
-    create().block_entity_update_tag(&mut e)
+    create().block_entity_update_tag(&mut e).or_else(|| whole_tag(event.pos, &old.nbt))
+}
+
+/// The keys a block entity without a tag of its own has sent, by position, with an empty value of each one's kind.
+static SENT: std::sync::LazyLock<Mutex<std::collections::HashMap<[i32; 3], Compound>>> = std::sync::LazyLock::new(Mutex::default);
+
+/// `SyncedBlockEntity.getUpdateTag`: a block entity that names no tag of its own sends all its data. A client puts a tag over
+/// what it has, so a key that is gone from the data is sent empty, or the client would keep the old value.
+fn whole_tag(pos: [i32; 3], nbt: &Compound) -> Option<Compound> {
+    let mut sent = SENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if nbt.is_empty() && !sent.contains_key(&pos) {
+        return None;
+    }
+    let keys = sent.entry(pos).or_default();
+    for (key, value) in nbt {
+        keys.insert(key.clone(), blank(value));
+    }
+    let mut tag = keys.clone();
+    tag.extend(nbt.clone());
+    Some(tag)
+}
+
+/// An empty value of the same kind.
+fn blank(value: &Tag) -> Tag {
+    match value {
+        Tag::End => Tag::End,
+        Tag::Byte(_) => Tag::Byte(0),
+        Tag::Short(_) => Tag::Short(0),
+        Tag::Int(_) => Tag::Int(0),
+        Tag::Long(_) => Tag::Long(0),
+        Tag::Float(_) => Tag::Float(0),
+        Tag::Double(_) => Tag::Double(0),
+        Tag::ByteArray(_) => Tag::ByteArray(Vec::new()),
+        Tag::String(_) => Tag::String("".into()),
+        Tag::List(_) => Tag::List(Vec::new()),
+        Tag::Compound(_) => Tag::Compound(Compound::new()),
+        Tag::IntArray(_) => Tag::IntArray(Vec::new()),
+        Tag::LongArray(_) => Tag::LongArray(Vec::new()),
+    }
 }
 
 pub fn block_entity_submit(host: &dyn ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
@@ -392,19 +430,13 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut mod_api::ServerTickEve
     create().server_tick(&mut adapter, &mut old);
 }
 
+/// The server's level tick. The game tells a client's too, and in single player both sides share the modules' queues: a
+/// client's tick that got here would take what the server's hooks queued (a seat's rider, an item to shrink) and lose it.
 pub fn level_tick_post(host: HostSide<'_>) {
-    match host {
-        HostSide::Server(host) => {
-            let dimension = host.dimension().to_owned();
-            let mut old = LevelTickPostEvent { dimension: &dimension };
-            create().level_tick_post(&mut Adapter::Server(host), &mut old);
-        }
-        HostSide::Client(host) => {
-            let dimension = host.dimension().to_owned();
-            let mut old = LevelTickPostEvent { dimension: &dimension };
-            create().level_tick_post(&mut Adapter::ClientMut(host), &mut old);
-        }
-    }
+    let HostSide::Server(host) = host else { return };
+    let dimension = host.dimension().to_owned();
+    let mut old = LevelTickPostEvent { dimension: &dimension };
+    create().level_tick_post(&mut Adapter::Server(host), &mut old);
 }
 
 pub fn client_tick_post(host: &mut dyn ClientHost) {
@@ -446,4 +478,49 @@ pub fn block_step_on(event: &mut mod_api::BlockStepOnEvent<'_>) {
 
 pub fn model_baking_completed(host: &mut dyn ClientHost) {
     adapter::models_baked(host);
+}
+
+#[cfg(test)]
+mod update_tags {
+    use super::*;
+
+    fn tag_of(id: &str, nbt: Compound) -> Option<Compound> {
+        let old = ModBlockEntity { id: id.to_owned(), nbt, items: Vec::new(), data: Default::default() };
+        create()
+            .block_entity_update_tag(&mut BlockEntityUpdateTagEvent { pos: [0; 3], entity: &old })
+            .or_else(|| whole_tag([0; 3], &old.nbt))
+    }
+
+    /// Without a tag the client draws nothing of a block entity's data: curved track, a signal's light, a station's flag and
+    /// the item in a filter slot were all missing that way.
+    #[test]
+    fn every_block_entity_sends_the_client_its_data() {
+        for id in crate::parts_gen::BLOCK_ENTITIES {
+            let mut nbt = Compound::new();
+            nbt.insert("Speed".into(), Tag::Float(16f32.to_bits()));
+            assert!(tag_of(&format!("create:{id}"), nbt).is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_curve_goes_to_the_client() {
+        let mut nbt = Compound::new();
+        nbt.insert("Connections".into(), Tag::List(vec![Tag::Compound(Compound::new())]));
+        let tag = tag_of("create:track", nbt.clone()).expect("a tag");
+        assert_eq!(tag.get(&"Connections".into()), nbt.get(&"Connections".into()));
+    }
+
+    #[test]
+    fn a_key_that_is_gone_is_sent_empty() {
+        let pos = [7, 7, 7];
+        assert!(whole_tag(pos, &Compound::new()).is_none(), "nothing to say");
+        let mut nbt = Compound::new();
+        nbt.insert("Filter".into(), Tag::String("x".into()));
+        nbt.insert("Count".into(), Tag::Int(3));
+        assert_eq!(whole_tag(pos, &nbt), Some(nbt.clone()));
+        nbt.remove(&"Filter".into());
+        let tag = whole_tag(pos, &nbt).expect("a tag");
+        assert_eq!(tag.get(&"Filter".into()), Some(&Tag::String("".into())));
+        assert_eq!(tag.get(&"Count".into()), Some(&Tag::Int(3)));
+    }
 }

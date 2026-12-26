@@ -1222,7 +1222,7 @@ fn use_bucket(host: &mut dyn Host, pos: Pos, stack: &ItemStack, creative: bool) 
         if room_for(host, pos, fluid) < BUCKET || host.fluid_insert(pos, Direction::Up, fluid, BUCKET) != 0 {
             return false;
         }
-        if !creative && stack.extra.is_none() && host.take_items(item, 1) == 1 {
+        if !creative && host.take_items(item, 1) == 1 {
             host.give_items("minecraft:bucket", 1);
         }
         host.play_sound(
@@ -1266,7 +1266,7 @@ fn use_bucket(host: &mut dyn Host, pos: Pos, stack: &ItemStack, creative: bool) 
             }
             None => return false,
         }
-        if !creative && stack.extra.is_none() && host.take_items(item, 1) == 1 {
+        if !creative && host.take_items(item, 1) == 1 {
             host.give_items(full, 1);
         }
         host.play_sound("minecraft:item.bucket.fill", util::centre(pos), 4, 1.0, 1.0);

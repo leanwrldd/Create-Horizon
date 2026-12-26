@@ -586,6 +586,13 @@ pub fn block_state(pos: Pos, controller: Pos, width: i32, height: i32, window: b
     (bottom, top, shape)
 }
 
+/// Whether the blocks north, south, west and east of the one at `pos` are part of the same tank
+/// (`ConnectivityHandler.isConnected`), in the order of `ct_blocks::TANK_SIDES`.
+pub fn joined_sides(pos: Pos, controller: Pos, width: i32) -> [bool; 4] {
+    let (x, z) = (pos[0] - controller[0], pos[2] - controller[2]);
+    [z > 0, z < width - 1, x > 0, x < width - 1]
+}
+
 /// `FluidTankRenderer.renderSafe`: the fluid as a box in blocks from the controller's corner,
 /// `[x0, y0, z0, x1, y1, z1]`, for a tank `width` wide and `height` tall at fill `level`
 /// (0 to 1). `None` when there is too little to see.
@@ -619,6 +626,17 @@ pub fn comparator_level(fraction: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tank_block_is_joined_to_the_sides_inside_its_tank() {
+        let corner = [10, 64, -5];
+        assert_eq!(joined_sides(corner, corner, 1), [false; 4]);
+        // North, south, west, east: the near corner, the middle and the far corner of a tank 3 wide.
+        assert_eq!(joined_sides(corner, corner, 3), [false, true, false, true]);
+        assert_eq!(joined_sides([11, 70, -4], corner, 3), [true; 4]);
+        assert_eq!(joined_sides([12, 64, -3], corner, 3), [true, false, true, false]);
+    }
+
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::rc::Rc;

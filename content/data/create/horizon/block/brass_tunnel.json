@@ -27,11 +27,22 @@
         "t_right",
         "cross"
       ]
+    },
+    "joined": {
+      "type": "enum",
+      "values": [
+        "none",
+        "alone",
+        "left",
+        "right",
+        "both"
+      ]
     }
   },
   "default_state": {
     "axis": "x",
-    "shape": "straight"
+    "shape": "straight",
+    "joined": "none"
   },
   "shapes": {
     "properties": [

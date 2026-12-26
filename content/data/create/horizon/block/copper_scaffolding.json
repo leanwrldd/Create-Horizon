@@ -8,19 +8,40 @@
     "sounds": "minecraft:copper_block",
     "map_color": 15
   },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+  "state_properties": {
+    "bottom": {
+      "type": "boolean"
+    }
   },
-  "collision_shapes": {
-    "default": []
-  }
+  "default_state": {
+    "bottom": "false"
+  },
+  "shapes": {
+    "properties": [
+      "bottom"
+    ],
+    "values": {
+      "false": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "true": [
+        [
+          0,
+          0.5,
+          0,
+          1,
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "scaffolding_collision": true
 }

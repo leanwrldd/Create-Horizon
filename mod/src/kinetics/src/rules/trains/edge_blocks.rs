@@ -357,6 +357,18 @@ impl StationCommand {
             StationCommand::Doors(mode) => StationEdit { door_control: Some(*mode), ..StationEdit::default() },
         })
     }
+
+    /// What the command does, or why it does nothing. Unlike a packet of the screen (`plan_edit`), which can only be sent
+    /// where its button is, a command can be typed at any time: `disassemble` works outside assembly mode (the packet's
+    /// doesn't: Create's button enters assembly mode instead), and `assemble` says that the mode is missing.
+    pub fn plan(&self, is_station: bool, assembling: bool) -> Result<Vec<EditStep>, &'static str> {
+        match self {
+            StationCommand::Disassemble if is_station => Ok(vec![EditStep::Disassemble]),
+            StationCommand::Assemble if is_station && !assembling => Err("Enter assembly mode first: /station assembly"),
+            StationCommand::Cancel if is_station && !assembling => Err("The station isn't in assembly mode"),
+            _ => Ok(self.edit().map(|edit| plan_edit(&edit, is_station, assembling)).unwrap_or_default()),
+        }
+    }
 }
 
 /// What `StationBlockEntity.tick` last told the clients (`imminentTrain`, `trainPresent`, ...).
@@ -675,6 +687,16 @@ mod tests {
     fn station_edits_follow_the_packet() {
         let rename = StationEdit { name: Some("Home".into()), ..StationEdit::default() };
         assert_eq!(plan_edit(&rename, true, false), vec![EditStep::Rename("Home".into()), EditStep::ExitAssembly]);
+        // The typed commands never do nothing without a word.
+        assert_eq!(StationCommand::Disassemble.plan(true, false), Ok(vec![EditStep::Disassemble]));
+        assert_eq!(StationCommand::Disassemble.plan(true, true), Ok(vec![EditStep::Disassemble]));
+        assert!(StationCommand::Assemble.plan(true, false).is_err());
+        assert_eq!(
+            StationCommand::Assemble.plan(true, true),
+            Ok(vec![EditStep::Assemble, EditStep::ContinueIfTrainPresent, EditStep::ExitAssembly])
+        );
+        assert!(StationCommand::Cancel.plan(true, false).is_err());
+        assert_eq!(StationCommand::Assembly.plan(true, false), Ok(vec![EditStep::EnterAssembly]));
         let blank = StationEdit { name: Some("  ".into()), ..StationEdit::default() };
         assert_eq!(plan_edit(&blank, true, false), vec![EditStep::ExitAssembly]);
         assert_eq!(plan_edit(&rename, false, false), vec![EditStep::Rename("Home".into())]);

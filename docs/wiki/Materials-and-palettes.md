@@ -10,5 +10,5 @@ How far each module has been tried in game is on [Status](Status.md).
 
 Broad gaps across these modules:
 
-- Copper shingles and tiles don't weather or wax, metal scaffolding has no collision, sliding doors swing
-  like vanilla doors, and no connected textures are drawn.
+- Copper shingles and tiles don't weather or wax, metal scaffolding has no collision, and sliding doors swing
+  like vanilla doors.

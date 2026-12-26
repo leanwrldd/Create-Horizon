@@ -19,6 +19,7 @@
 //!   way, and, as a cancelled item use sends nothing, sends the click as a message.
 //! - `right_click_empty` (**client only**, empty hand, nothing aimed at): the client sends one message
 //!   (`create:structure_click`), the server rays from where its player stands, looks and reaches.
+//! - `interaction_key_mapping_triggered` (client): a use with an entity under the crosshair, behind the structure's block.
 //! - `mouse_scrolling` (client): the wheel over an elevator's Controls chooses the floor
 //!   (`ElevatorControlsHandler.onScroll`); the client sends the steps, the server keeps the choice.
 //!
@@ -121,8 +122,8 @@ impl Hooks for Shared {
     /// the block is gone, everything left in the slots goes to the player (the compat layer hands the slots back).
     fn menu_input_closed(&self, host: &mut dyn Host, event: &mut MenuInputClosedEvent<'_>) {
         let Some(open) = lock_views().remove(&event.window) else { return };
-        let Some(entity) = host.mod_block_entity(open.controller) else { return };
-        let Some(live) = engine::live(&open.dimension, open.controller, &entity.nbt) else { return };
+        let Some((_, nbt)) = saved_structure(host, open.controller) else { return };
+        let Some(live) = engine::live(&open.dimension, open.controller, &nbt) else { return };
         let mut moving = live.moving.clone();
         let Some(block) = moving.blocks.iter_mut().find(|b| b.local == open.local && b.state.name == open.name) else {
             return;
@@ -274,6 +275,30 @@ pub fn right_click_item(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::R
     mod_api::Flow::Continue
 }
 
+/// `InputEvent.InteractionKeyMappingTriggered` (client): a use whose crosshair is on an entity, which no block or item hook
+/// hears. The structure's block in front of the entity takes it. The carrier of a cart's structure is a stand-in that Create
+/// has no entity for: it is inside the structure's own bottom cell and hides nothing.
+pub fn interaction_key(host: &mut dyn mod_api::ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent) -> mod_api::Flow {
+    if event.key != mod_api::InteractionKey::Use {
+        return mod_api::Flow::Continue;
+    }
+    let Some(view) = client_view(&*host) else { return mod_api::Flow::Continue };
+    let Some(mod_api::CrosshairTarget::Entity { entity, point }) = host.crosshair_target() else {
+        return mod_api::Flow::Continue;
+    };
+    let carrier = super::minecart_view::is_carrier(entity.id());
+    let aimed = (!carrier).then(|| distance(view.eye, point));
+    if client_hit(&view, aimed).is_none() {
+        return mod_api::Flow::Continue;
+    }
+    if event.hand == mod_api::Hand::Main {
+        let mut adapter = Adapter::ClientMut(host);
+        let _ = Host::net_send_to_server(&mut adapter, CHANNEL, &[1]);
+    }
+    event.swing_hand = false;
+    mod_api::Flow::Cancel
+}
+
 /// `right_click_empty` (client): tells the server.
 pub fn right_click_empty(host: &mut dyn mod_api::ClientHost, event: &mut mod_api::RightClickEmptyEvent) {
     if event.hand != mod_api::Hand::Main || !registry::client_any() {
@@ -325,7 +350,7 @@ fn client_view(host: &dyn mod_api::ClientHost) -> Option<View> {
         return None;
     }
     let camera = host.camera()?;
-    let eye = [camera.position[0], camera.position[1] + f64::from(camera.eye_height), camera.position[2]];
+    let eye = crate::compat::player_eye(host)?;
     let reach = host
         .camera_entity()
         .and_then(|entity| host.living(entity))
@@ -478,6 +503,14 @@ fn eye_of(host: &mut dyn mod_api::ServerHost, who: u128) -> Option<([f64; 3], [f
     Some((eye, look_vector(player.yaw, player.pitch)))
 }
 
+/// The data a structure is saved in, and the id of what holds it: its controller's block entity, or its cart's carrier.
+fn saved_structure(host: &dyn Host, controller: Pos) -> Option<(String, Compound)> {
+    if super::minecart_contraption::carrier_of_key(controller).is_some() {
+        return super::minecart_run::saved(controller).map(|nbt| (String::new(), nbt));
+    }
+    host.mod_block_entity(controller).map(|entity| (entity.id, entity.nbt))
+}
+
 struct Found {
     controller: Pos,
     entry: Entry,
@@ -511,8 +544,8 @@ fn find(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>, game_
         }
         let from = pose.to_local_vector(eye, 1.0, false);
         let to = pose.to_local_vector(target, 1.0, false);
-        let Some(entity) = Host::mod_block_entity(&Adapter::Server(&mut *host), controller) else { continue };
-        let Some(live) = engine::live(dimension, controller, &entity.nbt) else { continue };
+        let Some((id, nbt)) = saved_structure(&Adapter::Server(&mut *host), controller) else { continue };
+        let Some(live) = engine::live(dimension, controller, &nbt) else { continue };
         let shapes: Vec<_> =
             live.moving.blocks.iter().map(|b| shapes::outline_of(&*host, level, controller, &b.state)).collect();
         let blocks = live.moving.blocks.iter().zip(&shapes).map(|(b, boxes)| ClickBlock { local: b.local, boxes });
@@ -521,7 +554,7 @@ fn find(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>, game_
         let d = distance(eye, world);
         if best.as_ref().is_none_or(|(b, _)| d < b.distance) {
             let name = live.moving.blocks.iter().find(|b| b.local == hit.local).map(|b| b.state.name.clone()).unwrap_or_default();
-            let elevator = (entity.id == ELEVATOR_PULLEY).then(|| entity.nbt.clone());
+            let elevator = (id == ELEVATOR_PULLEY).then(|| nbt.clone());
             best = Some((Found { controller, entry, pose, hit, world, distance: d, name, elevator }, live.moving.clone()));
         }
     }
@@ -629,7 +662,7 @@ fn behave(
         Interaction::Deployer => deployer(host, dimension, found, moving, who, held, wrench),
         Interaction::Controls => controls(host, dimension, found, moving, who),
         // `ControlsInteractionBehaviour.handlePlayerInteraction` (a wrench click is the Wrench's).
-        Interaction::TrainControls => !wrench && super::trains::click_controls(&mut Adapter::Server(host), dimension, found.controller, who),
+        Interaction::TrainControls => !wrench && super::trains::click_controls(&mut Adapter::Server(host), dimension, found.controller, local, who),
     }
 }
 
@@ -693,6 +726,11 @@ fn write(host: &mut dyn mod_api::ServerHost, dimension: &str, controller: Pos, m
 }
 
 fn write_host(host: &mut dyn Host, dimension: &str, controller: Pos, moving: Moving) {
+    // A structure on a cart has no controller block: its cart's tick saves and sends it.
+    if super::minecart_contraption::carrier_of_key(controller).is_some() {
+        super::minecart_run::replace(dimension, controller, moving);
+        return;
+    }
     let saved = moving.to_nbt(false);
     host.change_mod_block_entity(controller, &mut |entity| {
         entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(saved.clone()));
@@ -714,7 +752,9 @@ fn open_storage(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Fou
     };
     let items = stored_items(block.data.as_ref(), slots);
     let rows = slots.div_ceil(9).clamp(1, 6) as u8;
-    let title = Text::literal(name.rsplit(':').next().unwrap_or(&name).replace('_', " "));
+    // `MountedItemStorage.getMenuName`: "Moving Chest".
+    let block_name = Text::translate(format!("block.{}", name.replacen(':', ".", 1)), vec![]);
+    let title = Text::translate_with_fallback("create.contraptions.moving_container", "Moving %s", vec![block_name]);
     let window = Host::open_menu_with_input(&mut Adapter::Server(&mut *host), who, rows, title, items, 0..slots);
     let Some(window) = window else { return false };
     block.data.get_or_insert_with(Compound::new).insert("Items".into(), Tag::List(Vec::new()));
@@ -837,19 +877,8 @@ fn deployer(
     }
 }
 
-/// Empties the player's main hand of `stack` (`depot::empty_main_hand`: inside a player's hook only
-/// `take_items` works, and only for a plain stack).
+/// Empties the player's main hand of `stack`, as `depot::empty_main_hand`.
 fn take_main_hand(host: &mut dyn Host, who: u128, slot: usize, stack: &ItemStack) -> bool {
     use crate::compat::NativeInventoryKind;
-    if stack.extra.is_none() {
-        let taken = host.take_items(&stack.item, stack.count);
-        if taken == stack.count {
-            return true;
-        }
-        if taken > 0 {
-            host.give_items(&stack.item, taken);
-            return false;
-        }
-    }
     host.set_inventory_slot_typed(who, NativeInventoryKind::Player, slot, Some(stack), None).is_ok()
 }

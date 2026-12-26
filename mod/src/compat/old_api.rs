@@ -1620,8 +1620,14 @@ pub trait Host {
         gap("summon_with_uuid");
         None
     }
+    /// Takes from the acting player's stacks of `item`, the held one first whatever it carries.
     fn take_items(&mut self, item: &str, count: u32) -> u32 {
         gap("take_items");
+        0
+    }
+    /// The same from stacks with no components and no damage only (what `carried_items` counts).
+    fn take_plain_items(&mut self, item: &str, count: u32) -> u32 {
+        gap("take_plain_items");
         0
     }
     fn tell(&mut self, uuid: u128, line: Text) -> bool {
@@ -1666,6 +1672,21 @@ pub trait Host {
     }
     fn vehicle_of(&self, entity: u32) -> Option<u32> {
         gap("vehicle_of");
+        None
+    }
+    /// The block under the crosshair (`mc.hitResult`), on a client.
+    fn crosshair_block(&self) -> Option<CrosshairBlock> {
+        gap("crosshair_block");
+        None
+    }
+    /// Whether the player holds the use button (`mc.options.keyUse.isDown()`), on a client.
+    fn use_held(&self) -> bool {
+        gap("use_held");
+        false
+    }
+    /// The item in the main hand of the player this client shows, on a client.
+    fn own_main_hand(&self) -> Option<String> {
+        gap("own_main_hand");
         None
     }
     fn view_hit(&self) -> Option<(f32, NativeHit)> {

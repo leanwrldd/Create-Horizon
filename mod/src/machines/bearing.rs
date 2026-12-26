@@ -11,20 +11,17 @@
 //! an empty hand clicks it again.
 //!
 //! Known differences from Create:
-//! - Always `RotationMode.ROTATE_PLACE`: the structure is set down wherever the bearing stops;
-//!   the other two modes of the scroll value are not offered.
 //! - A stopped bearing waits half a second of no rotation (`QUIET_TICKS`) before it sets the
 //!   structure down, so that a reload or a network being solved again doesn't drop it.
 //! - A bearing inside a structure is carried as a rigid block, not as a stabilised
 //!   sub-contraption (`StabilizedBearingMovementBehaviour`).
-//! - The Clockwork Bearing is not here yet.
 //! - The assembly exception is shown on the action bar of the players near and in the goggle
 //!   overlay (`goggles.rs`, `IDisplayAssemblyExceptions`), with or without goggles.
 //!
 //! The Windmill Bearing is the same machine with three differences (`WindmillBearingBlockEntity`):
 //! it makes the rotation itself (`getGeneratedSpeed`: the sails in its structure over
-//! `windmillSailsPerRPM`, 1 to 16 RPM, 512 su per RPM, signed by its rotation direction, which the
-//! Wrench toggles on a side of the bearing), it assembles even when nothing turns it (and only
+//! `windmillSailsPerRPM`, 1 to 16 RPM, 512 su per RPM, signed by its rotation direction, a value
+//! box on its sides), it assembles even when nothing turns it (and only
 //! by a hand: a change of speed never assembles or sets it down), and it refuses a structure with
 //! fewer than `minimumWindmillSails` sails. Known differences are listed in `rules::windmill`.
 
@@ -37,7 +34,7 @@ use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
     Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use super::contraption::{
@@ -336,9 +333,14 @@ impl Hooks for Bearing {
                     put(entity, ASSEMBLE, flag(false));
                 } else if quiet >= engine::QUIET_TICKS {
                     let angle = angle_at(state.angle, state.time, 0.0, now as f64);
-                    set_down(host, pos, &entity.nbt.clone(), facing, angle);
-                    stop(entity, now);
-                    host.block_entity_sync(pos);
+                    // `movementMode`: a structure that isn't set down stays, still, until it turns again.
+                    if bearing_rules::sets_down(util::int(&entity.nbt, super::value_box::SCROLL_VALUE), angle) {
+                        set_down(host, pos, &entity.nbt.clone(), facing, angle);
+                        stop(entity, now);
+                        host.block_entity_sync(pos);
+                    } else {
+                        put(entity, ASSEMBLE, flag(false));
+                    }
                 }
             } else {
                 put(entity, ASSEMBLE, flag(false));
@@ -351,7 +353,7 @@ impl Hooks for Bearing {
 
         // `PortableStorageInterfaceMovement`: an interface on the structure holds it still beside a
         // stationary one (the snapshot is moved to now, then the structure follows no speed).
-        if rpm != 0.0 && util::boolean(&entity.nbt, RUNNING) {
+        if (rpm != 0.0 || !util::boolean(&entity.nbt, ASSEMBLE)) && util::boolean(&entity.nbt, RUNNING) {
             if let Some(live) = engine::live(&dimension, pos, &entity.nbt) {
                 let state = saved(entity);
                 let held = psi_motion::is_stalled(&entity.nbt);
@@ -423,6 +425,8 @@ impl Hooks for Bearing {
         // A Ponder scene's `rotateBearing` turns the top by itself (`rules::ponder_anim`).
         let scripted = crate::float(&event.entity.nbt, crate::ponder::ANIMATED);
         let still_angle = if parsed.is_some() { state.angle } else { scripted.unwrap_or(0.0) };
+        // `still` ends a spin only: a turn at rest is undone by `pop`.
+        draw.push();
         if turning {
             draw.spin(axis, CENTRE, rate as f32, phase);
         } else if still_angle != 0.0 {
@@ -436,10 +440,12 @@ impl Hooks for Bearing {
         host.draw_model(draw, top_of(event.block), 0xFF_FFFF);
         draw.pop();
         draw.still();
+        draw.pop();
 
         if let Some(parsed) = parsed {
             let n = facing.normal();
             let pivot = [0, 1, 2].map(|i| n[i] as f32 + 0.5);
+            draw.push();
             if turning {
                 draw.spin(axis, pivot, rate as f32, phase);
             } else if still_angle != 0.0 {
@@ -454,6 +460,7 @@ impl Hooks for Bearing {
             });
             engine::draw_blocks(host, draw, &parsed, base);
             draw.still();
+            draw.pop();
         }
         // Geometry that turns by itself through `spin` is kept: a new speed arrives as a new
         // update tag. (A scene's scripted angle changes every frame.)
@@ -511,22 +518,6 @@ impl Hooks for Bearing {
             let (Some(facing), Some(clicked)) = (util::facing(host, pos, "facing"), clicked) else {
                 return;
             };
-            // The windmill's value box is on a side: the Wrench toggles the direction there.
-            if block == WINDMILL
-                && windmill_rules::wrench(facing, clicked) == windmill_rules::Wrench::ToggleDirection
-            {
-                let mut line = None;
-                host.change_mod_block_entity(pos, &mut |entity| {
-                    let current = util::int(&entity.nbt, windmill_rules::DIRECTION_KEY);
-                    let next = windmill_rules::Rotation::from_value(current).toggled();
-                    entity.nbt.insert(windmill_rules::DIRECTION_KEY.into(), Tag::Int(next.value()));
-                    line = Some(format!("Rotation Direction: {}", next.name()));
-                });
-                if let (Some(line), Some(player)) = (line, host.acting_player()) {
-                    host.action_bar(player.uuid, Text::literal(line));
-                }
-                return;
-            }
             // A running bearing is first set down (`onWrenched` disassembles): the click does
             // only that, the next one turns it.
             let mut running = false;

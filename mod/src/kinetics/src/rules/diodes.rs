@@ -1,6 +1,6 @@
 //! The diodes' rules: the vanilla `DiodeBlock` that Create's Pulse Repeater, Extender, Timer and
-//! the two latches build on, the three `BrassDiodeBlockEntity` counters, the Powered Latch's two
-//! inputs and the stand-in values a wrench steps a delay through. No game types: the game glue is
+//! the two latches build on, the three `BrassDiodeBlockEntity` counters, and the Powered Latch's two
+//! inputs. No game types: the game glue is
 //! `machines/diodes.rs`.
 //!
 //! Known differences from Create, for the README:
@@ -9,7 +9,6 @@
 //!   same timing (a change is seen up to a tick later than a neighbour update would announce it).
 //!   `TickPriority` is not used.
 //! - The latches have no block entity in Create; here they have one, only to poll.
-//! - The delay is set by a Wrench (see [`STEPS`]), not Create's scroll value box.
 
 use crate::Dir;
 
@@ -35,23 +34,6 @@ pub const fn default_value(kind: Brass) -> i32 {
         Brass::Timer => 20,
         _ => 2,
     }
-}
-
-/// What a Wrench steps a delay through, standing in for Create's scroll value box. The box offers
-/// 2 to 60 ticks, 1 to 60 seconds (`* 20`) and 1 to 60 minutes (`* 20 * 60`)
-/// (`BrassDiodeScrollValueBehaviour.setValueSettings`); these are the values worth reaching: the
-/// short ticks, then seconds and minutes up to the hour.
-pub const STEPS: [i32; 16] = [
-    2, 3, 4, 5, 10, 20, 40, 60, 100, 200, 600, 1200, 6000, 12000, 36000, 72000,
-];
-
-/// The value after `value` in [`STEPS`], coming round to the first after the last.
-pub fn next_step(value: i32) -> i32 {
-    STEPS
-        .iter()
-        .copied()
-        .find(|&step| step > value)
-        .unwrap_or(STEPS[0])
 }
 
 /// `BrassDiodeBlockEntity.format`: "20t", "3s", "5m".
@@ -292,21 +274,6 @@ mod tests {
         assert_eq!(default_value(Brass::Extender), 2);
         assert_eq!(default_value(Brass::Timer), 20);
         assert_eq!((MIN_VALUE, MAX_VALUE), (2, 72000));
-    }
-
-    #[test]
-    fn the_steps_stay_in_range_and_come_round() {
-        assert!(STEPS.iter().all(|&s| (MIN_VALUE..=MAX_VALUE).contains(&s)));
-        assert_eq!(next_step(2), 3);
-        assert_eq!(next_step(20), 40);
-        assert_eq!(next_step(7), 10);
-        assert_eq!(next_step(72000), 2);
-        assert_eq!(next_step(500), 600);
-        // Every value that can be stored leads somewhere.
-        for value in [2, 20, 59, 61, 1000, 71999] {
-            let next = next_step(value);
-            assert!(next == 2 || next > value);
-        }
     }
 
     #[test]

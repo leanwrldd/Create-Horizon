@@ -287,7 +287,7 @@ fn craft(host: &mut dyn Host, pos: Pos, repeat: bool) {
         }
     }
     for (id, total) in &by_item {
-        if host.take_items(id, *total) != *total {
+        if host.take_plain_items(id, *total) != *total {
             // The inventory changed under us: nothing more is made.
             tell(host, "Your inventory changed: try again".to_owned());
             return;

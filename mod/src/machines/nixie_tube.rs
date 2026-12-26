@@ -221,11 +221,12 @@ impl Hooks for Nixie {
             .wrapping_mul(0x9E37_79B9)
             .wrapping_add((x as u64).wrapping_mul(73_856_093) ^ (y as u64).wrapping_mul(19_349_663) ^ (z as u64).wrapping_mul(83_492_791));
         let flicker = ((seed >> 7) & 0xFF) as f32 / 255.0;
+        let front = host.new_client().and_then(|client| client.camera()).map(|c| rules::seen_from_front(event.pos, y_rot, c.position));
         for (shift, glyph) in [(-4.0 / 16.0, first), (4.0 / 16.0, second)] {
             draw.push();
             draw.translate([shift, 0.0, 0.0]);
             draw.scale([1.0 / 20.0, -1.0 / 20.0, 1.0 / 20.0]);
-            draw_tube(host, draw, &glyph, height, dye, flicker);
+            draw_tube(host, draw, &glyph, height, dye, flicker, front);
             draw.pop();
         }
     }
@@ -326,7 +327,8 @@ impl Hooks for Nixie {
 }
 
 /// `NixieTubeRenderer.drawTube`: the glyph in the tube's bright colour, a darker copy behind it,
-/// and the mirrored reflection on the back of the glass. Under a pose scaled to 1/20 block a unit.
+/// and the mirrored reflection on the back of the glass. `front`: the side it is looked at from, which is the only one
+/// drawn (both, when nobody can say). Under a pose scaled to 1/20 block a unit.
 fn draw_tube(
     host: &dyn Host,
     draw: &mut crate::compat::BlockEntityDraw,
@@ -334,6 +336,7 @@ fn draw_tube(
     height: f32,
     dye: &str,
     flicker: f32,
+    front: Option<bool>,
 ) {
     if glyph.trim().is_empty() {
         return;
@@ -346,22 +349,26 @@ fn draw_tube(
         host.draw_text(draw, &text, [0.0, 0.0], colour, true, 0);
     };
 
-    draw.push();
-    draw.translate([(width - shadow) / -2.0, -height, 0.0]);
-    put(draw, bright);
-    draw.push();
-    draw.translate([shadow, shadow, -1.0 / 16.0]);
-    put(draw, dark);
-    draw.pop();
-    draw.pop();
+    if front != Some(false) {
+        draw.push();
+        draw.translate([(width - shadow) / -2.0, -height, 0.0]);
+        put(draw, bright);
+        draw.push();
+        draw.translate([shadow, shadow, -1.0 / 16.0]);
+        put(draw, dark);
+        draw.pop();
+        draw.pop();
+    }
 
-    draw.push();
-    draw.scale([-1.0, 1.0, 1.0]);
-    draw.translate([(width - shadow) / -2.0, -height, 0.0]);
-    put(draw, dark);
-    draw.push();
-    draw.translate([-shadow, shadow, -1.0 / 16.0]);
-    put(draw, deep);
-    draw.pop();
-    draw.pop();
+    if front != Some(true) {
+        draw.push();
+        draw.scale([-1.0, 1.0, 1.0]);
+        draw.translate([(width - shadow) / -2.0, -height, 0.0]);
+        put(draw, dark);
+        draw.push();
+        draw.translate([-shadow, shadow, -1.0 / 16.0]);
+        put(draw, deep);
+        draw.pop();
+        draw.pop();
+    }
 }

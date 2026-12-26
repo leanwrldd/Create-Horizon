@@ -44,7 +44,7 @@ use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::TextExt;
 use crate::compat::{
     AttachmentCodec, AttachmentType, ComponentTypesEvent, Compound, EntityTickListenedEvent,
-    EntityTickPostEvent, Flow, Holder, Hooks, Host, InteractEntityEvent, ItemStack, PlayerTickEvent, Tag, Text,
+    EntityTickPostEvent, Flow, Holder, Hooks, Host, InteractEntityEvent, ItemStack, Tag, Text,
     UseItemOnEvent,
 };
 
@@ -67,6 +67,11 @@ const KEY_Y: i32 = -536_870_912;
 /// registry): its entity id and a y no block has.
 pub fn key_of(carrier: u32) -> Pos {
     [carrier as i32, KEY_Y, 0]
+}
+
+/// The carrier a key of [`key_of`] names; `None` for a controller block's position.
+pub fn carrier_of_key(key: Pos) -> Option<u32> {
+    (key[1] == KEY_Y).then_some(key[0] as u32)
 }
 
 macro_rules! carried_type {
@@ -95,9 +100,6 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static LOOSE: LazyLock<Mutex<HashMap<u32, u32>>> = LazyLock::new(Default::default);
 /// Ticks without a vehicle before a carrier's structure is set down where it stands.
 const LOOSE_TICKS: u32 = 10;
-/// How often a player's surroundings are looked at for carriers that loaded with the world.
-const DISCOVERY_EVERY: u64 = 100;
-static TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -183,10 +185,7 @@ fn store(host: &mut dyn Host, carrier: u32, carried: &Carried) -> bool {
 /// The entities that make up the structure keyed by `key` in the solid tables, when it is a cart's: the carrier and the
 /// cart it rides (`pos` of any other controller gives none). The collider leaves them alone.
 pub fn own_entities(host: &dyn mod_api::Host, key: Pos) -> Vec<u32> {
-    if key[1] != KEY_Y {
-        return Vec::new();
-    }
-    let carrier = key[0] as u32;
+    let Some(carrier) = carrier_of_key(key) else { return Vec::new() };
     let mut out = vec![carrier];
     if let Some(cart) = host.entity(carrier).and_then(|e| e.vehicle(host)) {
         out.push(cart.id());
@@ -509,7 +508,7 @@ fn stored_of(stack: &ItemStack) -> Option<Compound> {
     }
 }
 
-fn is_rail(block: &str) -> bool {
+pub(super) fn is_rail(block: &str) -> bool {
     matches!(
         block,
         "minecraft:rail"
@@ -566,6 +565,10 @@ impl Hooks for Carts {
 
     /// The Wrench on a cart that carries a structure, or on the structure's carrier.
     fn interact_entity(&self, host: &mut dyn Host, event: &mut InteractEntityEvent<'_>) -> Flow {
+        // A client fires this too, and knows nothing of the structure's saved data: the server decides.
+        if host.window() {
+            return Flow::Continue;
+        }
         let Some(stack) = event.stack else { return Flow::Continue };
         if &*stack.item != util::WRENCH || !event.main_hand {
             return Flow::Continue;
@@ -623,23 +626,14 @@ impl Hooks for Carts {
         let cell = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
         set_down(host, id, &carried, Transform::translation(cell));
     }
+}
 
-    /// Carriers that loaded with the world switch the entity tick on (`ACTIVE`).
-    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        if ACTIVE.load(Ordering::Relaxed) {
-            return;
-        }
-        let n = TICKS.fetch_add(1, Ordering::Relaxed);
-        if n % DISCOVERY_EVERY != 0 {
-            return;
-        }
-        let Some(player) = host.acting_player() else { return };
-        let found = near(host, player.position, 48.0).into_iter().any(|id| {
-            kind_of(host, id).as_deref() == Some(CARRIER)
-                && DATA.has(host.new_server(), Holder::Entity(id)).unwrap_or(false)
-        });
-        if found {
-            ACTIVE.store(true, Ordering::Relaxed);
-        }
+/// A carrier that loads with the world switches the entity tick on (`ACTIVE`).
+pub fn entity_join_level(host: &mut dyn mod_api::ServerHost, event: &mod_api::EntityJoinLevelEvent<'_>) {
+    if event.kind == CARRIER
+        && !ACTIVE.load(Ordering::Relaxed)
+        && DATA.has(host, Holder::Entity(event.entity)).unwrap_or(false)
+    {
+        ACTIVE.store(true, Ordering::Relaxed);
     }
 }

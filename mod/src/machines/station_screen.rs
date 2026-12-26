@@ -16,7 +16,7 @@ use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::gui_textures::{self as tex, Gui};
 use create_kinetics::rules::trains::station_screen::{
-    self as rules, assembly_layout, station_layout, AssemblyScreen, AssemblyTick, Message, NameBox, StationScreen, StationView, TextField,
+    self as rules, assembly_layout, station_layout, AssemblyScreen, AssemblyTick, Message, NameBox, NameSeen, StationScreen, StationView, TextField,
 };
 use crate::compat::{
     ClientTickPostEvent, Flow, Hooks, Host, NetFromServerEvent, ScreenCharTypedPreEvent, ScreenClosingEvent, ScreenKeyPressedPreEvent,
@@ -51,6 +51,9 @@ struct Open {
     assembly: AssemblyScreen,
     name: TextField,
     train_name: TextField,
+    /// What the two boxes last took from the world.
+    name_seen: NameSeen,
+    train_name_seen: NameSeen,
     /// The size of the window the screen is drawn in (GUI pixels), as of the last frame.
     size: [i32; 2],
     /// `onClose` was asked for: the next tick closes the screen.
@@ -66,6 +69,8 @@ impl Open {
             assembly: AssemblyScreen::default(),
             name: TextField::new(rules::STATION_NAME_LENGTH),
             train_name: TextField::new(rules::TRAIN_NAME_LENGTH),
+            name_seen: NameSeen::new(&view.name),
+            train_name_seen: NameSeen::default(),
             size: [0, 0],
             close: false,
             view,
@@ -91,7 +96,9 @@ impl Open {
         self.kind = Kind::Station;
         self.station = StationScreen::new(self.view.door_control);
         self.name.set(&self.view.name);
+        self.name_seen = NameSeen::new(&self.view.name);
         self.train_name.set("");
+        self.train_name_seen = NameSeen::default();
     }
 
     /// The assembly button: `StationScreen.removed()` says what to do (with `switchingToAssemblyMode`), then the other screen.
@@ -104,12 +111,23 @@ impl Open {
         self.assembly = AssemblyScreen::default();
     }
 
+    /// `StationScreen.removed()`: the names typed, and the server forgets the screen.
+    fn removed(&self) {
+        if self.kind == Kind::Station {
+            for message in self.station.closing(&self.name.value(), &self.train_name.value(), self.pos) {
+                send(message);
+            }
+        }
+        send(Message::Closed);
+    }
+
     fn tick(&mut self) {
         match self.kind {
             Kind::Station => {
                 match self.station.tick_train_display(&self.view) {
                     Some(NameBox::Show(name)) => {
                         self.train_name.set(&name);
+                        self.train_name_seen = NameSeen::new(&name);
                         self.train_name.focus(false);
                     }
                     Some(NameBox::Hide) => {
@@ -118,13 +136,11 @@ impl Open {
                     }
                     None => {}
                 }
-                // A name changed elsewhere (a command, a Name Tag) shows unless it is being edited.
-                if !self.name.focused && self.name.value() != self.view.name {
+                if self.name_seen.takes(&self.name.value(), self.name.focused, &self.view.name) {
                     self.name.set(&self.view.name);
                 }
                 if let Some(train) = &self.station.displayed
-                    && !self.train_name.focused
-                    && self.train_name.value() != train.name
+                    && self.train_name_seen.takes(&self.train_name.value(), self.train_name.focused, &train.name)
                 {
                     self.train_name.set(&train.name);
                 }
@@ -181,25 +197,30 @@ impl Hooks for Screens {
         if !host.window() {
             return;
         }
+        let shown = shown(&*host);
+        let gone = {
+            let mut c = client();
+            if let Some(open) = c.as_mut()
+                && shown
+                && !open.close
+            {
+                open.tick();
+                None
+            } else {
+                c.take()
+            }
+        };
+        if let Some(open) = gone {
+            // The check mark, or another screen in its place: the names are sent, as when Escape closes it.
+            open.removed();
+            if shown {
+                host.mod_screen_close(MOD);
+            }
+        }
         let messages = std::mem::take(&mut *OUTBOX.lock().unwrap_or_else(PoisonError::into_inner));
         for message in messages {
             let _ = host.net_send_to_server(EDIT_CHANNEL, message.encode().as_bytes());
         }
-        let mut c = client();
-        let Some(open) = c.as_mut() else { return };
-        if !shown(&*host) {
-            // The screen went without telling us (another screen took its place).
-            *c = None;
-            send(Message::Closed);
-            return;
-        }
-        if open.close {
-            *c = None;
-            drop(c);
-            host.mod_screen_close(MOD);
-            return;
-        }
-        open.tick();
     }
 
     /// `removed()`: what goes to the server when the screen closes.
@@ -208,12 +229,7 @@ impl Hooks for Screens {
             return;
         }
         let Some(open) = client().take() else { return };
-        if open.kind == Kind::Station {
-            for message in open.station.closing(&open.name.value(), &open.train_name.value(), open.pos) {
-                send(message);
-            }
-        }
-        send(Message::Closed);
+        open.removed();
     }
 
     fn screen_render_post(&self, host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {

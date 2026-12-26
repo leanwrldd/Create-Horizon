@@ -7,9 +7,6 @@
 //! No game types: the glue is `native/api/src/machines/bearing.rs`.
 //!
 //! Known differences from Create:
-//! - Only `RotationMode.ROTATE_PLACE` (the scroll value's default): the bearing sets its
-//!   structure down at the nearest right angle whenever it stops; "rotate, never place" and
-//!   "place only when near the start" are not offered.
 //! - A Mechanical Bearing inside a structure turning about its own axis is carried as one rigid
 //!   block with what it holds; Create makes a stabilised sub-contraption that keeps its
 //!   orientation (`StabilizedContraption`).
@@ -35,6 +32,16 @@ pub fn advance(angle: f32, rpm: f32) -> f32 {
 /// `isNearInitialAngle`.
 pub fn near_initial_angle(angle: f32) -> bool {
     angle.abs() < 22.5 || angle.abs() > 360.0 - 22.5
+}
+
+/// `IControlContraption.RotationMode` (the bearing's scroll option, by its value): whether a structure that stopped at
+/// `angle` is set down: always, only near the angle it started from, or never.
+pub fn sets_down(mode: i32, angle: f32) -> bool {
+    match mode {
+        1 => near_initial_angle(angle),
+        2 => false,
+        _ => true,
+    }
 }
 
 /// `BearingBlock.hasShaftTowards`: the one shaft end is out of the back.
@@ -106,6 +113,13 @@ mod tests {
         fn collision_empty(&self, pos: Pos) -> bool {
             self.0.get(&pos).is_none_or(State::is_air)
         }
+    }
+
+    #[test]
+    fn the_rotation_mode_says_at_which_angles_a_structure_is_set_down() {
+        assert!(sets_down(0, 90.0));
+        assert!(sets_down(1, 10.0) && sets_down(1, -350.0) && !sets_down(1, 90.0));
+        assert!(!sets_down(2, 0.0));
     }
 
     #[test]

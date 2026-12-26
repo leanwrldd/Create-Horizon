@@ -238,8 +238,7 @@ fn try_insert(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, creative_pl
         return false;
     }
     if !creative_player {
-        // The stack is plain, or it can't be taken from the hand here.
-        if stack.extra.is_some() || host.take_items(&stack.item, 1) != 1 {
+        if host.take_items(&stack.item, 1) != 1 {
             return false;
         }
         if let Some(left) = remainder(&stack.item) {

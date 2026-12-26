@@ -386,7 +386,7 @@ mod tests {
         let (facing, ..) = wrench(Dir::North, false, false, Dir::Up);
         assert_eq!(facing, Dir::East);
         let (facing, ..) = wrench(Dir::Up, false, false, Dir::East);
-        assert_eq!(facing, Dir::South);
+        assert_eq!(facing, Dir::North);
     }
 
     #[test]

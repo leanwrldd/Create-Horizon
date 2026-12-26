@@ -218,8 +218,8 @@ pub fn send_set_downs(host: &mut dyn crate::compat::Host) {
 }
 
 /// An entity as `collideEntities` takes it, or `None` for one Create leaves alone
-/// (`canCollideWith`, a player on the server).
-fn candidate(host: &dyn Host, entity: EntityRef) -> Option<EntityBody> {
+/// (`canCollideWith`, a player on the server). `mounted`: the structure rides on a minecart, and passes through all of them.
+fn candidate(host: &dyn Host, entity: EntityRef, mounted: bool) -> Option<EntityBody> {
     let kind = entity.kind(host)?.id(host);
     let facts = entity_facts(&kind);
     if facts.is_player {
@@ -228,7 +228,7 @@ fn candidate(host: &dyn Host, entity: EntityRef) -> Option<EntityBody> {
     let mut collide = facts.collide;
     collide.no_physics = entity.no_physics(host).unwrap_or(false);
     collide.has_vehicle = entity.vehicle(host).is_some();
-    if !can_collide_with(&collide, false) {
+    if !can_collide_with(&collide, mounted) {
         return None;
     }
     let position = entity.position(host)?;
@@ -251,6 +251,7 @@ fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, e
     let Some(found) = level.entities_in(&*host, area.min, area.max) else { return };
     // A structure on a cart doesn't collide with its own carrier or the cart that carries it.
     let own = crate::machines::minecart_contraption::own_entities(&*host, pos);
+    let mounted = !own.is_empty();
     let found = found.into_iter().filter(|e| !own.contains(&e.id())).collect::<Vec<_>>();
     let mut entities: Vec<EntityRef> = Vec::new();
     let mut bodies: Vec<EntityBody> = Vec::new();
@@ -258,7 +259,7 @@ fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, e
         if bodies.len() >= MAX_ENTITIES {
             break;
         }
-        if let Some(body) = candidate(&*host, entity) {
+        if let Some(body) = candidate(&*host, entity, mounted) {
             entities.push(entity);
             bodies.push(body);
         }

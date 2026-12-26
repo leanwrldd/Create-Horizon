@@ -23,6 +23,7 @@
 //! - The wrench toggles the windows of the whole tank, as Create's; the click point is not
 //!   needed.
 
+use create_kinetics::rules::ct_blocks::TANK_SIDES;
 use create_kinetics::rules::fluid_tank::{self as rules, CAPACITY, Part, Region};
 use create_kinetics::rules::fluids as fluid_rules;
 use crate::compat::{
@@ -255,15 +256,17 @@ fn solve<'a>(
         .collect()
 }
 
-/// `notifyMultiUpdated` / `setWindows` / `removeController`: the block's `top`, `bottom` and `shape`.
+/// `notifyMultiUpdated` / `setWindows` / `removeController`: the block's `top`, `bottom` and `shape`; and
+/// which sides belong to the same tank, for the connected textures (`rules::ct_blocks`).
 fn set_states(host: &mut dyn Host, pos: Pos, controller_pos: Pos, controller: &Part) {
     let (bottom, top, shape) =
         rules::block_state(pos, controller_pos, controller.width, controller.height, controller.window);
-    for (key, value) in [
-        ("bottom", if bottom { "true" } else { "false" }),
-        ("top", if top { "true" } else { "false" }),
-        ("shape", shape.name()),
-    ] {
+    let bool_name = |value: bool| if value { "true" } else { "false" };
+    let joined = rules::joined_sides(pos, controller_pos, controller.width);
+    let sides = TANK_SIDES.iter().zip(joined).map(|((_, key), joined)| (*key, bool_name(joined)));
+    for (key, value) in
+        [("bottom", bool_name(bottom)), ("top", bool_name(top)), ("shape", shape.name())].into_iter().chain(sides)
+    {
         if host.block_property(pos, key).as_deref() != Some(value) {
             host.set_block_property(pos, key, value);
         }
@@ -360,6 +363,11 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     if (now + i64::from(pos[0] ^ pos[2]) + i64::from(pos[1])).rem_euclid(VERIFY) == 0 {
         if verify(host, &kind, pos, &part, event.entity) {
             return;
+        }
+        // A tank saved before its state said which sides are joined, or turned by a contraption.
+        let controller = if part.is_controller(pos) { Some(part.clone()) } else { load_part(&*host, &kind, part.controller) };
+        if let Some(controller) = controller {
+            set_states(host, pos, part.controller, &controller);
         }
     }
 

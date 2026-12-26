@@ -154,7 +154,8 @@ BLOCKS = {
                       axis_shapes(SHAPES["cogwheel"]), sounds=WOOD_SOUND),
     "large_cogwheel": block(AXIS_STATE, {"axis": "y"}, ANDESITE, DIRT,
                             axis_shapes(SHAPES["large_cogwheel"]), sounds=WOOD_SOUND),
-    "gearbox": block(AXIS_STATE, {"axis": "y"}, ANDESITE, PODZOL),
+    # The casing is in the chunk mesh; the block entity draws the four shafts.
+    "gearbox": block(AXIS_STATE, {"axis": "y"}, ANDESITE, PODZOL, render_shape="MODEL"),
     "creative_motor": block(
         FACING_STATE, {"facing": "north"}, ANDESITE, PURPLE,
         {"property": "facing", "values": {f: [motor_shape(f)] for f in FACINGS}},

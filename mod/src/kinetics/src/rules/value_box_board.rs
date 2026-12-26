@@ -7,8 +7,7 @@
 //!
 //! Known differences from Create, for the README:
 //! - The bar is drawn with Create's brass-framed `value_settings.png` (imported from the player's jar at staging, layout in
-//!   `rules::gui_textures`; flat rectangles where the sheet is missing), the board doesn't fade in, and an option's icon is
-//!   its name.
+//!   `rules::gui_textures`; flat rectangles where the sheet is missing) and the board doesn't fade in.
 //! - The pointer isn't warped to the current value when the board opens (Horizon has no call to move the
 //!   cursor): the bar starts where the pointer is, which is where the click was, and the current value is
 //!   marked with a tick on the bar.
@@ -35,7 +34,20 @@ pub enum Behaviour {
     /// `FilteringBehaviour` with a count (`showCount`): "Up to" and "Exactly" bars of the filter's stack size,
     /// every 16 marked.
     Amount,
+    /// The Weighted Ejector's stack size: `ScrollValueBehaviour` from 0 to `max`, 0 (any size) shown as a star.
+    Size { max: i32 },
+    /// `BrassDiodeScrollValueBehaviour`: a time in ticks, set as up to 60 ticks, seconds or minutes, every 10 marked.
+    Interval { default: i32 },
+    /// `ValveHandleScrollValueBehaviour`: a signed angle, two bars of 180 degrees, every 45 marked.
+    Angle { default: i32 },
+    /// `ChassisScrollValueBehaviour`: a distance from 1 to `max`, every step marked.
+    Range { max: i32, default: i32 },
 }
+
+/// `BrassDiodeBlockEntity.addBehaviours`: `between(2, 60 * 20 * 60)`.
+const INTERVAL: std::ops::RangeInclusive<i32> = 2..=60 * 20 * 60;
+/// Ticks in a unit of each of the interval board's rows.
+const UNITS: [i32; 3] = [1, 20, 60 * 20];
 
 /// What a board is made of before it is drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +83,31 @@ pub fn board(behaviour: Behaviour, max_stack: i32, translate: &dyn Fn(&str) -> S
             rows: vec!["Select".to_owned()],
             icon_mode: true,
         },
+        Behaviour::Size { max } => Board {
+            max_value: max,
+            milestone_interval: 10,
+            rows: vec!["Value".to_owned()],
+            icon_mode: false,
+        },
+        Behaviour::Interval { .. } => Board {
+            max_value: 60,
+            milestone_interval: 10,
+            rows: ["ticks", "seconds", "minutes"].map(|unit| translate(&format!("create.generic.unit.{unit}"))).to_vec(),
+            icon_mode: false,
+        },
+        Behaviour::Angle { .. } => Board {
+            max_value: 180,
+            milestone_interval: 45,
+            rows: vec!["\u{27f3}".to_owned(), "\u{27f2}".to_owned()],
+            icon_mode: false,
+        },
+        // The bar starts at 0 for a range of 1.
+        Behaviour::Range { max, .. } => Board {
+            max_value: max - 1,
+            milestone_interval: 1,
+            rows: vec![translate("create.contraptions.chassis.distance")],
+            icon_mode: false,
+        },
         Behaviour::Amount => Board {
             max_value: max_stack,
             milestone_interval: 16,
@@ -102,9 +139,16 @@ impl Default for Values {
 /// `ValueSettingsBehaviour.getValueSettings`.
 pub fn settings_of(behaviour: Behaviour, v: &Values) -> Settings {
     match behaviour {
-        Behaviour::Scroll { .. } | Behaviour::Options { .. } => Settings { row: 0, value: v.scroll },
+        Behaviour::Scroll { .. } | Behaviour::Options { .. } | Behaviour::Size { .. } => {
+            Settings { row: 0, value: v.scroll }
+        }
+        Behaviour::Range { .. } => Settings { row: 0, value: v.scroll - 1 },
+        Behaviour::Interval { .. } => {
+            let row = if v.scroll > UNITS[2] { 2 } else if v.scroll > 60 { 1 } else { 0 };
+            Settings { row: row as i32, value: v.scroll / UNITS[row] }
+        }
         // `KineticScrollValueBehaviour.getValueSettings`: the row is 0 for a negative (clockwise) value.
-        Behaviour::Kinetic { .. } => Settings { row: i32::from(v.scroll >= 0), value: v.scroll.abs() },
+        Behaviour::Kinetic { .. } | Behaviour::Angle { .. } => Settings { row: i32::from(v.scroll >= 0), value: v.scroll.abs() },
         // `FilteringBehaviour.getValueSettings`: an amount of 0 means a full stack.
         Behaviour::Amount => Settings {
             row: i32::from(!v.up_to),
@@ -132,6 +176,16 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
             next.scroll = value.clamp(min, max);
         }
         Behaviour::Options { options } => next.scroll = settings.value.clamp(0, options.len() as i32 - 1),
+        Behaviour::Size { max } => next.scroll = settings.value.clamp(0, max),
+        Behaviour::Range { max, .. } => next.scroll = (settings.value + 1).clamp(1, max),
+        Behaviour::Interval { .. } => {
+            let unit = UNITS[settings.row.clamp(0, 2) as usize];
+            next.scroll = (settings.value.clamp(1, 60) * unit).clamp(*INTERVAL.start(), *INTERVAL.end());
+        }
+        Behaviour::Angle { .. } => {
+            let value = settings.value.clamp(1, 180);
+            next.scroll = if settings.row == 0 { -value } else { value };
+        }
         Behaviour::Amount => {
             next.count = settings.value.clamp(1, v.max_stack.max(1));
             next.up_to = settings.row == 0;
@@ -156,7 +210,19 @@ pub fn count_label(shown: bool, v: &Values) -> String {
 /// `ValueSettingsFormatter.format` of `settings`: the text on the board's cursor. `translate` words a key.
 pub fn format(behaviour: Behaviour, max_stack: i32, settings: Settings, translate: &dyn Fn(&str) -> String) -> String {
     match behaviour {
-        Behaviour::Scroll { .. } => settings.value.to_string(),
+        Behaviour::Scroll { .. } | Behaviour::Size { .. } => settings.value.to_string(),
+        Behaviour::Range { .. } => (settings.value + 1).to_string(),
+        Behaviour::Interval { .. } => {
+            let value = settings.value.max(1);
+            match settings.row {
+                0 => format!("{}t", value.max(2)),
+                1 => format!("0:{value:02}"),
+                _ => format!("{value}:00"),
+            }
+        }
+        Behaviour::Angle { .. } => {
+            format!("{}{}", settings.value.abs().max(1), translate("create.generic.unit.degrees"))
+        }
         Behaviour::Kinetic { .. } => {
             let arrow = if settings.row == 0 { "\u{27f3}" } else { "\u{27f2}" };
             format!("{}{arrow}", settings.value.max(1))
@@ -180,6 +246,11 @@ pub fn format(behaviour: Behaviour, max_stack: i32, settings: Settings, translat
 pub fn box_text(behaviour: Behaviour, v: &Values) -> String {
     match behaviour {
         Behaviour::Kinetic { .. } => v.scroll.abs().to_string(),
+        // `generic.unit.degrees`: a sign every language writes the same.
+        Behaviour::Angle { .. } => format!("{}\u{b0}", v.scroll.abs()),
+        Behaviour::Size { .. } if v.scroll == 0 => "*".to_owned(),
+        // `BrassDiodeBlockEntity.format`.
+        Behaviour::Interval { .. } => super::diodes::format(v.scroll),
         _ => v.scroll.to_string(),
     }
 }
@@ -478,5 +549,37 @@ mod tests {
         assert_eq!(l.scrolled(at, 1.0, true).value, 40);
         assert_eq!(l.scrolled(Settings { row: 0, value: 64 }, 1.0, false).value, 64);
         assert_eq!(l.scrolled(Settings { row: 0, value: 3 }, -1.0, true).value, 0);
+    }
+
+    #[test]
+    fn a_time_is_set_in_ticks_seconds_or_minutes() {
+        let b = Behaviour::Interval { default: 2 };
+        let words = |key: &str| key.to_owned();
+        let base = Values { scroll: 7, count: 64, up_to: true, max_stack: 64 };
+        let set = |row, value| apply(b, &base, Settings { row, value }).unwrap().scroll;
+        assert_eq!((set(0, 0), set(0, 45), set(1, 3), set(1, 0), set(2, 60)), (2, 45, 60, 20, 72000));
+        let of = |scroll| settings_of(b, &Values { scroll, ..base });
+        assert_eq!(of(60), Settings { row: 0, value: 60 });
+        assert_eq!(of(100), Settings { row: 1, value: 5 });
+        assert_eq!(of(2400), Settings { row: 2, value: 2 });
+        let shown = |row, value| format(b, 64, Settings { row, value }, &words);
+        assert_eq!((shown(0, 1), shown(1, 5), shown(2, 30)), ("2t".into(), "0:05".into(), "30:00".into()));
+    }
+
+    #[test]
+    fn an_angle_is_signed_by_its_row_and_a_range_starts_at_one() {
+        let base = Values { scroll: 45, count: 64, up_to: true, max_stack: 64 };
+        let angle = Behaviour::Angle { default: 45 };
+        assert_eq!(settings_of(angle, &base), Settings { row: 1, value: 45 });
+        assert_eq!(apply(angle, &base, Settings { row: 0, value: 90 }).unwrap().scroll, -90);
+        assert_eq!(apply(angle, &base, Settings { row: 1, value: 0 }).unwrap().scroll, 1);
+        assert_eq!(box_text(angle, &Values { scroll: -90, ..base }), "90\u{b0}");
+        let range = Behaviour::Range { max: 16, default: 8 };
+        assert_eq!(settings_of(range, &Values { scroll: 8, ..base }), Settings { row: 0, value: 7 });
+        assert_eq!(apply(range, &base, Settings { row: 0, value: 15 }).unwrap().scroll, 16);
+        assert_eq!(apply(range, &base, Settings { row: 0, value: 0 }).unwrap().scroll, 1);
+        let size = Behaviour::Size { max: 64 };
+        assert_eq!(box_text(size, &Values { scroll: 0, ..base }), "*");
+        assert_eq!(box_text(size, &Values { scroll: 16, ..base }), "16");
     }
 }

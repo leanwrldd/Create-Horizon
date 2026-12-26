@@ -131,6 +131,11 @@ pub fn client_tick(host: &dyn mod_api::ClientHost) {
     }
 }
 
+/// Whether this entity carries a structure this client draws.
+pub fn is_carrier(entity: u32) -> bool {
+    lock().shown.contains_key(&entity)
+}
+
 fn refresh(host: &dyn mod_api::ClientHost, state: &mut State, now: i64) {
     let dimension = host.dimension();
     let Ok(query) = host.query(&carts::VIEW) else {
@@ -162,7 +167,11 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State, now: i64) {
         let heading = state.shown.get(&id).map_or_else(|| Heading::new(start), |s| s.heading);
         let prev = state.shown.get(&id).and_then(|s| s.prev);
         let shapes = match util::get(row.value, "Contraption") {
-            Some(Tag::Compound(contraption)) => solid::client::palette_shapes(contraption, "Shape"),
+            Some(Tag::Compound(contraption)) => {
+                // What a click on the structure meets (`structure_click`).
+                solid::client::note_clickable(dimension, carts::key_of(id), &carried.moving, contraption);
+                solid::client::palette_shapes(contraption, "Shape")
+            }
             _ => HashMap::new(),
         };
         let solid = Arc::new(solid::build_solid(&carried.moving, Some(Axis::Y), &|s: &BlockState| {

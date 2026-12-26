@@ -100,6 +100,24 @@ pub fn forget(host: &mut dyn Host, carrier: u32) -> Option<engine::Moving> {
     left
 }
 
+/// The saved data of the structure keyed by `key` (`Contraption` inside, as a controller's block entity has it), when it is a
+/// cart's that has started ticking.
+pub fn saved(key: Pos) -> Option<Compound> {
+    let carrier = carts::carrier_of_key(key)?;
+    runtimes().get(&carrier).map(|rt| rt.entity.nbt.clone())
+}
+
+/// Puts a structure a click changed in place of the one keyed by `key`. The cart's next tick sees the change, writes it
+/// to the carrier and sends it to the clients. False when no cart carries it.
+pub fn replace(dimension: &str, key: Pos, moving: engine::Moving) -> bool {
+    let Some(carrier) = carts::carrier_of_key(key) else { return false };
+    let mut runs = runtimes();
+    let Some(rt) = runs.get_mut(&carrier) else { return false };
+    rt.entity.nbt.insert("Contraption".into(), Tag::Compound(moving.to_nbt(false)));
+    engine::set_live(dimension, key, moving);
+    true
+}
+
 /// The heading a carrier's structure has now, for setting it down turned the way it faces.
 pub fn heading_of(carrier: u32) -> Option<f32> {
     runtimes().get(&carrier).map(|rt| rt.heading.yaw)
@@ -116,13 +134,15 @@ pub fn partner_of(carrier: u32) -> Option<u32> {
     runtimes().get(&carrier).and_then(|rt| rt.partner)
 }
 
-/// Asks the game for the collision shape of each state of a structure not asked about yet, so the synced
+/// Asks the game for the collision shape and outline of each state of a structure not asked about yet, so the synced
 /// attachment (and so a client's collision) carries them. Whether any was new.
 pub fn fill_shapes(host: &mut dyn Host, cell: Pos, moving: &engine::Moving) -> bool {
     let dimension = host.dimension();
     let server = host.new_server();
     let Some(level) = server.level(dimension) else { return false };
-    solid::shapes::fill(&*server, level, cell, moving.blocks.iter().map(|b| &b.state))
+    let collision = solid::shapes::fill(&*server, level, cell, moving.blocks.iter().map(|b| &b.state));
+    // The outlines too: what a client's click on the structure meets.
+    solid::shapes::fill_outlines(&*server, level, cell, moving.blocks.iter().map(|b| &b.state)) || collision
 }
 
 impl Runtime {
@@ -245,6 +265,9 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
     let mut stalled = rt.stall.stalled;
     if rules::actors_tick(rt.mode, rotating) {
         stalled = actor::tick(host, key, &mut rt.entity, &pose, now, Carrier::Minecart, Structure::Other);
+    } else {
+        // `positionRider` is the entity's own: who sits on the structure turns with it while its actors wait.
+        actor::carry_riders(host, key, &rt.live, &pose, now);
     }
 
     // A stalled structure holds its cart.
@@ -343,6 +366,15 @@ mod tests {
         assert!(heading_of(u32::MAX - 1).is_none());
         assert!(!is_coupled_through_contraption(u32::MAX - 1));
         assert!(partner_of(u32::MAX - 1).is_none());
+    }
+
+    #[test]
+    fn a_key_names_its_carrier_and_a_block_names_none() {
+        assert_eq!(carts::carrier_of_key(key_of(7)), Some(7));
+        assert_eq!(carts::carrier_of_key([7, 64, 0]), None);
+        // Nothing rides that carrier: there is no data to read or to change.
+        assert!(saved(key_of(u32::MAX - 1)).is_none());
+        assert!(saved([7, 64, 0]).is_none());
     }
 
     #[test]

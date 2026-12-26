@@ -532,6 +532,13 @@ impl Hooks for Packagers {
         // `PackagerBlock.neighborChanged`: the signal the neighbour event left (`signals`).
         let signal = crate::signals::read(host, &mut event.entity.nbt, pos) > 0;
         let block_powered = host.block_property(pos, "powered").as_deref() == Some("true");
+        // `lazyTick` runs when this is true.
+        let salt = (i64::from(pos[0]) * 31 + i64::from(pos[1]) * 17 + i64::from(pos[2]) * 7).rem_euclid(rules::LAZY_PERIOD);
+        let lazy = (now + salt) % rules::LAZY_PERIOD == 0;
+        // `recheckIfLinksPresent`: a link can go without a player breaking it (an explosion, a piston, a command).
+        if lazy && !repackager {
+            super::stock_link::recheck(host, pos, None);
+        }
         // `redstoneModeActive`: a packager with a Stock Link on it ignores redstone (it is `linked`).
         let linked = host.block_property(pos, "linked").as_deref() == Some("true");
         match rules::edge(block_powered, signal) {
@@ -550,8 +557,7 @@ impl Hooks for Packagers {
             Edge::None => {}
         }
         // `lazyTick`.
-        let salt = (i64::from(pos[0]) * 31 + i64::from(pos[1]) * 17 + i64::from(pos[2]) * 7).rem_euclid(rules::LAZY_PERIOD);
-        if (now + salt) % rules::LAZY_PERIOD == 0 && state.powered {
+        if lazy && state.powered {
             state.powered = signal;
             if (state.powered && !linked) || repackager {
                 let address = sign_address(host, pos);
@@ -560,7 +566,7 @@ impl Hooks for Packagers {
             }
         }
         // The Re-Packager works without a signal (`redstoneModeActive` is always true).
-        if repackager && (now + salt) % rules::LAZY_PERIOD == 0 {
+        if repackager && lazy {
             let address = sign_address(host, pos);
             attempt_to_send(host, pos, &mut state, now, &address, true);
             sign = Some(address);

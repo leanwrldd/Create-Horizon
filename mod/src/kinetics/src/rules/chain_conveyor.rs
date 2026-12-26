@@ -322,6 +322,8 @@ pub struct Package<B> {
     pub address: String,
     pub item: B,
     pub just_flipped: bool,
+    /// `netId`: what a client knows the package by as it goes from conveyor to conveyor (0: none).
+    pub net_id: i32,
 }
 
 /// `ChainConveyorBlockEntity.ConnectedPort`: where a Frogport takes packages off.
@@ -703,7 +705,7 @@ mod tests {
     }
 
     fn package(position: f32, address: &str, item: &'static str) -> Package<&'static str> {
-        Package { position, address: address.to_owned(), item, just_flipped: false }
+        Package { position, address: address.to_owned(), item, just_flipped: false, net_id: 0 }
     }
 
     /// Two joined wheels as the glue runs them each tick: the routing table ages and advertises,

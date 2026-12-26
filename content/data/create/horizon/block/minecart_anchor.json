@@ -21,5 +21,11 @@
   },
   "default_state": {
     "axis": "x"
+  },
+  "shapes": {
+    "default": []
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

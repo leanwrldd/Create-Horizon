@@ -47,9 +47,23 @@ BLOCKS = {
                              render_shape="MODEL"),
 }
 BLOCKS["minecart_anchor"]["item"] = False
-# The assembler is no cube: a rail's flat outline, with its collision for entities other than carts left to the rail.
+# `AllShapes.CART_ASSEMBLER` for the outline, across the rail (`getRailAxis`: Z for `north_south`, else X). Create's
+# collision is a cube to all but carts; a shape can't tell a cart here and carts do collide, so it has none.
+def _across(z):
+    arms = [-0.125, 0, 0.0625, 1.125, 0.875, 0.9375] if z else [0.0625, 0, -0.125, 0.9375, 0.875, 1.125]
+    return [[0, 0.75, 0, 1, 1, 1], arms]
+
+
+BLOCKS["cart_assembler"]["shapes"] = {"properties": ["shape"], "values": {
+    shape: _across(shape == "north_south")
+    for shape in ["north_south", "east_west", "ascending_east", "ascending_west", "ascending_north", "ascending_south",
+                  "south_east", "south_west", "north_west", "north_east"]}}
+BLOCKS["cart_assembler"]["collision_shapes"] = {"default": []}
 BLOCKS["cart_assembler"]["properties"]["occludes"] = False
 BLOCKS["minecart_anchor"]["properties"]["occludes"] = False
+# `MinecartAnchorBlock.getShape`: empty, so nothing stands on it and clicks go through to the cart.
+BLOCKS["minecart_anchor"]["shapes"] = {"default": []}
+BLOCKS["minecart_anchor"]["collision_shapes"] = {"default": []}
 
 # `pickaxeOnly()` for the Controller Rail; the anchor is in no tool tag and drops nothing.
 PICKAXE_ONLY = {"controller_rail"}

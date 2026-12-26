@@ -80,6 +80,13 @@ pub fn can_assemble_to(cart_kind: &str, can_be_ridden: bool) -> bool {
     can_be_ridden || matches!(cart_kind, "minecraft:furnace_minecart" | "minecraft:chest_minecart")
 }
 
+/// Whether a cart at `at` runs on the rail in cell `pos` (`AbstractMinecart.getCurrentBlockPosOrRailBelow`): its
+/// middle is in the cell. An assembler looks at a cart once in `ASSEMBLY_COOLDOWN` ticks, so a look half a block
+/// early, when only the cart's box touches the cell, would find the other cart of a pair not there yet.
+pub fn cart_on(pos: [i32; 3], at: [f64; 3]) -> bool {
+    (0..3).all(|i| at[i].floor() as i32 == pos[i])
+}
+
 /// `CartAssemblerBlockEntity.assemblyCooldown`: ticks between two looks at a passing cart.
 pub const ASSEMBLY_COOLDOWN: i32 = 8;
 
@@ -517,6 +524,15 @@ mod tests {
     fn a_regular_assembler_follows_its_power() {
         assert_eq!(action_for_cart(RailType::Regular, true, false), Action::Assemble);
         assert_eq!(action_for_cart(RailType::Regular, false, false), Action::Disassemble);
+    }
+
+    #[test]
+    fn a_cart_is_on_the_rail_under_its_middle() {
+        let pos = [0, 200, -118];
+        assert!(cart_on(pos, [0.98, 200.0625, -117.5]));
+        // Its box reaches into the cell, its middle doesn't.
+        assert!(!cart_on(pos, [1.3, 200.0625, -117.5]));
+        assert!(!cart_on(pos, [-0.2, 200.0625, -117.5]));
     }
 
     #[test]

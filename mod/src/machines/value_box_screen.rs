@@ -7,12 +7,10 @@
 //! Known differences from Create, for the README (the board's look is `rules::value_box_board`'s note):
 //! - The board is drawn with Create's `value_settings.png` (brass frames, bars, milestones, cursor; imported from the player's
 //!   jar at staging, layout in `rules::gui_textures`) and falls back to flat rectangles where the sheet is missing. The board
-//!   doesn't fade in, and an option's icon (`ScrollOptionSettingsFormatter.getIcon`) is still its name.
+//!   doesn't fade in.
 //! - Horizon can't move the pointer, so the board doesn't open with the pointer on the box's current value: the
 //!   current value is marked on the bar and stays selected until the pointer moves (or the wheel is turned); then
 //!   the value under the pointer is the one set.
-//! - A synthetic click from the agent tools doesn't reach the `key` hook that starts the hold, so a box with a board
-//!   can only be tried with a real mouse.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -20,10 +18,11 @@ use create_kinetics::rules::gui_textures as tex;
 use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
 use create_kinetics::rules::ui_sounds::HoverSound;
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Layout, Settings};
+use create_kinetics::rules::value_box_face as face;
 use create_kinetics::rules::value_box_input::{self as input, Held, Hold, Message};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
-    ClientTickPostEvent, Flow, Hooks, Host, KeyEvent, NativeScreenKind, ScreenClosingEvent, ScreenMouseButtonReleasedPreEvent,
+    ClientTickPostEvent, Flow, Hooks, Host, NativeScreenKind, ScreenClosingEvent, ScreenMouseButtonReleasedPreEvent,
     ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
 };
 
@@ -81,14 +80,12 @@ struct Open {
 
 #[derive(Default)]
 struct Client {
-    right_down: bool,
     hold: Option<(Hold, Target)>,
     open: Option<Open>,
     outbox: Vec<Message>,
 }
 
 static CLIENT: Mutex<Client> = Mutex::new(Client {
-    right_down: false,
     hold: None,
     open: None,
     outbox: Vec::new(),
@@ -117,23 +114,23 @@ fn playing(host: &dyn Host) -> bool {
     host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
-impl Hooks for Screen {
-    /// `ValueSettingsInputHandler` + `startInteractionWith`: a right click on a box with a board starts the hold.
-    fn key(&self, host: &mut dyn Host, event: &mut KeyEvent<'_>) {
-        if !host.window() || event.key != "key.mouse.right" {
-            return;
-        }
-        let mut c = client();
-        c.right_down = event.pressed;
-        if !event.pressed || c.hold.is_some() || !playing(&*host) || host.sneaking() {
-            return;
-        }
-        drop(c);
-        if let Some((target, _)) = board_target(&*host) {
-            client().hold = Some((Hold::start(), target));
-        }
+/// `ValueSettingsInputHandler` + `startInteractionWith`: a right click on a box with a board starts the hold. Answers
+/// whether the crosshair is on one, so that the click is the box's.
+pub(super) fn click(host: &dyn Host) -> bool {
+    if !host.window() || !playing(host) || host.sneaking() {
+        return false;
     }
+    let Some((target, _)) = board_target(host) else {
+        return false;
+    };
+    let mut c = client();
+    if c.hold.is_none() && c.open.is_none() {
+        c.hold = Some((Hold::start(), target));
+    }
+    true
+}
 
+impl Hooks for Screen {
     /// `ValueSettingsClient.tick`: a short click, or the board after six ticks.
     fn client_tick_post(&self, host: &mut dyn Host, _: &mut ClientTickPostEvent) {
         if !host.window() {
@@ -157,7 +154,7 @@ impl Hooks for Screen {
         let Some((mut hold, target)) = client().hold.take() else {
             return;
         };
-        let down = client().right_down;
+        let down = host.use_held();
         let now = board_target(&*host);
         let valid = !host.sneaking()
             && now.as_ref().is_some_and(|(t, item)| target.same_as(item, t.pos, t.side));
@@ -397,6 +394,13 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     if icon {
         if textured {
             blit(host, event.batch, &tex::icon_cursor(cx, cy));
+            // `cursorIcon.render(cursorX + 1, cursorY - 1)`, the option's own icon.
+            if let Behaviour::Options { options } = open.behaviour
+                && let Some((column, row)) =
+                    options.get(open.selected.value.max(0) as usize).and_then(|key| face::icon_of(key))
+            {
+                blit(host, event.batch, &tex::option_icon(cx, cy, column.into(), row.into()));
+            }
         } else {
             rect(host, event, cx - 4.0, cy - 4.0, 8.0, 8.0, CURSOR);
         }

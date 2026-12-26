@@ -86,16 +86,22 @@ _SHAPE = {"properties": ["axis", "shape"], "values": {
     f"{axis},{shape}": _minus(_open_sides(axis, shape)) for axis in AXES for shape in SHAPE_NAMES}}
 
 
-def _tunnel(color):
+def _tunnel(color, brass=False):
     declared = {"axis": {"type": "enum", "values": AXES},
                 "shape": {"type": "enum", "values": SHAPE_NAMES}}
-    return block(declared, {"axis": "x", "shape": "straight"}, ANDESITE, color, _SHAPE,
+    default = {"axis": "x", "shape": "straight"}
+    if brass:
+        # Ours: which Brass Tunnels beside it share its items, for the top's connected texture
+        # (`rules::ct_blocks::TunnelJoin`); Create reads the block entity.
+        declared["joined"] = {"type": "enum", "values": ["none", "alone", "left", "right", "both"]}
+        default["joined"] = "none"
+    return block(declared, default, ANDESITE, color, _SHAPE,
                  render_shape="MODEL")
 
 
 BLOCKS = {
     "andesite_tunnel": _tunnel(STONE),
-    "brass_tunnel": _tunnel(TERRACOTTA_YELLOW),
+    "brass_tunnel": _tunnel(TERRACOTTA_YELLOW, brass=True),
 }
 PICKAXE_ONLY = set(BLOCKS)
 TAB = ["andesite_tunnel", "brass_tunnel"]

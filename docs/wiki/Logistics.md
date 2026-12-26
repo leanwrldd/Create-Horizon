@@ -67,8 +67,8 @@ Broad gaps across these modules:
 - Tunnels (`native/api/src/machines/tunnel.rs` lists them all): their shape, sides and flaps follow the
   neighbours every 4 ticks rather than on each update, a tunnel closed with the Wrench stays closed, a
   tunnel breaks a few ticks after its belt loses its casing, and there is no item handler (a hopper or
-  funnel can't put items into one or take from one), no goggle tooltip, no Display Link source, no
-  connected top texture on Brass Tunnels in a group and no flap sound. The belt tells clients an item is
+  funnel can't put items into one or take from one), no goggle tooltip, no Display Link source
+  and no flap sound. The belt tells clients an item is
   held up at a tunnel (`at_tunnel`) instead of letting them work it out.
 - A mod can't list another block's slots, so chutes and funnels read a container's saved items; the Smart Chute
   and Brass Funnel have a filter slot (a value box, see [Settings](Settings.md)).

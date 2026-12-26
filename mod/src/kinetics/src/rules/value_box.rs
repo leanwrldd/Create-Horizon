@@ -181,10 +181,51 @@ pub enum Slot {
     /// `TrackObserverBlockEntity.createFilter`'s transform: the middle of the top face (`(0.5, 15.5 / 16, 0.5)`), turned
     /// 90 degrees about x. Not sided.
     TrackObserver,
+    /// `CreativeCrateBlockEntity.createFilter`'s transform: the same on the crate's lower lid (`(0.5, 13.5 / 16, 0.5)`).
+    CreativeCrate,
     /// `CenteredSideValueBoxTransform(allowed)`, with the plain default of (8, 8, 15.5).
     Centered(Sides),
     /// `CartAssemblerBlockEntity.CartAssemblerValueBoxTransform`: the two sides across the rail, at (8, 7, 17.5).
     CartAssembler,
+    /// `DirectionalExtenderScrollOptionSlot`: the sides along the block's facing, two pixels back from its front. The
+    /// bearings have it on all four (`IBearingBlockEntity`), the Mechanical Piston not where its shaft comes out.
+    Extender { shaft: bool },
+    /// `EjectorBlockEntity.EjectorSlot`: the front and the back, and the top while the lid is up (`fact:lid_up`).
+    Ejector,
+    /// `BrassDiodeScrollSlot`: flat on the diode, tinted red. Not sided.
+    BrassDiode,
+    /// `SteamEngineValueBox`: the two sides of the engine that aren't recessed.
+    SteamEngine,
+    /// `ValveHandleBlockEntity.ValveHandleValueBox`: the front of the handle.
+    ValveHandle,
+}
+
+/// `SteamEngineBlock.getFacing` (`FaceAttachedHorizontalDirectionalBlock.getConnectedDirection`): the way an engine
+/// points, away from its tank.
+fn engine_facing(p: &Props) -> Option<Dir> {
+    match p.text("face")?.as_str() {
+        "ceiling" => Some(Dir::Down),
+        "floor" => Some(Dir::Up),
+        _ => p.dir("facing"),
+    }
+}
+
+/// The `getXRotation` of the `Pointing` whose `getCombinedDirection(facing)` is `side`: how far `side` is round `facing`
+/// from the top (from the south for an upright one). 0 when none is, as Create's loop leaves it.
+fn pointing_roll(facing: Dir, side: Dir) -> f64 {
+    let axis = facing.axis();
+    let mut top = if axis == Axis::Y { Dir::South } else { Dir::Up };
+    let n = facing.normal();
+    let positive = n[0] + n[1] + n[2] > 0;
+    // `Pointing`'s order is up, left, down, right (0, 270, 180 and 90 degrees), taken backwards for a negative facing.
+    for turns in 0..4 {
+        if top == side {
+            let ordinal = if positive { turns } else { (4 - turns) % 4 };
+            return [0.0, 270.0, 180.0, 90.0][ordinal];
+        }
+        top = top.clockwise_about(axis);
+    }
+    0.0
 }
 
 /// `Sided.getSouthLocation` and `Sided.getLocalOffset`: the slot's place on the south face, turned to `side`.
@@ -207,7 +248,15 @@ fn sided_rotation(side: Dir) -> Vec<(Axis, f64)> {
 impl Slot {
     /// Whether the box depends on the face of the block that was looked at (`ValueBoxTransform.Sided`).
     pub fn sided(self) -> bool {
-        !matches!(self, Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver)
+        !matches!(
+            self,
+            Slot::Saw
+                | Slot::SmartPipe
+                | Slot::Roller { .. }
+                | Slot::TrackObserver
+                | Slot::CreativeCrate
+                | Slot::BrassDiode
+        )
     }
 
     /// `ValueBoxTransform.getScale`.
@@ -220,10 +269,12 @@ impl Slot {
     }
 
     /// What `testHit` divides the scale by: 2, and 3 for the Roller's (`RollerValueBox.testHit`:
-    /// `distanceTo(offset) < scale / 3`), whose two boxes sit close together.
+    /// `distanceTo(offset) < scale / 3`), whose two boxes sit close together,
+    /// and 1.5 for the Valve Handle's.
     fn hit_divisor(self) -> f64 {
         match self {
             Slot::Roller { .. } => 3.0,
+            Slot::ValveHandle => 1.5,
             _ => 2.0,
         }
     }
@@ -232,7 +283,7 @@ impl Slot {
     /// (`BrassTunnelModeSlot`'s dark red).
     pub fn override_color(self) -> Option<u32> {
         match self {
-            Slot::BrassTunnelMode => Some(0x59_2424),
+            Slot::BrassTunnelMode | Slot::BrassDiode => Some(0x59_2424),
             _ => None,
         }
     }
@@ -260,7 +311,37 @@ impl Slot {
                 let shape = p.text("shape").unwrap_or_default();
                 super::cart_assembler::mode_box_on_side(&shape, side)
             }
-            Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver => true,
+            Slot::Saw
+            | Slot::SmartPipe
+            | Slot::Roller { .. }
+            | Slot::TrackObserver
+            | Slot::CreativeCrate
+            | Slot::BrassDiode => true,
+            Slot::Extender { shaft } => {
+                let Some(facing) = p.dir("facing") else {
+                    return false;
+                };
+                side.axis() != facing.axis()
+                    && !(shaft && directional_rotation_axis(facing, p.flag("axis_along_first")) == side.axis())
+            }
+            Slot::Ejector => {
+                p.dir("facing").is_some_and(|facing| facing.axis() == side.axis())
+                    || side == Dir::Up && p.flag("fact:lid_up")
+            }
+            Slot::SteamEngine => {
+                let Some(facing) = engine_facing(p) else {
+                    return false;
+                };
+                if facing.axis() == side.axis() {
+                    return false;
+                }
+                let mut recessed = pointing_roll(facing, side) % 180.0 == 0.0;
+                if facing.axis() == Axis::Y {
+                    recessed ^= p.dir("facing").is_some_and(|f| f.axis() == Axis::X);
+                }
+                !recessed
+            }
+            Slot::ValveHandle => p.dir("facing") == Some(side),
             Slot::Deployer => {
                 let Some(facing) = p.dir("facing") else {
                     return false;
@@ -352,6 +433,25 @@ impl Slot {
                 Some([at[0] - n[0] / 16.0, at[1] - n[1] / 16.0, at[2] - n[2] / 16.0])
             }
             Slot::SpeedController => Some(sided_offset(voxel_space(8.0, 11.0, 15.5), side)),
+            Slot::Extender { .. } => {
+                let at = sided_offset(voxel_space(8.0, 8.0, 15.5), side);
+                let n = normal(p.dir("facing")?);
+                Some([at[0] - n[0] * 2.0 / 16.0, at[1] - n[1] * 2.0 / 16.0, at[2] - n[2] * 2.0 / 16.0])
+            }
+            Slot::Ejector if side == Dir::Up => {
+                let back = rotate(voxel_space(0.0, 0.0, -5.0), horizontal_angle(p.dir("facing")?), Axis::Y);
+                Some([0.5 + back[0], 10.5 / 16.0 + back[1], 0.5 + back[2]])
+            }
+            Slot::Ejector => Some(sided_offset(voxel_space(8.0, 6.0, 15.5), side)),
+            Slot::BrassDiode => Some(voxel_space(8.0, 2.6, 8.0)),
+            Slot::SteamEngine => {
+                let facing = engine_facing(p)?;
+                let roll = pointing_roll(facing, side) + if facing == Dir::Up { 180.0 } else { 0.0 };
+                let mut at = rotate_centered(voxel_space(8.0, 14.5, 9.0), roll, Axis::Z);
+                at = rotate_centered(at, horizontal_angle(facing), Axis::Y);
+                Some(rotate_centered(at, vertical_angle(facing), Axis::X))
+            }
+            Slot::ValveHandle => Some(sided_offset(voxel_space(8.0, 8.0, 4.5), side)),
             // `getSouthLocation`: `voxelSpace(8, 7, 17.5)`, half a block out of the face.
             Slot::CartAssembler => Some(sided_offset(voxel_space(8.0, 7.0, 17.5), side)),
             Slot::Arm => {
@@ -360,6 +460,7 @@ impl Slot {
             }
             Slot::FilteredDetector { .. } => Some(sided_offset(voxel_space(8.0, 8.0, 15.5), side)),
             Slot::TrackObserver => Some(voxel_space(8.0, 15.5, 8.0)),
+            Slot::CreativeCrate => Some(voxel_space(8.0, 13.5, 8.0)),
             Slot::Roller { h_offset } => {
                 let angle = horizontal_angle(p.dir("facing")?) + 180.0;
                 Some(rotate_centered(voxel_space(8.0 + f64::from(h_offset), 15.5, 11.0), angle, Axis::Y))
@@ -413,7 +514,22 @@ impl Slot {
                 }
                 turns
             }
-            Slot::TrackObserver => vec![(Axis::X, 90.0)],
+            Slot::TrackObserver | Slot::CreativeCrate => vec![(Axis::X, 90.0)],
+            Slot::Ejector if side == Dir::Up => {
+                vec![(Axis::Y, horizontal_angle(p.dir("facing").unwrap_or(Dir::North))), (Axis::X, 90.0)]
+            }
+            Slot::BrassDiode => {
+                let y = horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0;
+                vec![(Axis::Y, y), (Axis::X, 90.0)]
+            }
+            Slot::SteamEngine => match engine_facing(p) {
+                Some(facing) if facing.axis() != Axis::Y => vec![
+                    (Axis::Y, horizontal_angle(facing)),
+                    (Axis::X, 90.0),
+                    (Axis::Y, pointing_roll(facing, side)),
+                ],
+                _ => sided_rotation(side),
+            },
             Slot::Roller { .. } => {
                 // `RollerValueBox.rotate`: `rotateYDegrees(horizontalAngle(facing) + 180).rotateXDegrees(90)`.
                 let angle = horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0;

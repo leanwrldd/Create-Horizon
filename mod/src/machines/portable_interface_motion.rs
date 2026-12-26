@@ -58,9 +58,16 @@ pub fn is_stalled(nbt: &Compound) -> bool {
     util::boolean(nbt, STALLED)
 }
 
-/// The rpm a structure follows: none while it is held still.
+/// `LinearActuatorBlockEntity.waitingForSpeedChange`: a structure that stopped without being set down.
+pub const WAITING: &str = "Waiting";
+
+pub fn is_waiting(nbt: &Compound) -> bool {
+    util::boolean(nbt, WAITING)
+}
+
+/// The rpm a structure follows: none while it is held still or waits.
 pub fn moving_rpm(entity: &ModBlockEntity, rpm: f32) -> f32 {
-    rules::moving_speed(is_stalled(&entity.nbt), rpm)
+    rules::moving_speed(is_stalled(&entity.nbt) || is_waiting(&entity.nbt), rpm)
 }
 
 /// Holds the structure still, or lets it go (only a write when that changes anything). Whether it did.

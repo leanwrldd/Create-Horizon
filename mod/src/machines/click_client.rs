@@ -1,12 +1,15 @@
 //! The client's half of a click a Create block takes from a block item (`useItemOn` answering SUCCESS on both sides): planks on
-//! a Water Wheel, a casing on a shaft, cogwheel, belt or pipe. Without it the game predicts the item placed at the face
-//! clicked and one fewer in the hand; the server puts the block right, but not the count. The rule is `rules::click::block_takes`.
+//! a Water Wheel, a casing on a shaft, cogwheel, belt or pipe, any item on a value box, a Bracket anywhere. Without it the
+//! game predicts the item placed at the face clicked and one fewer in the hand; the server puts the block right, but not the
+//! count. The rules are `rules::click::{block_takes, never_placed}` and the value boxes' own.
 //!
 //! `lib.rs`'s `right_click_block` calls it. The packet still goes to the server, which decides.
 
-use create_kinetics::rules::click::block_takes;
+use create_kinetics::Dir;
+use create_kinetics::rules::click::{block_takes, never_placed};
 
 use crate::compat::Hooks;
+use crate::compat::adapter::Adapter;
 
 /// The module list wants a `Hooks` of every file; this one is called from `lib.rs`.
 struct Shared;
@@ -23,6 +26,11 @@ pub(crate) fn right_click_block(
 ) -> mod_api::Flow {
     let mod_api::HostSide::Client(host) = host else { return mod_api::Flow::Continue };
     let host: &dyn mod_api::ClientHost = &**host;
+    // A box with a board waits for the button to be held (`ValueSettingsInputHandler`: `startInteractionWith`).
+    if super::value_box_screen::click(&Adapter::Client(host)) {
+        *event.cancellation_result = mod_api::InteractionResult::Success;
+        return mod_api::Flow::Cancel;
+    }
     if taken(host, event.click).unwrap_or(false) {
         *event.cancellation_result = mod_api::InteractionResult::Success;
         return mod_api::Flow::Cancel;
@@ -32,10 +40,17 @@ pub(crate) fn right_click_block(
 
 fn taken(host: &dyn mod_api::ClientHost, click: &mod_api::BlockClick<'_>) -> Option<bool> {
     let item = click.stack?.item().id(host);
+    if never_placed(&item) {
+        return Some(true);
+    }
     // A sneaking player's item skips the block's `useItemOn`.
     if host.camera_entity().and_then(|entity| entity.is_shift_key_down(host)).unwrap_or(false) {
         return Some(false);
     }
     let block = host.level(host.dimension())?.block_state(host, click.pos)?.block().id(host);
-    Some(block_takes(&block, &item))
+    let hit = &click.hit;
+    Some(
+        block_takes(&block, &item, Dir::from_normal(hit.face))
+            || super::value_box::box_at(&Adapter::Client(host), click.pos, &block, hit.point, hit.face, item == crate::util::WRENCH),
+    )
 }

@@ -27,10 +27,26 @@
         "down",
         "right"
       ]
+    },
+    "joined_up": {
+      "type": "boolean"
+    },
+    "joined_down": {
+      "type": "boolean"
+    },
+    "joined_cw": {
+      "type": "boolean"
+    },
+    "joined_ccw": {
+      "type": "boolean"
     }
   },
   "default_state": {
     "facing": "north",
-    "pointing": "up"
+    "pointing": "up",
+    "joined_up": "false",
+    "joined_down": "false",
+    "joined_cw": "false",
+    "joined_ccw": "false"
   }
 }

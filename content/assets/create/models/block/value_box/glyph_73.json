@@ -1,0 +1,42 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "sheet": "minecraft:font/ascii",
+    "particle": "minecraft:font/ascii"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        0
+      ],
+      "shade": false,
+      "faces": {
+        "south": {
+          "uv": [
+            3,
+            8,
+            4,
+            7
+          ],
+          "texture": "#sheet"
+        },
+        "north": {
+          "uv": [
+            4,
+            8,
+            3,
+            7
+          ],
+          "texture": "#sheet"
+        }
+      }
+    }
+  ]
+}

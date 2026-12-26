@@ -16,7 +16,7 @@ use create_kinetics::rules::collider::{
     ColliderFrame, Colliders, EntityBody, PlayerType, StructurePose, broad_phase, collide_entity,
     save_client_player_from_clipping,
 };
-use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall};
+use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall, kept_footing};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::solid::{
@@ -124,6 +124,11 @@ fn anchor_of(contraption: &Compound) -> Option<Pos> {
 type ClickBlocks = Arc<Vec<(Pos, String, Arc<[Aabb]>)>>;
 
 static CLICK_BLOCKS: Mutex<Option<HashMap<(String, Pos), (bool, ClickBlocks)>>> = Mutex::new(None);
+
+/// What a click meets of a structure on a cart, whose data arrives on its carrier and not in a controller's update tag.
+pub(crate) fn note_clickable(dimension: &str, key: Pos, moving: &Moving, contraption: &Compound) {
+    remember_blocks(dimension, key, false, moving, &palette_shapes(contraption, "Outline"));
+}
 
 fn remember_blocks(dimension: &str, controller: Pos, elevator: bool, moving: &Moving, outlines: &HashMap<String, Arc<[Aabb]>>) {
     let blocks: Vec<_> = moving
@@ -258,6 +263,8 @@ struct Ride {
     /// The local player's entity id and height before its move, while its tick runs. In single player the server's
     /// copy of the player has the same id in the same process, but falls on another thread or outside this tick.
     ticking: Option<(u32, f64)>,
+    /// The vertical speed the last tick left the player with, when it stood on a structure.
+    left: Option<f64>,
 }
 
 thread_local! {
@@ -269,10 +276,21 @@ fn ride<R>(f: impl FnOnce(&mut Ride) -> R) -> R {
 }
 
 /// `player_tick_pre` on the client: the local player's tick begins.
-pub fn player_tick_pre(host: &dyn ClientHost, player: PlayerRef) {
-    if host.local_player() == Some(player) {
-        let y = player.entity().position(host).map(|p| p[1]);
-        ride(|ride| ride.ticking = y.map(|y| (player.entity().id(), y)));
+pub fn player_tick_pre(host: &mut dyn ClientHost, player: PlayerRef) {
+    if host.local_player() != Some(player) {
+        return;
+    }
+    let entity = player.entity();
+    let y = entity.position(&*host).map(|p| p[1]);
+    let left = ride(|ride| {
+        ride.ticking = y.map(|y| (entity.id(), y));
+        ride.left.take()
+    });
+    if let Some(left) = left
+        && let Some([x, y, z]) = entity.velocity(&*host)
+        && let Some(y) = kept_footing(left, y)
+    {
+        host.set_local_player_velocity([x, y, z]);
     }
 }
 
@@ -294,7 +312,11 @@ pub fn player_tick_post(host: &mut dyn ClientHost, player: PlayerRef) {
     crate::machines::minecart_view::client_tick(&*host);
     let before = ride(|ride| ride.ticking).map(|(_, y)| y);
     let standing = collide(host, player, before).unwrap_or(false);
-    ride(|ride| ride.ticking = None);
+    let left = if standing { player.entity().velocity(&*host).map(|v| v[1]) } else { None };
+    ride(|ride| {
+        ride.ticking = None;
+        ride.left = left;
+    });
     // Said each tick it stands, and once when it no longer does.
     let told = ride(|ride| std::mem::replace(&mut ride.told, standing));
     if !standing && !told {
@@ -737,5 +759,44 @@ mod tests {
             assert!((0..3).all(|i| (local[i] - first[i]).abs() < 0.05), "slid at {now}: {local:?} from {first:?}");
         }
         registry::forget(Side::Client, dimension, key);
+    }
+
+    #[test]
+    fn a_player_who_falls_on_a_structure_lands_on_it() {
+        let dimension = "test:fall";
+        let _alone = alone(dimension);
+        let (key, solid) = ([20, 64, 20], floor());
+        let mut bad = Vec::new();
+        for tenths in 5..130 {
+            for (dx, dz) in [(0.0, 0.0), (1.7, 0.4), (3.0, 0.2), (2.4, 2.4), (-2.2, 1.1)] {
+                let height = f64::from(tenths) / 10.0;
+                let start = 65.0 + height;
+                let mut rider = player([20.5 + dx, start, 20.5 + dz]);
+                rider.on_ground = false;
+                let mut angle = 0.0f32;
+                let mut lowest = start;
+                for now in 1..=70i64 {
+                    let prev = angle;
+                    angle += 4.8;
+                    let sample = Sample::Turn { axis: create_kinetics::Axis::Y, now: angle, prev };
+                    registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: key, sample, seen: now, token: 0 });
+                    // The player's own move, then gravity and drag, as the game leaves the velocity.
+                    let v = rider.velocity;
+                    for i in 0..3 {
+                        rider.position[i] += v[i];
+                    }
+                    rider.velocity = [v[0] * 0.91, (v[1] - 0.08) * 0.98, v[2] * 0.91];
+                    rider.on_ground = false;
+                    rider.standing = false;
+                    local_player_pass(&mut rider, now, now, &mut |motion, _| motion);
+                    lowest = lowest.min(rider.position[1]);
+                }
+                if lowest < 64.9 || !rider.standing {
+                    bad.push(format!("{height} at {dx},{dz}: lowest {lowest:.3}, ends {:?} standing {}", rider.position, rider.standing));
+                }
+                registry::forget(Side::Client, dimension, key);
+            }
+        }
+        assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
     }
 }

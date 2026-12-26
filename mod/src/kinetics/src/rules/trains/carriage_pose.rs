@@ -219,6 +219,94 @@ pub fn bogey_ops(
     ops
 }
 
+/// `BogeyStyle.render`: every bogey is drawn this much below the pose it is given, which brings its wheels onto the rails a block
+/// under the bogey's own block.
+pub const STYLE_DROP: f64 = -1.5 - 1.0 / 128.0;
+
+/// Where a point is after `ops` (Java's `PoseStack` calls: the last is done first).
+fn through(ops: &[Op], point: Vec3) -> Vec3 {
+    ops.iter().rev().fold(point, |[x, y, z], op| match *op {
+        Op::Translate(by) => [x + by[0], y + by[1], z + by[2]],
+        Op::RotateY(a) => {
+            let (sin, cos) = f64::from(a).to_radians().sin_cos();
+            [x * cos + z * sin, y, z * cos - x * sin]
+        }
+        Op::RotateX(a) => {
+            let (sin, cos) = f64::from(a).to_radians().sin_cos();
+            [x, y * cos - z * sin, y * sin + z * cos]
+        }
+        Op::RotateZ(a) => {
+            let (sin, cos) = f64::from(a).to_radians().sin_cos();
+            [x * cos - y * sin, x * sin + y * cos, z]
+        }
+    })
+}
+
+/// `CarriageBogey.updateCouplingAnchor`: where the coupling holds on to a carriage at `pose`, at the front (`front`) of its leading
+/// bogey or the back of its trailing one. `offset` is the bogey's own (`getConnectorAnchorOffset`).
+#[allow(clippy::too_many_arguments)]
+pub fn coupling_anchor(
+    pose: &CarriagePose,
+    self_upside_down: bool,
+    leading_upside_down: bool,
+    is_leading: bool,
+    bogey_spacing: i32,
+    bogey_yaw: f32,
+    bogey_pitch: f32,
+    front: bool,
+    offset: Vec3,
+) -> Vec3 {
+    let all = bogey_ops(false, false, is_leading, bogey_spacing, view_y_rot(pose.yaw), pose.pitch, bogey_yaw, bogey_pitch);
+    // Everything but the half block the bogey is drawn above its pose.
+    let ops = &all[..all.len() - 1];
+    let [x, y, z] = through(ops, [offset[0], offset[1], if front { -offset[2] } else { offset[2] }]);
+    let up = match (self_upside_down, leading_upside_down) {
+        (true, false) => -2.0,
+        (false, true) => 2.0,
+        _ => 0.0,
+    };
+    [pose.position[0] + x, pose.position[1] + y + up, pose.position[2] + z]
+}
+
+/// `AllPartialModels.TRAIN_COUPLING_HEAD` and `TRAIN_COUPLING_CABLE`.
+pub const COUPLING_HEAD: &str = "create:block/track/bogey/coupling_head";
+pub const COUPLING_CABLE: &str = "create:block/track/bogey/coupling_cable";
+/// How long a coupling's head is.
+const COUPLING_MARGIN: f64 = 3.0 / 16.0;
+
+/// The coupling between two carriages (`CarriageCouplingRenderer`): a head at each end and the pieces of cable between.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coupling {
+    pub ends: [Vec3; 2],
+    /// Both heads' turns, from their own ends.
+    pub heads: [[Op; 2]; 2],
+    /// The turns of the cable, from the first end, and where its first piece begins.
+    pub cable: [Op; 3],
+    /// How long each piece is drawn, and how many there are, a quarter of a block apart before the stretch.
+    pub stretch: f32,
+    pub pieces: i32,
+}
+
+/// The coupling between the anchors `ends`, `spacing` blocks between the bogeys' middles (`Train.carriageSpacing`), of bogeys that
+/// hold it `reach` (along the carriage) from their middles.
+pub fn coupling(ends: [Vec3; 2], spacing: i32, reach: [f64; 2]) -> Coupling {
+    let d = [0, 1, 2].map(|i| ends[1][i] - ends[0][i]);
+    let flat = d[0].hypot(d[2]);
+    let y_rot = d[2].atan2(d[0]).to_degrees() as f32 + 90.0;
+    let x_rot = d[1].atan2(flat).to_degrees() as f32;
+    let rest = f64::from(spacing) - 2.0 * COUPLING_MARGIN - reach[0] - reach[1];
+    let pieces = ((rest * 4.0).round() as i32).max(0);
+    let length = flat.hypot(d[1]) - 2.0 * COUPLING_MARGIN;
+    let back = [Op::RotateY(-y_rot + 180.0), Op::RotateX(-x_rot)];
+    Coupling {
+        ends,
+        heads: [[Op::RotateY(-y_rot), Op::RotateX(x_rot)], back],
+        cable: [back[0], back[1], Op::Translate([0.0, 0.0, COUPLING_MARGIN + 2.0 / 16.0])],
+        stretch: if pieces > 0 { (length * 4.0 / f64::from(pieces)) as f32 } else { 1.0 },
+        pieces,
+    }
+}
+
 /// What `StandardBogeyRenderer` draws, a bogey of the small or large size, as steps the glue maps to the game's
 /// drawing: the shaft blocks, the frame and wheels partial models, with their poses. The wheel angle is the
 /// bogey's `wheelAngle`.
@@ -453,6 +541,52 @@ mod news_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two carriages in a line along x, as they stand after assembly: the first ends at x 4, the second begins at x -1.
+    fn in_line(toward_east: bool) -> ([Vec3; 2], Coupling) {
+        let s = if toward_east { 1.0 } else { -1.0 };
+        let at = |x: f64| [x * s, 65.0, 0.5];
+        let anchor = |lead: f64, trail: f64, is_leading: bool| {
+            let pose = align(at(lead), [at(lead), at(trail)]);
+            let bogey = if is_leading { lead } else { trail };
+            let (yaw, pitch) = bogey_angles(at(bogey + 1.0), at(bogey - 1.0));
+            coupling_anchor(&pose, false, false, is_leading, (lead - trail) as i32, yaw, pitch, is_leading, [0.0, 0.25, 1.0])
+        };
+        let ends = [anchor(10.0, 4.0, false), anchor(-1.0, -7.0, true)];
+        (ends, coupling(ends, 5, [1.0, 1.0]))
+    }
+
+    #[test]
+    fn the_coupling_holds_on_to_the_ends_that_face_each_other() {
+        for toward_east in [true, false] {
+            let s = if toward_east { 1.0 } else { -1.0 };
+            let (ends, c) = in_line(toward_east);
+            for (end, x) in ends.iter().zip([3.0, 0.0]) {
+                assert!((end[0] - x * s).abs() < 1e-5, "{ends:?}");
+                assert!((end[1] - 65.25).abs() < 1e-5 && (end[2] - 0.5).abs() < 1e-5, "{ends:?}");
+            }
+            // 3 blocks, less the two heads, in pieces of a quarter: at rest nothing is stretched.
+            assert_eq!(c.pieces, 11);
+            assert!((c.stretch - (2.625 * 4.0 / 11.0) as f32).abs() < 1e-6);
+            // The cable runs from the first end toward the second.
+            let start = through(&c.cable, [0.0; 3]);
+            assert!((start[0] + s * 5.0 / 16.0).abs() < 1e-5 && start[2].abs() < 1e-5, "{start:?}");
+        }
+    }
+
+    #[test]
+    fn a_coupling_between_two_heights_climbs() {
+        let c = coupling([[0.0, 0.0, 0.0], [2.0, 2.0, 0.0]], 5, [1.0, 1.0]);
+        let along = through(&c.cable, [0.0, 0.0, 1.0]);
+        assert!(along[0] > 0.0 && (along[0] - along[1]).abs() < 1e-5, "{along:?}");
+    }
+
+    #[test]
+    fn the_wheels_stand_on_the_rails_below_the_bogeys_block() {
+        // A small bogey's wheels turn about 12/16 of a block above the model's floor.
+        let axle = 0.5 + STYLE_DROP + 12.0 / 16.0;
+        assert!((axle + 0.25).abs() < 0.02, "a quarter of a block under the bogey's block, {axle}");
+    }
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3

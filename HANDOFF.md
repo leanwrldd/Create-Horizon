@@ -88,8 +88,8 @@ Ponder (K) and one machine's screen in game: the type-check and the tests don't 
 
 **Played on `fe2aeab`** (`native-fe2aeab-bee45a2c8822`, 2026-12-24): a turning Mechanical Bearing platform carries the player,
 a Press works on a Depot, Water Wheel wood, the diving gear under water, Ponder (library, category, scene), and the Sequenced
-Gearshift, Display Link, Schedule, List Filter and Clipboard screens. Not seen: the Station's screen, and the value board,
-which needs a person: `game_mouse` clicks never reach `mouse_button_post`, only the window's own do.
+Gearshift, Display Link, Schedule, List Filter and Clipboard screens. The Station's screen (name, door setting) and the value
+board were played on 2026-12-26 and 25.
 
 **The local player on moving structures, without the mixin:** `solid::client::player_tick_post` runs Create's collider after
 the player's own move, and moves the player with `move_local_player_by`, `set_local_player_velocity` and
@@ -101,8 +101,11 @@ only a guest or a dedicated server uses that half. What the API still lacks: `do
 **Played on `native-fe2aeab-cacb8fd40d4e`** (2026-12-24, single player, survival), beside the beta6 build with the same script:
 twelve seconds on a turning Mechanical Bearing platform (16 RPM: radius and height steady, no damage), walking and jumping
 on it, its sides pushing the player off a ledge, and a Sticky Mechanical Piston up and down at 16 and 64 RPM. A fall onto the
-platform hurts as in vanilla (3 for 6 blocks, 7 for 10; the mixin's build took one less). **In both builds:** after a fall of
-6 to 10 blocks the player can sink one block into the platform, and can hang on its side for part of a turn.
+platform hurts as in vanilla (3 for 6 blocks, 7 for 10; the mixin's build took one less). After a fall
+that hurt, the player sank one block into the platform. **Fixed on 2026-12-26:** the hurt makes the server send the player a
+velocity, in single player still the fall's, and the player's own move took it through the structure, which is no block to it.
+`solid::client::player_tick_pre` puts back the speed the collider left (`client_motion::kept_footing`). 50 falls of 4 to 10 blocks
+at 16 and 64 RPM: only three at the platform's outermost corner missed it.
 **Gantry, set-down, train and cart**, played on `native-fe2aeab-b6bceee29de2` (2026-12-24, single player, survival) and with the
 same script on beta6. No panic in either log, and nothing differs between the two builds:
 
@@ -141,12 +144,35 @@ Played as a guest on a local server (`allow-flight` on, operator for the test's 
 of 40 s, 5 boardings, 4 walks, 2 set-downs, without a fall. The server's anticheat still logs `claims the ground in the air`, as for
 the other structures (below).
 
-Not played: a train set down at station C, or under a guest; a train of more than one carriage, slopes, portals; sitting on a
+Played on 2026-12-26 (`native-fe2aeab-06c8baa083e9`): a train of two carriages down and up a slope of 4 blocks and round a curve, riding on
+it; set down at the far station and built again there. That showed three faults, all fixed: 46 kinds of block entity sent the client no
+data (curved track, station flags and markers, signal lights were invisible; `compat::events::whole_tag` is Create's default now, and a
+test asks every block entity), bogeys hung a block above the rails (`carriage_pose::STYLE_DROP`), and there was no coupling between
+carriages (`carriage_pose::coupling`, `train_draw::draw_couplings`).
+
+Track preview, played on 2026-12-26 (`native-fe2aeab-ceafa71a427d`): with a picked track in hand the rails are outlined red or green, the ground
+around shows where it can connect, the line over the hotbar says "Can Connect" or why not, survival shows the tracks it takes, and holding the
+sprint key places the longest turn (`machines/track_preview.rs`, `rules/trains/track_preview.rs`; both the preview and the click ask
+`track_item::attempt`). Sitting on a carriage's seat and driving from it works too. Not checked: too few tracks (gold count), girders in the off
+hand, a dedicated server. Still to play next: breaking a curve by hand and with the Wrench, a signal's type changed with the Wrench, walking
+between carriages. Curves over slabs, walls and other pavement blocks (`paveTracks`) aren't ported.
+
+
+Played on 2026-12-26 (`native-fe2aeab-06c8baa083e9`, then `-a3d5c63b8459`): two signals on both sides of one track split it into two blocks; a train
+waits before the red one while another stands in the block ahead, goes on when that train is gone, and the Track Observer pulses as it passes.
+Driving by hand from either end: the click takes the controls clicked (before: the nearest carriage's first ones, so W and S swapped),
+the schedule pauses, W/A/S/D, Space approaches a station (the bar turns from yellow to green), the wheel sets the throttle and leaves the
+hotbar alone, Shift lets go; the driver's display (`train_hud.rs`) and the levers are new. `horizon-ctl scroll-at` turns the wheel in play;
+window messages don't reach it.
+
+Not played: a train set down under a guest; portals; sitting on a
 carriage's seat; `allow-flight` off on trains and carts; a server far away (all tests had no delay).
 
 **Known, not ours:** Horizon eases a cart's way unevenly: a plain minecart steps 0.40 0.40 0.53 0.53 0.53 0.00 blocks in six ticks,
-and so does the deck with the player on it. It shows as a slight stutter; to be reported to Horizon. `/station disassemble` says
-nothing and does nothing, while `/station assembly` sets a train down: not looked into.
+and so does the deck with the player on it. It shows as a slight stutter; to be reported to Horizon.
+
+**`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule
+for the screen's packet, which only acts in assembly mode. It sets the train down now, and every command says what it did or why not.
 
 **Played as a guest** on a local dedicated server (`native-fe2aeab-b6bceee29de2`, 2026-12-24, survival, not an operator,
 `allow-flight` off), beside beta6 with the same script. Riding, walking, jumping and the piston work: the position is steady
@@ -223,10 +249,10 @@ from launcher 0.2.71 and is closed). With launcher 0.2.108 the mod built on `f1b
 - **Not bugs:** "No structure attached to Bogey 1" was glue that never formed (see the glue note below). The flame
   draws only with a block above, as in Create.
 - **Open:**
-  - **Glue's second click:** after `Applying Glue...` a later repeat of the click selects that block as a new first
-    corner ("First position selected"). `first_click` dedupes for one tick only; at 10 fps the repeat may come later.
+  - **Glue's second click: fixed 2026-12-25.** The held button repeats every four ticks and the repeat picked a new first
+    corner. The glue counts one press on a block as one click now (`util::held_click`); played with the button held.
   - Frames fell to about 10 fps with the fan and glue outlines running (`dust` particles: 95,000 in 22 minutes).
-  - The Chain Conveyor package loop was not re-tested.
+  - The Chain Conveyor package loop: played 2026-12-25, see "Known bugs" below.
 
 **Played in game on the nightly (`create-new`):**
 - **Processing:** the Press making iron sheets on a Depot, the Millstone making flour, and the Mixer making
@@ -249,11 +275,10 @@ Toolbox view bouncing items (`8659866`), the stock network seeing 0 links (`ae10
 failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.log`.
 
 **Known bugs:** see the Port Board.
-- A Depot under a running Press twice lost its whole stack, with no log line. Not found by reading the code;
-  `change_mod_block_entity` now writes slots before data and stops on a refused slot write (6827498), which may or
-  may not be it. Needs a repro in game: watch `data get block` on the depot every few seconds.
-- Packages looping on the first Chain Conveyor wheel: not reproduced by a glue-level two-wheel test. Most likely
-  the Frogport on wheel B never attached (placed by `setblock`): wrench-click it, then check A's routing table.
+- A Depot under a running Press twice lost its whole stack: no longer reproduces (2026-12-25, `native-fe2aeab-18d6a012cef1`).
+  64 ingots taken off and put back 40 times at 256 RPM, and 320 fed by a hopper: every item accounted for each time.
+- Packages looping on the first Chain Conveyor wheel: does not reproduce (2026-12-25). Two wheels 8 blocks apart, two
+  Frogports placed by `setblock` (both attached by themselves): packages went both ways, at 16 and 128 RPM, into the right frog.
 
 **Overnight 2026-11-20/21** (all type-checked and unit-tested; **none of it built or played yet**):
 - **Compat:** `carried_stack`/`carried_items` (Clipboard pages, package addresses, wand), SNBT block entity reads and
@@ -526,7 +551,8 @@ Type-checked and unit-tested only; re-check in game:
   (`host_opt`), and the arm leaves its `SyncTime` out of the first data when the time reads 0. Place an arm in survival and creative; `latest.log` has no "panicked".
 - **Seats never seated**: Horizon's `Game::seat` refuses a `minecraft:marker` as a vehicle (`Marker.couldAcceptPassenger`), so `/ride` failed.
   The seat entity is now a `minecraft:armor_stand` with `Marker`, `Invisible`, `NoGravity`, `Silent`, `Invulnerable`
-  (`rules::seat::SEAT_ENTITY`). Re-check: empty-hand click sits, sneak gets off, mobs and structure seats (carriage, contraption set-down)
+  (`rules::seat::SEAT_ENTITY`). Mobs sit by themselves on a free Seat they step on since 2026-12-25 (`seat::step_on`, played with villagers
+  and an iron golem). Re-check: empty-hand click sits, sneak gets off, mobs and structure seats (carriage, contraption set-down)
   still work, the rider's height is unchanged, and no armor stand is visible or can be hit.
 - **Broken backtank dropped nothing**: the backtank blocks have `item: false`, so the content generator wrote no loot table. Added
   `LOOT` in `tools/content/backtank.py` and the two tables. Air comes back through `loot_drops`, which now also uses the air the tank's
@@ -559,8 +585,9 @@ Type-checked and unit-tested only; re-check in game:
    - A block that takes a click with a block item (planks, casings) showed one fewer in a survival player's hand until the
      inventory was next sent: the client predicted the item placed. `machines/click_client.rs` answers the click on the
      client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel, pipe and belt.
-     A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
-     the gap.
+     A new block that takes a block item needs a line in that rule. The Bracket, Depot, Placard and value boxes
+     (`value_box::box_at`) were added on 2026-12-25 and seen right (`native-fe2aeab-d58376125fe0`, `760312722ac5`); the
+     Packager and copycats have their line but weren't played. The Creative Crate has Create's filter slot now.
    - The Hand Crank's wind-up and run-down and the Sand Paper's first-person pose (#14) were seen right in game on the beta5 build
      (`native-11cd443-29c5e6ee75b9`).
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
@@ -599,7 +626,7 @@ Ported: `CartAssemblerBlock` / `CartAssemblerBlockEntity` / `CartAssemblerBlockI
 `rules/controller_rail.rs`), `MinecartAnchorBlock`, `MountedContraption`, `MinecartContraptionItem` and the
 `OrientedContraptionEntity` behaviour (`machines/minecart_contraption.rs` assembly, items, set-down;
 `machines/minecart_run.rs` the server's tick; `machines/minecart_view.rs` the client's drawing, heading and pose). Content in
-`tools/content/cart_assembler.py`. All type-checked and unit-tested only; **nothing was played**.
+`tools/content/cart_assembler.py`. Mostly played on 2026-12-25: see the list at the end of this section.
 
 How it works: Horizon has no mod entity, so the structure is stored in two attachments (`create:cart_contraption`,
 server; `create:cart_contraption_view`, synced, with the collision shapes in its palette) on an inert chicken (the carrier)
@@ -629,49 +656,39 @@ contraption, the mode value box, Controller Rail comparator, furnace cart.
 - **Furnace cart**: `rules::FurnaceFuel` + `actor::take_one` take coal and charcoal from the structure's storage and
   `rules::furnace_push` pushes the cart's velocity. Horizon can't write a minecart's NBT, so `Fuel`, `PushX` and `PushZ` are not set.
 
-Not ported, and why: a chest cart's own chest joined to the structure's storage (no handle on a cart's inventory), clicks on the
-structure's blocks (`MovingInteractionBehaviour`: no entity hitbox), Portable Storage Interfaces holding a cart's structure,
-dispenser and Deployer pick-up, the structure's block animations, couplings across a restart (entity ids).
+- **Clicks** (`structure_click.rs`, 2026-12-25): a seat, chest, lever, trapdoor, Deployer or Contraption Controls on a cart's
+  structure takes a click as on any other structure. `saved_structure` reads the data from the cart (`minecart_run::saved`) and
+  `minecart_run::replace` puts the changed structure back. A use with an entity under the crosshair is heard by
+  `interaction_key_mapping_triggered`, since the hidden carrier sits in the structure's bottom cell.
+- **Loading**: `minecart_contraption::entity_join_level` switches the entity tick on when a carrier loads. (It was a poll on
+  `player_tick`, which the game tells on both sides: depending on the tick count it only ever ran on the client, and a loaded
+  cart's structure then stood still, not solid on the server and deaf to clicks.)
+- **Couplings** are saved by entity uuid and found again after a restart, for coupled carts with and without a structure.
 
-Unit tests (`cargo test` in `mod/src/kinetics`): `rules::cart_assembler::tests` (mode box sides, secondary assembler, coupled orientation,
-`Heading` turn / locked / stalled / coupled, `actors_tick`, `Stall`, `FurnaceFuel`, `furnace_push`),
-`rules::controller_rail::tests::a_comparator_reads_the_rails_power`, `rules::value_box_blocks::tests::the_cart_assembler_has_a_mode_box_across_its_rail`,
-`machines::minecart_run::tests`.
+Not ported, and why: a chest cart's own chest joined to the structure's storage (no handle on a cart's inventory), Portable
+Storage Interfaces holding a cart's structure, dispenser and Deployer pick-up, the structure's block animations.
 
-Test list (in game, `create-new`):
-1. Controller Rail line, power one rail with a lever: `/data get block` shows `power`; a cart on it runs at `power/15` of 0.4;
-   unpowered it stops in the cell's middle; the Wrench turns it and flips it. A comparator beside it reads the power.
-2. Item `create:cart_assembler` on a rail makes an assembler (rail type kept); a rail item swaps the type; the Wrench rotates,
-   sneak picks it up (the rail returns); a right click on the box at either side across the rail (hold, board) sets the mode
-   (check the box is where Create's is, 7 px up, half a block out; `data get block` shows `ScrollValue`).
-3. Cart over a powered regular assembler with a few blocks (chassis, stone, a shaft) above it: they leave the world and appear
-   on the cart. Check the height and orientation (`CARRIER_LIFT` in `minecart_view.rs`, also the collider's), that they turn in curves (not with
-   `ROTATION_LOCKED`), and that no chicken is seen.
-4. Over an unpowered assembler the structure is set down turned to the assembler's direction.
-5. Wrench on the cart or the structure gives `minecart_contraption` (or the furnace or chest one) with the data; a right click
-   on a rail with it puts a cart with the structure back facing you; crafting it gives the plain minecart.
-6. Break the cart with a structure on it: the structure is set down where it stood. Reload while it rides: still on the cart.
-7. Check `latest.log` for a panic from `render_living_pre` or `entity_tick_post`.
-8. Solid: stand on a slab of the structure while the cart runs (carried; no fall damage); stand in front (pushed); a cow on it is
-   carried; an item thrown on it rides. The cart itself is not shoved by its own structure.
-9. Actors: a Mechanical Drill on the front of the structure breaks blocks beside the rail; a Harvester on a farm; a chest in the structure
-   fills with drops (`data get entity` of the carrier, or set it down and look). With the mode `ROTATE_PAUSED` a drill stops in curves.
-   A drill that stalls on hard stone stops the cart and it goes on when the drill is done.
-10. Coupling: two assemblers on one straight line a few blocks apart, a cart on each, the structure spanning both: powered, the carts
-    couple and the structure rides across; a cart passing over the first assembler again assembles nothing; both carts on powered-off
-    assemblers set it down and uncouple.
-11. Furnace cart with coal in a chest on the structure: it takes the coal and pushes along its motion; check it doesn't run away fast
-    (`FURNACE_PUSH_SPEED`) and that the Controller Rail still sets its speed.
+Played on 2026-12-25 (`create-new`, builds up to `native-fe2aeab-980bdcc68a44`), all as Create:
+- the assembler's item, rail swap, Wrench turn and sneak pick-up in survival; the mode box, Rotate and Rotation Locked;
+- assembly, set-down, pick-up by Wrench and placing back in survival; reload while standing, coupled and riding;
+- a Harvester with a chest on a plain cart, a chest cart and a furnace cart (one coal taken, 0.19 blocks a tick);
+- two coupled carts with one structure over two assemblers, standing and moving;
+- a player on a Seat of a moving cart, also through a restart; a chest, a lever and a trapdoor clicked on the cart.
 
-Unverified assumptions: the rail templates (`minecraft:rail`, `minecraft:powered_rail`) make Horizon carts run on the blocks;
-`render_living_pre` is heard for a chicken that rides; a content tag file `minecraft:block/rails` adds to vanilla's; `entity_set_velocity`
-holds a cart still on a rail; the carrier's position follows the cart each tick.
+A structure turns towards where its cart goes, from the assembler's own way (west or north, the other way with
+`backwards`): on a short straight track a tool on its side can end up on the other side. That is Create's rule, not a bug.
+
+Not checked yet: a drill that stalls its cart, `ROTATE_PAUSED` in a curve, a cow or an item carried, a comparator on the
+Controller Rail.
 
 ## Leftovers 2026-12-01: display link, progress, saw input, controller, funnel box
 
 Type-checked and unit-tested only, **not built or played**.
-- **Display Link to Nixie Tubes (cause still not proven):** the whole path was read against Create (`DisplayLinkBlockEntity`, `KineticSpeedDisplaySource`, `NixieTubeDisplayTarget`): offset, source, reading, text, `display_text`, update tag (`HasText`, `CustomText`, `CustomTextIndex`) and the draw all agree. The two places a link can end up with no target (so it never writes) are hardened: `display_link_select::place_block` took the target only from `acting_player()` (a single selection is now used when the host names none) and `display_link::aim` dropped the offset silently when the link's block entity was not there yet (it is now remembered and applied in the link's first tick). Re-check: select the tube with the link in hand, place the link on the Speedometer (action bar "Successfully bound"), right-click it (action bar "Speedometer: Rotation Speed (RPM) -> Nixie Tube"); the tube should read "16", then " R", "PM" along a row. If it still shows redstone digits, `/data get block` on the link (`TargetOffset` not 0,0,0? `Source` present?) and on the tube (`CustomText`). A red "Link has no valid target" message means the offset is 0.
-- **Saw belt input:** any facing, any side but down (`belt_input::saw_takes_from`: `SawBlockEntity` has the plain behaviour and its item capability refuses `DOWN`). A sideways saw takes one item and holds it unprocessed, as Create. A chute or funnel above an upright saw no longer hands it items through the belt entry (an item moving down); items still fall on it and the blade's scan takes them. Re-check a belt, funnel and tunnel into saws of each facing, and a chute over an upright saw.
+- **Display Link to Nixie Tubes: solved and played on 2026-12-26.** The screen's check mark closed it without sending its settings (only
+  Escape did), so the link never got a source. The Schedule, Station and Filter screens had the same fault. The tubes' letters were
+  unreadable too: Horizon draws text from both sides, so a glyph and its mirrored back copy lay over each other
+  (`nixie_tube::seen_from_front` picks one).
+- **Saw belt input:** any facing, any side but down (`belt_input::saw_takes_from`: `SawBlockEntity` has the plain behaviour and its item capability refuses `DOWN`). A sideways saw takes one item and holds it unprocessed, as Create. A chute or funnel above an upright saw no longer hands it items through the belt entry (an item moving down); items still fall on it and the blade's scan takes them. Played on 2026-12-26: a belt into an upright saw, which takes one log at a time and hands it to a depot behind. Not yet: a sideways saw, a funnel, a tunnel, a chute.
 - **Crushing Wheel Controller refusing a half-filled slot 0 is Create's rule** (`ProcessingInventory.isItemValid` is `slot == 0 && isEmpty()`, so there is no overflow into slot 1 and nothing is lost either way). Only the comment and tests changed.
 - **Brass Funnel value box:** offsets, turns and active sides match `FunnelFilterSlotPositioning` for all four facings (new test). Nothing wrong was found there; if no frame shows in game, find out whether `host.raycast` is None on the funnel or `hit.side` is not the facing (`value_box_draw::looked_at`) before touching the transform.
 - `tools/progress.py` counts dyed lists by their white member, leaves out `fake_track` and the two backtank placeables (internal), and maps `crushed_osmium` to `crushed_raw_osmium`: 246 features became 243, all declared.
@@ -913,12 +930,14 @@ Known differences from Create:
 - **Fixed after the test (`screen_kit.rs`, not yet built):** a closing screen's message went out one client tick late, so a block clicked again at once
   reached the server first; the late edit then landed on the new session and ended it, and the next edit was dropped. The kit now ticks the screen
   before sending, so the edit leaves in the same tick. Covers every kit screen.
-- **Open, not solved: Stock Link placed by a player ignores its placement rule.** Looking 59 degrees down at a Packager's top gave
-  `face=wall, facing=north` (the default) twice; `setblock ...[face=floor]` works, so the property exists. `stock_link.rs` `state_for_placement`
-  looks right, so either the hook is not reached (an earlier module in `forward.rs` answering for this item, or the hook not called for it) or
-  `state_with_property` fails. Not checked further. Create itself places by the nearest look direction (`canSurvive` is always true), so a shallow
-  look giving a wall link is correct; a steep one is not.
-- Not tested yet: Stock Ticker screens (blocked by the link above), Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
+- **Stock Link placed by a player: right (2026-12-25).** Looking 57 to 59 degrees down at a Packager's top gives `face=floor` and links
+  the Packager; a shallow look gives a wall link, as in Create. The old report no longer reproduces.
+- **Stock Ticker screens: played 2026-12-25 on `native-fe2aeab-7d372f0a4848`.** A villager on a Seat beside the ticker opens the shop. Seen right:
+  the window and its sprites, counts, click / Shift (a stack) / Ctrl (ten) / wheel / right click, the nine-kind order row, the name on hover,
+  `@create` and `#c:ingots` searches, the lock and its tooltip, the remembered address, Send with its banner, the package in the Packager with the
+  right contents and address, the category editor (filter taken, name saved), sorted and folded categories, scrolling by wheel, and the window
+  closing when the player goes away. Not played: dragging the scroll bar, moving and deleting categories, "Configure", a Blaze Burner keeper.
+- Not tested yet: Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
 
 
 ## Encased Fan particles 2026-12-03
@@ -983,13 +1002,30 @@ Differences and what to check in game:
   and the flame texture scrolls under the basin (faster when hotter); lit burners smoke, crackle and spit lava (soul ones souls); crackle every few seconds
   near a burner.
 
+## Connected textures 2026-12-25: every other block
+
+Casings and what is encased in them, glass, windows and panes, layered stone and pillars, copper roofs, scaffolding, girders, chassis,
+gearboxes, Mechanical Crafters, Brass Tunnels and Fluid Tanks join. All were seen in game (`native-fe2aeab-9ab5f2f06885`), not compared
+side by side with Create in Java.
+
+- **Rules:** `rules/ct_blocks.rs`: the blocks, the sheet of each face, and what counts as joined. A new block with a connected
+  texture needs a line in its table.
+- **Glue:** `connected_textures.rs`, one `FaceSpritePicker` (`Hooks::register_face_sprite_pickers`). It only sees faces in the chunk mesh, so
+  a block with `render_shape: ENTITYBLOCK_ANIMATED` can't use it; the gearbox's casing moved to the chunk mesh for that.
+- **A picker can't read block entities**, and a change of their data doesn't rebuild the mesh. Tanks and crafters have `joined_*` states and
+  the Brass Tunnel a `joined` one, which their ticks keep right; blocks from older saves get them within two seconds.
+- **Pillars and metal scaffolding** (`machines/palettes.rs`, `rules/connected_pillar.rs`, `rules/metal_scaffolding.rs`) keep Create's states
+  through `state_for_placement`, `update_shape`, `on_place` and `tick_block`. Scaffolding can be stood on, climbed and sneaked through
+  (`scaffolding_collision` in its declaration), and stacks when clicked with its own item. Played in survival
+  (`native-fe2aeab-3b0c6c631732`). Pillars from older saves join once a pillar in their column changes.
+- **Not done:** the vault still draws itself (below).
+
 ## Connected textures 2026-12-03: Item Vault
 
 Seen in game on 2026-12-22 (`native-11cd443-0ac8b34aed1b`, daylight): a single vault, 1x1x3, 2x2x4 and 3x3x5 along z and 3x3x5 along x join and are lit.
 Breaking the front centre block of a 3x3x5 splits it into smaller vaults that draw as such; two side by side keep their borders; at night
 they are dim, not black. Not tried: the Wrench, and a comparison with Create in Java. A play-test found that a merged 3x3 Item Vault looked like nine separate
-blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`); casings, chassis and the
-Mechanical Crafter still don't (next steps below).
+blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`).
 
 - **Rules:** `rules/connected_textures.rs` ports `ConnectedTextureBehaviour.buildContext` (up/right directions, UV reversal), every
   `AllCTTypes` type (sheet size, requirement, `getTextureIndex`), `CTSpriteShiftEntry.getTargetU/V`, and what `CTModel` does to a quad

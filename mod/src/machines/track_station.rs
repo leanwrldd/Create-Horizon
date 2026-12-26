@@ -467,9 +467,14 @@ fn drop_schedule(host: &mut dyn Host, uuid: u128, pos: Pos) {
 }
 
 /// `StationEditPacket.applySettings`.
-fn apply_edit(host: &mut dyn Host, uuid: u128, pos: Pos, edit: &StationEdit, chatty: bool) {
+fn apply_edit(host: &mut dyn Host, uuid: u128, pos: Pos, edit: &StationEdit) {
     let is_station = host.block(pos) == STATION;
     let steps = rules::plan_edit(edit, is_station, assembling(&*host, pos));
+    apply_steps(host, uuid, pos, steps, false);
+}
+
+/// `chatty`: a command, which says what it did.
+fn apply_steps(host: &mut dyn Host, uuid: u128, pos: Pos, steps: Vec<EditStep>, chatty: bool) {
     let mut assembled = false;
     for step in steps {
         match step {
@@ -514,6 +519,9 @@ fn apply_edit(host: &mut dyn Host, uuid: u128, pos: Pos, edit: &StationEdit, cha
             }
             EditStep::EnterAssembly => {
                 if assembling(&*host, pos) {
+                    if chatty {
+                        net::tell(host, uuid, "The station is already in assembly mode");
+                    }
                     continue;
                 }
                 // `enterAssemblyMode`: `tryDisassembleTrain(sender)` first.
@@ -644,7 +652,7 @@ fn handle_screen_message(host: &mut dyn Host, player: &NativeServerPlayer, messa
             if at != pos || near > EDIT_REACH || host.block(pos) != STATION {
                 return;
             }
-            apply_edit(host, uuid, pos, &edit, false);
+            apply_edit(host, uuid, pos, &edit);
         }
         ScreenMessage::Train(edit) => {
             let Some(target) = host.mod_block_entity(pos).map(|e| net::load(&e.nbt, EdgePointType::Station, pos)) else { return };
@@ -872,13 +880,14 @@ impl Hooks for Stations {
         let _ = dimension;
         match StationCommand::parse(rest) {
             Err(message) => net::tell(host, uuid, message),
-            Ok(command) => match command.edit() {
-                None => {
-                    for line in describe(&*host, pos) {
-                        net::tell(host, uuid, line);
-                    }
+            Ok(StationCommand::Show) => {
+                for line in describe(&*host, pos) {
+                    net::tell(host, uuid, line);
                 }
-                Some(edit) => apply_edit(host, uuid, pos, &edit, true),
+            }
+            Ok(command) => match command.plan(true, assembling(&*host, pos)) {
+                Ok(steps) => apply_steps(host, uuid, pos, steps, true),
+                Err(reason) => net::tell(host, uuid, reason),
             },
         }
         Flow::Cancel

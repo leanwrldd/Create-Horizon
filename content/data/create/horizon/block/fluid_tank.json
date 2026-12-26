@@ -27,11 +27,27 @@
         "window_ne",
         "window_se"
       ]
+    },
+    "joined_north": {
+      "type": "boolean"
+    },
+    "joined_south": {
+      "type": "boolean"
+    },
+    "joined_west": {
+      "type": "boolean"
+    },
+    "joined_east": {
+      "type": "boolean"
     }
   },
   "default_state": {
     "top": "true",
     "bottom": "true",
-    "shape": "window"
+    "shape": "window",
+    "joined_north": "false",
+    "joined_south": "false",
+    "joined_west": "false",
+    "joined_east": "false"
   }
 }

@@ -5,19 +5,20 @@
 //! `create_kinetics::rules::value_box*`; this only reads the client's world and draws.
 //!
 //! Known differences from Create, for the README:
-//! - The outline is four lines round the box and its text is name-tag text that turns to face the camera: Horizon
-//!   draws neither Create's outline textures nor text lying on the box. An option is shown by its name, not its icon
-//!   (those are in Create's own art sheet, which this port doesn't import).
+//! - What lies on a box is made of copies of flat models over Create's own icon sheet and the game's font sheet
+//!   (`rules::value_box_face`), so a font from a resource pack that isn't in `font/ascii` doesn't show on it.
 //! - The filter item is drawn with the box's own pose as Create's renderer does (`ValueBoxRenderer`); the glint of an
 //!   enchanted item is frozen and the hover fade of the hint is a plain on and off.
 //! - The checkered face highlight of Create's filter box (`AllSpecialTextures.THIN_CHECKERED`) isn't drawn.
 
-use create_kinetics::rules::value_box::{self as geo, Pose, Props, Vec3};
+use create_kinetics::rules::value_box::{Pose, Props};
 use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Values};
+use create_kinetics::rules::value_box_face::{self as face, Held};
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{
-    BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind, WorldPrimitivesEvent,
+    BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind, StandaloneModelsEvent,
+    WorldPrimitivesEvent,
 };
 
 use super::value_box::{self as vb, Hit};
@@ -36,23 +37,21 @@ pub struct Looked {
     pub hit: Hit,
 }
 
-/// `mc.hitResult` of a block with value boxes, with the face and point worked out as the server does.
+/// `mc.hitResult` of a block with value boxes.
 pub fn looked_at(host: &dyn Host) -> Option<Looked> {
     let client = host.client_state()?;
     if client.screen != NativeScreenKind::Playing {
         return None;
     }
-    let hit = host.raycast(vb::REACH as f32)?;
-    if !table::has_boxes(&hit.block) {
+    let target = host.crosshair_block()?;
+    let block = host.block(target.pos);
+    if !table::has_boxes(&block) {
         return None;
     }
-    let pos = [hit.block_x, hit.block_y, hit.block_z];
-    let eye = client.eye_position?;
-    let look = geo::view_vector(f64::from(client.yaw), f64::from(client.pitch));
-    let at = [hit.x - f64::from(pos[0]), hit.y - f64::from(pos[1]), hit.z - f64::from(pos[2])];
-    let guess = geo::nearest_face(at).normal();
-    let hit_side = vb::hit_of(host, eye, look, pos, guess)?;
-    Some(Looked { pos, block: hit.block, hit: hit_side })
+    let pos = target.pos;
+    let side = Dir::from_normal(target.face)?;
+    let local = [0, 1, 2].map(|i| target.point[i] - f64::from(pos[i]));
+    Some(Looked { pos, block, hit: Hit { side, local } })
 }
 
 /// One box of the looked-at block as it is drawn.
@@ -76,6 +75,10 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
         };
         let mut out = Vec::new();
         for def in table::boxes(&looked.block) {
+            // `onlyVisibleWithWrench`.
+            if def.needs_wrench && host.own_main_hand().as_deref() != Some(crate::util::WRENCH) {
+                continue;
+            }
             if !(def.active)(p) || !def.slot.exists(p, side) {
                 continue;
             }
@@ -103,23 +106,21 @@ fn say(host: &dyn Host, key: &str) -> String {
 
 // --- the world --------------------------------------------------------------------------------------------
 
-const WHITE: u32 = 0xFF_FFFFFF;
-const TEXT: u32 = 0xFF_EDEDED;
-/// How far in front of the box (in its own units) the outline and the text float.
-const LIFT: f64 = 0.06;
-
-/// The outline of a box the crosshair is not on (`ValueBox.passive`): Create draws every box of the block looked at,
-/// dimmer than the one under the crosshair.
-const PASSIVE: u32 = 0xB0_B8B8B8;
-
-fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, corners: [Vec3; 4], width: f32, argb: u32) {
-    let at = |p: Vec3| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
-    for i in 0..4 {
-        primitives.line(at(corners[i]), at(corners[(i + 1) % 4]), argb, width);
+/// What a filter slot holds, for where its amount is written.
+fn held(host: &dyn Host, filter: Option<&ItemStack>) -> Held {
+    match filter {
+        None => Held::Empty,
+        Some(stack) if super::filter::is_filter_item(&stack.item) => Held::Filter,
+        Some(stack) if host.default_state(&stack.item).is_some() => Held::Block,
+        Some(_) => Held::Flat,
     }
 }
 
 impl Hooks for Draw {
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        event.models.extend(face::models());
+    }
+
     /// `ScrollValueRenderer.tick` and `FilteringRenderer.tick`: the boxes of the block looked at.
     fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
         if !host.window() || host.sneaking() {
@@ -129,39 +130,32 @@ impl Hooks for Draw {
             return;
         };
         let origin = [f64::from(looked.pos[0]), f64::from(looked.pos[1]), f64::from(looked.pos[2])];
+        let advance = |c: char| f64::from(host.text_width(c.encode_utf8(&mut [0; 4])));
+        // Only the first box the crosshair is on is highlighted.
+        let mut found = false;
         for item in shown(host, &looked) {
-            let tint = item.def.slot.override_color().map_or(TEXT, |rgb| 0xFF00_0000 | rgb);
+            let tint = item.def.slot.override_color();
+            let mut copies = Vec::new();
+            if item.hovered && !found {
+                found = true;
+                // `wideOutline`: every scroll value, and a filter slot that holds something.
+                copies.push(face::outline(&item.pose, !item.def.is_filter() || item.filter.is_some()));
+            }
             match item.def.kind {
+                Kind::Value { behaviour: Behaviour::Options { options }, .. } => {
+                    let icon = usize::try_from(item.values.scroll).ok().and_then(|i| options.get(i));
+                    copies.extend(icon.and_then(|key| face::icon_of(key)).map(|icon| face::option(&item.pose, icon, tint)));
+                }
                 Kind::Value { behaviour, .. } => {
-                    let (text, scale) = match behaviour {
-                        Behaviour::Options { options } => {
-                            let key = options.get(item.values.scroll.max(0) as usize).copied().unwrap_or("");
-                            (say(host, key), 0.28)
-                        }
-                        _ => {
-                            let text = board::box_text(behaviour, &item.values);
-                            let scale = if text.len() <= 2 { 0.85 } else { 0.6 };
-                            (text, scale)
-                        }
-                    };
-                    let at = item.pose.front(LIFT * 2.0);
-                    event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], text, tint, scale);
+                    copies.extend(face::number(&item.pose, &board::box_text(behaviour, &item.values), &advance, tint));
                 }
                 Kind::Filter { .. } => {
-                    // The count's label beside the filter item (`ItemValueBox.renderContents`).
                     let label = board::count_label(item.counts, &item.values);
-                    if !label.is_empty() {
-                        let mut at = item.pose.front(LIFT * 2.0);
-                        at[1] -= 0.17;
-                        event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], label, TEXT, 0.8);
-                    }
+                    copies.extend(face::amount(&item.pose, &label, held(host, item.filter.as_ref()), &advance));
                 }
             }
-            if item.hovered {
-                let wide = item.filter.is_some() || matches!(item.def.kind, Kind::Value { behaviour: Behaviour::Options { .. }, .. });
-                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), if wide { 3.0 } else { 2.0 }, WHITE);
-            } else {
-                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), 1.5, PASSIVE);
+            for copy in copies {
+                event.primitives.model(copy.model, origin, copy.transform, copy.color);
             }
         }
     }

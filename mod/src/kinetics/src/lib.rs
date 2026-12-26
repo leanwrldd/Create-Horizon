@@ -122,8 +122,7 @@ impl Dir {
     /// Vanilla `Direction.getClockWise(Axis)`, the one turn every wrench and placement rule uses:
     /// a quarter turn of `self` about `axis`, unchanged when it lies along the axis. Y is clockwise
     /// seen from above (north to east to south to west), Z up to east to down to west
-    /// (`getClockWiseZ`), and X up to south to down to north (`getClockWiseX`): X is not the mirror
-    /// of Z, so a table written from memory is wrong half the time.
+    /// (`getClockWiseZ`), and X up to north to down to south (`getClockWiseX`): read from 26.3's own class.
     pub const fn clockwise_about(self, axis: Axis) -> Self {
         if self.axis() as u8 == axis as u8 {
             return self;
@@ -136,9 +135,9 @@ impl Dir {
                 _ => Dir::North,
             },
             Axis::X => match self {
-                Dir::Up => Dir::South,
-                Dir::South => Dir::Down,
-                Dir::Down => Dir::North,
+                Dir::Up => Dir::North,
+                Dir::North => Dir::Down,
+                Dir::Down => Dir::South,
                 _ => Dir::Up,
             },
             Axis::Z => match self {

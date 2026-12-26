@@ -12,6 +12,7 @@
 
 mod belt;
 mod compat;
+mod connected_textures;
 mod depot;
 mod draw;
 mod forward;
@@ -683,6 +684,12 @@ impl mod_api::Hooks for Mod {
             r.block_part(key, parts::CreateBlock { id: full });
             compat::containers::register_block(r, full);
         }
+        machines::seat::note_blocks(
+            create_kinetics::rules::seat::COLOURS
+                .iter()
+                .map(|colour| r.block_key(&create_kinetics::rules::seat::block_of(colour)))
+                .collect(),
+        );
         for &id in parts_gen::ITEMS {
             let full: &'static str = Box::leak(format!("create:{id}").into_boxed_str());
             let key = r.item_key(full);
@@ -705,6 +712,14 @@ impl mod_api::Hooks for Mod {
         if renamed_from_old_id(event.mismatches) {
             event.resolved.push(OLD_ID.to_owned().into());
         }
+    }
+
+    fn register_face_sprite_pickers(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>,
+    ) {
+        connected_textures::register(event)
     }
 
     fn standalone_models(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
@@ -731,9 +746,11 @@ impl mod_api::Hooks for Mod {
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         machines::cog_placement::client_tick(&*host);
         machines::train_overlay::client_tick(&mut *host);
+        machines::track_preview::client_tick(&*host);
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
+        machines::coupling::client_tick(&*host);
         solid::registry::client_tick_over();
         machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
@@ -743,7 +760,11 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::train_overlay::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
+        machines::track_preview::right_click_block(&mut host, event);
         if let mod_api::Flow::Cancel = machines::cog_placement::right_click_block(&mut host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::palettes::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
         if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
@@ -776,6 +797,10 @@ impl mod_api::Hooks for Mod {
     }
 
     fn mouse_scrolling(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
+        // Create's order (`InputEvents.onMouseScrolled`): a driver's throttle first.
+        if machines::train_controls::scroll(event.scroll[1]) {
+            return mod_api::Flow::Cancel;
+        }
         machines::structure_click::mouse_scrolling(host, event)
     }
 
@@ -788,6 +813,7 @@ impl mod_api::Hooks for Mod {
     }
 
     fn block_step_on(&self, event: &mut mod_api::BlockStepOnEvent<'_>) {
+        machines::seat::step_on(event);
         compat::events::block_step_on(event)
     }
 
@@ -796,9 +822,32 @@ impl mod_api::Hooks for Mod {
         compat::client::render_gui_post(host, event)
     }
 
+    fn gui_layer_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPostEvent<'_>) {
+        machines::train_controls::gui_layer_post(host, event);
+        machines::track_preview::gui_layer_post(host, event)
+    }
+
+    fn gui_layer_pre(&self, _: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPreEvent<'_>) -> mod_api::Flow {
+        if machines::track_preview::hides_layer(event.layer) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
+    }
+
     fn submit_custom_geometry(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         machines::cog_placement::submit_custom_geometry(host, event);
         machines::train_overlay::submit_custom_geometry(host, event)
+    }
+
+    fn entity_join_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> mod_api::Flow {
+        machines::minecart_contraption::entity_join_level(host, event);
+        machines::seat::entity_join_level(event);
+        mod_api::Flow::Continue
+    }
+
+    fn entity_leave_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityLeaveLevelEvent<'_>) {
+        machines::coupling::entity_leave_level(host, event)
+    }
+
+    fn render_non_living_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderNonLivingPostEvent<'_>) {
+        machines::coupling::render_non_living_post(host, event)
     }
 
     fn render_living_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> mod_api::Flow {
@@ -881,6 +930,14 @@ impl mod_api::Hooks for Mod {
         compat::world::entity_place(host, event)
     }
 
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> mod_api::Flow {
+        machines::structure_click::interaction_key(host, event)
+    }
+
     fn entity_interact(
         &self,
         host: mod_api::HostSide<'_>,
@@ -889,9 +946,9 @@ impl mod_api::Hooks for Mod {
         compat::world::entity_interact(host, event)
     }
 
-    fn player_tick_pre(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
-        if let mod_api::HostSide::Client(client) = &host {
-            solid::client::player_tick_pre(&**client, event.player);
+    fn player_tick_pre(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
+        if let mod_api::HostSide::Client(client) = &mut host {
+            solid::client::player_tick_pre(&mut **client, event.player);
         }
         compat::world::player_tick_pre(host, event)
     }

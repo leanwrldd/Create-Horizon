@@ -9,9 +9,6 @@
 //! - A hook that gives a signal can read only the level's blocks, so a Placard's pulse is also
 //!   kept in a table its block entity fills (as the Analog Lever's output is); a Placard in a chunk
 //!   that has just loaded gives nothing until its block entity has ticked once.
-//! - Setting the item takes one of the stack in the hand as `copyWithCount(1)` does, but Horizon
-//!   can take only a plain stack (no components) from a hand inside a player's hook: a stack with
-//!   components (a named, enchanted or damaged item) can be set only in Creative.
 //! - `canSurvive` is checked every 20 ticks from the block entity (a placard whose support went
 //!   falls off as an item), not on each neighbour change, and there is no waterlogging.
 //! - The dust of a confirmed click is sent by the server (`send_particles`) instead of read by the
@@ -331,9 +328,7 @@ impl Hooks for Placard {
                 let creative = player.game_mode == util::CREATIVE;
                 let mut one = in_hand.clone();
                 one.count = 1;
-                // Only a plain stack can be taken from the hand here.
-                if !creative && (in_hand.extra.is_some() || host.take_items(&in_hand.item, 1) != 1)
-                {
+                if !creative && host.take_items(&in_hand.item, 1) != 1 {
                     return Flow::Cancel;
                 }
                 play(host, "minecraft:entity.item_frame.add_item", pos);

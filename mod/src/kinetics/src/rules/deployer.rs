@@ -853,7 +853,7 @@ mod tests {
         // Round the vertical axis: a quarter turn of the facing, and the shaft with it.
         assert_eq!(wrench(Dir::North, true, Dir::Up), (Dir::East, false));
         // Round a horizontal one: no change of the alignment.
-        assert_eq!(wrench(Dir::Up, true, Dir::East), (Dir::South, true));
+        assert_eq!(wrench(Dir::Up, true, Dir::East), (Dir::North, true));
         // Four turns come home.
         let mut state = (Dir::West, true);
         for _ in 0..4 {

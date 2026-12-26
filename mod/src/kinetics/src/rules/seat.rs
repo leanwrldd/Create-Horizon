@@ -73,6 +73,28 @@ pub fn click(sneaking: bool, held: Option<&str>, seat_colour: &str, occupied: bo
     Click::Sit
 }
 
+/// `SeatEntity.getCustomEntitySeatOffset`: how much higher a mob of this kind sits. (Create names classes: a magma cube
+/// is a slime and a cave spider a spider, but a stray is no `Skeleton` and an ocelot no `Cat`.)
+pub fn custom_offset(kind: &str) -> f64 {
+    match kind {
+        "minecraft:parrot" | "minecraft:cat" => 1.0 / 12.0,
+        "minecraft:skeleton" | "minecraft:spider" | "minecraft:cave_spider" => 1.0 / 8.0,
+        "minecraft:wolf" => 1.0 / 16.0,
+        "minecraft:frog" => 1.5 / 16.0,
+        _ => 0.0,
+    }
+}
+
+/// `SeatBlock.fallOn` halves the distance fallen: the damage for half of `distance`, given the damage for all of it.
+/// What a fall may measure before it hurts is `distance - damage` in whole blocks (3, more with Jump Boost).
+pub fn fall_damage(distance: f64, damage: f32) -> f32 {
+    if damage <= 0.0 {
+        return damage;
+    }
+    let harmless = distance.floor() - f64::from(damage);
+    ((distance * 0.5).floor() - harmless).clamp(0.0, f64::from(damage)) as f32
+}
+
 /// The seat's place on `pos`: the centre of the block, `MARKER_HEIGHT` up.
 pub fn marker_position(pos: [i32; 3]) -> [f64; 3] {
     [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + MARKER_HEIGHT, f64::from(pos[2]) + 0.5]
@@ -97,9 +119,64 @@ pub fn keep(age: i64, block_is_seat: bool, rider: Rider) -> bool {
     age < GRACE_TICKS || rider != Rider::Off
 }
 
-/// The UUID of the `n`th seat marker this mod made.
-pub fn marker_uuid(n: u64) -> u128 {
-    0x4352_4541_5445_5345_4154_0000_0000_0000_u128 | u128::from(n)
+/// The UUID of a new seat marker, from a random number (its low 48 bits). It can't be a count: a marker is saved with
+/// the world while someone sits on it, and a count that starts again with the game would name an old one.
+pub fn marker_uuid(random: u64) -> u128 {
+    0x4352_4541_5445_5345_4154_0000_0000_0000_u128 | u128::from(random & 0xffff_ffff_ffff)
+}
+
+/// The tag every seat marker is summoned with: how a saved one is known when it loads.
+pub const MARKER_TAG: &str = "create:seat";
+
+/// How long a marker that loaded with the world waits for its rider and its seat, in ticks: a player joins after the
+/// entities, and a structure reports its seats once it ticks.
+pub const RETURN_TICKS: i64 = 100;
+
+/// How far a loaded marker may stand from a structure's seat to be its own, in blocks (squared).
+const RETURN_RANGE_SQUARED: f64 = 1.0;
+
+/// What becomes of a marker that loaded with the world (`SeatEntity.tick`: one with no rider or no seat goes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Return {
+    /// Its rider sits on the seat block it stands on.
+    Block,
+    /// Not known yet: the rider or the structure may still come.
+    Wait,
+    /// Nobody sits on it, or there is no seat for them.
+    Discard,
+}
+
+/// `waited` ticks after it loaded: whether it is `ridden`, stands on a `seat` block, and that seat is `taken`.
+pub fn returned(waited: i64, ridden: bool, seat: bool, taken: bool) -> Return {
+    if ridden && seat && !taken {
+        Return::Block
+    } else if waited >= RETURN_TICKS {
+        Return::Discard
+    } else {
+        Return::Wait
+    }
+}
+
+/// Which loaded `markers` belong to which `points` (where a structure's free seats have their markers), as pairs of
+/// indices: the nearest pairs first, each once.
+pub fn reclaim(markers: &[[f64; 3]], points: &[[f64; 3]]) -> Vec<(usize, usize)> {
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (m, marker) in markers.iter().enumerate() {
+        for (p, point) in points.iter().enumerate() {
+            let d: f64 = (0..3).map(|i| (marker[i] - point[i]).powi(2)).sum();
+            if d <= RETURN_RANGE_SQUARED {
+                pairs.push((d, m, p));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (_, m, p) in pairs {
+        if out.iter().all(|(om, op)| *om != m && *op != p) {
+            out.push((m, p));
+        }
+    }
+    out
 }
 
 /// A UUID as commands write it.
@@ -142,6 +219,38 @@ pub fn settle_cell(marker: [f64; 3], cells: &[[i32; 3]]) -> Option<[i32; 3]> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_markers_uuid_keeps_its_prefix_whatever_the_number() {
+        assert_eq!(super::marker_uuid(u64::MAX) >> 48, super::marker_uuid(0) >> 48);
+        assert_ne!(super::marker_uuid(1), super::marker_uuid(2));
+    }
+
+    #[test]
+    fn a_loaded_marker_waits_for_its_rider_then_goes() {
+        use super::{RETURN_TICKS, Return, returned};
+        assert_eq!(returned(0, false, true, false), Return::Wait);
+        assert_eq!(returned(3, true, true, false), Return::Block);
+        // On a structure's seat there is no block: the structure takes it, or time does.
+        assert_eq!(returned(3, true, false, false), Return::Wait);
+        assert_eq!(returned(RETURN_TICKS, true, false, false), Return::Discard);
+        assert_eq!(returned(RETURN_TICKS, false, true, false), Return::Discard);
+        // Two markers saved on one seat: the second never gets it.
+        assert_eq!(returned(3, true, true, true), Return::Wait);
+        assert_eq!(returned(RETURN_TICKS, true, true, true), Return::Discard);
+    }
+
+    #[test]
+    fn a_structure_takes_back_the_markers_nearest_its_seats() {
+        let seats = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+        // Both a little behind: each keeps its own seat, whatever the order.
+        let markers = [[0.8, 0.0, 0.0], [-0.2, 0.0, 0.0]];
+        let mut found = super::reclaim(&markers, &seats);
+        found.sort_unstable();
+        assert_eq!(found, [(0, 1), (1, 0)]);
+        assert!(super::reclaim(&[[5.0, 0.0, 0.0]], &seats).is_empty());
+        assert_eq!(super::reclaim(&[[0.0; 3], [0.1, 0.0, 0.0]], &seats[..1]), [(0, 0)]);
+    }
+
+    #[test]
     fn the_seat_entity_can_be_ridden_and_is_inert() {
         // Horizon refuses to seat a rider on a marker; an armor stand with `Marker` takes one without a hitbox.
         assert_ne!(super::SEAT_ENTITY, "minecraft:marker");
@@ -162,6 +271,25 @@ mod tests {
         assert_eq!(colour_of_block("minecraft:red_seat"), None);
         assert_eq!(dye_colour("minecraft:lime_dye"), Some("lime"));
         assert_eq!(dye_colour("minecraft:bone_meal"), None);
+    }
+
+    #[test]
+    fn some_animals_sit_higher() {
+        assert_eq!(custom_offset("minecraft:cat"), 1.0 / 12.0);
+        assert_eq!(custom_offset("minecraft:cave_spider"), 0.125);
+        assert_eq!(custom_offset("minecraft:villager"), 0.0);
+        assert_eq!(custom_offset("minecraft:slime"), 0.0);
+    }
+
+    #[test]
+    fn a_seat_halves_the_fall() {
+        // 20 blocks hurt for 17; 10 for 7.
+        assert_eq!(fall_damage(20.0, 17.0), 7.0);
+        assert_eq!(fall_damage(20.6, 17.0), 7.0);
+        assert_eq!(fall_damage(5.0, 2.0), 0.0);
+        assert_eq!(fall_damage(2.0, 0.0), 0.0);
+        // Jump Boost II: five harmless blocks.
+        assert_eq!(fall_damage(20.0, 15.0), 5.0);
     }
 
     #[test]

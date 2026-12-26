@@ -94,28 +94,30 @@ impl Hooks for Screens {
         if !host.window() {
             return;
         }
+        let shown = shown(&*host);
+        let gone = {
+            let mut c = client();
+            if let Some(open) = c.as_mut()
+                && shown
+                && !open.close
+            {
+                open.screen.tick();
+                None
+            } else {
+                c.take()
+            }
+        };
+        if let Some(open) = gone {
+            // The check mark, or another screen in its place: what was edited is sent, as when Escape closes it.
+            OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(rules::encode_schedule(&open.screen.schedule));
+            if shown {
+                host.mod_screen_close(MOD);
+            }
+        }
         let messages = std::mem::take(&mut *OUTBOX.lock().unwrap_or_else(PoisonError::into_inner));
         for m in messages {
             let _ = host.net_send_to_server(EDIT_CHANNEL, m.as_bytes());
         }
-        let mut c = client();
-        let Some(open) = c.as_mut() else { return };
-        if !shown(&*host) {
-            // Another screen took its place: what was edited is still sent.
-            let open = c.take();
-            drop(c);
-            if let Some(open) = open {
-                OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(rules::encode_schedule(&open.screen.schedule));
-            }
-            return;
-        }
-        if open.close {
-            *c = None;
-            drop(c);
-            host.mod_screen_close(MOD);
-            return;
-        }
-        open.screen.tick();
     }
 
     /// `removed()`: the schedule goes to the server.

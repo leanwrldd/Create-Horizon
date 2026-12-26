@@ -9,8 +9,6 @@
 //! No game types: the glue is `native/api/src/machines/pulley.rs`.
 //!
 //! Known differences from Create:
-//! - Only `MovementMode.MOVE_PLACE`, as the piston: the structure is set down where the pulley
-//!   stops.
 //! - No mirrored pulleys (`mirrorParent`, several pulleys on one structure): each runs its own.
 //! - The rope isn't waterlogged where it passes through water (no waterlogging, as elsewhere), and
 //!   a world's lowest block is taken as -64 in the Overworld and 0 elsewhere.

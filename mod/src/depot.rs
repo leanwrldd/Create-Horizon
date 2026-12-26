@@ -774,38 +774,8 @@ pub(crate) fn put_down_for_test(host: &mut dyn Host, pos: [i32; 3], stack: ItemS
 }
 
 /// `player.setItemInHand(hand, ItemStack.EMPTY)`; false when the hand could not be emptied,
-/// and then nothing may go down. Inside the player's own hook (a right-click is one) the
-/// `native_inventory` calls always refuse (`InsidePlayerTurn`), and in a single-player click
-/// the acting player isn't found as an entity either, so a `LivingRef` can't be had there.
-/// What works there is `take_items` on the acting player, for plain stacks only (no
-/// components; a damaged tool may not count). The `LivingRef` path is kept for where the
-/// lookup succeeds, and outside a player's turn the slot is set by number, only if it still
-/// holds `stack`. A stack none of these can take stays in the hand.
+/// and then nothing may go down. The slot is emptied only if it still holds `stack`.
 fn empty_main_hand(host: &mut dyn Host, player: &NativeServerPlayer, stack: &ItemStack) -> bool {
-    let living = u32::try_from(player.entity_id)
-        .ok()
-        .filter(|id| *id != 0)
-        .and_then(|id| host.entity(id))
-        .and_then(|entity| host.living(entity));
-    if let Some(living) = living
-        && host.living_set_equipment(living, EquipmentSlot::MainHand, None)
-    {
-        return true;
-    }
-    // In a single-player world's click the lookup above finds no entity (tested in game:
-    // `entity(1)` gives None), but `take_items` edits the acting player's own inventory,
-    // main hand first. It only takes plain stacks (no components), whole or not at all here.
-    if stack.extra.is_none() {
-        let taken = host.take_items(&stack.item, stack.count);
-        if taken == stack.count {
-            return true;
-        }
-        if taken > 0 {
-            // Partly taken: give it back rather than lose it, and put nothing down.
-            host.give_items(&stack.item, taken);
-            return false;
-        }
-    }
     host.set_inventory_slot_typed(
         player.uuid,
         NativeInventoryKind::Player,

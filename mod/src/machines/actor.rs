@@ -366,6 +366,20 @@ impl Cx<'_> {
 
 // --- the tick -------------------------------------------------------------------------------------------------
 
+/// The riders of the seats on the structure go with it (`AbstractContraptionEntity.positionRider`).
+pub fn carry_riders(host: &mut dyn Host, controller: Pos, live: &engine::Live, pose: &Pose<'_>, now: i64) {
+    let seats: Vec<Pos> = live
+        .moving
+        .blocks
+        .iter()
+        .filter(|b| create_kinetics::rules::seat::colour_of_block(&b.state.name).is_some())
+        .map(|b| b.local)
+        .collect();
+    if !seats.is_empty() {
+        super::seat::carry(host, controller, live.moving.anchor, &seats, pose, now);
+    }
+}
+
 /// One server tick of every actor on the structure of the controller at `controller`, `now` being
 /// the game time. Answers whether the structure is to be held still (an actor stalls it).
 pub fn tick(
@@ -382,17 +396,7 @@ pub fn tick(
         return false;
     };
     let key: Key = (dimension.to_owned(), controller);
-    // The riders of the seats on the structure go with it (`positionRider`).
-    let seats: Vec<Pos> = live
-        .moving
-        .blocks
-        .iter()
-        .filter(|b| create_kinetics::rules::seat::colour_of_block(&b.state.name).is_some())
-        .map(|b| b.local)
-        .collect();
-    if !seats.is_empty() {
-        super::seat::carry(host, controller, live.moving.anchor, &seats, pose, now);
-    }
+    carry_riders(host, controller, &live, pose, now);
     let mut run = with_runs(|runs| runs.remove(&key))
         .filter(|run| run.blocks == live.moving.blocks.len())
         .unwrap_or_else(|| Run::start(&live.moving, now, controller, structure));

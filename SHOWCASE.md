@@ -130,7 +130,7 @@ An earlier test covered the kinetics core, fluid machines, redstone parts and sm
 **🎨 Smaller gaps**
 
 - **Translations:** Create's own translations come from your jar with its art, so block and item names follow the game's language. The port's own screens and messages are English only.
-- **Looks:** no connected textures on casings and windows, no waterlogging, copper shingles and tiles don't weather, and sliding doors swing like vanilla doors.
+- **Looks:** no waterlogging, copper shingles and tiles don't weather, and sliding doors swing like vanilla doors.
 - **Recipes:** vanilla recipes are copied into the mod, so a data pack's changes to them aren't seen yet. Block hardness for drills is a fixed table, so it doesn't cover other mods' blocks.
 - **Networks:** a rotation network stops at unloaded chunks, and speed changes jump instead of easing.
 - **Display Link:** reads only the blocks this port has, so there's no boiler, train or package information.

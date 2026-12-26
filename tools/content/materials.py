@@ -5,9 +5,6 @@ blocks, the casings, their recipes of vanilla types, tags, loot and the creative
 the zinc ore's world generation. Every value is named after the Create class it comes from.
 
 Known differences from Create (for the README):
-- Connected textures on the casings are not declared: Horizon reads OptiFine CTM rules that need
-  one image per tile, and Create's connected sprites are single sheets in the jar, which the
-  build would have to slice.
 - Experience Nugget does not turn into experience when used (`ExperienceNuggetItem`), the Experience
   Block does not shed End Rod particles (`ExperienceBlock.animateTick`), Chromatic Compound does not
   gather light or turn into Shadow Steel / Refined Radiance (`ChromaticCompoundItem`), and Shadow

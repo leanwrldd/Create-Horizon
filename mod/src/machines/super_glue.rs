@@ -259,10 +259,12 @@ impl Hooks for Glue {
         {
             return Flow::Continue;
         }
-        // Heard once for each hand: the glue always places when used.
-        if !util::first_click(&*host, player.uuid, pos) {
+        // Heard once for each hand, and again every four ticks while the button is held: the repeat of the click that
+        // glued would pick its block as a new first corner. One press on a block is one click.
+        if util::held_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
+        util::click_taken(&*host, player.uuid, pos);
         let dimension = host.dimension().to_owned();
         let first = lock(&FIRST)
             .get(&player.uuid)

@@ -50,7 +50,6 @@ pub fn open(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
 struct Open {
     screen: DisplayLinkScreen,
     size: [i32; 2],
-    close: bool,
 }
 
 impl Open {
@@ -86,7 +85,7 @@ impl Hooks for Screens {
         }
         let Some(view) = std::str::from_utf8(event.data).ok().and_then(View::decode) else { return };
         if host.mod_screen_open(MOD) {
-            *client() = Some(Open { screen: DisplayLinkScreen::new(view), size: [0, 0], close: false });
+            *client() = Some(Open { screen: DisplayLinkScreen::new(view), size: [0, 0] });
         }
     }
 
@@ -94,22 +93,21 @@ impl Hooks for Screens {
         if !host.window() {
             return;
         }
+        let gone = {
+            let mut c = client();
+            let shown = shown(&*host);
+            if c.as_ref().is_some_and(|open| !shown || open.screen.closed) { c.take().map(|open| (open, shown)) } else { None }
+        };
+        if let Some((open, shown)) = gone {
+            // The check mark closes the screen too, and its settings count as much as Escape's.
+            send(&open.screen.edit());
+            if shown {
+                host.mod_screen_close(MOD);
+            }
+        }
         let messages = std::mem::take(&mut *OUTBOX.lock().unwrap_or_else(PoisonError::into_inner));
         for m in messages {
             let _ = host.net_send_to_server(EDIT_CHANNEL, m.as_bytes());
-        }
-        let mut c = client();
-        let Some(open) = c.as_mut() else { return };
-        if !shown(&*host) {
-            if let Some(open) = c.take() {
-                send(&open.screen.edit());
-            }
-            return;
-        }
-        if open.close || open.screen.closed {
-            *c = None;
-            drop(c);
-            host.mod_screen_close(MOD);
         }
     }
 

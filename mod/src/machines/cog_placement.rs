@@ -186,15 +186,26 @@ fn place_on_server(
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     let Some((held, offset)) = decide(&*host, click, stack, sneaking, Some(player.entity())) else { return false };
     let Some(state) = state_of(&*host, held, offset.axis) else { return false };
+    place_for(host, click, player, offset.pos, state)
+}
+
+/// Places `state` at `pos` for the player whose click it is: the block, its sound, and one item fewer outside creative.
+pub(crate) fn place_for(
+    host: &mut dyn mod_api::ServerHost,
+    click: &mod_api::BlockClick<'_>,
+    player: mod_api::PlayerRef,
+    pos: Pos,
+    state: mod_api::BlockState,
+) -> bool {
     let Some(level) = host.level(host.dimension()) else { return false };
     // `world.setBlockAndUpdate(newPos, state)` and `Block.setPlacedBy`.
-    if player.place_block(host, level, offset.pos, state, true).is_err() {
+    if player.place_block(host, level, pos, state, true).is_err() {
         return false;
     }
     // `soundtype.getPlaceSound()` at `(volume + 1) / 2` and `pitch * 0.8`, `SoundSource.BLOCKS`.
     let sound = host.block_states().sound(state);
     if let Some(sound) = sound {
-        let at = [f64::from(offset.pos[0]) + 0.5, f64::from(offset.pos[1]) + 0.5, f64::from(offset.pos[2]) + 0.5];
+        let at = pos.map(|c| f64::from(c) + 0.5);
         level.play_sound(host, &sound.place, at, mod_api::SoundSource::Blocks, (sound.volume + 1.0) / 2.0, sound.pitch * 0.8);
     }
     // `if (!player.isCreative()) context.getItemInHand().shrink(1);`
@@ -386,7 +397,7 @@ pub(crate) fn render_gui_post(host: &dyn mod_api::ClientHost, event: &mut mod_ap
     }
     let Some(camera) = host.camera() else { return };
     // The target's centre in the camera's own frame: right, up and forward (`yaw` 0 looks south).
-    let eye = [camera.position[0], camera.position[1] + f64::from(camera.eye_height), camera.position[2]];
+    let eye = camera.position;
     let d = [
         f64::from(last[0]) + 0.5 - eye[0],
         f64::from(last[1]) + 0.5 - eye[1],
