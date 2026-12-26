@@ -24,7 +24,7 @@
 //! - A glue to take off must be looked at with a block under the crosshair (a left click on a
 //!   block, as Horizon hands it to a mod).
 //! - The glue in the off hand doesn't glue the blocks you place (`glueInOffHandAppliesOnBlockPlace`);
-//!   no advancement, and no particles where glue goes on.
+//!   no particles where glue goes on.
 //! - A stack of glue wears one use for each glue made, as `hurtAndBreak`, but only the glue in the
 //!   main hand is charged (Create searches the whole inventory).
 
@@ -386,6 +386,7 @@ impl Hooks for Glue {
                     outliner::flash(host, player.uuid, "glued", vec![glued], GLUED_TICKS);
                 }
                 say(host, player.uuid, "success", 0xFF_FFFF);
+                super::advancements::award_player(host, player.uuid, create_kinetics::rules::advancements::SUPER_GLUE);
             }
         }
         Flow::Cancel

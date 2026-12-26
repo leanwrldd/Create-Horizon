@@ -14,14 +14,16 @@
 //!   `TransportedItemStackHandlerBehaviour`), not items lying on the ground, and neither does this one.
 //! - The fluid in the tank rises at once where Create's `LerpedFloat` chases it; there are no
 //!   splash or stream particles (`FluidFX`, `sendSplash`), no comparator signal
-//!   (`ComparatorUtil.levelOfSmartFluidTank`: the hook gets no block entity), no advancement and no waterlogging.
+//!   (`ComparatorUtil.levelOfSmartFluidTank`: the hook gets no block entity) and no waterlogging.
 
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use create_kinetics::rules::advancements::{SPOUT, FOODS as FOODS_AWARD};
 use create_kinetics::belt::Processing;
 use create_kinetics::rules::spout::{self as rules, Held, Item, Spout};
 use create_kinetics::rules::spout_blocks as blocks;
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityFluidsEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Hooks, Host,
@@ -38,6 +40,8 @@ type Pos = [i32; 3];
 pub const ID: &str = "create:spout";
 /// `SpoutBlockEntity.write`.
 const TICKS: &str = "ProcessingTicks";
+/// Which of the foods for the advancement it has made (Create saves three flags).
+const FOODS: &str = "FoodsMade";
 /// `AllPartialModels.SPOUT_TOP`, `SPOUT_MIDDLE`, `SPOUT_BOTTOM`: drawn in this order.
 const BITS: [&str; 3] = [
     "create:block/spout/top",
@@ -138,7 +142,7 @@ fn held(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> Processing {
 /// The rest of `whenItemHeld` at the tick `processingTicks` reaches 5: fills the item held in the
 /// middle of the belt or the depot two blocks down. Answers the fluid left in the tank, or `None`
 /// where nothing was filled (nothing is held, or `whenItemHeld` would pass or hold it).
-fn fill_below(host: &mut dyn Host, pos: Pos, saved: &Saved) -> Option<i32> {
+fn fill_below(host: &mut dyn Host, pos: Pos, saved: &Saved, foods: &mut i32) -> Option<i32> {
     let fluid = saved.fluid.clone()?;
     let target = [pos[0], pos[1] - 2, pos[2]];
     let name = host.block(target);
@@ -155,7 +159,9 @@ fn fill_below(host: &mut dyn Host, pos: Pos, saved: &Saved) -> Option<i32> {
         return None;
     }
     let mut results = |host: &mut dyn Host, probe: &ItemStack| -> Option<Vec<ItemStack>> {
-        fill::fill_item(host, probe, &fluid, required).map(|out| vec![out])
+        let out = fill::fill_item(host, probe, &fluid, required)?;
+        *foods |= rules::food_bit(&out.item);
+        Some(vec![out])
     };
     let done = if name == belt::ID {
         belt::process_held(host, target, &mut results)
@@ -247,7 +253,19 @@ impl Hooks for Spouts {
             let left = if lock(&CUSTOM).remove(&(dimension, pos)) {
                 fill_block(host, pos, &saved)
             } else {
-                fill_below(host, pos, &saved)
+                let had = util::int(&event.entity.nbt, FOODS);
+                let mut foods = had;
+                let left = fill_below(host, pos, &saved, &mut foods);
+                if left.is_some() {
+                    advancements::award(host, pos, SPOUT);
+                }
+                if foods != had {
+                    event.entity.nbt.insert(FOODS.into(), Tag::Int(foods));
+                }
+                if foods == rules::ALL_FOODS {
+                    advancements::award(host, pos, FOODS_AWARD);
+                }
+                left
             };
             if let Some(left) = left {
                 let fluid = saved.fluid.clone();

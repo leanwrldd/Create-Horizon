@@ -36,8 +36,14 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEve
 /// modules read and change the placed block), with the pre-shrink stack.
 pub fn on_block_placed_by(host: &mut dyn ServerHost, event: &mut mod_api::OnBlockPlacedByEvent<'_>) {
     let Some(stack) = stack_old(&*host, event.stack) else { return };
+    let placer = event.placer.map(|placer| placer.uuid());
     let mut old = PlaceBlockEvent { stack: &stack, pos: event.pos, state: event.state.into() };
-    create().place_block(&mut Adapter::Server(host), &mut old);
+    let host = &mut Adapter::Server(host);
+    create().place_block(host, &mut old);
+    if let Some(placer) = placer {
+        let block = host.block(old.pos).to_string();
+        crate::machines::advancements::placed(host, &block, old.pos, placer);
+    }
 }
 
 /// `Hooks::entity_place`: a block any placer sets, before it is written. Create's own blocks are told through
@@ -331,6 +337,10 @@ impl IPayloadHandler for Net {
                 let host = context.server_host().map_err(failed)?;
                 if channel == crate::solid::client::MOTION_CHANNEL {
                     crate::solid::server::client_motion(host, sender, data);
+                    return Ok(());
+                }
+                if channel == crate::solid::client::RUN_OVER_CHANNEL {
+                    crate::solid::server::client_hit(host, sender, data);
                     return Ok(());
                 }
                 let mut old = NetFromClientEvent { player, channel, data };

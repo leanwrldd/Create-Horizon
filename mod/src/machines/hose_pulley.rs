@@ -25,6 +25,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use create_kinetics::rules::advancements::{HOSE_PULLEY, HOSE_PULLEY_LAVA};
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::rules::hose_pulley::{
     self as rules, Cell, Change, Config, Drainer, Edit, Filler, Level, Motion, Tank,
@@ -32,6 +33,7 @@ use create_kinetics::rules::hose_pulley::{
 use create_kinetics::rules::pulley as pulley_rules;
 use create_kinetics::rules::saw::horizontal_direction;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, CustomBlockFluidsEvent,
@@ -182,6 +184,7 @@ impl Level for World<'_> {
 struct Editor<'a> {
     host: &'a mut dyn Host,
     dimension: &'static str,
+    pulley: Pos,
 }
 
 impl Level for Editor<'_> {
@@ -232,6 +235,7 @@ impl Edit for Editor<'_> {
     fn effect(&mut self, pos: Pos, fluid: &str, fill_sound: bool) {
         let sound = if fill_sound { fluid_rules::fill_sound(fluid) } else { fluid_rules::empty_sound(fluid) };
         self.host.play_sound(sound, util::centre(pos), BLOCKS, 0.3, 1.0);
+        advancements::award(self.host, self.pulley, HOSE_PULLEY);
     }
 
     fn evaporates(&mut self, pos: Pos) {
@@ -650,7 +654,7 @@ impl Hooks for Hose {
         let before = tank.clone();
         let mut behaviours = take(dimension, pos, &cfg);
         let accepted = {
-            let mut editor = Editor { host: &mut *host, dimension };
+            let mut editor = Editor { host: &mut *host, dimension, pulley: pos };
             rules::handler_fill(
                 &mut tank,
                 &mut behaviours.drainer,
@@ -698,7 +702,7 @@ impl Hooks for Hose {
         let before = tank.clone();
         let mut behaviours = take(dimension, pos, &cfg);
         let given = {
-            let mut editor = Editor { host: &mut *host, dimension };
+            let mut editor = Editor { host: &mut *host, dimension, pulley: pos };
             rules::handler_drain(
                 &mut tank,
                 &mut behaviours.drainer,
@@ -712,9 +716,13 @@ impl Hooks for Hose {
                 event.action == NativeFluidAction::Execute,
             )
         };
+        let endless = behaviours.drainer.infinite();
         give(dimension, pos, behaviours);
         if tank != before {
             store_tank(host, pos, &tank);
+        }
+        if endless && event.action == NativeFluidAction::Execute && given.as_ref().is_some_and(|(fluid, _)| fluid == "minecraft:lava") {
+            advancements::award(host, pos, HOSE_PULLEY_LAVA);
         }
         given.map(|(fluid, amount)| NativeFluidStack { fluid, amount, components: Compound::new() })
     }

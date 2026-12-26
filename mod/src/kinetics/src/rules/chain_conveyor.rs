@@ -130,6 +130,27 @@ pub fn travel_position(stats: &Stats, chain_position: f32) -> [f64; 3] {
     ]
 }
 
+/// `renderChains`: how far the chains of a conveyor at `rpm` have run by `time` (ticks), in blocks, -0.5 to 0.5.
+pub fn chain_scroll(rpm: f32, time: f64) -> f64 {
+    (time * f64::from(rpm.abs()) / 360.0).rem_euclid(1.0) - 0.5
+}
+
+/// `renderChain`: a chain as pieces that each show a part of one tile of its texture: from and to along the chain, and the
+/// texture's v (0 to 1) at the far end and at the near one. The texture runs from the start to the end as `scroll` grows.
+pub fn chain_pieces(length: f64, scroll: f64) -> Vec<[f64; 4]> {
+    let v = |along: f64| length + scroll - along;
+    let mut out = Vec::new();
+    let mut from = 0.0;
+    while from < length - 1.0e-6 {
+        // Down to the next whole v.
+        let tile = (v(from) - 1.0e-6).floor();
+        let to = (length + scroll - tile).min(length);
+        out.push([from, to, v(to) - tile, v(from) - tile]);
+        from = to;
+    }
+    out
+}
+
 /// `loopThresholdCrossed`: whether a package going round the wheel has passed `off_branch`
 /// (the angle a chain or a port is at) between `previous` and `position`.
 pub fn loop_threshold_crossed(position: f32, previous: f32, off_branch: f32, reversed: bool) -> bool {
@@ -154,7 +175,19 @@ pub enum Reject {
 }
 
 impl Reject {
-    /// The text of `chain_conveyor.<key>` in Create's language file.
+    /// The key in Create's language file, after `create.`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::TooFar => "chain_conveyor.too_far",
+            Self::TooClose => "chain_conveyor.too_close",
+            Self::CannotConnectVertically => "chain_conveyor.cannot_connect_vertically",
+            Self::TooSteep => "chain_conveyor.too_steep",
+            Self::CannotAddMoreConnections => "chain_conveyor.cannot_add_more_connections",
+            Self::AlreadyConnected => "chain_conveyor.already_connected",
+        }
+    }
+
+    /// What it says without Create's language file.
     pub fn text(self) -> &'static str {
         match self {
             Self::TooFar => "Too far away",
@@ -197,6 +230,42 @@ pub fn validate_connection(first: Pos, second: Pos, second_connections: &BTreeSe
         return Err(Reject::AlreadyConnected);
     }
     Ok(())
+}
+
+/// Server to client: the conveyor chosen first with chains (`item_strip::encode_look`).
+pub const SELECT_CHANNEL: &str = "create_rs:chain_select";
+/// The colours of the preview: the first conveyor alone, a chain that can go up, and one that can't.
+pub const CHOSEN: u32 = 0xFF_FFFF;
+pub const VALID: u32 = 0x95_CD41;
+pub const INVALID: u32 = 0xEA_5C2B;
+pub const LINE_WIDTH: f64 = 1.0 / 16.0;
+
+/// `highlightConveyor`: an eight-sided ring at the top and the bottom of the conveyor.
+pub fn highlight(pos: Pos) -> Vec<([f64; 3], [f64; 3])> {
+    let corner = |y: f64, degrees: f64| {
+        let turned = rotate_y([0.0, y, 1.25], degrees);
+        [turned[0] + f64::from(pos[0]) + 0.5, turned[1] + f64::from(pos[1]), turned[2] + f64::from(pos[2]) + 0.5]
+    };
+    let ring = |y: f64| (0..8).map(move |i| (corner(y, -22.5 + 45.0 * f64::from(i)), corner(y, 22.5 + 45.0 * f64::from(i))));
+    ring(0.125).chain(ring(0.875)).collect()
+}
+
+/// `clientTick`: the two lines between a pair of conveyors, half a block off their middles and beside each other.
+pub fn preview_lines(first: Pos, second: Pos) -> Vec<([f64; 3], [f64; 3])> {
+    let centre = |pos: Pos| pos.map(|v| f64::from(v) + 0.5);
+    let (to, from) = (centre(first), centre(second));
+    let diff = sub(from, to);
+    let far = length(diff);
+    // `diff.cross((0, 1, 0))`; one conveyor straight over another has no sides.
+    let side = [-diff[2], 0.0, diff[0]];
+    let wide = length(side);
+    if far < 1.0 || wide < 1.0e-6 {
+        return Vec::new();
+    }
+    let at = |end: [f64; 3], in_by: f64, by: f64| {
+        std::array::from_fn(|i| end[i] + diff[i] / far * in_by + side[i] / wide * by)
+    };
+    [0.875, -0.875].map(|by| (at(from, -0.5, by), at(to, 0.5, by))).to_vec()
 }
 
 /// `ChainConveyorBlock.getStateForPlacement`: no conveyor within one block sideways of a new one
@@ -712,6 +781,44 @@ mod tests {
     /// then the packages move; a Frogport at B registers every 10 ticks. A package for the address
     /// of B's Frogport put on A's wheel must leave A's wheel on the chain and reach B (the in-game
     /// report: it stayed in `LoopingPackages` of A).
+    #[test]
+    fn a_chain_is_cut_at_the_seams_of_its_texture() {
+        for (length, scroll) in [(8.6, -0.5), (8.6, 0.31), (3.0, 0.0), (0.4, 0.2)] {
+            let pieces = chain_pieces(length, scroll);
+            assert_eq!(pieces[0][0], 0.0);
+            assert!((pieces.last().unwrap()[1] - length).abs() < 1e-9);
+            for piece in &pieces {
+                let [from, to, far, near] = *piece;
+                assert!((near - far - (to - from)).abs() < 1e-9 && far > -1e-5 && near < 1.0 + 1e-5, "{piece:?}");
+            }
+            assert!(pieces.windows(2).all(|two| two[0][1] == two[1][0]));
+            // No texel jumps from one end to the next piece's start but by a whole tile.
+            assert!(pieces.windows(2).all(|two| (two[0][2] - two[1][3]).abs() < 1e-6 || (two[1][3] - two[0][2] - 1.0).abs() < 1e-6));
+        }
+        // As fast as the packages: 90 rpm are a quarter of a block a tick.
+        assert!((chain_scroll(-90.0, 5.0) - chain_scroll(90.0, 4.0) - 0.25).abs() < 1e-9);
+        assert_eq!(chain_scroll(0.0, 1.0e9), -0.5);
+    }
+
+    #[test]
+    fn the_preview_rings_both_conveyors_and_runs_beside_their_middles() {
+        let ring = highlight([10, 5, -3]);
+        assert_eq!(ring.len(), 16);
+        for (a, b) in ring {
+            for p in [a, b] {
+                let (x, z) = (p[0] - 10.5, p[2] + 2.5);
+                assert!(((x * x + z * z).sqrt() - 1.25).abs() < 1e-9);
+                assert!((p[1] - 5.125).abs() < 1e-9 || (p[1] - 5.875).abs() < 1e-9);
+            }
+            // An eighth of the way round.
+            assert!((length(sub(b, a)) - 2.5 * (22.5f64).to_radians().sin()).abs() < 1e-9);
+        }
+        let lines = preview_lines([0, 0, 0], [6, 0, 0]);
+        let ends: Vec<_> = lines.iter().map(|(a, b)| (a[0], a[2].min(b[2]), b[0], a[1])).collect();
+        assert_eq!(ends, vec![(6.0, 1.375, 1.0, 0.5), (6.0, -0.375, 1.0, 0.5)]);
+        assert!(preview_lines([0, 0, 0], [0, 4, 0]).is_empty());
+    }
+
     #[test]
     fn a_package_for_a_port_on_the_other_wheel_takes_the_chain() {
         for rpm in [16.0, -16.0, 64.0, 4.0] {

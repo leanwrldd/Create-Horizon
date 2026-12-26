@@ -119,6 +119,8 @@ pub struct ControlOutcome {
     pub prompt: Option<Prompt>,
     /// `cleanUpApproachStationMessage`: clear the action bar line of the approach prompt.
     pub clear_prompt: bool,
+    /// The train is driven backwards (`Train.backwardsDriver`).
+    pub backing: bool,
 }
 
 /// The state of a player's driving that `CarriageContraptionEntity` keeps.
@@ -263,6 +265,7 @@ pub fn control(
     }
     train.target_speed = top_speed.min(capped_top_speed) * f64::from(target_speed);
     let countering_acceleration = (signum(f64::from(target_speed)) - signum(train.speed)).abs() > 1.5;
+    out.backing = slow && !countering_acceleration;
     train.manual_tick = true;
     train.approach_target_speed_manual(nets, if countering_acceleration { 2.0 } else { 1.0 });
     out

@@ -33,6 +33,7 @@ use create_kinetics::rules::elevator_panel::{self as panel, Floor};
 use create_kinetics::rules::elevator_screen::Message;
 use create_kinetics::rules::pulley as pulley_rules;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound,
@@ -563,6 +564,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
         }
     };
     let moving = engine::capture(host, anchor, &found.blocks, &[], &|p| rules::sub(p, anchor));
+    advancements::assembled(host, pos, &moving);
     engine::remove_from_world(host, &moving, &|local| add(local, anchor), &mut |_, _, _| false);
     engine::set_live(&dimension, pos, moving.clone());
     let max_contact_y = pos[1] + contact_y - 1;

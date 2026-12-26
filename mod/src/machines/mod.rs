@@ -9,6 +9,7 @@ pub mod actor;
 pub mod actor_draw;
 pub mod actor_more;
 pub mod actor_tools;
+pub mod advancements;
 pub mod analog_lever;
 pub mod arm;
 pub mod arm_draw;
@@ -22,12 +23,15 @@ pub mod bell;
 pub mod belt_carry;
 pub mod belts_ii;
 pub mod blueprint;
+pub mod blueprint_screen;
 pub mod bracket;
 pub mod burner;
+pub mod cardboard_armor;
 pub mod cardboard_sword;
 pub mod cart_assembler;
 pub mod chain_conveyor;
 pub mod chain_drive;
+pub mod chain_interaction;
 pub mod chassis;
 pub mod chute;
 pub mod chute_inv;
@@ -93,13 +97,16 @@ pub mod gui_draw;
 pub mod harvester;
 pub mod held_tools;
 pub mod hose_pulley;
+pub mod item_copying;
 pub mod item_description;
 pub mod item_drain;
 pub mod item_hatch;
 pub mod item_screen;
 pub mod item_screen_client;
+pub mod item_strip;
 pub mod item_vault;
 pub mod large_water_wheel;
+pub mod layered_ore;
 pub mod lectern_controller;
 pub mod linked_controller;
 pub mod logistics;
@@ -177,6 +184,7 @@ pub mod table_cloth;
 pub mod threshold_screen;
 pub mod toolbox;
 pub mod toolbox_radial;
+pub mod toolbox_screen;
 pub mod track;
 pub mod track_curve;
 pub mod track_draw;
@@ -213,7 +221,8 @@ pub mod vertical_gearbox;
 pub mod weighted_ejector;
 pub mod windmill;
 pub mod worldshaper;
+pub mod worn_gear;
 
 pub fn all() -> Vec<Box<dyn Hooks>> {
-    vec![actor::hooks(), actor_draw::hooks(), actor_more::hooks(), actor_tools::hooks(), analog_lever::hooks(), arm::hooks(), arm_draw::hooks(), arm_select::hooks(), arm_world::hooks(), assembly_operator::hooks(), backtank::hooks(), basin::hooks(), bearing::hooks(), bell::hooks(), belt_carry::hooks(), belts_ii::hooks(), blueprint::hooks(), bracket::hooks(), burner::hooks(), cardboard_sword::hooks(), cart_assembler::hooks(), chain_conveyor::hooks(), chain_drive::hooks(), chassis::hooks(), chute::hooks(), chute_inv::hooks(), click_client::hooks(), clipboard::hooks(), clipboard_screen::hooks(), clockwork_bearing::hooks(), clutch::hooks(), cog_placement::hooks(), content_observer::hooks(), content_observer_target::hooks(), contraption::hooks(), contraption_controls::hooks(), controller_rail::hooks(), copper_weathering::hooks(), copycat::hooks(), coupling::hooks(), crafter::hooks(), crafter_draw::hooks(), crafter_recipes::hooks(), crafter_world::hooks(), creative_crate::hooks(), crushing_wheel::hooks(), cuckoo_clock::hooks(), debug::hooks(), deployer::hooks(), deployer_apply::hooks(), deployer_use::hooks(), desk_bell::hooks(), diodes::hooks(), diodes_signal::hooks(), display_link::hooks(), display_link_screen::hooks(), display_link_select::hooks(), display_link_source::hooks(), display_link_target::hooks(), diving::hooks(), drill::hooks(), elevator::hooks(), elevator_screen::hooks(), encased::hooks(), extendo_grip::hooks(), factory_gauge::hooks(), fan::hooks(), fan_nozzle::hooks(), filter::hooks(), flap_display::hooks(), fluid_pipe::hooks(), fluid_pipe_attachments::hooks(), fluid_tank::hooks(), fluid_valve::hooks(), fluid_valve_handle::hooks(), fluids::hooks(), flywheel::hooks(), frogport::hooks(), funnel::hooks(), gantry::hooks(), gauges::hooks(), gearshift::hooks(), girder::hooks(), goggles::hooks(), gui_draw::hooks(), harvester::hooks(), held_tools::hooks(), hose_pulley::hooks(), item_description::hooks(), item_drain::hooks(), item_hatch::hooks(), item_screen::hooks(), item_screen_client::hooks(), item_vault::hooks(), large_water_wheel::hooks(), lectern_controller::hooks(), linked_controller::hooks(), logistics::hooks(), look_outlines::hooks(), millstone::hooks(), minecart_contraption::hooks(), minecart_run::hooks(), minecart_view::hooks(), mixer::hooks(), nixie_tube::hooks(), open_pipe::hooks(), outliner::hooks(), package::hooks(), packager::hooks(), packager_inv::hooks(), palettes::hooks(), panel_support::hooks(), pipe_flow::hooks(), piston::hooks(), placard::hooks(), portable_interface::hooks(), portable_interface_motion::hooks(), portable_interface_storage::hooks(), postbox::hooks(), potato_cannon::hooks(), potato_projectile::hooks(), pulley::hooks(), pump::hooks(), redstone_contact::hooks(), redstone_link::hooks(), redstone_requester::hooks(), repackager::hooks(), requester_screen::hooks(), roller::hooks(), roller_actor::hooks(), rose_quartz_lamp::hooks(), sand_paper::hooks(), saw::hooks(), schedule::hooks(), schedule_screen::hooks(), schematic::hooks(), schematic_cannon::hooks(), schematic_files::hooks(), schematic_screen::hooks(), schematic_table::hooks(), schematic_view::hooks(), schematic_world::hooks(), screen_kit::hooks(), seat::hooks(), sequenced::hooks(), sequenced_gearshift::hooks(), sequencer_screen::hooks(), smart_fluid_pipe::hooks(), smart_fluid_pipe_encased::hooks(), soul_pulse::hooks(), soundscape::hooks(), speed_controller::hooks(), spout::hooks(), spout_fill::hooks(), station_screen::hooks(), steam_engine::hooks(), steam_engine_boiler::hooks(), steam_engine_whistle::hooks(), sticker::hooks(), stock_link::hooks(), stock_screen::hooks(), stock_screen_client::hooks(), stock_ticker::hooks(), stockpile_switch::hooks(), structure_click::hooks(), super_glue::hooks(), symmetry_screen::hooks(), symmetry_wand::hooks(), table_cloth::hooks(), threshold_screen::hooks(), toolbox::hooks(), toolbox_radial::hooks(), track::hooks(), track_curve::hooks(), track_draw::hooks(), track_item::hooks(), track_observer::hooks(), track_preview::hooks(), track_signal::hooks(), track_station::hooks(), track_target::hooks(), train_assemble::hooks(), train_cargo::hooks(), train_controls::hooks(), train_display::hooks(), train_doors::hooks(), train_draw::hooks(), train_hat::hooks(), train_mail::hooks(), train_net::hooks(), train_overlay::hooks(), train_relocate::hooks(), train_riders::hooks(), train_sounds::hooks(), trains::hooks(), tree_fertilizer::hooks(), tunnel::hooks(), tunnel_cross::hooks(), tunnel_distribute::hooks(), tunnel_world::hooks(), turntable::hooks(), value_box::hooks(), value_box_draw::hooks(), value_box_screen::hooks(), vertical_gearbox::hooks(), weighted_ejector::hooks(), windmill::hooks(), worldshaper::hooks()]
+    vec![actor::hooks(), actor_draw::hooks(), actor_more::hooks(), actor_tools::hooks(), advancements::hooks(), analog_lever::hooks(), arm::hooks(), arm_draw::hooks(), arm_select::hooks(), arm_world::hooks(), assembly_operator::hooks(), backtank::hooks(), basin::hooks(), bearing::hooks(), bell::hooks(), belt_carry::hooks(), belts_ii::hooks(), blueprint::hooks(), blueprint_screen::hooks(), bracket::hooks(), burner::hooks(), cardboard_armor::hooks(), cardboard_sword::hooks(), cart_assembler::hooks(), chain_conveyor::hooks(), chain_drive::hooks(), chain_interaction::hooks(), chassis::hooks(), chute::hooks(), chute_inv::hooks(), click_client::hooks(), clipboard::hooks(), clipboard_screen::hooks(), clockwork_bearing::hooks(), clutch::hooks(), cog_placement::hooks(), content_observer::hooks(), content_observer_target::hooks(), contraption::hooks(), contraption_controls::hooks(), controller_rail::hooks(), copper_weathering::hooks(), copycat::hooks(), coupling::hooks(), crafter::hooks(), crafter_draw::hooks(), crafter_recipes::hooks(), crafter_world::hooks(), creative_crate::hooks(), crushing_wheel::hooks(), cuckoo_clock::hooks(), debug::hooks(), deployer::hooks(), deployer_apply::hooks(), deployer_use::hooks(), desk_bell::hooks(), diodes::hooks(), diodes_signal::hooks(), display_link::hooks(), display_link_screen::hooks(), display_link_select::hooks(), display_link_source::hooks(), display_link_target::hooks(), diving::hooks(), drill::hooks(), elevator::hooks(), elevator_screen::hooks(), encased::hooks(), extendo_grip::hooks(), factory_gauge::hooks(), fan::hooks(), fan_nozzle::hooks(), filter::hooks(), flap_display::hooks(), fluid_pipe::hooks(), fluid_pipe_attachments::hooks(), fluid_tank::hooks(), fluid_valve::hooks(), fluid_valve_handle::hooks(), fluids::hooks(), flywheel::hooks(), frogport::hooks(), funnel::hooks(), gantry::hooks(), gauges::hooks(), gearshift::hooks(), girder::hooks(), goggles::hooks(), gui_draw::hooks(), harvester::hooks(), held_tools::hooks(), hose_pulley::hooks(), item_copying::hooks(), item_description::hooks(), item_drain::hooks(), item_hatch::hooks(), item_screen::hooks(), item_screen_client::hooks(), item_strip::hooks(), item_vault::hooks(), large_water_wheel::hooks(), layered_ore::hooks(), lectern_controller::hooks(), linked_controller::hooks(), logistics::hooks(), look_outlines::hooks(), millstone::hooks(), minecart_contraption::hooks(), minecart_run::hooks(), minecart_view::hooks(), mixer::hooks(), nixie_tube::hooks(), open_pipe::hooks(), outliner::hooks(), package::hooks(), packager::hooks(), packager_inv::hooks(), palettes::hooks(), panel_support::hooks(), pipe_flow::hooks(), piston::hooks(), placard::hooks(), portable_interface::hooks(), portable_interface_motion::hooks(), portable_interface_storage::hooks(), postbox::hooks(), potato_cannon::hooks(), potato_projectile::hooks(), pulley::hooks(), pump::hooks(), redstone_contact::hooks(), redstone_link::hooks(), redstone_requester::hooks(), repackager::hooks(), requester_screen::hooks(), roller::hooks(), roller_actor::hooks(), rose_quartz_lamp::hooks(), sand_paper::hooks(), saw::hooks(), schedule::hooks(), schedule_screen::hooks(), schematic::hooks(), schematic_cannon::hooks(), schematic_files::hooks(), schematic_screen::hooks(), schematic_table::hooks(), schematic_view::hooks(), schematic_world::hooks(), screen_kit::hooks(), seat::hooks(), sequenced::hooks(), sequenced_gearshift::hooks(), sequencer_screen::hooks(), smart_fluid_pipe::hooks(), smart_fluid_pipe_encased::hooks(), soul_pulse::hooks(), soundscape::hooks(), speed_controller::hooks(), spout::hooks(), spout_fill::hooks(), station_screen::hooks(), steam_engine::hooks(), steam_engine_boiler::hooks(), steam_engine_whistle::hooks(), sticker::hooks(), stock_link::hooks(), stock_screen::hooks(), stock_screen_client::hooks(), stock_ticker::hooks(), stockpile_switch::hooks(), structure_click::hooks(), super_glue::hooks(), symmetry_screen::hooks(), symmetry_wand::hooks(), table_cloth::hooks(), threshold_screen::hooks(), toolbox::hooks(), toolbox_radial::hooks(), toolbox_screen::hooks(), track::hooks(), track_curve::hooks(), track_draw::hooks(), track_item::hooks(), track_observer::hooks(), track_preview::hooks(), track_signal::hooks(), track_station::hooks(), track_target::hooks(), train_assemble::hooks(), train_cargo::hooks(), train_controls::hooks(), train_display::hooks(), train_doors::hooks(), train_draw::hooks(), train_hat::hooks(), train_mail::hooks(), train_net::hooks(), train_overlay::hooks(), train_relocate::hooks(), train_riders::hooks(), train_sounds::hooks(), trains::hooks(), tree_fertilizer::hooks(), tunnel::hooks(), tunnel_cross::hooks(), tunnel_distribute::hooks(), tunnel_world::hooks(), turntable::hooks(), value_box::hooks(), value_box_draw::hooks(), value_box_screen::hooks(), vertical_gearbox::hooks(), weighted_ejector::hooks(), windmill::hooks(), worldshaper::hooks(), worn_gear::hooks()]
 }

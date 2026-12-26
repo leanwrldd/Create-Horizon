@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:package_frogport"
+    },
+    "title": {
+      "translate": "advancement.create.frogport"
+    },
+    "description": {
+      "translate": "advancement.create.frogport.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:stock_ticker"
+}

@@ -10,19 +10,16 @@
 //! - Click a conveyor with iron chains (Create's `Items.CHAIN`, `minecraft:iron_chain` in this
 //!   game version), then a second one: if the rules allow (32 blocks at most, 2.5 at least, not
 //!   too steep, 4 chains at most for each, not joined yet) they are joined, costing one chain for
-//!   each 2.5 blocks (free in Creative). Sneaking clears the selection. To take a chain off,
-//!   click one conveyor and then the other with the Wrench (the chains come back); sneaking with
-//!   the Wrench picks the conveyor up, and the chains it held drop.
+//!   each 2.5 blocks (free in Creative). Until then the first is outlined, and looking at another shows
+//!   whether a chain can go up and what it takes. Sneaking clears the selection. Sneaking with the
+//!   Wrench picks the conveyor up, and the chains it held drop. What a Wrench, a package or a Frogport
+//!   does to a chain itself is `chain_interaction.rs`.
 //! - The packages on a conveyor are kept in memory while it ticks and saved when something
 //!   changes hands (a box put on, taken off, a conveyor reached) and every 20 ticks; a reload
 //!   sets a box back to where it was last saved. A client draws each box at the position its
 //!   saved position and the speed say it has reached.
 //!
 //! Known differences from Create:
-//! - Create's connection handler and package clicks are client-side (the highlights, the outline
-//!   of the chain you aim at, picking a package off a chain by clicking it, riding the chains with
-//!   a Wrench): none of that is here. A package on a chain can't be taken by hand.
-//! - The chains don't scroll with the speed.
 //! - The shape is a full block (Create's interaction shape reaches past the block).
 //! - A conveyor can't be placed within one block (sideways) of another: when it is, it goes
 //!   straight back to the player (a placement hook can't read neighbours).
@@ -34,12 +31,16 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use create_kinetics::rules::chain_conveyor::{
     self as rules, Candidate, Conveyor, Env, Package, Port, Stats, Target,
 };
+use create_kinetics::rules::chain_interaction::nearest_package;
+use create_kinetics::rules::item_strip::{Shown, Strip, decode_look, encode_look};
 use create_kinetics::rules::package_dangle::{self as dangle, Dangle};
+use create_kinetics::rules::trains::track_preview::Bar;
 use create_kinetics::{Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, DestroyBlockEvent, Flow, Hooks,
-    Host, ItemStack, PlaceBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
+    EquipmentSlot, Host, ItemStack, NetFromServerEvent, PlaceBlockEvent, StandaloneModelsEvent, Tag, Text, TextExt, UseItemEvent,
+    UseItemOnEvent, WorldPrimitivesEvent,
 };
 
 use crate::{kinetic, util};
@@ -379,6 +380,71 @@ pub fn export_from_port(host: &mut dyn Host, conveyor: Pos, target: &Target, ite
     taken
 }
 
+/// `ChainPackageInteractionPacket.applySettings`: hangs `item` on the wheel or a chain, if there is room.
+pub(super) fn put_package(host: &mut dyn Host, pos: Pos, connection: Option<Pos>, position: f32, item: &ItemStack) -> bool {
+    // `canAcceptPackagesFor`: a chain asks the conveyor it leads to.
+    let asked = connection.map_or(pos, |connection| offset_pos(pos, connection));
+    if !with_conveyor(&*host, asked, |rt| rt.conveyor.can_accept_more()).unwrap_or(false) {
+        return false;
+    }
+    let boxed = Package {
+        position,
+        address: super::package::address(item),
+        item: item.clone(),
+        just_flipped: false,
+        net_id: util::random() as i32 | 1,
+    };
+    with_conveyor(&*host, pos, |rt| {
+        let added = match connection {
+            None => {
+                rt.conveyor.add_looping(boxed);
+                true
+            }
+            Some(connection) => rt.conveyor.connections.contains(&connection) && rt.conveyor.add_travelling(boxed, connection),
+        };
+        rt.dirty |= added;
+        added
+    })
+    .unwrap_or(false)
+}
+
+/// The same packet, taking: the package nearest to `position` comes off.
+pub(super) fn take_package(host: &mut dyn Host, pos: Pos, connection: Option<Pos>, position: f32) -> Option<ItemStack> {
+    with_conveyor(&*host, pos, |rt| {
+        let list = match connection {
+            None => &mut rt.conveyor.looping,
+            Some(connection) => rt.conveyor.travelling.get_mut(&connection)?,
+        };
+        let index = nearest_package(list.iter().map(|boxed| boxed.position), connection, position)?;
+        let boxed = list.remove(index);
+        rt.dirty = true;
+        Some(boxed.item)
+    })
+    .flatten()
+}
+
+/// On a client: the packages of the conveyor at `pos`, each with its chain, its position there and where it hangs.
+pub(super) fn packages_at(host: &dyn Host, pos: Pos) -> Vec<(Option<Pos>, f32, [f64; 3])> {
+    let Some(entity) = host.mod_block_entity(pos) else { return Vec::new() };
+    let conveyor = read(&entity.nbt);
+    let speed = kinetic::speed(&entity) / 360.0;
+    let elapsed = (game_time(host) - util::long(&entity.nbt, SINCE)).max(0) as f32;
+    let place = |at: [f64; 3]| [f64::from(pos[0]) + at[0], f64::from(pos[1]) + at[1] - 9.0 / 16.0, f64::from(pos[2]) + at[2]];
+    let mut out = Vec::new();
+    for boxed in &conveyor.looping {
+        let degrees = rules::wrap_angle(boxed.position + speed / (std::f32::consts::PI * rules::RADIUS) * 360.0 * elapsed);
+        out.push((None, degrees, place(rules::loop_position(degrees))));
+    }
+    for (connection, boxes) in &conveyor.travelling {
+        let stats = rules::connection_stats(*connection, speed < 0.0);
+        for boxed in boxes {
+            let along = (boxed.position + speed.abs() * elapsed).min(stats.chain_length);
+            out.push((Some(*connection), along, place(rules::travel_position(&stats, along))));
+        }
+    }
+    out
+}
+
 /// The conveyors near `pos`, as the rules need them, for a Frogport looking for a place to
 /// attach (`nearest_target`): offsets are from `pos`.
 pub fn candidates_near(host: &dyn Host, pos: Pos) -> Vec<Candidate> {
@@ -616,6 +682,7 @@ impl Hooks for Conveyors {
         draw.still();
 
         let reversed = rpm < 0.0;
+        let scroll = rules::chain_scroll(rpm, draw.game_time as f64 + f64::from(draw.partial));
         for connection in &conveyor.connections {
             let stats = rules::connection_stats(*connection, reversed);
             let direction = [stats.end[0] - stats.start[0], stats.end[1] - stats.start[1], stats.end[2] - stats.start[2]];
@@ -624,7 +691,7 @@ impl Hooks for Conveyors {
             draw.rotate_about(UP, yaw, CENTRE);
             host.draw_model(draw, GUARD, 0xFF_FFFF);
             draw.pop();
-            draw_chain(host, draw, &stats);
+            draw_chain(host, draw, &stats, scroll);
         }
 
         // The packages, at where their saved position and the speed have taken them at a tick.
@@ -714,10 +781,19 @@ impl Hooks for Conveyors {
         Flow::Continue
     }
 
-    /// Chains join two conveyors; the Wrench takes a chain off.
+    /// Chains join two conveyors.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
+            // `onRightClick`: a click on anything else gives the choice up.
+            if &*event.stack.item == CHAIN
+                && let Some(player) = host.acting_player()
+                && chosen(player.uuid).is_some()
+            {
+                choose(host, player.uuid, None);
+                say(host, player.uuid, "chain_conveyor.selection_cleared", "Selection cleared", None);
+                return Flow::Cancel;
+            }
             return Flow::Continue;
         }
         let item = &*event.stack.item;
@@ -736,52 +812,192 @@ impl Hooks for Conveyors {
             // The conveyor is picked up (`onSneakWrenched`).
             return util::wrench(host, pos, |_| {});
         }
+        if is_wrench {
+            return Flow::Continue;
+        }
         if !util::first_click(host, player.uuid, pos) {
             return Flow::Cancel;
         }
         let dimension = host.dimension().to_owned();
         if player.sneaking {
-            selections().remove(&player.uuid);
-            host.action_bar(player.uuid, Text::literal("Selection cleared".to_owned()));
+            choose(host, player.uuid, None);
+            say(host, player.uuid, "chain_conveyor.selection_cleared", "Selection cleared", None);
             return Flow::Cancel;
         }
-        let first = selections().get(&player.uuid).filter(|(dim, _, _)| *dim == dimension).map(|(_, p, _)| *p);
+        let full = host.mod_block_entity(pos).is_some_and(|e| connections_of(&e.nbt).len() >= rules::MAX_CONNECTIONS);
+        if full {
+            let why = rules::Reject::CannotAddMoreConnections;
+            say(host, player.uuid, why.key(), why.text(), Some(RED));
+            return Flow::Cancel;
+        }
+        let first = chosen(player.uuid).filter(|(dim, _)| *dim == dimension).map(|(_, pos)| pos);
         let Some(first) = first.filter(|first| host.block(*first) == ID) else {
-            selections().insert(player.uuid, (dimension, pos, is_wrench));
-            host.action_bar(player.uuid, Text::literal(if is_wrench { "Select the conveyor the chain goes to" } else { "Select the second conveyor" }.to_owned()));
+            choose(host, player.uuid, Some((dimension, pos)));
+            say(host, player.uuid, SELECT_SECOND.0, SELECT_SECOND.1, None);
             return Flow::Cancel;
         };
-        selections().remove(&player.uuid);
-        if first == pos {
+        choose(host, player.uuid, None);
+        match connect(host, &player, first, pos) {
+            Ok(()) => {
+                host.action_bar(player.uuid, Text::literal(String::new()));
+            }
+            Err(why) => {
+                if let Some((key, text)) = why {
+                    say(host, player.uuid, key, text, Some(RED));
+                }
+                util::create_sound(host, "deny", util::centre(pos), 1.0, 1.0);
+            }
+        }
+        Flow::Cancel
+    }
+
+    /// `onRightClick`: a sneaking click into the air gives the choice up too.
+    fn use_item(&self, host: &mut dyn Host, event: &mut UseItemEvent<'_>) -> Flow {
+        if &*event.stack.item == CHAIN
+            && let Some(player) = host.acting_player()
+            && player.sneaking
+            && chosen(player.uuid).is_some()
+        {
+            choose(host, player.uuid, None);
+            say(host, player.uuid, "chain_conveyor.selection_cleared", "Selection cleared", None);
             return Flow::Cancel;
         }
-        let line = if is_wrench { disconnect(host, &player, first, pos) } else { connect(host, &player, first, pos) };
-        host.action_bar(player.uuid, Text::literal(line));
-        Flow::Cancel
+        Flow::Continue
+    }
+
+    fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
+        if event.channel == rules::SELECT_CHANNEL {
+            *first_on_client() = std::str::from_utf8(event.data).ok().and_then(decode_look);
+        }
+    }
+
+    /// `ChainConveyorConnectionHandler.clientTick`: the conveyor chosen, and the chain to the one looked at.
+    fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
+        let Some(first) = *first_on_client() else { return };
+        let holds = |slot| host.equipment(slot).is_some_and(|stack| &*stack.item == CHAIN);
+        if host.block(first) != ID || !(holds(EquipmentSlot::MainHand) || holds(EquipmentSlot::OffHand)) {
+            return;
+        }
+        let second = host.crosshair_block().map(|hit| hit.pos).filter(|pos| *pos != first && host.block(*pos) == ID);
+        let mut lines = rules::highlight(first);
+        let mut colour = rules::CHOSEN;
+        if let Some(second) = second {
+            let joined = host.mod_block_entity(second).map(|e| connections_of(&e.nbt)).unwrap_or_default();
+            let valid = rules::validate_connection(first, second, &joined).is_ok() && !super::item_strip::lacks();
+            colour = if valid { rules::VALID } else { rules::INVALID };
+            lines.extend(rules::highlight(second));
+            lines.extend(rules::preview_lines(first, second));
+        }
+        let faces = lines.into_iter().flat_map(|(from, to)| Bar { from, to, width: rules::LINE_WIDTH }.faces());
+        let quads = faces.map(|face| mod_api::WorldQuad::new(face, 0xFF00_0000 | colour, mod_api::WorldDepth::Tested));
+        event.primitives.quads.extend(quads);
     }
 }
 
-/// The conveyor each player selected first: the dimension, where, and whether with the Wrench.
-fn selections() -> MutexGuard<'static, BTreeMap<u128, (String, Pos, bool)>> {
-    static SELECTIONS: Mutex<BTreeMap<u128, (String, Pos, bool)>> = Mutex::new(BTreeMap::new());
+/// `ChatFormatting.RED` and `GREEN`.
+const RED: u32 = 0xFF_5555;
+const GREEN: u32 = 0x55_FF55;
+const SELECT_SECOND: (&str, &str) = ("chain_conveyor.select_second", "Select the second conveyor");
+
+/// `CreateLang.translate(key).sendStatus(player)`.
+fn say(host: &mut dyn Host, uuid: u128, key: &str, fallback: &str, colour: Option<u32>) {
+    let text = Text::translate_with_fallback(format!("create.{key}"), fallback, vec![]);
+    host.action_bar(uuid, match colour {
+        Some(rgb) => text.with_color(rgb),
+        None => text,
+    });
+}
+
+/// On a client: the conveyor its player chose first with chains.
+fn first_on_client() -> MutexGuard<'static, Option<Pos>> {
+    static FIRST: Mutex<Option<Pos>> = Mutex::new(None);
+    FIRST.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The conveyor a player chose first with chains.
+fn chosen(uuid: u128) -> Option<(String, Pos)> {
+    selections().get(&uuid).cloned()
+}
+
+/// Remembers a player's choice, and tells their client.
+fn choose(host: &mut dyn Host, uuid: u128, choice: Option<(String, Pos)>) {
+    let shown = choice.as_ref().map(|(_, pos)| *pos);
+    match choice {
+        Some(choice) => selections().insert(uuid, choice),
+        None => selections().remove(&uuid),
+    };
+    let _ = host.net_send_to_player(uuid, rules::SELECT_CHANNEL, encode_look(shown).as_bytes());
+}
+
+/// `validateAndConnect(.., simulate)` for the conveyor at `pos` that `player` looks at: says whether a chain can go up, and
+/// gives the chains it takes for the strip over the hotbar.
+pub(super) fn strip(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, pos: Pos) -> Option<Strip> {
+    let (dimension, first) = chosen(player.uuid)?;
+    let holds = |slot| host.player_equipment(player.uuid, slot).is_some_and(|stack| &*stack.item == CHAIN);
+    if !(holds(EquipmentSlot::MainHand) || holds(EquipmentSlot::OffHand)) {
+        return None;
+    }
+    if dimension != host.dimension() || host.block(first) != ID {
+        choose(host, player.uuid, None);
+        say(host, player.uuid, "chain_conveyor.selection_cleared", "Selection cleared", None);
+        return None;
+    }
+    if first == pos {
+        say(host, player.uuid, SELECT_SECOND.0, SELECT_SECOND.1, None);
+        return None;
+    }
+    let joined = connections_of(&host.mod_block_entity(pos)?.nbt);
+    if let Err(why) = rules::validate_connection(first, pos, &joined) {
+        say(host, player.uuid, why.key(), why.text(), Some(RED));
+        return None;
+    }
+    let mut strip = None;
+    let mut enough = true;
+    if player.game_mode != util::CREATIVE {
+        let cost = rules::chain_cost(std::array::from_fn(|i| pos[i] - first[i])) as u32;
+        let stacks = host.player_stacks(player.uuid).unwrap_or_default();
+        let carried: u32 = stacks.iter().flatten().filter(|stack| &*stack.item == CHAIN).map(|stack| stack.count).sum();
+        enough = carried >= cost;
+        strip = Some(Strip {
+            ingredients: vec![(Shown { item: CHAIN.to_owned(), count: cost }, enough)],
+            no_output: true,
+            ..Strip::default()
+        });
+    }
+    if enough {
+        say(host, player.uuid, "chain_conveyor.valid_connection", "Can connect", Some(GREEN));
+    } else {
+        say(host, player.uuid, NOT_ENOUGH.0, NOT_ENOUGH.1, Some(RED));
+    }
+    strip
+}
+
+const NOT_ENOUGH: (&str, &str) = ("chain_conveyor.not_enough_chains", "Not enough chains");
+
+/// The conveyor each player selected first: the dimension, and where.
+fn selections() -> MutexGuard<'static, BTreeMap<u128, (String, Pos)>> {
+    static SELECTIONS: Mutex<BTreeMap<u128, (String, Pos)>> = Mutex::new(BTreeMap::new());
     SELECTIONS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `validateAndConnect` and `ChainConveyorConnectionPacket.applySettings`: joins `first` and
-/// `second`. The line to show the player.
-fn connect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, first: Pos, second: Pos) -> String {
-    let Some(entity) = host.mod_block_entity(second) else {
-        return "Invalid conveyors".to_owned();
-    };
-    let Some(first_entity) = host.mod_block_entity(first) else {
-        return "Invalid conveyors".to_owned();
-    };
-    let connections = connections_of(&entity.nbt);
-    if let Err(reject) = rules::validate_connection(first, second, &connections) {
-        return reject.text().to_owned();
+/// `validateAndConnect` and `ChainConveyorConnectionPacket.applySettings`: joins `first` and `second`, or says why not (the
+/// key and the text without Create's language file; the same conveyor twice says nothing).
+fn connect(
+    host: &mut dyn Host,
+    player: &crate::compat::NativeServerPlayer,
+    first: Pos,
+    second: Pos,
+) -> Result<(), Option<(&'static str, &'static str)>> {
+    if first == second {
+        return Err(None);
     }
-    if connections_of(&first_entity.nbt).len() >= rules::MAX_CONNECTIONS {
-        return rules::Reject::CannotAddMoreConnections.text().to_owned();
+    let invalid = Some(("chain_conveyor.blocks_invalid", "Invalid conveyors"));
+    let connections = connections_of(&host.mod_block_entity(second).ok_or(invalid)?.nbt);
+    let first_connections = connections_of(&host.mod_block_entity(first).ok_or(invalid)?.nbt);
+    let reject = |why: rules::Reject| Some((why.key(), why.text()));
+    rules::validate_connection(first, second, &connections).map_err(reject)?;
+    if first_connections.len() >= rules::MAX_CONNECTIONS {
+        return Err(reject(rules::Reject::CannotAddMoreConnections));
     }
     let offset = [second[0] - first[0], second[1] - first[1], second[2] - first[2]];
     let cost = rules::chain_cost(offset) as u32;
@@ -791,21 +1007,21 @@ fn connect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, firs
             if taken > 0 {
                 host.give_items(CHAIN, taken);
             }
-            return "Not enough chains".to_owned();
+            return Err(Some(NOT_ENOUGH));
         }
     }
     add_connection(host, first, offset);
     add_connection(host, second, [-offset[0], -offset[1], -offset[2]]);
     host.play_sound("minecraft:block.chain.place", util::centre(second), 4, 1.0, 0.8);
-    format!("Connected ({cost} chains)")
+    Ok(())
 }
 
-/// The Wrench on a second conveyor: takes the chain between two off and returns its chains.
-fn disconnect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, first: Pos, second: Pos) -> String {
+/// `ChainConveyorConnectionPacket.applySettings`: takes the chain between two conveyors off and gives its chains back.
+pub(super) fn disconnect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, first: Pos, second: Pos) {
     let offset = [second[0] - first[0], second[1] - first[1], second[2] - first[2]];
     let joined = host.mod_block_entity(first).is_some_and(|e| connections_of(&e.nbt).contains(&offset));
     if !joined {
-        return "Those conveyors aren't joined".to_owned();
+        return;
     }
     if player.game_mode != util::CREATIVE {
         let chains = ItemStack { item: CHAIN.into(), count: rules::chain_cost(offset) as u32, damage: 0, extra: None };
@@ -816,7 +1032,6 @@ fn disconnect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, f
     remove_connection_at(host, first, offset);
     remove_connection_at(host, second, [-offset[0], -offset[1], -offset[2]]);
     host.play_sound("minecraft:block.chain.break", util::centre(second), 4, 1.0, 1.0);
-    "Chain removed".to_owned()
 }
 
 /// `addConnectionTo`.
@@ -860,8 +1075,8 @@ fn remove_connection_at(host: &mut dyn Host, pos: Pos, offset: Pos) {
 
 // --- drawing -----------------------------------------------------------------------------------------
 
-/// A chain: two crossed strips of the chain texture along `stats`, in steps of a block.
-fn draw_chain(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stats: &Stats) {
+/// A chain: two crossed strips of the chain texture along `stats`, `scroll` blocks on.
+fn draw_chain(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stats: &Stats, scroll: f64) {
     let d = [stats.end[0] - stats.start[0], stats.end[1] - stats.start[1], stats.end[2] - stats.start[2]];
     let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if norm < 1e-6 {
@@ -880,20 +1095,14 @@ fn draw_chain(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stats:
         u[0] * side[1] - u[1] * side[0],
     ];
     let radius = 1.5 / 16.0;
-    let steps = norm.ceil() as usize;
-    for step in 0..steps {
-        let from = step as f64;
-        let to = (step as f64 + 1.0).min(norm);
-        let v1 = ((to - from) * 16.0) as f32;
-        let at = |t: f64, across: [f64; 3], offset: f64| {
-            [
-                (stats.start[0] + u[0] * t + across[0] * offset) as f32,
-                (stats.start[1] + u[1] * t + across[1] * offset) as f32,
-                (stats.start[2] + u[2] * t + across[2] * offset) as f32,
-            ]
+    // The strips lie halfway between the two, as a chain's do.
+    let slant = |sign: f64| -> [f64; 3] { std::array::from_fn(|i| (side[i] + sign * up[i]) * std::f64::consts::FRAC_1_SQRT_2) };
+    for [from, to, far, near] in rules::chain_pieces(norm, scroll) {
+        let at = |t: f64, across: [f64; 3], offset: f64| -> [f32; 3] {
+            std::array::from_fn(|i| (stats.start[i] + u[i] * t + across[i] * offset) as f32)
         };
-        for (across, u0) in [(side, 0.0f32), (up, 3.0f32)] {
-            let uv = [u0, 0.0, u0 + 3.0, v1];
+        for (across, u0) in [(slant(1.0), 0.0f32), (slant(-1.0), 3.0f32)] {
+            let uv = [u0, (far * 16.0) as f32, u0 + 3.0, (near * 16.0) as f32];
             let quad = [at(to, across, -radius), at(from, across, -radius), at(from, across, radius), at(to, across, radius)];
             host.draw_quad(draw, SPRITE, quad, uv, 0xFF_FFFF);
             // And the back of it.

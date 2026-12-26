@@ -5,17 +5,10 @@
 //! player is within 10 blocks. The rules are `create_kinetics::rules::toolbox`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - **No radial menu and no Toolbox screen.** Create's `RadialToolboxMenu` (a client key and a
-//!   screen) and `ToolboxScreen` need client UI Horizon doesn't give a mod. The stand-ins: a plain
-//!   right click opens a 9 x 4 chest view of the toolbox (a compartment is a column, its stacks run
-//!   down, the ninth column is unused) in which items go in and out by vanilla's rules; what doesn't
-//!   belong in a compartment is handed back when the view closes. A sneak right click is the quick
-//!   equip: with an item in hand it links the selected hotbar slot to the compartment that item
-//!   belongs to (again to unlink); with an empty hand it steps through the compartments that hold
-//!   something, and past the last unlinks.
-//! - A compartment's filter clears when its view is closed empty unless a player is linked to it
-//!   (Create clears it by clicking the empty slot in its screen). Items put into a compartment of
-//!   another kind are handed back.
+//! - A sneak right click is a quick equip Create doesn't have: with an item in hand it links the selected hotbar slot
+//!   to the compartment that item belongs to (again to unlink); with an empty hand it steps through the compartments
+//!   that hold something, and past the last unlinks. (`toolbox_radial.rs` is Create's own menu for that, and
+//!   `toolbox_screen.rs` the screen.)
 //! - Links are kept in memory, not in the player's data: a world reload unlinks every slot. The
 //!   hotbar keeps what it holds; nothing is deposited when the link ends (Create deposits the
 //!   stack when it ends by choice), because Horizon can't change a player's slots from their own
@@ -23,7 +16,6 @@
 //! - Breaking: a left click picks the toolbox up at once with its contents, as `ToolboxBlock.attack`
 //!   does, creative included. An explosion's drops get the contents from the block entity if it
 //!   is still readable then (untried).
-//! - The drawers and lid are drawn closed: no opening animation or sounds besides a click sound.
 //! - No hopper, funnel or chute access (`ToolboxInventory` is an item handler capability in Create),
 //!   no comparator reading, no waterlogging, no `ToolboxMountedStorage` for contraptions, and
 //!   no custom name or `TOOLBOX_UUID`. The dyeing recipe is `minecraft:crafting_transmute`,
@@ -34,16 +26,18 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use create_kinetics::rules::toolbox_screen as screen_rules;
 use create_kinetics::rules::toolbox::{self as rules, Click, Item, Stack, Step, Toolbox};
 use crate::compat::item_data::encode_components;
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, ComponentTypesEvent, Flow,
     Hooks, Host, ItemStack, LeftClickBlockEvent, LevelHost, LevelTickPostEvent, LootDropsEvent,
-    MenuInputClosedEvent, NativeInventoryKind, PlaceBlockEvent, PlayerTickEvent, RightClickBlockEvent,
+    NativeInventoryKind, PlaceBlockEvent, PlayerTickEvent, RightClickBlockEvent,
     StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
 };
 
 use crate::util;
+use super::{toolbox_radial, toolbox_screen};
 
 /// `AllDataComponents.TOOLBOX_INVENTORY`.
 const COMPONENT: &str = "create:toolbox_inventory";
@@ -162,11 +156,13 @@ pub(super) fn read_box(host: &dyn Host, pos: [i32; 3]) -> Option<(Toolbox, Palet
 
 pub(super) fn write_box(host: &mut dyn Host, pos: [i32; 3], toolbox: &Toolbox, palette: &Palette) -> bool {
     let inventory = save(toolbox, palette);
-    host.change_mod_block_entity(pos, &mut |entity| {
+    let written = host.change_mod_block_entity(pos, &mut |entity| {
         if util::get(&entity.nbt, INVENTORY) != Some(&Tag::Compound(inventory.clone())) {
             entity.nbt.insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
         }
-    })
+    });
+    toolbox_screen::refresh(host, pos);
+    written
 }
 
 fn tell(host: &mut dyn Host, line: &str) {
@@ -197,8 +193,6 @@ pub(super) struct State {
     pub(super) links: BTreeMap<u128, BTreeMap<usize, Link>>,
     /// Players ticked lately, where, so the level tick can find them in a world with no player list.
     pub(super) seen: BTreeMap<u128, Seen>,
-    /// Views open, by window: the toolbox they show.
-    open: BTreeMap<i32, ([i32; 3], &'static str)>,
     /// Contents waiting for a placed toolbox's block entity: position, dimension, the saved inventory.
     pending: Vec<([i32; 3], &'static str, Compound, u32)>,
 }
@@ -206,25 +200,11 @@ pub(super) struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     links: BTreeMap::new(),
     seen: BTreeMap::new(),
-    open: BTreeMap::new(),
     pending: Vec::new(),
 });
 
 pub(super) fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// The compartments of the box at `pos` that a player is linked to.
-fn linked_compartments(pos: [i32; 3], dimension: &str) -> [bool; rules::COMPARTMENTS] {
-    let mut linked = [false; rules::COMPARTMENTS];
-    for links in state().links.values() {
-        for link in links.values() {
-            if link.pos == pos && link.dimension == dimension {
-                linked[link.compartment] = true;
-            }
-        }
-    }
-    linked
 }
 
 fn blockstate_y(facing: &str) -> f32 {
@@ -252,7 +232,8 @@ impl Hooks for Toolboxes {
         rules::is_toolbox(event.block).then(|| (event.block.to_owned(), Compound::new()))
     }
 
-    /// `ToolboxRenderer.renderSafe`: the lid and the two drawers over the body in the chunk mesh, shut.
+    /// `ToolboxRenderer.renderSafe`: the lid and the two drawers over the body in the chunk mesh, as far open as
+    /// they are (`toolbox_screen::opening`).
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         let Some(colour) = rules::colour_of(event.block) else {
             return;
@@ -260,19 +241,25 @@ impl Hooks for Toolboxes {
         let Some(facing) = host.block_state_property(event.state, "facing") else {
             return;
         };
+        let (opening, lid_angle) = toolbox_screen::opening(event);
         let draw = &mut *event.draw;
         draw.push();
         // The block state turns the model clockwise by `y`; a pose turns counterclockwise.
         draw.rotate_about([0.0, 1.0, 0.0], -blockstate_y(facing), [0.5; 3]);
+        draw.push();
+        draw.rotate_about([1.0, 0.0, 0.0], opening.lid * lid_angle, screen_rules::HINGE);
         host.draw_model(draw, &lid(colour), WHITE);
-        for offset in [0.0_f32, 1.0] {
+        draw.pop();
+        for index in 0..2 {
             draw.push();
-            draw.translate([0.0, offset / 8.0, 0.0]);
+            draw.translate([0.0, index as f32 / 8.0, -screen_rules::drawer_out(opening.drawers, index)]);
             host.draw_model(draw, DRAWER, WHITE);
             draw.pop();
         }
         draw.pop();
-        draw.keep();
+        if opening.at_rest() {
+            draw.keep();
+        }
     }
 
     /// `ToolboxBlock.getStateForPlacement`: the front faces the player.
@@ -415,55 +402,9 @@ impl Hooks for Toolboxes {
         if player.sneaking {
             equip_click(host, &player, pos, held.as_ref());
         } else {
-            open_view(host, player.uuid, pos);
+            toolbox_screen::open(host, player.uuid, pos);
         }
         Flow::Cancel
-    }
-
-    /// The view closes: what the player left in it goes back into the compartments.
-    fn menu_input_closed(&self, host: &mut dyn Host, event: &mut MenuInputClosedEvent<'_>) {
-        let Some((pos, dimension)) = state().open.remove(&event.window) else {
-            return;
-        };
-        let Some((mut toolbox, mut palette)) = read_box(&*host, pos) else {
-            return;
-        };
-        let mut view = vec![None; rules::MENU_SLOTS];
-        for (i, slot) in event.slots.iter_mut().enumerate().take(rules::MENU_SLOTS) {
-            if let Some(stack) = slot.take() {
-                view[i] = Some(to_rules(&*host, &mut palette, &stack));
-            }
-        }
-        let keep_empty = linked_compartments(pos, dimension);
-        let rejected = toolbox.apply_menu(view, keep_empty);
-        write_box(host, pos, &toolbox, &palette);
-        // What doesn't belong goes back to the player through the slots that are left.
-        let mut back = rejected.iter().filter_map(|stack| to_real(&palette, stack));
-        for slot in event.slots.iter_mut() {
-            if slot.is_none() {
-                *slot = back.next();
-            }
-        }
-        for rest in back {
-            util::spawn_item(host, util::centre(pos), &rest, [0.0; 3], 10);
-        }
-        host.play_sound("minecraft:block.chest.close", util::centre(pos), BLOCKS, 0.1, 1.1);
-    }
-}
-
-fn open_view(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
-    let Some((toolbox, palette)) = read_box(&*host, pos) else {
-        return;
-    };
-    let items = toolbox.to_menu().iter().map(|s| s.as_ref().and_then(|s| to_real(&palette, s))).collect();
-    let dimension = host.dimension();
-    if let Some(window) =
-        host.open_menu_with_input(uuid, rules::MENU_ROWS as u8, Text::literal("Toolbox".to_owned()), items, 0..rules::MENU_SLOTS)
-    {
-        state().open.insert(window, (pos, dimension));
-        let at = util::centre(pos);
-        host.play_sound("minecraft:block.iron_door.open", at, BLOCKS, 0.25, 1.25);
-        host.play_sound("minecraft:block.chest.open", at, BLOCKS, 0.1, 1.15);
     }
 }
 
@@ -484,6 +425,7 @@ fn recolour(host: &mut dyn Host, pos: [i32; 3], colour: &str) {
     if let Some(facing) = facing {
         host.set_block_property(pos, "facing", &facing);
     }
+    // The players looking into it see the new colour once its contents are back.
     let saved = nbt.clone();
     let restored = host.change_mod_block_entity(pos, &mut |entity| {
         entity.nbt = saved.clone();
@@ -491,6 +433,8 @@ fn recolour(host: &mut dyn Host, pos: [i32; 3], colour: &str) {
     if !restored {
         state_pending(pos, host.dimension(), nbt);
     }
+    host.block_entity_sync(pos);
+    toolbox_screen::refresh(host, pos);
 }
 
 fn state_pending(pos: [i32; 3], dimension: &'static str, nbt: Compound) {
@@ -595,10 +539,6 @@ enum LinkResult {
 }
 
 fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: &Link) -> LinkResult {
-    // `ToolboxBlockEntity.isOpenInContainer`: nothing moves while the view is open.
-    if state().open.values().any(|(pos, _)| *pos == link.pos) {
-        return LinkResult::Keep;
-    }
     if !host.block(link.pos).ends_with("_toolbox") {
         // Gone (an unloaded chunk reads as air too: stay linked while the chunk isn't there).
         let chunk = [link.pos[0] >> 4, link.pos[2] >> 4];
@@ -610,7 +550,9 @@ fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: 
     let Some((mut toolbox, mut palette)) = read_box(&*host, link.pos) else {
         return LinkResult::Keep;
     };
-    let Some(stacks) = host.player_stacks(uuid) else {
+    // `ToolboxBlockEntity.isOpenInContainer`: with the box open, a slot that would be refilled or emptied is unlinked.
+    let looking = toolbox_screen::is_open_for(uuid, link.pos, link.dimension);
+    let Some(mut stacks) = host.player_stacks(uuid) else {
         return LinkResult::Keep;
     };
     let slot = stacks.get(hotbar).cloned().flatten();
@@ -624,6 +566,10 @@ fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: 
             let Some(got) = toolbox.take_from_compartment(amount, link.compartment, false) else {
                 return LinkResult::Keep;
             };
+            if looking {
+                toolbox_radial::unequip(host, uuid, seen.position, &mut stacks, hotbar, false);
+                return LinkResult::Keep;
+            }
             let Some(mut real) = to_real(&palette, &got) else {
                 return LinkResult::Keep;
             };
@@ -638,6 +584,10 @@ fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: 
             let left = toolbox.distribute_to_compartment(part, link.compartment, false, false);
             let deposited = amount - left.map_or(0, |l| l.count);
             if deposited == 0 {
+                return LinkResult::Keep;
+            }
+            if looking {
+                toolbox_radial::unequip(host, uuid, seen.position, &mut stacks, hotbar, true);
                 return LinkResult::Keep;
             }
             let mut real = current.clone();

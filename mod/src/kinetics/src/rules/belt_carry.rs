@@ -43,7 +43,7 @@ pub struct Belt {
 }
 
 /// `BeltBlock.entityInside`'s first checks and `BeltMovementHandler.canBeTransported`: a player
-/// who sneaks (Create's cardboard boots aside) or flies is not carried.
+/// who sneaks (unless disguised as a box, whom the caller counts as standing) or flies is not carried.
 pub fn can_ride(sneaking: bool, flying: bool) -> bool {
     !sneaking && !flying
 }

@@ -291,3 +291,14 @@ fn set_placing(host: &mut dyn Host, pos: Pos, placing: Placing) {
     host.set_block_property(pos, "facing", placing.facing.name());
     host.set_block_property(pos, "axis_along_first", flag_name(placing.along_first));
 }
+
+/// `StressGaugeBlockEntity.onObserved`: someone read the Stressometer at `pos` through goggles.
+pub(super) fn observed(host: &dyn Host, pos: Pos) {
+    let Some(entity) = host.mod_block_entity(pos).filter(|entity| entity.id == STRESSOMETER) else { return };
+    let read = |key| util::float(&entity.nbt, key).unwrap_or(0.0);
+    let (stress, capacity) = (read(STRESS), read(CAPACITY));
+    super::advancements::award(host, pos, create_kinetics::rules::advancements::STRESSOMETER);
+    if capacity > 0.0 && stress >= capacity {
+        super::advancements::award(host, pos, create_kinetics::rules::advancements::STRESSOMETER_MAXED);
+    }
+}

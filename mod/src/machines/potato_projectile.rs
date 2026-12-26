@@ -14,9 +14,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use create_kinetics::rules::advancements::{POTATO_CANNON, POTATO_CANNON_COLLIDE};
 use create_kinetics::rules::potato_cannon::{self as ammo, Type};
 use create_kinetics::rules::potato_projectile::{self as rules, BlockHit, EntityHit, Stuck};
 
+use super::advancements;
 use crate::compat::adapter::Adapter;
 use crate::compat::{
     events, Compound, Flow, HearsProjectileImpactsEvent, Hooks, Host, ItemStack, LevelTickPostEvent, NetFromServerEvent,
@@ -58,6 +60,8 @@ struct Shot {
     recovery: f32,
     /// What it is stuck to.
     stuck: Option<(u32, Stuck)>,
+    /// `tickCount`.
+    age: u32,
 }
 
 /// The server's shots, by entity id.
@@ -81,7 +85,7 @@ pub(super) fn fire(host: &mut dyn Host, stack: &ItemStack, kind: &'static Type, 
     told.extend_from_slice(&id.to_le_bytes());
     told.extend_from_slice(stack.item.as_bytes());
     tell(host, dimension, at, &told);
-    shots().insert(id, Shot { kind, stack, owner, dimension, motion, recovery, stuck: None });
+    shots().insert(id, Shot { kind, stack, owner, dimension, motion, recovery, stuck: None, age: 0 });
 }
 
 fn tell(host: &mut dyn Host, dimension: &str, at: [f64; 3], data: &[u8]) {
@@ -226,6 +230,7 @@ fn hit_entity(host: &mut dyn Host, projectile: u32, shot: &mut Shot, target: u32
     let Some(entity) = host.entity(target) else { return false };
     let owner = host.entity(shot.owner);
     let burning = entity.fire_ticks(host.new_host()).unwrap_or(0);
+    let is_monster = entity.classification(host.new_host()) == Some(mod_api::MobCategory::Monster);
     if shot.kind.fire_ticks > 0 {
         entity.set_remaining_fire_ticks(host.new_server(), shot.kind.fire_ticks);
     }
@@ -262,6 +267,9 @@ fn hit_entity(host: &mut dyn Host, projectile: u32, shot: &mut Shot, target: u32
     if !spent {
         leave(host, shot, at);
     }
+    if kind == "minecraft:player" || is_monster && entity.is_alive(host.new_host()) != Some(true) {
+        award_owner(host, shot, POTATO_CANNON);
+    }
     if host.living(entity).is_none() {
         return false;
     }
@@ -286,6 +294,23 @@ fn hit_entity(host: &mut dyn Host, projectile: u32, shot: &mut Shot, target: u32
     true
 }
 
+/// `onHitEntity` for another shot in the air: both burst, and the one that hit drops what it would.
+fn meet(host: &mut dyn Host, shot: &Shot, other: &Shot, at: [f64; 3]) {
+    if !std::ptr::eq(shot.kind, other.kind) {
+        award_owner(host, shot, POTATO_CANNON_COLLIDE);
+        award_owner(host, other, POTATO_CANNON_COLLIDE);
+    }
+    burst(host, shot, at);
+    burst(host, other, at);
+    leave(host, shot, at);
+}
+
+fn award_owner(host: &mut dyn Host, shot: &Shot, id: &'static str) {
+    if let Some(uuid) = host.entity(shot.owner).and_then(|owner| owner.uuid(host.new_server())) {
+        advancements::award_player(host, uuid, id);
+    }
+}
+
 impl Hooks for Projectile {
     /// The item the entity type is declared with isn't for throwing.
     fn use_item(&self, _: &mut dyn Host, event: &mut UseItemEvent<'_>) -> Flow {
@@ -304,7 +329,23 @@ impl Hooks for Projectile {
         let Some(mut shot) = shots().remove(&event.projectile) else {
             return Flow::Continue;
         };
-        let ignored = shot.stuck.is_some() || event.entity == Some(shot.owner) || event.entity_kind == rules::ENTITY;
+        if event.entity_kind == rules::ENTITY {
+            let other = event.entity.and_then(|id| Some((id, shots().remove(&id)?)));
+            match other {
+                Some((id, other)) if shot.stuck.is_none() && rules::shots_meet(shot.age, other.age) => {
+                    meet(host, &shot, &other, event.at);
+                    host.remove_entity(event.dimension, id);
+                    host.remove_entity(event.dimension, event.projectile);
+                }
+                other => {
+                    let mut shots = shots();
+                    shots.extend(other);
+                    shots.insert(event.projectile, shot);
+                }
+            }
+            return Flow::Cancel;
+        }
+        let ignored = shot.stuck.is_some() || event.entity == Some(shot.owner);
         let goes_on = if ignored {
             true
         } else {
@@ -366,6 +407,7 @@ impl Hooks for Projectile {
                 }
             };
             entity.set_velocity(host.new_server(), rules::motion_for(by));
+            shot.age += 1;
             shots().insert(id, shot);
         }
     }

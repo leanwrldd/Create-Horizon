@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:brass_funnel"
+    },
+    "title": {
+      "translate": "advancement.create.belt_funnel_kiss"
+    },
+    "description": {
+      "translate": "advancement.create.belt_funnel_kiss.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": true
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:mechanical_mixer"
+}

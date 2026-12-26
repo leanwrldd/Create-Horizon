@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:crushing_wheel"
+    },
+    "title": {
+      "translate": "advancement.create.crushing_wheel"
+    },
+    "description": {
+      "translate": "advancement.create.crushing_wheel.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:mechanical_crafter"
+}

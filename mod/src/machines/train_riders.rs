@@ -92,6 +92,7 @@ fn apply_schedule(host: &mut dyn Host, who: u128, at: [f64; 3], train: create_ki
         return;
     }
     host.take_items(SCHEDULE, 1);
+    super::advancements::award_player(host, who, create_kinetics::rules::advancements::CONDUCTOR);
     cue(host, at, Cue::Confirm);
     say(host, who, Message::Applied);
 }

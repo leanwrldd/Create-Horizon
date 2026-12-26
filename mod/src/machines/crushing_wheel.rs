@@ -17,18 +17,20 @@
 //!   out, and a belt or depot picks them up as it picks up any item. Belts, funnels and hoppers
 //!   don't feed the controller either; a hopper above does (one item at a time).
 //! - The entity being crushed is forgotten on a reload, and the wheels can't refuse a placement
-//!   next to a controller (`canSurvive`). No particles, no crushing sound, no advancements.
+//!   next to a controller (`canSurvive`). No particles, no crushing sound.
 //! - The wheel's recipe is Create's mechanical crafting one, which needs the Mechanical Crafter.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use create_kinetics::rules::advancements::{CRUSHER_MAXED, CRUSHING_WHEEL};
 use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::belt_input;
 use create_kinetics::rules::crushing_wheel::{
     self as rules, Clock, Phase, SLOTS,
 };
 use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
+use super::advancements;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
@@ -302,14 +304,14 @@ fn supported(host: &dyn Host, pos: Pos) -> bool {
 /// `CrushingWheelControllerBlock.updateSpeed`: the first wheel beside it, in direction order,
 /// that isn't turning about the line between them.
 fn crushing_speed(host: &dyn Host, pos: Pos) -> f32 {
-    for side in Dir::ALL {
+    driving_wheel(host, pos).map_or(0.0, |at| rules::crushing_speed(wheel_speed(host, at)))
+}
+
+fn driving_wheel(host: &dyn Host, pos: Pos) -> Option<Pos> {
+    Dir::ALL.into_iter().find_map(|side| {
         let at = offset(pos, side, 1);
-        if host.block(at) != WHEEL || axis_of(host, at) == Some(side.axis()) {
-            continue;
-        }
-        return rules::crushing_speed(wheel_speed(host, at));
-    }
-    0.0
+        (host.block(at) == WHEEL && axis_of(host, at) != Some(side.axis())).then_some(at)
+    })
 }
 
 fn centre(pos: Pos) -> [f64; 3] {
@@ -530,6 +532,12 @@ fn controller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     if util::float(&event.entity.nbt, SPEED) != Some(speed) {
         util::set_float(&mut event.entity.nbt, SPEED, speed);
         sync = true;
+        if let Some(wheel) = driving_wheel(host, pos).filter(|_| speed != 0.0) {
+            advancements::award(host, wheel, CRUSHING_WHEEL);
+            if wheel_speed(host, wheel).abs() > rules::MAXED_ABOVE {
+                advancements::award(host, wheel, CRUSHER_MAXED);
+            }
+        }
     }
 
     let mut slots = slots_of(event.entity);

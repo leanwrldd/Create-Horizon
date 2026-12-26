@@ -39,7 +39,13 @@ pub struct Ctx<'a> {
     tip: Option<Vec<String>>,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    /// For a screen the kit doesn't run (a menu's part).
+    pub fn new(host: &'a dyn Host, batch: &'a mut HudBatch, mouse: [f32; 2]) -> Self {
+        let size = [batch.width as i32, batch.height as i32];
+        Self { host, batch, mouse, size, tip: None }
+    }
+
     pub fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, argb: u32) {
         self.host.fill(self.batch, [x as f32, y as f32, w as f32, h as f32], argb);
     }

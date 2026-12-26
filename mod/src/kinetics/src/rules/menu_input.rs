@@ -3,25 +3,48 @@
 //! The new API's chest menu (`open_menu`) moves nothing on a click: each click reaches the mod (`menu_clicked`), which
 //! has to do what the menu would. This is that, for a chest view of `size` slots followed by the player's 27 main and
 //! 9 hotbar slots (`ChestMenu`'s order): the PICKUP, QUICK_MOVE, SWAP and PICKUP_ALL clicks, mirrored from Horizon's
-//! `menu/click.rs` (`AbstractContainerMenu.doClick`, `moveItemStackTo`, `Slot.safeInsert`). No game types: a stack is
-//! the Toolbox's [`Stack`], so the glue builds both from the real ones.
+//! `menu/click.rs` (`AbstractContainerMenu.doClick`, `moveItemStackTo`, `Slot.safeInsert`), and the drags (QUICK_CRAFT),
+//! throws and clones. No game types: a stack is the Toolbox's [`Stack`], so the glue builds both from the real ones, and
+//! throws what [`Menu::dropped`] holds.
 //!
-//! Not done (the view is simply left as it was, and the server's next sync shows that): drag (QUICK_CRAFT), THROW and
-//! CLONE clicks, a click outside the window (it would drop the cursor stack) and a swap with the off hand.
+//! The Toolbox's own menu (`rules::toolbox_screen`) clicks the same way on its 32 slots, whose compartments take one
+//! kind of item each ([`Menu::filters`]).
+//!
+//! Not done: a swap with the off hand.
 
 use std::ops::Range;
 
-use super::toolbox::{Stack, SLOT_LIMIT};
+use super::toolbox::{can_share, Item, Stack, COMPARTMENTS, SLOT_LIMIT, STACKS_PER_COMPARTMENT};
 
 /// `ClickType`'s ids as the click packet carries them.
 pub const PICKUP: i32 = 0;
 pub const QUICK_MOVE: i32 = 1;
 pub const SWAP: i32 = 2;
+pub const CLONE: i32 = 3;
+pub const THROW: i32 = 4;
+pub const QUICK_CRAFT: i32 = 5;
 pub const PICKUP_ALL: i32 = 6;
+/// `AbstractContainerMenu.SLOT_CLICKED_OUTSIDE`.
+pub const OUTSIDE: i32 = -999;
 
 /// The player's inventory below the view: 27 main slots, then the 9 of the hotbar.
 pub const PLAYER_SLOTS: usize = 36;
 const HOTBAR: usize = 9;
+
+/// A drag under way (`quickcraftStatus`, `quickcraftType`, `quickcraftSlots`): it comes as several clicks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Drag {
+    started: bool,
+    /// 0 splits the stack evenly, 1 puts one in each slot, 2 (creative) fills each.
+    kind: i32,
+    slots: Vec<usize>,
+}
+
+impl Drag {
+    pub fn is_under_way(&self) -> bool {
+        self.started
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Menu {
@@ -32,6 +55,14 @@ pub struct Menu {
     pub size: usize,
     /// Which of them take items (`Slot.mayPlace`); the rest only give them up, as a result slot does.
     pub input: Range<usize>,
+    /// The Toolbox's: what each compartment of the view's slots takes (`ToolboxInventory.isItemValid`).
+    pub filters: Option<[Option<Item>; COMPARTMENTS]>,
+    /// The player is in creative (`hasInfiniteMaterials`).
+    pub creative: bool,
+    /// The drag under way, kept by the caller from click to click.
+    pub drag: Drag,
+    /// What the click throws in front of the player.
+    pub dropped: Vec<Stack>,
 }
 
 fn same(a: &Stack, b: &Stack) -> bool {
@@ -51,15 +82,31 @@ impl Menu {
         let mut player = player;
         player.resize(PLAYER_SLOTS, None);
         slots.extend(player);
-        Self { slots, cursor: None, size, input }
+        Self { slots, cursor: None, size, input, filters: None, creative: false, drag: Drag::default(), dropped: Vec::new() }
     }
 
     pub fn view(&self) -> &[Option<Stack>] {
         &self.slots[..self.size]
     }
 
-    fn may_place(&self, slot: usize) -> bool {
-        slot >= self.size || self.input.contains(&slot)
+    fn may_place(&self, slot: usize, item: &Item) -> bool {
+        if slot >= self.size {
+            return true;
+        }
+        self.input.contains(&slot)
+            && self.filters.as_ref().is_none_or(|filters| {
+                item.fits && filters[slot / STACKS_PER_COMPARTMENT].as_ref().is_none_or(|filter| can_share(filter, item))
+            })
+    }
+
+    /// `ToolboxInventory.setStackInSlot`: the first item put in is what the compartment takes from then on.
+    fn remember(&mut self, slot: usize) {
+        if slot < self.size
+            && let Some(filters) = &mut self.filters
+            && let Some(stack) = &self.slots[slot]
+        {
+            filters[slot / STACKS_PER_COMPARTMENT].get_or_insert_with(|| stack.item.clone());
+        }
     }
 
     /// `Slot.getMaxStackSize(stack)`: the container's 64, or the item's own smaller size.
@@ -69,7 +116,7 @@ impl Menu {
 
     /// `Slot.safeInsert(stack, amount)`: moves up to `amount` of `stack` into slot `s`, what fits.
     fn insert(&mut self, s: usize, stack: &mut Stack, amount: u32) {
-        if !self.may_place(s) {
+        if !self.may_place(s, &stack.item) {
             return;
         }
         let limit = Self::limit(stack);
@@ -90,6 +137,7 @@ impl Menu {
             }
         };
         stack.count -= moved;
+        self.remember(s);
     }
 
     /// Takes up to `amount` from slot `s`, leaving the slot to keep the rest (`Slot.safeTake`).
@@ -107,6 +155,27 @@ impl Menu {
 
     /// `AbstractContainerMenu.clicked`: whether anything could have changed.
     pub fn click(&mut self, slot: i32, button: i32, mode: i32) {
+        if mode == QUICK_CRAFT {
+            self.drag(slot, button);
+            return;
+        }
+        if self.drag.started {
+            // Any other click ends a drag, and does nothing else.
+            self.drag = Drag::default();
+            return;
+        }
+        if slot == OUTSIDE {
+            if (mode == PICKUP || mode == QUICK_MOVE)
+                && let Some(mut carried) = self.cursor.take()
+            {
+                let out = if button == 0 { carried.count } else { 1 };
+                self.dropped.push(Stack::new(carried.item.clone(), out));
+                carried.count -= out;
+                self.cursor = Some(carried);
+                tidy(&mut self.cursor);
+            }
+            return;
+        }
         let Ok(s) = usize::try_from(slot) else { return };
         if s >= self.slots.len() {
             return;
@@ -125,7 +194,70 @@ impl Menu {
             }
             SWAP if (0..9).contains(&button) => self.swap(s, button as usize),
             PICKUP_ALL => self.pickup_all(s, button),
+            CLONE if self.creative && self.cursor.is_none() => {
+                self.cursor = self.slots[s].as_ref().map(|stack| Stack::new(stack.item.clone(), stack.item.max_stack));
+            }
+            THROW if self.cursor.is_none() => {
+                let all = self.slots[s].as_ref().map_or(0, |stack| stack.count);
+                let out = self.take(s, if button == 0 { 1 } else { all });
+                self.dropped.extend(out);
+            }
             _ => {}
+        }
+    }
+
+    /// `canItemQuickReplace(slot, stack, true)`.
+    fn quick_replace(&self, s: usize, stack: &Stack) -> bool {
+        self.slots[s].as_ref().is_none_or(|have| same(have, stack) && have.count <= stack.item.max_stack)
+    }
+
+    /// The QUICK_CRAFT branch of `doClick`: a start, one click for each slot passed over, an end.
+    fn drag(&mut self, slot: i32, button: i32) {
+        let (step, kind) = (button & 3, button >> 2 & 3);
+        let Some(carried) = self.cursor.clone() else {
+            self.drag = Drag::default();
+            return;
+        };
+        match (step, self.drag.started) {
+            (0, false) if kind < 2 || (kind == 2 && self.creative) => self.drag = Drag { started: true, kind, slots: Vec::new() },
+            (1, true) => {
+                let Some(s) = usize::try_from(slot).ok().filter(|s| *s < self.slots.len()) else { return };
+                if self.quick_replace(s, &carried)
+                    && self.may_place(s, &carried.item)
+                    && (self.drag.kind == 2 || carried.count as usize > self.drag.slots.len())
+                    && !self.drag.slots.contains(&s)
+                {
+                    self.drag.slots.push(s);
+                }
+            }
+            (2, true) => {
+                let Drag { kind, slots, .. } = std::mem::take(&mut self.drag);
+                if let [only] = slots[..] {
+                    if kind < 2 {
+                        self.pickup(only, kind == 0);
+                    }
+                    return;
+                }
+                let mut left = carried.count;
+                for &s in &slots {
+                    if !self.quick_replace(s, &carried) || !(kind == 2 || carried.count as usize >= slots.len()) {
+                        continue;
+                    }
+                    let have = self.slots[s].as_ref().map_or(0, |have| have.count);
+                    let share = match kind {
+                        0 => carried.count / slots.len() as u32,
+                        1 => 1,
+                        _ => carried.item.max_stack,
+                    };
+                    let count = (share + have).min(Self::limit(&carried));
+                    left = left.saturating_sub(count.saturating_sub(have));
+                    self.slots[s] = Some(Stack::new(carried.item.clone(), count));
+                    self.remember(s);
+                }
+                self.cursor = Some(Stack::new(carried.item, left));
+                tidy(&mut self.cursor);
+            }
+            _ => self.drag = Drag::default(),
         }
     }
 
@@ -146,7 +278,7 @@ impl Menu {
                 self.cursor = self.take(s, amount);
             }
             (Some(clicked), Some(mut carried)) => {
-                if self.may_place(s) {
+                if self.may_place(s, &carried.item) {
                     if same(&clicked, &carried) {
                         let amount = if primary { carried.count } else { 1 };
                         self.insert(s, &mut carried, amount);
@@ -156,6 +288,7 @@ impl Menu {
                         // Swap: the slot's stack goes on the cursor.
                         self.cursor = Some(clicked);
                         self.slots[s] = Some(carried);
+                        self.remember(s);
                     } else {
                         self.cursor = Some(carried);
                     }
@@ -185,7 +318,7 @@ impl Menu {
                 if stack.count == 0 {
                     break;
                 }
-                if self.may_place(i) && self.slots[i].as_ref().is_some_and(|have| same(have, stack)) {
+                if self.may_place(i, &stack.item) && self.slots[i].as_ref().is_some_and(|have| same(have, stack)) {
                     let amount = stack.count;
                     self.insert(i, stack, amount);
                 }
@@ -195,7 +328,7 @@ impl Menu {
             if stack.count == 0 {
                 break;
             }
-            if self.slots[i].is_none() && self.may_place(i) {
+            if self.slots[i].is_none() && self.may_place(i, &stack.item) {
                 let amount = stack.count;
                 self.insert(i, stack, amount);
             }
@@ -226,6 +359,11 @@ impl Menu {
         if target == hotbar {
             return;
         }
+        self.swap_with(target, hotbar);
+        self.remember(target);
+    }
+
+    fn swap_with(&mut self, target: usize, hotbar: usize) {
         let source = self.slots[hotbar].clone();
         let there = self.slots[target].clone();
         match (source, there) {
@@ -235,7 +373,7 @@ impl Menu {
                 self.slots[target] = None;
             }
             (Some(mut source), None) => {
-                if self.may_place(target) {
+                if self.may_place(target, &source.item) {
                     let max = Self::limit(&source);
                     if source.count > max {
                         let part = Stack::new(source.item.clone(), max);
@@ -249,7 +387,7 @@ impl Menu {
                 }
             }
             (Some(mut source), Some(taken)) => {
-                if self.may_place(target) {
+                if self.may_place(target, &source.item) {
                     let max = Self::limit(&source);
                     if source.count > max {
                         // What doesn't fit stays in the hotbar slot; the old stack goes to the inventory's room.
@@ -299,9 +437,19 @@ impl Menu {
     }
 }
 
+/// The inventory slot (0 to 8 the hotbar) of a menu's player slot `index`: 27 main ones, then the hotbar.
+pub fn inventory_slot(index: usize) -> usize {
+    if index < 27 { index + 9 } else { index - 27 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_lists_the_main_slots_before_the_hotbar() {
+        assert_eq!([0, 26, 27, 35].map(inventory_slot), [9, 35, 0, 8]);
+    }
     use crate::rules::toolbox::Item;
 
     fn item(id: &str, max: u32) -> Item {
@@ -405,5 +553,63 @@ mod tests {
         assert_eq!(m.slots[1], None);
         assert_eq!(m.slots[2], stack("a", 64, 21));
         assert_eq!(m.slots[3], stack("b", 64, 5));
+    }
+
+    fn drag_over(m: &mut Menu, kind: i32, slots: &[i32]) {
+        m.click(OUTSIDE, kind << 2, QUICK_CRAFT);
+        for slot in slots {
+            m.click(*slot, kind << 2 | 1, QUICK_CRAFT);
+        }
+        m.click(OUTSIDE, kind << 2 | 2, QUICK_CRAFT);
+    }
+
+    #[test]
+    fn a_drag_splits_evenly_or_puts_one_each() {
+        let mut m = menu(vec![None, stack("a", 64, 3), None, stack("b", 64, 1)]);
+        m.cursor = stack("a", 64, 10);
+        drag_over(&mut m, 0, &[0, 1, 2, 3]);
+        assert_eq!((&m.slots[0], &m.slots[1], &m.slots[2]), (&stack("a", 64, 3), &stack("a", 64, 6), &stack("a", 64, 3)));
+        assert_eq!((&m.slots[3], &m.cursor), (&stack("b", 64, 1), &stack("a", 64, 1)));
+        let mut m = menu(vec![None, None, None]);
+        m.cursor = stack("a", 64, 2);
+        drag_over(&mut m, 1, &[0, 1, 2]);
+        assert_eq!(m.slots[..3], [stack("a", 64, 1), stack("a", 64, 1), None]);
+        assert_eq!((m.cursor, m.drag), (None, Drag::default()));
+    }
+
+    #[test]
+    fn a_drag_over_one_slot_is_a_click_and_another_click_ends_one() {
+        let mut m = menu(vec![None, None]);
+        m.cursor = stack("a", 64, 9);
+        drag_over(&mut m, 1, &[1]);
+        assert_eq!((&m.slots[1], &m.cursor), (&stack("a", 64, 1), &stack("a", 64, 8)));
+        m.click(OUTSIDE, 0, QUICK_CRAFT);
+        m.click(0, 0, PICKUP);
+        assert_eq!((&m.slots[0], &m.cursor), (&None, &stack("a", 64, 8)));
+        m.click(0, 0, PICKUP);
+        assert_eq!(m.slots[0], stack("a", 64, 8));
+    }
+
+    #[test]
+    fn a_click_outside_and_the_drop_key_throw() {
+        let mut m = menu(vec![stack("a", 64, 5)]);
+        m.cursor = stack("b", 64, 3);
+        m.click(OUTSIDE, 1, PICKUP);
+        m.click(OUTSIDE, 0, PICKUP);
+        m.click(0, 0, THROW);
+        m.click(0, 1, THROW);
+        let dropped: Vec<(&str, u32)> = m.dropped.iter().map(|s| (s.item.id.as_str(), s.count)).collect();
+        assert_eq!(dropped, [("b", 1), ("b", 2), ("a", 1), ("a", 4)]);
+        assert_eq!((m.cursor, &m.slots[0]), (None, &None));
+    }
+
+    #[test]
+    fn a_middle_click_copies_only_in_creative() {
+        let mut m = menu(vec![stack("a", 16, 5)]);
+        m.click(0, 2, CLONE);
+        assert_eq!(m.cursor, None);
+        m.creative = true;
+        m.click(0, 2, CLONE);
+        assert_eq!((m.cursor, &m.slots[0]), (stack("a", 16, 16), &stack("a", 16, 5)));
     }
 }

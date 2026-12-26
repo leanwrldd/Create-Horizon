@@ -9,6 +9,8 @@ use crate::{Dir, Pos};
 
 /// `CLogistics.mechanicalArmRange`: how far (in blocks, exclusive) a point may be from the arm.
 pub const RANGE: i32 = 5;
+/// `AllAdvancements.ARM_MANY_TARGETS`: this many places to put things.
+pub const MANY_TARGETS: usize = 10;
 /// `AllBlocks.MECHANICAL_ARM`: `CStress.setImpact(2.0)`.
 pub const IMPACT: f32 = 2.0;
 /// `SmartBlockEntity.setLazyTickRate(10)`: `lazyTick` runs once every 11 ticks.

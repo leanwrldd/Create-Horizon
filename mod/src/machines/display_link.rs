@@ -34,11 +34,14 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use create_kinetics::rules::advancements::{DISPLAY_BOARD, DISPLAY_LINK};
 use create_kinetics::rules::arm_points::block_title;
 use create_kinetics::rules::display_link::{Config, Source, bulb_glow, sources_for};
 use create_kinetics::rules::display_link_screen::{self, Edit as ScreenEdit, View as ScreenView};
 use create_kinetics::rules::steam_engine::{horizontal_angle, vertical_angle};
+use create_kinetics::rules::trains::display::has_departures;
 use create_kinetics::{Dir, Pos};
+use super::advancements;
 use crate::compat::TextExt;
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
@@ -310,9 +313,14 @@ fn gather(host: &mut dyn Host, pos: Pos, facing: Dir, link: &mut Link) -> Gather
         return Gathered::default();
     };
     let reading = read_source_at(host, link, source, src, facing);
+    let shown_filter = config.filter.clone().unwrap_or_default();
     targets::deliver(host, pos, tgt, target, link.line, source, &mut config, &reading);
     link.source = Some((source, config));
     link.pulse = util::game_time(host);
+    advancements::award(host, pos, DISPLAY_LINK);
+    if matches!(&reading, Reading::Departures(data) if has_departures(data, &shown_filter)) {
+        advancements::award(host, pos, DISPLAY_BOARD);
+    }
     Gathered { wrote: true }
 }
 

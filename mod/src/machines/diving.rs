@@ -2,32 +2,31 @@
 //! `NetheriteDivingHandler`): the helmet lets a player breathe under water on the air of a worn
 //! backtank; a netherite helmet also drains a netherite tank in lava, and a full netherite set (helmet,
 //! netherite backtank with air, leggings, boots) makes the player immune to fire and lava; the boots
-//! pull a player down in water. The rules are `create_kinetics::rules::diving`; this is the glue.
+//! pull a player down in water, let them jump off the sea floor and walk faster there, and the
+//! netherite ones walk through lava. The air left is shown above the hotbar (`RemainingAirOverlay`). The
+//! rules are `create_kinetics::rules::diving`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - The helmets and boots are made from iron (copper) and netherite armour: they look like them
-//!   worn, with Create's armour values and durability, and the copper pieces repair with copper
-//!   ingots. No Aqua Affinity from the helmet (`DivingHelmetItem.supportsEnchantment`): it can't be
-//!   faked without an enchantment of its own.
+//! - No Aqua Affinity from the helmet (`DivingHelmetItem.supportsEnchantment`): it can't be faked without an
+//!   enchantment of its own.
 //! - Horizon's `living_breathe` hook has no host, so the player's gear is read in their own tick and
 //!   the hook answers from what was read (one tick old). The tank's air is taken a second later in
 //!   the level tick, because a player's slots can't be changed inside their own hook.
-//! - Fire immunity is the cancelling of fire, lava and hot-floor damage for a player in the full set
-//!   (`setFireImmune`), so a player may still burn visually and can't swim in lava any faster.
-//! - The boots only pull the player down (`motion.add(0, -0.05, 0)`) from the client's tick, in water
-//!   that is not swimming (the swimming pose can't be told): no jump boost from the sea floor, no
-//!   horizontal speed-up (`getMovementMultiplier`), no lava walking.
-//! - No air overlay (`RemainingAirOverlay`): the low and depleted warnings show on the action bar (with Create's
-//!   deny and steam sounds), not as a title.
+//! - Fire immunity (`setFireImmune`) is the cancelling of fire, lava and hot-floor damage for a player in the full set, who is
+//!   put out every tick and sees no flames. In third person they still show for a moment.
+//! - The boots' pull in water and the netherite boots' speed in lava are given after the player's own tick, not
+//!   inside their move (`LavaSwimmingMixin`): the numbers come out the same except for the game's own hop out of
+//!   lava against a wall, which they speed up too.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use create_kinetics::rules::backtank as tank;
 use create_kinetics::rules::diving::{self as rules, Breath};
 use crate::compat::{
-    ClientTickPostEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelTickPostEvent,
-    LivingBreatheEvent, LivingIncomingDamageV3Event, NativeInventoryKind, PlayerTickEvent, Tag, Text,
+    Adapter, ClientTickPostEvent, EquipmentSlot, Flow, Hooks, Host, HudEvent, ItemStack, LevelTickPostEvent, MovementInputEvent,
+    LivingBreatheEvent, LivingIncomingDamageV3Event, NativeInventoryKind, PlayerTickEvent, Tag, Text, TextExt,
 };
 
 use super::backtank::{air_of, max_of};
@@ -35,6 +34,11 @@ use crate::util;
 
 /// The chest slot in `NativeInventoryKind::Player`'s numbering (36 feet, 37 legs, 38 chest, 39 head).
 const CHEST: usize = 38;
+
+/// `ChatFormatting.RED`, `GOLD` and `GRAY`.
+const RED: u32 = 0xFF_5555;
+const GOLD: u32 = 0xFF_AA00;
+const GRAY: u32 = 0xAA_AAAA;
 
 struct Diving;
 
@@ -54,6 +58,8 @@ struct Worn {
     feet: Option<String>,
     in_lava: bool,
     full_set: bool,
+    /// The helmet gave a breath in water since their last tick.
+    breathed: bool,
     seen: i64,
     /// Ticks the helmet has been breathing for them, and ticks in lava.
     breathing: u32,
@@ -178,6 +184,13 @@ impl Hooks for Diving {
         entry.seen = now;
         entry.dimension = dimension;
         entry.position = player.position;
+        if std::mem::take(&mut entry.breathed) {
+            super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::DIVING_SUIT);
+        }
+        let has_air = entry.chest.as_ref().is_some_and(|(_, air)| *air > 0);
+        if in_lava && has_air && entry.helmet.as_deref() == Some(rules::NETHERITE_HELMET) {
+            super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::DIVING_SUIT_LAVA);
+        }
         // `breatheUnderwater` in lava: a netherite helmet and tank give a second of air for a second.
         if in_lava {
             entry.lava += 1;
@@ -207,6 +220,7 @@ impl Hooks for Diving {
             return;
         }
         entry.breathing += 1;
+        entry.breathed = true;
         event.can_breathe = can_breathe;
         if let Some(refill) = refill {
             event.refill = refill;
@@ -263,38 +277,181 @@ impl Hooks for Diving {
                 }
             }
             for warning in tank::warnings(air, new_air, max) {
-                let line = match warning {
-                    tank::Warning::Low => "Warning: backtank low on air",
-                    tank::Warning::Depleted => "Warning: backtank depleted",
-                };
-                host.action_bar(uuid, Text::literal(line.to_owned()));
+                let depleted = warning == tank::Warning::Depleted;
+                let (key, line) = if depleted { ("create.backtank.depleted", "Backtank depleted") } else { ("create.backtank.low", "Backtank low on air") };
+                let mark = Text::literal("\u{26A0} ".to_owned()).with_color(if depleted { RED } else { GOLD });
+                let subtitle = mark.append(Text::translate_with_fallback(key, line, vec![]).with_color(GRAY));
+                let server = host.new_server();
+                if let Some(player) = server.player(uuid) {
+                    player.title_times(server, 10, 40, 10);
+                    let _ = player.subtitle(server, subtitle);
+                    let _ = player.title(server, Text::literal(String::new()));
+                }
                 // `BacktankUtil.sendWarning`: `DENY.play(.., 1, 1.25f)` and `STEAM.play(.., .5f, .5f)` at the player's block.
                 let at = position.map(|v| v.floor() + 0.5);
                 util::create_sound(host, "deny", at, 1.0, 1.25);
                 util::create_sound(host, "steam", at, 0.5, 0.5);
             }
         }
+        // `setFireImmune`: the full set doesn't burn.
+        let immune: Vec<u128> =
+            worn().iter().filter(|(_, w)| w.full_set && w.dimension == event.dimension).map(|(uuid, _)| *uuid).collect();
+        for uuid in immune {
+            let server = host.new_server();
+            if let Some(player) = server.player(uuid) {
+                player.entity().clear_fire(server);
+            }
+        }
         // Forget players that stopped ticking.
         worn().retain(|_, w| now - w.seen <= 40);
     }
 
-    /// `DivingBootsItem.accelerateDescentUnderwater`: a push down each tick, on the client that moves the player.
+    /// The keys that move the player, for the boots.
+    fn movement_input(&self, host: &dyn Host, event: &mut MovementInputEvent) {
+        if host.window() {
+            *KEYS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Keys { forward: event.forward, strafe: event.strafe, jumping: event.jump, sneaking: event.sneak };
+        }
+    }
+
+    /// `DivingBootsItem.accelerateDescentUnderwater` and `LavaSwimmingMixin`, on the client that moves the player.
     fn client_tick_post(&self, host: &mut dyn Host, _: &mut ClientTickPostEvent) {
         if !host.window() {
             return;
         }
-        let Some(boots) = host.equipment(EquipmentSlot::Feet) else {
+        let Some(boots) = host.equipment(EquipmentSlot::Feet).filter(|boots| rules::is_diving_boots(&boots.item)) else {
+            LAVA_GROUNDED.store(false, Ordering::Relaxed);
             return;
         };
-        if !rules::is_diving_boots(&boots.item) {
-            return;
-        }
-        let Some(player) = host.player() else {
-            return;
-        };
-        let at = [player.x.floor() as i32, (player.y + 0.1).floor() as i32, player.z.floor() as i32];
-        if rules::sinks(true, host.block(at) == "minecraft:water", false, false) {
-            host.push_player([0.0, -rules::SINK, 0.0]);
+        if let Some(kick) = boots_kick(&*host, &boots.item)
+            && kick != [0.0; 3]
+        {
+            host.push_player(kick.map(|v| v as f32));
         }
     }
+
+    /// `RemainingAirOverlay`.
+    fn hud(&self, host: &mut dyn Host, event: &mut HudEvent<'_>) {
+        if !host.client_state().is_some_and(|state| state.logged_in && !state.gui_hidden) {
+            return;
+        }
+        let Some((tank_id, air)) = air_left(&*host) else { return };
+        let (x, y) = rules::air_at([event.batch.width as i32, event.batch.height as i32], &tank_id);
+        host.item(event.batch, &tank_id, [x as f32, y as f32], 16.0);
+        host.text(event.batch, &rules::air_text(air), [(x + 16) as f32, (y + 5) as f32], rules::air_colour(air), true);
+    }
+}
+
+// ---- the client ----------------------------------------------------------------------------------------------------
+
+/// What the player held down at the last tick.
+#[derive(Clone, Copy)]
+struct Keys {
+    forward: f32,
+    strafe: f32,
+    jumping: bool,
+    sneaking: bool,
+}
+
+static KEYS: Mutex<Keys> = Mutex::new(Keys { forward: 0.0, strafe: 0.0, jumping: false, sneaking: false });
+/// `LavaGrounded` in Create's persistent data: the player stood on the ground in lava at the last tick.
+static LAVA_GROUNDED: AtomicBool = AtomicBool::new(false);
+
+/// A player in the full netherite set can't burn (`setFireImmune`), so no flames stand before their eyes.
+pub(crate) fn screen_effect(client: &dyn mod_api::ClientHost, event: &mut mod_api::ExtractBlockScreenEffectEvent) -> Flow {
+    if event.effect != mod_api::BlockScreenEffect::Fire {
+        return Flow::Continue;
+    }
+    let host = Adapter::Client(client);
+    let worn = |slot| host.equipment(slot);
+    let (helmet, chest) = (worn(EquipmentSlot::Head), worn(EquipmentSlot::Chest));
+    let (legs, feet) = (worn(EquipmentSlot::Legs), worn(EquipmentSlot::Feet));
+    let id = |stack: &Option<ItemStack>| stack.as_ref().map(|stack| stack.item.to_string());
+    let chest = chest.as_ref().map(|stack| (&*stack.item, air_of(stack)));
+    let full = rules::full_netherite_set(id(&helmet).as_deref(), chest, id(&legs).as_deref(), id(&feet).as_deref());
+    if full { Flow::Cancel } else { Flow::Continue }
+}
+
+/// `ClientEvents.getFogDensity`: a diving helmet's wearer sees further under water, and through lava with the netherite one.
+pub(crate) fn render_fog(client: &dyn mod_api::ClientHost, event: &mut mod_api::RenderFogEvent<'_>) {
+    use mod_api::client::fog::FogType;
+    let (water, lava) = (event.fog_type == FogType::Water, event.fog_type == FogType::Lava);
+    if !water && !lava {
+        return;
+    }
+    let Some(player) = client.local_player() else { return };
+    if player.game_mode(client).is_some_and(|mode| mode as i32 == util::SPECTATOR) {
+        return;
+    }
+    let Some(helmet) = client.living(player.entity()).and_then(|living| living.equipment(client, EquipmentSlot::Head)) else { return };
+    let helmet = helmet.item().id(client);
+    let fog = &mut *event.fog;
+    if let Some((start, end)) = rules::clear_fog(&helmet, water, lava, fog.environmental_start, fog.environmental_end) {
+        // Vanilla ends the sky and the clouds where the fluid's fog ends.
+        (fog.environmental_start, fog.environmental_end, fog.sky_end, fog.cloud_end) = (start, end, end, end);
+    }
+}
+
+/// What the boots add to the player's velocity this tick.
+fn boots_kick(host: &dyn Host, boots: &str) -> Option<[f64; 3]> {
+    let client = host.new_client()?;
+    let base = host.new_host();
+    let player = client.local_player()?;
+    let entity = player.entity();
+    let keys = *KEYS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let collision = player.collision_flags(client)?;
+    let motion = rules::Motion {
+        velocity: entity.velocity(base)?,
+        // `EntityRef::on_ground` answers only on a server.
+        on_ground: collision.below,
+        vertical_collision: collision.vertical,
+        swimming: entity.pose(base) == Some("swimming"),
+        flying: player.abilities(base)?.flying,
+        sneaking: keys.sneaking,
+        sprinting: entity.is_sprinting(base).unwrap_or(false),
+        jumping: keys.jumping,
+        forward: keys.forward,
+        strafe: keys.strafe,
+    };
+    if entity.is_in_water(base)? {
+        return Some(rules::water_kick(&motion));
+    }
+    if boots != rules::NETHERITE_BOOTS {
+        return None;
+    }
+    let lava = entity.fluid_heights(base)?.into_iter().find(|(fluid, _)| fluid == "minecraft:lava").map(|(_, height)| height);
+    let was_grounded = LAVA_GROUNDED.swap(lava.is_some() && motion.on_ground, Ordering::Relaxed);
+    let eye_in_lava = entity.eye_fluid(base).flatten().as_deref() == Some("minecraft:lava");
+    Some(rules::lava_kick(&motion, was_grounded, eye_in_lava, lava?))
+}
+
+/// The tank the helmet is breathing from, and the air to show.
+fn air_left(host: &dyn Host) -> Option<(String, i32)> {
+    let helmet = host.equipment(EquipmentSlot::Head)?;
+    let chest = host.equipment(EquipmentSlot::Chest).filter(|stack| tank::is_backtank(&stack.item))?;
+    let client = host.new_client()?;
+    let base = host.new_host();
+    let player = client.local_player()?;
+    let entity = player.entity();
+    let abilities = player.abilities(base)?;
+    if abilities.instabuild || player.game_mode(base).is_some_and(|mode| mode as i32 == util::SPECTATOR) {
+        return None;
+    }
+    let breathes = || {
+        let effects = base.living(entity).and_then(|living| living.effects(base)).unwrap_or_default();
+        effects.iter().any(|effect| rules::BREATHING_EFFECTS.contains(&effect.id.id(base).as_str()))
+    };
+    let eyes_in_water = entity.eye_fluid(base)?.as_deref() == Some("minecraft:water") && {
+        let [x, y, z] = crate::compat::client::player_eye(client)?;
+        host.block([x, y, z].map(|v| v.floor() as i32)) != "minecraft:bubble_column"
+    };
+    let in_lava = entity.fluid_heights(base)?.iter().any(|(fluid, _)| fluid == "minecraft:lava");
+    let air = rules::air_shown(&rules::Diver {
+        helmet: Some(&helmet.item),
+        tank: Some((&chest.item, air_of(&chest))),
+        in_lava,
+        eyes_in_water,
+        breathes_water: eyes_in_water && (abilities.invulnerable || breathes()),
+    })?;
+    Some((chest.item.to_string(), air))
 }

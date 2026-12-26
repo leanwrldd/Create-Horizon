@@ -32,9 +32,11 @@
 
 use std::sync::OnceLock;
 
+use create_kinetics::rules::advancements::PACKAGER as PACKAGER_AWARD;
 use create_kinetics::rules::package::{self as package_rules, Slot, empty_contents};
 use create_kinetics::rules::packager::{self as rules, Cue, Edge, State};
 use create_kinetics::{Dir, Pos};
+use super::advancements::award;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
@@ -272,7 +274,12 @@ fn attempt_to_send(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, 
     if repackager {
         return super::repackager::attempt(host, pos, target, face, state, now, sign);
     }
-    pack_from(host, target, face, state, now, sign, None)
+    let idle = state.start.is_none();
+    let sent = pack_from(host, target, face, state, now, sign, None);
+    if sent && idle {
+        award(host, pos, PACKAGER_AWARD);
+    }
+    sent
 }
 
 /// `PackagerBlockEntity.attemptToSend(queuedRequests)`: the Stock Ticker's, Redstone Requester's and
@@ -286,7 +293,11 @@ pub(crate) fn attempt_requests(host: &mut dyn Host, pos: Pos, requests: &mut Vec
         return false;
     };
     let mut state = read(&entity.nbt);
+    let idle = state.start.is_none();
     let sent = pack_from(host, target, face, &mut state, now, "", Some(requests));
+    if sent && idle {
+        award(host, pos, PACKAGER_AWARD);
+    }
     if sent {
         host.change_mod_block_entity(pos, &mut |e| {
             store(e, &state, None);

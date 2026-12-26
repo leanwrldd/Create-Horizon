@@ -21,6 +21,16 @@ pub const CAPACITY: i32 = 1000;
 /// The tick (counting down) at which the item is filled: `processingTicks == 5`.
 pub const FILL_AT: i32 = 5;
 
+/// The three foods one Spout must make for `AllAdvancements.FOODS`, each a bit of what is saved.
+const FOODS: [&str; 3] = ["create:chocolate_glazed_berries", "create:honeyed_apple", "create:sweet_roll"];
+/// All three were made.
+pub const ALL_FOODS: i32 = (1 << FOODS.len()) - 1;
+
+/// The bit of a food the Spout has made, 0 for anything else.
+pub fn food_bit(item: &str) -> i32 {
+    FOODS.iter().position(|food| *food == item).map_or(0, |bit| 1 << bit)
+}
+
 /// What the item the Spout looks at is to it: `FillingBySpout.canItemBeFilled` and
 /// `getRequiredAmountForItem` against what the tank holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,5 +199,12 @@ mod tests {
         assert_eq!(stroke(5, 0.0).1, -1.0);
         assert_eq!(stroke(1, 0.0).1, -0.5);
         assert_eq!(stroke(0, 1.0).1, 0.0);
+    }
+
+    #[test]
+    fn three_foods_make_a_meal() {
+        let made = ["create:honeyed_apple", "create:sweet_roll", "minecraft:honey_bottle"].iter().fold(0, |made, item| made | food_bit(item));
+        assert_ne!(made, ALL_FOODS);
+        assert_eq!(made | food_bit("create:chocolate_glazed_berries"), ALL_FOODS);
     }
 }

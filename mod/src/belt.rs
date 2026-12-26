@@ -1713,6 +1713,7 @@ pub fn use_connector(host: &mut dyn Host, pos: Pos) -> Flow {
         return Flow::Cancel;
     };
     create_belt(host, &connection);
+    crate::machines::advancements::award_player(host, player.uuid, create_kinetics::rules::advancements::BELT);
     if player.game_mode != CREATIVE {
         host.take_items(CONNECTOR, 1);
     }

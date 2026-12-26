@@ -31,6 +31,8 @@ pub const MINIMUM_SAILS: i32 = 8;
 pub const SAILS_PER_RPM: i32 = 8;
 /// The fastest a windmill turns: `Mth.clamp(sails, 1, 16)`.
 pub const MAX_SPEED: i32 = 16;
+/// The sails that turn one at that speed (`16 * 8`).
+pub const MAX_SAILS: i32 = MAX_SPEED * SAILS_PER_RPM;
 /// The saved key of the rotation direction (`ScrollOptionBehaviour`).
 pub const DIRECTION_KEY: &str = "ScrollValue";
 

@@ -85,6 +85,8 @@ struct Seat {
     carry: Carry,
     /// Where the marker was last put while carried.
     last: [f64; 3],
+    /// Where the rider sat down (`ContraptionMountLocation`); from the save on, where the seat was when it loaded.
+    mounted: [f64; 3],
     /// Since when the seat's block isn't there (0: it is).
     missing: i64,
 }
@@ -230,6 +232,7 @@ fn adopt(dimension: &str, id: u32, who: (u128, Option<u32>), pos: Pos, carry: Ca
             made: now,
             carry,
             last: at,
+            mounted: at,
             missing: 0,
         });
     }
@@ -521,6 +524,10 @@ impl Hooks for Seats {
             if rules::keep(now - seat.made, block_is_seat, rider) {
                 continue;
             }
+            // `getDismountLocationForPassenger`: a player who got off far from where they got on.
+            if seat.mob.is_none() && seat.carry != Carry::No && rules::is_a_long_way(seat.mounted, seat.last) {
+                super::advancements::award_player(host, seat.player, create_kinetics::rules::advancements::LONG_TRAVEL);
+            }
             if rider == Rider::Riding
                 && let Some(entity) = rider_entity(host, &seat)
             {
@@ -583,6 +590,7 @@ fn sit(host: &mut dyn Host, dimension: &str, request: &Request, now: i64) {
             made: now,
             carry: request.moving.map_or(Carry::No, |(controller, local, _)| Carry::Moving { controller, local }),
             last: at,
+            mounted: at,
             missing: 0,
         });
     }

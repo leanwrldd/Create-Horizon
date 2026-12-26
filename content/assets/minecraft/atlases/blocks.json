@@ -1,0 +1,29 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/copper_diving_layer_1",
+      "sprite": "create:entity/equipment/humanoid/copper_diving"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/netherite_diving_layer_1",
+      "sprite": "create:entity/equipment/humanoid/netherite_diving"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/cardboard_layer_1",
+      "sprite": "create:entity/equipment/humanoid/cardboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/cardboard_layer_2",
+      "sprite": "create:entity/equipment/humanoid_leggings/cardboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/netherite_diving_arm",
+      "sprite": "create:entity/netherite_diving_arm"
+    }
+  ]
+}

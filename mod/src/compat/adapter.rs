@@ -525,6 +525,31 @@ impl Host for Adapter<'_> {
         let host = self.server_mut()?;
         menu_input::open(host, uuid, rows, title, items, input)
     }
+    fn open_mod_menu(&mut self, uuid: u128, menu: &str, title: Text, pos: [i32; 3]) -> Option<i32> {
+        menu_input::open_mod_menu(self.server_mut()?, uuid, menu, title, pos)
+    }
+    fn close_menu(&mut self, uuid: u128, window: i32) -> bool {
+        let Some(host) = self.server_mut() else { return false };
+        host.menu(uuid, window).is_some_and(|menu| menu.close_container(host))
+    }
+    fn menu_set_items(&mut self, uuid: u128, window: i32, items: Vec<Option<ItemStack>>) -> bool {
+        let Some(host) = self.server_mut() else { return false };
+        let items = events::items_new(&*host, &items);
+        host.menu_set_items(uuid, window, items).is_ok()
+    }
+    fn menu_hands(&self, uuid: u128, window: i32, size: usize) -> Option<MenuHands> {
+        let Adapter::Server(host) = self else { return None };
+        menu_input::hands(&**host, uuid, window, size)
+    }
+    fn set_menu_hands(&mut self, uuid: u128, window: i32, before: &MenuHands, after: &MenuHands) -> bool {
+        self.server_mut().is_some_and(|host| menu_input::set_hands(host, uuid, window, before, after))
+    }
+    fn throw_stack(&mut self, uuid: u128, stack: ItemStack) {
+        let Some(host) = self.server_mut() else { return };
+        if let Some(stack) = events::stack_new(&*host, &stack) {
+            menu_input::throw(host, uuid, stack);
+        }
+    }
     fn give_stack(&mut self, uuid: u128, stack: ItemStack) -> Option<ItemStack> {
         let Some(host) = self.server_mut() else { return Some(stack) };
         let Some(player) = host.player(uuid) else { return Some(stack) };

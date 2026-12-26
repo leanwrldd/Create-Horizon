@@ -30,6 +30,7 @@ tracks, when the block at one of its ends goes.
 - You can walk about on a moving train. A gap between carriages is a real gap: walk with the direction of travel over it at speed and you
   can fall through, as in Create.
 - Sit on a seat, or use the Train Controls, to drive. Driving by hand pauses the train's schedule.
+- A train faster than 7 blocks a second hurts whoever it hits, and throws them. Monsters take twice as much. A slower one only pushes.
 
 ## After a crash
 

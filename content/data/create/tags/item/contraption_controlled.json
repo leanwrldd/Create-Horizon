@@ -20,6 +20,8 @@
     "create:portable_storage_interface",
     "create:portable_fluid_interface",
     "create:redstone_contact",
-    "create:mechanical_roller"
+    "create:mechanical_roller",
+    "create:peculiar_bell",
+    "create:haunted_bell"
   ]
 }

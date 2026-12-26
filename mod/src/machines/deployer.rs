@@ -26,8 +26,7 @@
 //!   (`Items`); the held item is slot 0 (and is saved as `HeldItem` too, as Create does, for
 //!   clients). `Inventory` (the fake player's own inventory) and `Owner` are not saved: there is
 //!   no fake player, and nothing reads the owner.
-//! - No particles (`player.spawnedItemEffects`, `SandPaperItem.spawnParticles`), no advancements (`DEPLOYER`, `FIST_BUMP`,
-//!   the casings), no comparator and no waterlogging.
+//! - No particles (`player.spawnedItemEffects`, `SandPaperItem.spawnParticles`), no comparator and no waterlogging.
 //! - A placed Deployer isn't lined up with a shaft beside it (`prefersConnectionTo`), isn't set
 //!   facing down over a belt or a depot (`AssemblyOperatorBlockItem`), and right-clicking a
 //!   Deployer with a Deployer doesn't place another beside it (`PlacementHelper`): Horizon's
@@ -44,6 +43,8 @@ use create_kinetics::belt::Processing;
 use create_kinetics::rules::deployer::{self as rules, BeltView, Mode, Pose, State, Stroke};
 use create_kinetics::rules::drill;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use super::advancements;
+use create_kinetics::rules::advancements::{DEPLOYER, FIST_BUMP as FIST_BUMP_AWARD, casing as casing_award};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
@@ -303,6 +304,7 @@ fn trigger_fist_bump(host: &mut dyn Host, pos: Pos, facing: Dir, saved: &mut Sav
         return;
     }
     saved.stroke.fist_bump = false;
+    advancements::award(host, pos, FIST_BUMP_AWARD);
     host.change_mod_block_entity(other, &mut |entity| {
         let old = read(&entity.nbt);
         let mut new = old;
@@ -379,6 +381,7 @@ fn activate(
         return;
     }
     work::activate(host, pos, facing, saved.mode, &mut entity.items, &mut saved.crack);
+    advancements::award(host, pos, DEPLOYER);
 }
 
 /// `BeltDeployerCallbacks.activate`: applies the recipe the held item has for the item held under
@@ -389,10 +392,12 @@ fn apply_on_belt(host: &mut dyn Host, pos: Pos, clicked: Pos, items: &mut Items)
     };
     let mut keep = false;
     let mut polishing = false;
+    let mut casing = None;
     let mut recipe = |host: &mut dyn Host, probe: &ItemStack| -> Option<Vec<ItemStack>> {
         let done = apply::apply(host, probe, &held)?;
         keep = done.keep_held;
         polishing = done.polishing;
+        casing = done.results.iter().find_map(|stack| casing_award(&stack.item));
         Some(done.results)
     };
     let applied = if host.block(clicked) == belt::ID {
@@ -402,6 +407,10 @@ fn apply_on_belt(host: &mut dyn Host, pos: Pos, clicked: Pos, items: &mut Items)
     };
     if !applied {
         return;
+    }
+    advancements::award(host, pos, DEPLOYER);
+    if let Some(casing) = casing {
+        advancements::award(host, pos, casing);
     }
     work::use_up(host, pos, items, keep);
     let at = util::centre(pos);

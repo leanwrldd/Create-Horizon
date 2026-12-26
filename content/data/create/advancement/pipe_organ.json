@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:steam_whistle"
+    },
+    "title": {
+      "translate": "advancement.create.pipe_organ"
+    },
+    "description": {
+      "translate": "advancement.create.pipe_organ.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": true
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:backtank"
+}

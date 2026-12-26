@@ -141,6 +141,9 @@ impl Hooks for Clock {
         if animation == Animation::None {
             if let Some(due) = rules::due(hours, minutes) {
                 // `startAnimation`.
+                if due == Animation::Creeper {
+                    super::advancements::award_if_near(host, pos, create_kinetics::rules::advancements::CUCKOO_CLOCK, 32);
+                }
                 let kind = rules::started(due, mysterious);
                 event.entity.nbt.insert(ANIMATION.into(), Tag::String(kind.name().into()));
                 event.entity.nbt.insert(START.into(), Tag::Long(now));

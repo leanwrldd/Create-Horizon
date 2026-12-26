@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:haunted_bell"
+    },
+    "title": {
+      "translate": "advancement.create.haunted_bell"
+    },
+    "description": {
+      "translate": "advancement.create.haunted_bell.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:brass"
+}

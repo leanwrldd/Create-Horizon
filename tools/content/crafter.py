@@ -60,7 +60,7 @@ RECIPES = {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["B", "C", "R"],
         "key": {"B": "create:electron_tube", "C": "create:brass_casing",
-                "R": "#c:player_workstations/crafting_tables"},
+                "R": "minecraft:crafting_table"},
         "result": {"id": "create:mechanical_crafter", "count": 3},
     },
 }

@@ -166,6 +166,7 @@ pub(crate) fn transferred(host: &mut dyn Host, pos: Pos) {
         *link
     });
     publish(host, pos, &link, now);
+    super::advancements::award(host, pos, create_kinetics::rules::advancements::PSI);
 }
 
 // --- items: what funnels and chutes reach ------------------------------------------------------------------------

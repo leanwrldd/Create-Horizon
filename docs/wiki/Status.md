@@ -37,13 +37,8 @@ The gaps that belong to one area are on its page.
 
 - [Trains](Trains.md) are in. Schematics are in, with the differences listed in their section (the Schematicannon's
   Material List, entities and belts are missing).
-- The Deployer, the storage blocks, the Mechanical Arm, the Mechanical Crafter, tunnels, the Display Link,
-  Display Board and Nixie Tubes, girders, seats and copycats have not been tried in
-  game. The Spout, Item Drain, valves, smart pipes, redstone parts and small kinetic blocks were (build
-  `8d883ba`); the double-acting empty-hand clicks and the Rose Quartz Lamp comparator reading found there
-  are fixed since but not re-tested. Their
-  filters and settings use value boxes (see [Settings](Settings.md); not tried in game) or click stand-ins where one isn't ported, and redstone is polled
-  every tick rather than heard.
+- Most machines have been tried in game by now; a row on another page that says "unplayed" is about the build it was written
+  for, and `HANDOFF.md` has the later play-tests by date. Redstone is polled every tick rather than heard.
 - A network only includes loaded, ticking blocks: the part of a line in an unloaded chunk drops out.
 - A speed change takes one tick to reach each block, and is not eased.
 - The vertical gearbox item and waterlogging are missing.

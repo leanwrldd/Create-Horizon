@@ -51,6 +51,15 @@ pub fn is_held(last: Option<Click>, tick: i64, pos: Pos) -> bool {
     last.is_some_and(|last| last.pos == pos && (0..=HELD_GAP).contains(&(tick - last.tick)))
 }
 
+/// Most ticks between two calls of an attack button held down on one block: after a block that breaks at once a creative
+/// player's client waits five ticks (`MultiPlayerGameMode.destroyDelay`), and one more for the packets.
+pub const HELD_ATTACK_GAP: i64 = 7;
+
+/// [`is_held`] for the attack button.
+pub fn is_held_attack(last: Option<Click>, tick: i64, pos: Pos) -> bool {
+    last.is_some_and(|last| last.pos == pos && (0..=HELD_ATTACK_GAP).contains(&(tick - last.tick)))
+}
+
 /// Whether the held item's own `useOn` (`ItemPart::use_on`) runs the old `use_item_on` hook for a click.
 /// A sneaking player's held item skips the block's `useItemOn`, so it always does. For a click that isn't
 /// sneaking, a block of Create's own already heard it through its block part (running it again would
@@ -195,6 +204,14 @@ mod tests {
         assert!(!is_held(heard(100), 104, [4, 70, -2]));
         assert!(!is_held(heard(100), 99, AT));
         assert!(!is_held(heard(100), 0, AT));
+    }
+
+    #[test]
+    fn a_held_attack_waits_longer_between_its_calls() {
+        let taken = Some(Click { tick: 100, pos: AT });
+        assert!(is_held_attack(taken, 100, AT) && is_held_attack(taken, 106, AT));
+        assert!(!is_held_attack(taken, 108, AT) && !is_held_attack(taken, 99, AT));
+        assert!(!is_held_attack(taken, 101, [4, 70, -2]) && !is_held_attack(None, 101, AT));
     }
 
     #[test]

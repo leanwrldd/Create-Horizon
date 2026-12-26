@@ -24,7 +24,7 @@
 //! - The carriage entity does not exist, so its position and motion come from the pose news (`Motion::at`), the bogey
 //!   anchors are worked out from the pose and the bogey spacing, the entity id is the carriage's id, and a camera riding any
 //!   vehicle next to the carriage counts as riding it.
-//! - The honk's whistle is found on the server and sent with the news; `GameEvent.RESONATE_15` and the advancement are not.
+//! - The honk's whistle is found on the server and sent with the news; `GameEvent.RESONATE_15` is not.
 //! - The arrival queues are made when needed from the carriage's saved blocks, and a carriage's `offset` is the sum of the
 //!   train's `carriage_spacing` before it (Java's is the bogey's place along the station).
 //! - Create plays the arrival's sounds with `level.playSound(null, entity, event, NEUTRAL, 5 * volume, pitch)`: the main
@@ -429,6 +429,7 @@ pub(super) fn server_tick(
     };
     for (player, is_honk, _) in requests {
         let Some(train) = drivers.get(&player).and_then(|id| rails.trains.get(id)) else { continue };
+        super::advancements::award_player(host, player, create_kinetics::rules::advancements::TRAIN_WHISTLE);
         // `determineHonk`: a train with no whistle has no honk (the client doesn't send one).
         let Some(whistle) = rules::determine_honk(&queues_of(train, carriages)) else { continue };
         let Some(position) = position_of(train, carriages, 0) else { continue };

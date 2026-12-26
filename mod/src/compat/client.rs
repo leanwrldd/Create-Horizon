@@ -158,6 +158,13 @@ fn screen_old<'a>(screen: &'a mod_api::ScreenView<'a>) -> NativeScreenView<'a> {
     }
 }
 
+/// Runs `draw` with the old host and a batch over what a hook of the new API draws with.
+pub fn with_batch(host: &dyn ClientHost, draw: &mut dyn mod_api::DrawContext, run: impl FnOnce(&dyn Host, &mut HudBatch)) {
+    // SAFETY: `batch` is dropped at the end of this function, inside the borrow of `draw`.
+    let mut batch = unsafe { HudBatch::new(draw) };
+    run(&Adapter::Client(host), &mut batch);
+}
+
 // --- the HUD ---------------------------------------------------------------------------------------------------
 
 /// `Hooks::render_gui_post`: the old `hud`, drawn once a frame over the HUD (not under F1).

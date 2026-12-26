@@ -9,7 +9,7 @@ if [ -n "${1:-}" ]; then
   horizon="$(cd "$1" && pwd)"
 else
   dir="$root"; horizon=""
-  while [ "$dir" != "/" ] && [ -z "$horizon" ]; do
+  while [ "$dir" != "$(dirname "$dir")" ] && [ -z "$horizon" ]; do
     dir="$(dirname "$dir")"
     [ -d "$dir/horizon-latest" ] && horizon="$dir/horizon-latest"
   done

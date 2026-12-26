@@ -248,6 +248,27 @@ pub fn held_click(host: &dyn Host, who: u128, pos: Pos) -> bool {
     held
 }
 
+/// The last left click of each player that a block took for itself.
+static TAKEN_ATTACKS: std::sync::Mutex<BTreeMap<u128, create_kinetics::rules::click::Click>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// Records that the left click of `who` on `pos` is taken, so [`held_attack`] knows the button still held after it.
+pub fn attack_taken(host: &dyn Host, who: u128, pos: Pos) {
+    let click = create_kinetics::rules::click::Click { tick: game_time(host), pos };
+    TAKEN_ATTACKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(who, click);
+}
+
+/// Whether this left click of `who` on `pos` is the button still held since the one taken there (answer `Flow::Cancel`).
+/// It keeps the chain going, so however long the button is held it stays one press.
+pub fn held_attack(host: &dyn Host, who: u128, pos: Pos) -> bool {
+    let last = TAKEN_ATTACKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&who).copied();
+    let held = create_kinetics::rules::click::is_held_attack(last, game_time(host), pos);
+    if held {
+        attack_taken(host, who, pos);
+    }
+    held
+}
+
 /// Drops `stack` as an item entity at `at` moving at `motion` (blocks a tick).
 pub fn spawn_item(
     host: &mut dyn Host,

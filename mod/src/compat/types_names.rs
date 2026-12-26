@@ -49,6 +49,7 @@ pub use self::types::{
     NativeSceneClock,
     NativeSceneEntity,
     NativeSceneView,
+    MenuHands,
     NativeScreenKind,
     NativeScreenView,
     NativeServerPlayer,

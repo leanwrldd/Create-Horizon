@@ -4,12 +4,8 @@
 //! it is `diving.rs`. The numbers are `create_kinetics::rules::backtank`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - The worn tank is drawn as an iron (copper) or netherite chestplate: the items are made from
-//!   those templates, with Create's armour values, and Create's own armour layers (and the backpack
-//!   model `BacktankArmorLayer`) are not in the port. A copper tank has no equip sound of its own.
-//! - The air shows as the item's bar (13 pixels, `BacktankItem.getBarWidth`); no air overlay
-//!   (`RemainingAirOverlay`), no first-person netherite model, no comparator output,
-//!   no waterlogging (a placed tank under water still fills), and no air particles or fill effect.
+//! - No comparator output, no waterlogging (a placed tank under water still fills), and no air particles or fill
+//!   effect.
 //! - A placed tank keeps its air in its block entity (`Air`, `Timer`) and gives it back as the
 //!   component when broken by a player, an explosion or a piston: the drop gets the air from the block
 //!   entity (untried when the block is broken by something other than a player).
@@ -109,6 +105,7 @@ impl Hooks for Backtanks {
 
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         for block in [rules::COPPER, rules::NETHERITE] {
+            event.models.push(format!("create:block/{}/block", block.trim_start_matches("create:")));
             event.models.push(cogs(block));
             event.models.push(shaft(block));
         }
@@ -149,6 +146,9 @@ impl Hooks for Backtanks {
             return; // The network jammed and the block broke.
         };
         if changed {
+            if rpm != 0.0 {
+                super::advancements::award(host, pos, create_kinetics::rules::advancements::BACKTANK);
+            }
             host.block_entity_sync(pos);
         }
         let air = util::int(&event.entity.nbt, AIR);

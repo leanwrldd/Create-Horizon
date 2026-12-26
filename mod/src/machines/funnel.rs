@@ -24,7 +24,7 @@
 //! - Brass filter: Create's filter slot (a value box, `machines/value_box.rs`): right-click it with an item,
 //!   an empty hand clears it, hold for the amount where the funnel extracts. Andesite funnels move one item
 //!   at a time and take anything.
-//! - The flaps are drawn (swinging out and settling as `FlapStuffs` moves them) and play `FUNNEL_FLAP`; no advancements, no Smart Observer, no contraption
+//! - The flaps are drawn (swinging out and settling as `FlapStuffs` moves them) and play `FUNNEL_FLAP`; no Smart Observer, no contraption
 //!   movement behaviour (`FunnelMovementBehaviour`), no waterlogging.
 //! - Funnels on an upright saw (`SawBlockEntity` allows belt funnels) are not belt funnels.
 //! - Collision boxes are cut to the block's own cell.
@@ -311,7 +311,7 @@ fn refresh_state(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: 
 /// Replaces the funnel at `pos` with another block (a belt funnel and its funnel), keeping what
 /// the block entity holds that isn't about its type: the filter and the cooldown.
 fn swap(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity, block: &str, props: &[(&str, &str)]) {
-    let carry: Vec<(&str, Tag)> = [inv::FILTER, inv::FILTER_AMOUNT, inv::UP_TO, COOLDOWN]
+    let carry: Vec<(&str, Tag)> = [inv::FILTER, inv::FILTER_AMOUNT, inv::UP_TO, COOLDOWN, super::advancements::OWNER]
         .into_iter()
         .filter_map(|key| util::get(&entity.nbt, key).map(|tag| (key, tag.clone())))
         .collect();
@@ -343,6 +343,8 @@ fn start_cooldown(entity: &mut ModBlockEntity) {
 fn flap(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, inward: bool, now: i64) {
     entity.nbt.insert(FLAP_KEY.into(), Tag::Byte(if inward { -1 } else { 1 }));
     entity.nbt.insert(FLAP_TICK.into(), Tag::Long(now));
+    // Whatever swings them is `onTransfer`.
+    super::advancements::award(host, pos, create_kinetics::rules::advancements::FUNNEL);
     // `AllSoundEvents.FUNNEL_FLAP.playAt(level, worldPosition, 1, 1, true)`.
     util::create_sound_at(host, "funnel_flap", pos, 1.0, 1.0);
 }
@@ -790,6 +792,13 @@ impl Hooks for Funnels {
                     let next = rules::wrenched(v.shape, false);
                     if next != v.shape {
                         host.set_block_property(pos, "shape", next.name());
+                    }
+                    // Two extended belt funnels mouth to mouth.
+                    let kissed = next == Shape::Extended
+                        && view(host, add(pos, v.facing))
+                            .is_some_and(|o| o.belt && o.shape == Shape::Extended && o.facing == v.facing.opposite());
+                    if kissed {
+                        super::advancements::award_acting(host, create_kinetics::rules::advancements::FUNNEL_KISS);
                     }
                 } else {
                     host.set_block_property(pos, "extracting", bool_name(!v.extracting));

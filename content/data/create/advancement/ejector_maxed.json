@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:weighted_ejector"
+    },
+    "title": {
+      "translate": "advancement.create.ejector_maxed"
+    },
+    "description": {
+      "translate": "advancement.create.ejector_maxed.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:windmill_maxed"
+}

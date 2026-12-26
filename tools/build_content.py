@@ -183,7 +183,12 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
             if kind == "file" and name.startswith("create:"):
                 copy(f"sounds/{name.removeprefix('create:')}.ogg")
 
-    for sprite in sorted(textures):
+    # A sprite that an atlas source of ours recolours (`paletted_permutations`) comes from its base texture.
+    recoloured = {f"{texture.removeprefix('create:')}_{kind}": texture.removeprefix("create:")
+                  for path, value in c.files.items() if "/atlases/" in path
+                  for source in value["sources"] if "permutations" in source
+                  for texture in source["textures"] for kind in source["permutations"]}
+    for sprite in sorted({recoloured.get(sprite, sprite) for sprite in textures}):
         name = f"textures/{sprite}.png"
         copy(name)
         if PREFIX + name + ".mcmeta" in entries:

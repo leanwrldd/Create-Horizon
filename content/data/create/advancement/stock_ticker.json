@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:stock_ticker"
+    },
+    "title": {
+      "translate": "advancement.create.stock_ticker"
+    },
+    "description": {
+      "translate": "advancement.create.stock_ticker.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:packager"
+}

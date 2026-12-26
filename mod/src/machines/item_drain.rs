@@ -336,6 +336,7 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
                 sync = true;
             }
             Step::Emptied(left) => {
+                super::advancements::award(host, pos, create_kinetics::rules::advancements::DRAIN);
                 match left {
                     Some(stack) => held.stack = stack,
                     None => gone = true,
@@ -459,7 +460,12 @@ fn leave(host: &mut dyn Host, pos: Pos, held: &Held) -> Leave {
     }
     let before = held.stack.count;
     match belt::handle_insertion(host, next, side, &held.as_item(), false, false) {
-        Some(rest) if rest.count == 0 => Leave::Gone,
+        Some(rest) if rest.count == 0 => {
+            if host.block(next) == ID {
+                super::advancements::award(host, pos, create_kinetics::rules::advancements::CHAINED_DRAIN);
+            }
+            Leave::Gone
+        }
         Some(rest) if rest.count != before => Leave::Left(rest),
         _ => Leave::Wait,
     }

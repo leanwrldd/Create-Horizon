@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:hose_pulley"
+    },
+    "title": {
+      "translate": "advancement.create.hose_pulley_lava"
+    },
+    "description": {
+      "translate": "advancement.create.hose_pulley_lava.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:copper"
+}

@@ -31,6 +31,7 @@ use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::package::Summary;
 use create_kinetics::rules::redstone_requester::AutoRequestData;
 use create_kinetics::rules::shop_commands::{self as commands, Cloth as Command};
+use create_kinetics::rules::item_strip::{Shop, Shown, Strip};
 use create_kinetics::rules::table_cloth::{self as rules, BlockUse, Cloth, ClothView, DisplayUse, Refusal, ShopClick, ShopUse, ShoppingList};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
@@ -333,6 +334,63 @@ fn use_shop(host: &mut dyn Host, uuid: u128, pos: Pos, cloth: &Cloth<ItemStack>,
     }
 }
 
+/// `BlueprintOverlayRenderer.displayClothShop`: the price and the goods of the shop at `pos`.
+pub(super) fn strip(host: &mut dyn Host, uuid: u128, pos: Pos) -> Option<Strip> {
+    if !is_cloth(&host.block(pos)) {
+        return None;
+    }
+    let cloth = read(&host.mod_block_entity(pos)?.nbt);
+    let held = host.held_stack(uuid);
+    if !cloth.is_shop() || held.as_ref().is_some_and(|stack| &*stack.item == "create:clipboard") {
+        return None;
+    }
+    let list = held.as_ref().and_then(list_of);
+    let view = cloth.view();
+    let ticker = cloth.request_data.ticker_pos(pos);
+    let freq = (host.block(ticker) == network::STOCK_TICKER)
+        .then(|| host.mod_block_entity(ticker))
+        .flatten()
+        .and_then(|entity| network::freq_of(&entity.nbt));
+    let summary = freq.map(|freq| network::summary(host, freq, false));
+    let others = list.as_ref().map(|list| {
+        let views = views_of(host, &[list]);
+        list.bake_entries(Some(pos), &|at| views.get(&at).cloned()).0
+    });
+    let stock = rules::stock_level_for_trade(&view.goods, summary.as_ref(), others.as_ref());
+    let purchases = list.map_or(0, |list| list.purchases_from(pos));
+    let shown = |stack: &ItemStack, count: i32| Shown { item: stack.item.to_string(), count: count.max(0) as u32 };
+    let price = view.payment_item.as_ref().map(|item| shown(item, view.payment_amount)).unwrap_or_default();
+    let open = view.payment_item.is_some() && stock > i64::from(purchases);
+    Some(Strip {
+        ingredients: vec![(price, open)],
+        results: view.goods.iter().map(|(item, count)| shown(item, *count as i32)).collect(),
+        shop: Some(Shop { stock, purchases }),
+        ..Strip::default()
+    })
+}
+
+/// `BlueprintOverlayRenderer.displayShoppingList`: the price and the goods of the list in hand, for the shopkeeper at `ticker`.
+pub(super) fn total(host: &mut dyn Host, uuid: u128, ticker: Pos) -> Option<Strip> {
+    let list = host.held_stack(uuid).as_ref().and_then(list_of)?;
+    let freq = network::freq_of(&host.mod_block_entity(ticker)?.nbt)?;
+    if freq != list.shop_network {
+        return None;
+    }
+    let (goods, price) = bake(host, &list);
+    let carried = host.player_stacks(uuid).unwrap_or_default();
+    let shown = |(stack, count): &(ItemStack, u32)| Shown { item: stack.item.to_string(), count: *count };
+    let has = |(stack, count): &(ItemStack, u32)| {
+        let same = |other: &&ItemStack| items::key(other) == *stack;
+        carried.iter().flatten().filter(same).map(|other| other.count).sum::<u32>() >= *count
+    };
+    Some(Strip {
+        ingredients: price.stacks_by_count().iter().map(|entry| (shown(entry), has(entry))).collect(),
+        results: goods.stacks_by_count().iter().map(shown).collect(),
+        shop: Some(Shop { stock: 1, purchases: 0 }),
+        ..Strip::default()
+    })
+}
+
 fn give(host: &mut dyn Host, uuid: u128, stack: ItemStack) {
     if let Some(rest) = host.give_stack(uuid, stack) {
         let at = host.acting_player().map_or([0.0; 3], |p| p.position);
@@ -499,6 +557,7 @@ impl Hooks for Cloths {
             initial.insert((dimension, event.pos), (data, player.uuid, facing));
             INITIAL_COUNT.store(initial.len(), Ordering::Relaxed);
         }
+        super::advancements::award_player(host, player.uuid, create_kinetics::rules::advancements::TABLE_CLOTH_SHOP);
         host.tell(
             player.uuid,
             Text::literal(

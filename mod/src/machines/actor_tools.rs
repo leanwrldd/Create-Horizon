@@ -19,10 +19,10 @@
 //! - The Deployer's fake player is the hand the stationary Deployer has (`deployer_use.rs`): see
 //!   there. Its hand (`HeldItem`, the overflow) is saved in the block's data when the structure
 //!   stops. With a Schematic in its filter slot it prints it (`activateAsSchematicPrinter`, rules in
-//!   `create_kinetics::rules::deployer_print`): no `onBlockPlace` event, no track advancement, and no
+//!   `create_kinetics::rules::deployer_print`): no `onBlockPlace` event and no
 //!   Universal Creative Crate on a structure, so every block takes its items.
 
-use create_kinetics::rules::actor::{self as rules, Kind, Target};
+use create_kinetics::rules::actor::{self as rules, Carrier, Kind, Target};
 use create_kinetics::rules::deployer::{self as deployer_rules, Mode};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::harvester::{self as harvester, DEFAULTS, Left, Plant, Reap};
@@ -390,7 +390,25 @@ pub(super) fn damage_entities(cx: &mut Cx<'_>, actor: &Actor, pos: Pos) {
                 boost = boost.map(|c| c - c / length * (length - 4.0));
             }
             let have = host.entity_velocity(entity).unwrap_or([0.0; 3]);
-            host.entity_set_velocity(entity, [have[0] + boost[0], have[1] + boost[1], have[2] + boost[2]]);
+            let thrown = [have[0] + boost[0], have[1] + boost[1], have[2] + boost[2]];
+            host.entity_set_velocity(entity, thrown);
+            if actor.kind == Kind::Plough && kind == "minecraft:falling_block" && speed_of(thrown) >= 0.25 {
+                let falls = host.entity_nbt(entity).and_then(|nbt| match util::get(&nbt, "BlockState") {
+                    Some(Tag::Compound(state)) => match util::get(state, "Name") {
+                        Some(Tag::String(name)) => name.to_string().ok(),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                if falls.is_some_and(|block| host.block_name_in_tag(&block, "minecraft:anvil").unwrap_or(false)) {
+                    for player in host.server_players() {
+                        let near = (0..3).all(|i| (player.position[i] - f64::from(pos[i]) - 0.5).abs() <= 32.5);
+                        if near && player.dimension == dimension {
+                            super::advancements::award_player(host, player.uuid, create_kinetics::rules::advancements::ANVIL_PLOUGH);
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -565,6 +583,11 @@ fn dispose_excess(cx: &mut Cx<'_>, actor: &mut Actor) {
     }
 }
 
+/// `TrackBlock`: Create's track, whatever it lies on.
+fn is_track(block: &str) -> bool {
+    block == "create:track"
+}
+
 /// `DeployerHandler.activate` on the visited cell, as the stationary Deployer does it.
 fn activate(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     if let Some(data) = chute_inv::filter_of(&actor.data).item.as_ref().and_then(schematic_item::data_of) {
@@ -577,7 +600,17 @@ fn activate(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     let mode = mode_of(actor);
     let at = virtual_deployer(cell, turned);
     let hand = hand_mut(actor);
+    let lays_track = cx.carrier == Carrier::Minecart
+        && hand.items.first().and_then(Option::as_ref).is_some_and(|held| is_track(&held.item))
+        && !is_track(&cx.host.block(cell));
     hand::activate(cx.host, at, turned, mode, &mut hand.items, &mut hand.crack);
+    // `checkForTrackPlacementAdvancement`.
+    if lays_track
+        && is_track(&cx.host.block(cell))
+        && let Some(owner) = super::advancements::owner(&actor.data)
+    {
+        super::advancements::award_player(cx.host, owner, create_kinetics::rules::advancements::SELF_DEPLOYING);
+    }
 }
 
 /// `DeployerMovementBehaviour.activateAsSchematicPrinter`: the block the deployed Schematic has at

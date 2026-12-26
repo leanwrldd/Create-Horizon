@@ -440,6 +440,14 @@ pub struct NativeSceneBlock<'a> {
     pub entity: Option<&'a ModBlockEntity>,
 }
 
+/// What a player has in an open menu besides the menu's own slots (`Host::menu_hands`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MenuHands {
+    /// 27 main slots, then the 9 of the hotbar.
+    pub slots: Vec<Option<ItemStack>>,
+    pub cursor: Option<ItemStack>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NativeSceneView {
     pub center: [f32; 3],

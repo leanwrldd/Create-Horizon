@@ -36,6 +36,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
 
+use create_kinetics::rules::advancements::{RED_SIGNAL, TRAIN_CRASH, TRAIN_CRASH_BACKWARDS};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::snbt::Value;
 use create_kinetics::rules::trains::carriage::{Carriage, CarriageBogey};
@@ -56,6 +57,7 @@ use create_kinetics::rules::trains::train_doors::{DoorControl, DoorData};
 use create_kinetics::rules::trains::train_passengers::{self as passengers, Passenger};
 use create_kinetics::rules::trains::train_nbt;
 use create_kinetics::{Dir, Pos};
+use super::advancements;
 use crate::compat::{
     AttachmentCodec, AttachmentType, BlockEntityTickEvent, Compound, Flow, Holder, Hooks, Host, LevelTickPostEvent,
     NativeCommand, PerformCommandEvent, RegisterCommandsEvent, Tag, Text,
@@ -197,6 +199,8 @@ struct Drive {
     driver: drive::Driver,
     /// `hudPacketCooldown`.
     news_in: i32,
+    /// `Train.backwardsDriver`: they backed the train up in the last tick.
+    backing: bool,
 }
 
 #[derive(Default)]
@@ -737,6 +741,18 @@ pub fn seat_key(train: Uuid, carriage: i32) -> Pos {
     [i32::MIN, folded as i32, carriage]
 }
 
+/// Whether a structure's key is a carriage's ([`seat_key`]).
+pub fn is_carriage_key(key: Pos) -> bool {
+    key[0] == i32::MIN
+}
+
+/// `AbstractContraptionEntity.getControllingPlayer` of a carriage: who stands at its controls.
+pub fn driver_of(dimension: &str, key: Pos) -> Option<u128> {
+    let dims = lock(&DIMS);
+    let (uuid, _) = dims.get(dimension)?.drives.iter().find(|(_, d)| seat_key(d.train, d.carriage) == key)?;
+    Some(*uuid)
+}
+
 /// The seat key of the carriage an anchor block draws, if `anchor` is one.
 pub fn seat_key_of_anchor(host: &dyn Host, anchor: Pos) -> Option<Pos> {
     if host.block(anchor) != ANCHOR {
@@ -909,6 +925,24 @@ fn apply_events(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, rai
                     pos[0], pos[1], pos[2]
                 ));
                 host.play_sound("minecraft:entity.generic.explode", pos, 4, power.max(1.0), 1.0);
+            }
+            // `Train.crash`: everyone aboard who wasn't driving, and whoever was backing up.
+            TrainEvent::Crashed { train } => {
+                let ids: Vec<i32> = dim.carriages.keys().filter(|(t, _)| *t == train).map(|(_, id)| *id).collect();
+                let aboard = ids.into_iter().flat_map(|id| super::seat::passengers_of(host, dimension, seat_key(train, id)));
+                for (_, player, is_player) in aboard.collect::<Vec<_>>() {
+                    if is_player && !dim.drives.contains_key(&player) {
+                        advancements::award_player(host, player, TRAIN_CRASH);
+                    }
+                }
+                for (player, _) in dim.drives.iter().filter(|(_, d)| d.train == train && d.backing) {
+                    advancements::award_player(host, *player, TRAIN_CRASH_BACKWARDS);
+                }
+            }
+            TrainEvent::RedSignal { train } => {
+                for (player, _) in dim.drives.iter().filter(|(_, d)| d.train == train) {
+                    advancements::award_player(host, *player, RED_SIGNAL);
+                }
             }
             TrainEvent::TrainRemoved { train } => {
                 let gone: Vec<Key> = dim.carriages.keys().filter(|(t, _)| *t == train).copied().collect();
@@ -1140,6 +1174,7 @@ fn drive_players(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, ra
         }
         let outcome = drive::control(&mut train, nets, trains, &held, side, &mut d.driver, on_turn);
         trains.insert(d.train, train);
+        d.backing = outcome.backing;
         if let Some(prompt) = &outcome.prompt {
             tell_driver(host, uuid, super::train_controls::PROMPT, &hud::line(prompt).encode());
         } else if outcome.clear_prompt {
@@ -1197,7 +1232,7 @@ pub fn start_driving(host: &mut dyn Host, uuid: u128, clicked: Option<(Key, Pos)
         .ok_or_else(|| "The train can't be driven (it's derailed)".to_owned())?;
         stopped.extend(dim.drives.iter().filter(|(who, d)| **who != uuid && d.train == key.0).map(|(who, _)| *who));
         dim.drives.retain(|who, d| *who == uuid || d.train != key.0);
-        let drive = Drive { train: key.0, carriage: key.1, controls, keys: drive::HeldKeys::default(), driver: drive::Driver::default(), news_in: 0 };
+        let drive = Drive { train: key.0, carriage: key.1, controls, keys: drive::HeldKeys::default(), driver: drive::Driver::default(), news_in: 0, backing: false };
         dim.drives.insert(uuid, drive);
         Ok((name, hud::Seat { carriage: seat_key(key.0, key.1), controls, inverted: side.inverted }))
     })();

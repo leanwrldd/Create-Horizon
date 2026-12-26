@@ -12,7 +12,7 @@
 //!   on updates: a broken wheel's blocks can stand up to a second.
 //! - Planks clicked on a wheel, this one (or its structure blocks) or the small one, change its wood
 //!   (`applyMaterialIfValid`), for vanilla's woods only; `Material` is saved as the plank block's id,
-//!   not as a block state. No waterlogging. No advancement.
+//!   not as a block state. No waterlogging.
 //! - Placing it needs all eight blocks round it free (`canBeReplaced`, from the baked table of
 //!   `contraption_facts`), at the clicked place or one block further out along the clicked face
 //!   (`LargeWaterWheelBlockItem.place`); the click that fails says so on the action bar and outlines
@@ -23,6 +23,7 @@
 //!   another way (an explosion, a piston) leaves the wheel standing until its own check puts it back.
 //! - The wheel isn't drawn lit from inside its own blocks and its render bounds are a fixed box.
 
+use create_kinetics::rules::advancements::{LAVA_WHEEL, WATER_WHEEL};
 use create_kinetics::rules::contraption_facts::REPLACEABLE;
 use create_kinetics::rules::large_water_wheel as rules;
 use create_kinetics::rules::outliner::Outline;
@@ -91,6 +92,12 @@ fn salt(pos: Pos) -> i64 {
 
 /// `WaterWheelBlockEntity.getFlowVectorAtPosition`: the current at `at`, or straight up or down in
 /// a bubble column.
+/// `FluidHelper.isLava` of what a wheel on `axis` at `pos` touches: it is driven by lava.
+pub(crate) fn lava_near(host: &dyn Host, axis: Axis, pos: Pos, large: bool) -> bool {
+    let around = if large { rules::offsets(axis) } else { create_kinetics::generators::wheel_around(axis).collect() };
+    around.into_iter().any(|offset| host.block(add(pos, offset)) == "minecraft:lava")
+}
+
 fn flow_at(host: &dyn Host, dimension: &str, at: Pos) -> [f64; 3] {
     if host.block(at) == "minecraft:bubble_column" {
         let down = host.block_property(at, "drag").as_deref() == Some("true");
@@ -237,6 +244,10 @@ impl Hooks for Wheel {
                 let host: &dyn Host = &*host;
                 rules::score(axis, |offset| flow_at(host, dimension, add(pos, offset)))
             };
+            if new != 0 {
+                let lava = lava_near(host, axis, pos, true);
+                super::advancements::award(host, pos, if lava { LAVA_WHEEL } else { WATER_WHEEL });
+            }
             if new != score {
                 score = new;
                 score_changed = true;

@@ -69,6 +69,9 @@ pub fn rope_length(read: &dyn Fn(Pos) -> Option<State>, pos: Pos) -> i32 {
     i - 1
 }
 
+/// `PulleyBlockEntity.tick`: the rope that awards `PULLEY_MAXED`.
+pub const MAXED_AT: f32 = 200.0;
+
 /// Whether a rope of `offset` blocks may start moving at `rpm` (`offset >= range && speed > 0` and
 /// `offset <= 0 && speed < 0` return early).
 pub fn can_start(offset: i32, range: i32, rpm: f32) -> bool {

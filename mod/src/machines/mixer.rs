@@ -199,7 +199,11 @@ impl Hooks for MechanicalMixer {
             sync = true;
             if let Some(recipe) = id.as_deref().and_then(|id| basin::recipe_by_id(host, id)) {
                 let was_empty = basin::can_continue(host, basin);
-                if basin::apply(host, basin, &recipe)
+                let mixed = basin::apply(host, basin, &recipe);
+                if mixed {
+                    super::advancements::award(host, pos, create_kinetics::rules::advancements::MIXER);
+                }
+                if mixed
                     && was_empty
                     && basin::matches(host, basin, &recipe)
                 {

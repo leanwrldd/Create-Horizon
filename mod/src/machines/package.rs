@@ -22,7 +22,7 @@
 //!   thrown or set-down package is an **item entity** holding the package, which lands, rolls
 //!   and is picked up like any item. It isn't pushed along by belts as a bigger entity or
 //!   carried by Create's package-specific handlers (a Frogport doesn't catch one; the Chain
-//!   Conveyor and Packager take it as an item). The thrown package doesn't remember who tossed it.
+//!   Conveyor and Packager take it as an item).
 //! - A spawn egg inside a package isn't spawned when the box is opened: the egg goes to the
 //!   player like any other item.
 //! - Opening shows no particles.
@@ -303,6 +303,19 @@ pub fn order_id(stack: &ItemStack) -> i32 {
     order_of(stack).map_or(-1, |order| order.order_id)
 }
 
+/// Who threw each package still lying about (`PackageEntity.tossedBy`), by entity id; the newest are kept.
+static TOSSED: Mutex<BTreeMap<u32, u128>> = Mutex::new(BTreeMap::new());
+const REMEMBERED: usize = 64;
+
+fn tossed() -> std::sync::MutexGuard<'static, BTreeMap<u32, u128>> {
+    TOSSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whoever threw the package that is the item entity `id`, asked once.
+pub(super) fn tossed_by(id: u32) -> Option<u128> {
+    tossed().remove(&id)
+}
+
 // --- uses -------------------------------------------------------------------------------------
 
 /// What the selected stack of a player becomes on the next inventory tick (a player's own hook
@@ -478,7 +491,13 @@ impl Hooks for Packages {
         let at = [player.position[0] + motion[0], player.position[1] + 0.9 + motion[1], player.position[2] + motion[2]];
         let mut one = event.stack.clone();
         one.count = 1;
-        util::spawn_item(host, at, &one, motion, 20);
+        if let Some(box_id) = util::spawn_item(host, at, &one, motion, 20) {
+            let mut tossed = tossed();
+            tossed.insert(box_id, player.uuid);
+            while tossed.len() > REMEMBERED {
+                tossed.pop_first();
+            }
+        }
         if player.game_mode != util::CREATIVE {
             queue(player.uuid, Edit::Shrink(event.stack.item.to_string()));
         }

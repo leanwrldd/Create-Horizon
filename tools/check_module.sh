@@ -22,7 +22,7 @@ else
   # the checkout is a sibling of the repository (or of the main checkout, from a worktree)
   dir="$root"
   horizon=""
-  while [ "$dir" != "/" ] && [ -z "$horizon" ]; do
+  while [ "$dir" != "$(dirname "$dir")" ] && [ -z "$horizon" ]; do
     dir="$(dirname "$dir")"
     [ -d "$dir/horizon-latest" ] && horizon="$dir/horizon-latest"
   done

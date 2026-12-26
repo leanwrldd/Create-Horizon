@@ -41,6 +41,7 @@ use create_kinetics::rules::cart_assembler::{self as rules, Mode};
 use create_kinetics::rules::contraption::{self as search, Config, Fail, State, Transform};
 use create_kinetics::rules::seat;
 use create_kinetics::{Axis, Dir, Pos};
+use super::advancements;
 use crate::compat::TextExt;
 use crate::compat::{
     AttachmentCodec, AttachmentType, ComponentTypesEvent, Compound, EntityTickListenedEvent,
@@ -301,6 +302,7 @@ pub fn assemble(
     }
     let local_of = |p: Pos| [p[0] - anchor[0], p[1] - anchor[1], p[2] - anchor[2]];
     let moving = engine::capture(host, anchor, &blocks, &extra, &local_of);
+    advancements::assembled(host, anchor, &moving);
 
     let dimension = host.dimension();
     let mut initial = rules::horizontal_direction(shape, backwards);
@@ -455,6 +457,9 @@ fn pick_up(host: &mut dyn Host, player: u128, creative: bool, cart: u32, carrier
         say(host, player, "create.contraption.minecart_contraption_too_big",
             "This Minecart Contraption is too big to be picked up");
         return Flow::Cancel;
+    }
+    if carried.moving.blocks.len() > 200 {
+        advancements::award_player(host, player, create_kinetics::rules::advancements::CART_PICKUP);
     }
     let mut id = Compound::new();
     id.insert("id".into(), Tag::String(item.into()));

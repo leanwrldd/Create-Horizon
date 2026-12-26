@@ -219,6 +219,7 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             && !schedule.entries.is_empty()
             && trains::give_schedule(host, train, schedule, true)
         {
+            super::advancements::award(host, pos, create_kinetics::rules::advancements::CONDUCTOR);
             host.play_sound("minecraft:entity.experience_orb.pickup", util::centre(pos), BLOCKS, 1.0, 1.0);
         }
     }

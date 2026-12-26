@@ -1,0 +1,36 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:cardboard"
+    },
+    "title": {
+      "translate": "advancement.create.cardboard"
+    },
+    "description": {
+      "translate": "advancement.create.cardboard.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create:cardboard"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:mechanical_mixer"
+}

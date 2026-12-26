@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:red_table_cloth"
+    },
+    "title": {
+      "translate": "advancement.create.table_cloth_shop"
+    },
+    "description": {
+      "translate": "advancement.create.table_cloth_shop.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:frogport"
+}

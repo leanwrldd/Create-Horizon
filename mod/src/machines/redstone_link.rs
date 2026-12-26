@@ -582,6 +582,11 @@ pub(crate) fn controller_add(level: u8, key: &Key, pos: Pos) {
     }
 }
 
+/// Whether a Redstone Link hears a controller at `pos`.
+pub(crate) fn controller_heard(level: u8, key: &Key, pos: Pos) -> bool {
+    STATE.lock().is_ok_and(|state| state.links.is_heard(level, key, pos))
+}
+
 /// The entry is still alive this tick (a link not heard from for a few ticks is pruned).
 pub(crate) fn controller_touch(level: u8, key: &Key, pos: Pos) {
     let now = NOW.load(Ordering::Relaxed);

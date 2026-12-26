@@ -566,6 +566,7 @@ fn tick_panel(host: &mut dyn Host, pos: Pos, panels: &mut [Gauge<ItemStack>], i:
     }
     let _ = here;
     if !outcome.dispatches.is_empty() {
+        super::advancements::award(host, pos, create_kinetics::rules::advancements::FACTORY_GAUGE);
         network::perform(host, outcome.dispatches, &packagers);
         dirty = true;
     }

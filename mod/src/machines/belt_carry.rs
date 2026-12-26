@@ -15,14 +15,13 @@
 //!   would a person walking.
 //! - No pull towards the belt's line (a mod can't tell a player or mob that walks from one that
 //!   stands), no Slowness on mobs (the `Host` gives effects to players only), no check for entities
-//!   in the way, no stepping height change for mobs, and the cardboard boots and diving boots
-//!   exceptions are not there.
+//!   in the way, and no stepping height change for mobs.
 //! - Only players and the mobs, minecarts and boats that Horizon ticks are carried; item entities
 //!   join the belt as items instead.
 
 use create_kinetics::rules::belt_carry::{self, GROUND_FRICTION};
 use crate::compat::{
-    EntityTickListenedEvent, EntityTickPostEvent, Hooks, Host, NetFromServerEvent, PlayerTickEvent,
+    EntityTickListenedEvent, EntityTickPostEvent, EquipmentSlot, Hooks, Host, NetFromServerEvent, PlayerTickEvent,
     ServerTickEvent, ServerTickPhase,
 };
 
@@ -62,6 +61,12 @@ fn push_at(host: &dyn Host, feet: [f64; 3], on_ground: bool) -> Option<[f64; 3]>
     None
 }
 
+/// `DivingBootsItem.isWornBy` a mob.
+fn wears_diving_boots(host: &dyn mod_api::Host, entity: mod_api::EntityRef) -> bool {
+    let boots = host.living(entity).and_then(|living| living.equipment(host, mod_api::EquipmentSlot::Feet));
+    boots.is_some_and(|boots| create_kinetics::rules::diving::is_diving_boots(&boots.item().id(host).to_string()))
+}
+
 impl Hooks for BeltCarry {
     /// Counts server ticks, for what only matters while a belt moves (`belt::recently_moving`).
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
@@ -95,7 +100,9 @@ impl Hooks for BeltCarry {
             return;
         }
         let on_ground = host.entity_on_ground(entity).unwrap_or(false);
-        if let Some(push) = push_at(&*host, feet, on_ground) {
+        if let Some(push) = push_at(&*host, feet, on_ground)
+            && !wears_diving_boots(host.new_host(), entity)
+        {
             host.entity_push(entity, push);
         }
     }
@@ -108,7 +115,13 @@ impl Hooks for BeltCarry {
         let Some(player) = host.acting_player() else {
             return;
         };
-        if player.game_mode == SPECTATOR || !belt_carry::can_ride(player.sneaking, player.flying) {
+        let server = host.new_server();
+        let boxed = player.sneaking && server.player(player.uuid).is_some_and(|me| super::cardboard_armor::hidden(server, me));
+        if player.game_mode == SPECTATOR || !belt_carry::can_ride(player.sneaking && !boxed, player.flying) {
+            return;
+        }
+        // `DivingBootsItem.isWornBy`: heavy enough to stay put.
+        if host.equipment(EquipmentSlot::Feet).is_some_and(|boots| create_kinetics::rules::diving::is_diving_boots(&boots.item)) {
             return;
         }
         let Some(push) = push_at(&*host, player.position, player.on_ground) else {

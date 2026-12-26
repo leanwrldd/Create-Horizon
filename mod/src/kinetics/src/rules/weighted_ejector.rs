@@ -90,6 +90,11 @@ impl Launcher {
         self.total_flying_ticks
     }
 
+    /// Whether a player it throws has gone far enough for `AllAdvancements.EJECTOR_MAXED`: 25 blocks, up or down included.
+    pub fn is_a_long_way(&self) -> bool {
+        self.horizontal * self.horizontal + self.vertical * self.vertical >= 25 * 25
+    }
+
     /// `clamp(max)`.
     pub fn clamp(&mut self, max: i32) {
         self.set(
@@ -565,5 +570,11 @@ mod tests {
         assert_eq!(lid(10), 0.0);
         assert!(lid(11) > 0.79 && lid(12) > 0.95);
         assert_eq!(lid_at(State::Charged, 0.0, 10, 99, 64.0, 1, 0), 0.0);
+    }
+
+    #[test]
+    fn a_long_throw_counts_its_height() {
+        assert!(!Launcher::new(24, 0).is_a_long_way());
+        assert!(Launcher::new(24, -8).is_a_long_way());
     }
 }

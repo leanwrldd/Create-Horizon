@@ -34,7 +34,7 @@
 //! - Smart Chute filter: Create's filter slot (a value box, `machines/value_box.rs`): right-click it with an
 //!   item or an empty hand; hold for the amount while the chute pulls from an inventory.
 //!   Goggles show the chute's fans, direction and item (`goggles.rs`).
-//! - No air particles, no package handling (`PackageEntity`), no waterlogging, no advancements.
+//! - No air particles, no package handling (`PackageEntity`), no waterlogging.
 //! - Collision boxes are cut to the block's own cell.
 //! - A chute is not drawn carrying its item except through a window or over a fan's pull; the
 //!   item moves smoothly there as Create's does, but a blocked item is told to clients with one
@@ -339,6 +339,10 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
 
     // An item that arrived by a hopper, or went by one.
     sync |= track(entity, motion, now);
+    // `setItem`: anything in it was put there.
+    if held(entity).is_some() {
+        super::advancements::award(host, pos, create_kinetics::rules::advancements::CHUTE);
+    }
 
     if held(entity).is_none() {
         if motion > 0.0 && phase % rules::ENTITY_SEARCH == 0 {
@@ -729,6 +733,9 @@ fn pick_up_landed(
         put.count = put.count.min(limit);
         let mut rest = found.stack;
         rest.count -= put.count;
+        if rest.count == 0 && let Some(uuid) = super::package::tossed_by(found.id) {
+            super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::PACKAGE_CHUTE_THROW);
+        }
         host.set_item_entity(dimension, found.id, rest);
         put_item(entity, Some(put), if motion < 0.0 { 1.0 } else { 0.0 }, now);
         return true;

@@ -28,9 +28,11 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use create_kinetics::rules::advancements::{PIPE_ORGAN, STEAM_ENGINE_MAXED};
 use create_kinetics::rules::basin::HeatLevel;
 use create_kinetics::rules::steam_engine::{self as rules, Boiler, Sampler};
 use create_kinetics::{Axis, Dir};
+use super::advancements;
 use crate::compat::{
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Hooks, Host,
     ModBlockEntity, StandaloneModelsEvent, Tag,
@@ -153,6 +155,18 @@ fn counts(dimension: &str, controller: Pos, now: i64) -> (i32, i32) {
         }
         (engines, whistles)
     })
+}
+
+/// Twelve different notes stand on the boiler (`BoilerData.checkPipeOrganAdvancement`).
+fn has_an_organ(host: &dyn Host, dimension: &str, controller: Pos) -> bool {
+    let whistles: Vec<Pos> = reports(|all| {
+        all.get(&(dimension.to_owned(), controller))
+            .map(|at| at.iter().filter(|(_, (what, _))| *what == Attached::Whistle).map(|(at, _)| *at).collect())
+            .unwrap_or_default()
+    });
+    let notes: std::collections::BTreeSet<i32> =
+        whistles.into_iter().filter_map(|at| host.mod_block_entity(at)).map(|whistle| util::int(&whistle.nbt, "Pitch")).collect();
+    notes.len() >= 12
 }
 
 /// Whether anything has reported to the controller in this session (engines tick in their own
@@ -395,6 +409,13 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         sampled
     });
     changed |= sampled && boiler.water_supply != supply;
+    let size = size_of(&entity.nbt);
+    if sampled && boiler.actual_heat(size) == 18 {
+        advancements::award(host, pos, STEAM_ENGINE_MAXED);
+    }
+    if (changed || !was_active) && has_an_organ(&*host, &dimension, pos) {
+        advancements::award(host, pos, PIPE_ORGAN);
+    }
 
     if (changed || !was_active) && save(entity, &boiler) {
         host.block_entity_sync(pos);

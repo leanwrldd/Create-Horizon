@@ -433,6 +433,7 @@ pub(super) fn send_order(host: &mut dyn Host, ticker: Pos, freq: Freq, order: &C
 /// `/stock send`.
 fn send(host: &mut dyn Host, uuid: u128, ticker: Pos, freq: Freq, order: &Context<ItemStack>, address: &str) {
     if send_order(host, ticker, freq, order, address) {
+        super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::STOCK_TICKER);
         if let Some(session) = sessions().get_mut(&uuid) {
             session.order.items.clear();
         }

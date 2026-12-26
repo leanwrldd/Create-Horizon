@@ -11,6 +11,7 @@
 //!   compounds. `Timer` is Create's key.
 //! - No grinding particles or sound, and no `getCraftingRemainingItem` leftovers.
 
+use create_kinetics::rules::advancements::MILLSTONE;
 use create_kinetics::rules::millstone::{
     self as rules, INPUT_SLOTS, OUTPUT_SLOTS, Step, TOP_SCAN,
 };
@@ -266,7 +267,9 @@ impl Hooks for Millstone {
         match rules::step(&mut timer, rpm, output_full, slots[0].is_none()) {
             Step::Process => {
                 // Nothing to grind any more: the timer just stays run down, as Create's does.
-                process(host, &mut slots);
+                if process(host, &mut slots) {
+                    super::advancements::award(host, pos, MILLSTONE);
+                }
                 sync = true;
             }
             Step::Lookup => {

@@ -1087,4 +1087,44 @@ FILES = {
         "features": "create:zinc_ore",
         "step": "underground_ores",
     },
+    # `striated_ores_overworld`: `RarityFilter 18`, uniform from -30 to 70. The layers are `rules/layered_ore.rs`.
+    "data/create/worldgen/feature/striated_ores_overworld.json": {
+        "type": "create:layered_ore", "patterns": "overworld", "size": 32,
+    },
+    "data/create/worldgen/placed_feature/striated_ores_overworld.json": {
+        "feature": "create:striated_ores_overworld",
+        "placement": [
+            {"type": "minecraft:rarity_filter", "chance": 18},
+            {"type": "minecraft:in_square"},
+            {"type": "minecraft:height_range", "height": {
+                "type": "minecraft:uniform",
+                "max_inclusive": {"absolute": 70}, "min_inclusive": {"absolute": -30}}},
+        ],
+    },
+    "data/create/neoforge/biome_modifier/striated_ores_overworld.json": {
+        "type": "neoforge:add_features",
+        "biomes": "#minecraft:is_overworld",
+        "features": "create:striated_ores_overworld",
+        "step": "underground_ores",
+    },
+    # `striated_ores_nether`: `RarityFilter 18`, uniform from 40 to 90. The layers are `rules/layered_ore.rs`.
+    "data/create/worldgen/feature/striated_ores_nether.json": {
+        "type": "create:layered_ore", "patterns": "nether", "size": 32,
+    },
+    "data/create/worldgen/placed_feature/striated_ores_nether.json": {
+        "feature": "create:striated_ores_nether",
+        "placement": [
+            {"type": "minecraft:rarity_filter", "chance": 18},
+            {"type": "minecraft:in_square"},
+            {"type": "minecraft:height_range", "height": {
+                "type": "minecraft:uniform",
+                "max_inclusive": {"absolute": 90}, "min_inclusive": {"absolute": 40}}},
+        ],
+    },
+    "data/create/neoforge/biome_modifier/striated_ores_nether.json": {
+        "type": "neoforge:add_features",
+        "biomes": "#minecraft:is_nether",
+        "features": "create:striated_ores_nether",
+        "step": "underground_ores",
+    },
 }

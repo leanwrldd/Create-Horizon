@@ -216,11 +216,15 @@ fn playing(host: &dyn Host) -> bool {
     host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
-fn apply(host: &mut dyn Host, level: u8, effects: Vec<Effect<Key>>) {
-    let _ = host;
+fn apply(host: &mut dyn Host, uuid: u128, level: u8, effects: Vec<Effect<Key>>) {
     for effect in effects {
         match effect {
-            Effect::Add { key, pos } => link::controller_add(level, &key, pos),
+            Effect::Add { key, pos } => {
+                link::controller_add(level, &key, pos);
+                if link::controller_heard(level, &key, pos) {
+                    super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::LINKED_CONTROLLER);
+                }
+            }
             Effect::Move { key, from, to } => {
                 link::controller_remove(level, &key, from);
                 link::controller_add(level, &key, to);
@@ -416,7 +420,7 @@ impl Hooks for Controller {
                 }
             }
         }
-        apply(host, level, effects);
+        apply(host, uuid, level, effects);
     }
 
     /// A bind is written to the held controller.

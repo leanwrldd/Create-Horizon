@@ -13,6 +13,8 @@ use crate::belt::Processing;
 
 /// Ticks of progress in one press, down and up (`PressingBehaviour.CYCLE`).
 pub const CYCLE: i32 = 240;
+/// `onItemPressed`: the tracks one press makes for `TRACK_CRAFTING`.
+pub const TRACKS_FOR_A_FACTORY: i32 = 1000;
 /// Progress at which the head reaches the item and the recipe applies.
 pub const HALF: i32 = CYCLE / 2;
 /// Ticks between looks for something to press (`PressingBehaviour.ENTITY_SCAN`).

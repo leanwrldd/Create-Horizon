@@ -25,6 +25,7 @@
 //! by a hand: a change of speed never assembles or sets it down), and it refuses a structure with
 //! fewer than `minimumWindmillSails` sails. Known differences are listed in `rules::windmill`.
 
+use create_kinetics::rules::advancements::{WINDMILL as WINDMILL_AWARD, WINDMILL_MAXED};
 use create_kinetics::rules::sequence_context::{self as sequence, Limit};
 use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::bearing as bearing_rules;
@@ -33,6 +34,7 @@ use create_kinetics::rules::windmill as windmill_rules;
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
@@ -205,6 +207,13 @@ fn assemble(
         [p[0] - anchor[0], p[1] - anchor[1], p[2] - anchor[2]]
     });
     moving.sails = windmill_rules::count_sails(found.blocks.iter().map(|(_, s)| s));
+    if windmill {
+        advancements::award(host, pos, WINDMILL_AWARD);
+    }
+    if moving.sails >= windmill_rules::MAX_SAILS {
+        advancements::award(host, pos, WINDMILL_MAXED);
+    }
+    advancements::assembled(host, pos, &moving);
     engine::remove_from_world(host, &moving, &|local| add(local, anchor), &mut |_, _, _| false);
     engine::set_live(&dimension, pos, moving.clone());
     entity
