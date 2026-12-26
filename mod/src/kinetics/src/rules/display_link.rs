@@ -10,17 +10,20 @@
 //! - Only the sources of blocks this port has: speedometers, stressometers, cuckoo clocks (time
 //!   and stopwatch), smart observers (items and fluids), threshold switches, belts, depots and
 //!   weighted ejectors (item names), seats, a target block (redstone power), nixie tubes, factory
-//!   gauges and, for trains, the station (departure board and schedule status) and the observer
-//!   (train name). The boiler, scoreboard, death count, enchanting power, tunnel, elevator and package
-//!   sources are not here (their blocks aren't, or Horizon gives no way to read them).
+//!   gauges, elevator contacts, tunnels, package addresses, boilers, enchanting tables, respawn anchors (deaths), command
+//!   blocks (a scoreboard objective) and, for trains, the station (departure board and schedule status) and the observer
+//!   (train name). ComputerCraft's computers are not here.
+//! - The deaths and the scoreboard list the players who are online: a mod can ask Horizon for one holder's score, not for
+//!   an objective's holders. An objective none of them has a score on reads as not found.
 //! - A station summary's two column scroll inputs are a short list of pairs the Wrench steps through
 //!   (`trains::display::LAYOUTS`), and its station filter is set with a name tag.
-//! - Text is plain: Create's styled components (colours in the boiler's lines, translatable
-//!   names) become plain strings, and a name is the item's id's last part where the game's own
+//! - Text is plain: Create's translatable names become plain strings, and a name is the item's id's last part where the game's own
 //!   name for it can't be asked.
 //! - The configuration screen is replaced by clicks (see the glue's header).
 
+use super::display_link_readings::{BOILER_LABEL, Passed, boiler_fits, boiler_rows, boiler_text};
 use super::flap_display::{Layout, MONOSPACE, Section, WIDE_MONOSPACE};
+use super::steam_engine::Boiler;
 use super::trains::display::{self as train_display, GlobalTrainDisplayData};
 
 /// `CLogistics.displayLinkRange` (`displayLinkRange`, 64): blocks the target may be away.
@@ -56,6 +59,22 @@ pub enum Source {
     TrainStatus,
     /// `ObservedTrainNameSource` (`observed_train_name`): the name of the train a Train Observer sees.
     ObservedTrainName,
+    /// `CurrentFloorDisplaySource` (`current_floor`): the floor the cabin of an Elevator Contact's column passed last.
+    CurrentFloor,
+    /// `BoilerDisplaySource` (`boiler`): the level of a Fluid Tank's boiler and what holds it back.
+    Boiler,
+    /// `AccumulatedItemCountDisplaySource` (`accumulate_items`): the items that passed a tunnel since the last redstone signal.
+    AccumulateItems,
+    /// `ItemThroughputDisplaySource` (`item_throughput`): the items that pass a tunnel in a second, minute or hour.
+    ItemThroughput,
+    /// `PackageAddressDisplaySource` (`read_package_address`): the address of the first package a Smart Observer sees.
+    PackageAddress,
+    /// `EnchantPowerDisplaySource` (`enchant_power`): the best level an enchanting table offers.
+    EnchantPower,
+    /// `DeathCounterDisplaySource` (`death_count`), on a respawn anchor.
+    DeathCount,
+    /// `ScoreboardDisplaySource` (`scoreboard`), on a command block.
+    Scoreboard,
 }
 
 /// How a source builds its flap display layout (`loadFlapDisplayLayout`).
@@ -77,10 +96,12 @@ enum Shape {
     FluidList,
     /// `StationSummaryDisplaySource`: rows of sections for a board, nothing for any other target.
     Stations,
+    /// `BoilerDisplaySource`: a line, then rows of a label and wide blocks.
+    Boiler,
 }
 
 impl Source {
-    pub const ALL: [Source; 17] = [
+    pub const ALL: [Source; 25] = [
         Source::KineticSpeed,
         Source::KineticStress,
         Source::TimeOfDay,
@@ -98,6 +119,14 @@ impl Source {
         Source::StationSummary,
         Source::TrainStatus,
         Source::ObservedTrainName,
+        Source::CurrentFloor,
+        Source::Boiler,
+        Source::AccumulateItems,
+        Source::ItemThroughput,
+        Source::PackageAddress,
+        Source::EnchantPower,
+        Source::DeathCount,
+        Source::Scoreboard,
     ];
 
     /// The id Create registers it under (`AllDisplaySources`).
@@ -120,6 +149,14 @@ impl Source {
             Source::StationSummary => "create:station_summary",
             Source::TrainStatus => "create:train_status",
             Source::ObservedTrainName => "create:observed_train_name",
+            Source::CurrentFloor => "create:current_floor",
+            Source::Boiler => "create:boiler",
+            Source::AccumulateItems => "create:accumulate_items",
+            Source::ItemThroughput => "create:item_throughput",
+            Source::PackageAddress => "create:read_package_address",
+            Source::EnchantPower => "create:enchant_power",
+            Source::DeathCount => "create:death_count",
+            Source::Scoreboard => "create:scoreboard",
         }
     }
 
@@ -147,26 +184,44 @@ impl Source {
             Source::StationSummary => "Train Station Summary",
             Source::TrainStatus => "Train Schedule Status",
             Source::ObservedTrainName => "Detected Train Name",
+            Source::CurrentFloor => "Floor of the Elevator",
+            Source::Boiler => "Boiler Status",
+            Source::AccumulateItems => "Items Passed in Total",
+            Source::ItemThroughput => "Items Passed over Time",
+            Source::PackageAddress => "Address of the Package",
+            Source::EnchantPower => "Best Enchanting Level",
+            Source::DeathCount => "Player Deaths",
+            Source::Scoreboard => "Scoreboard",
         }
     }
 
     fn shape(self) -> Shape {
         match self {
-            Source::KineticSpeed | Source::CountItems => Shape::Numeric,
+            Source::KineticSpeed
+            | Source::CountItems
+            | Source::AccumulateItems
+            | Source::ItemThroughput
+            | Source::EnchantPower => Shape::Numeric,
+            Source::Boiler => Shape::Boiler,
             Source::KineticStress | Source::FillLevel | Source::RedstonePower => Shape::Percent,
             Source::TimeOfDay | Source::Stopwatch => Shape::Instant,
-            Source::CountFluids | Source::EntityName | Source::TrainStatus | Source::ObservedTrainName => Shape::Line,
+            Source::CountFluids
+            | Source::EntityName
+            | Source::TrainStatus
+            | Source::ObservedTrainName
+            | Source::CurrentFloor
+            | Source::PackageAddress => Shape::Line,
             Source::StationSummary => Shape::Stations,
             Source::ItemNames => Shape::Names,
             Source::NixieTube => Shape::Nixie,
-            Source::ListItems | Source::GaugeStatus => Shape::ValueList,
+            Source::ListItems | Source::GaugeStatus | Source::DeathCount | Source::Scoreboard => Shape::ValueList,
             Source::ListFluids => Shape::FluidList,
         }
     }
 
     /// Whether it makes a single line (`SingleLineDisplaySource`).
     pub fn is_single_line(self) -> bool {
-        !matches!(self.shape(), Shape::ValueList | Shape::FluidList | Shape::Stations)
+        !matches!(self.shape(), Shape::ValueList | Shape::FluidList | Shape::Stations | Shape::Boiler)
     }
 
     /// `getPassiveRefreshTicks`.
@@ -175,6 +230,8 @@ impl Source {
             Source::Stopwatch => 20,
             // `ObservedTrainNameSource.getPassiveRefreshTicks`.
             Source::ObservedTrainName => 400,
+            // `AccumulatedItemCountDisplaySource.getPassiveRefreshTicks`: a passing item writes at once.
+            Source::AccumulateItems | Source::ItemThroughput => 200,
             _ => PASSIVE_REFRESH,
         }
     }
@@ -185,9 +242,36 @@ impl Source {
             Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::StationSummary => false,
             // `TrainStatusDisplaySource.allowsLabeling`.
             Source::TrainStatus => false,
+            // `CurrentFloorDisplaySource.allowsLabeling`.
+            Source::CurrentFloor => false,
+            Source::Boiler | Source::DeathCount | Source::Scoreboard => false,
             Source::NixieTube => target != Target::NixieTube,
             _ => true,
         }
+    }
+
+    /// Whether the screen's text box holds something other than a label: a station summary's filter, a scoreboard's objective.
+    pub const fn text_is_filter(self) -> bool {
+        matches!(self, Source::StationSummary | Source::Scoreboard)
+    }
+
+    /// What the text box holds.
+    pub const fn text_name(self) -> &'static str {
+        match self {
+            Source::StationSummary => "Station filter",
+            Source::Scoreboard => "Objective",
+            _ => "Label",
+        }
+    }
+
+    /// `ValueListDisplaySource.valueFirst`.
+    const fn value_first(self) -> bool {
+        !matches!(self, Source::DeathCount | Source::Scoreboard)
+    }
+
+    /// `ValueListDisplaySource.shortenNumbers`.
+    fn shortens(self, config: &Config) -> bool {
+        self != Source::DeathCount && config.option == 0
     }
 
     /// The one option the configuration screen offers besides the label: its key in the saved
@@ -202,7 +286,8 @@ impl Source {
             Source::TimeOfDay => ("Cycle", &["12-hour", "24-hour"]),
             Source::FillLevel => ("Mode", &["Percent", "Progress Bar"]),
             Source::RedstonePower => ("Mode", &["Number", "Progress Bar"]),
-            Source::ListItems | Source::ListFluids | Source::GaugeStatus => ("Format", &["Shortened", "Full Number"]),
+            Source::ItemThroughput => ("Interval", &["per Second", "per Minute", "per Hour"]),
+            Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::Scoreboard => ("Format", &["Shortened", "Full Number"]),
             Source::StationSummary => ("Layout", &STATION_LAYOUT_NAMES),
             _ => return None,
         })
@@ -227,7 +312,7 @@ pub fn sources_for(block: &str) -> Vec<Source> {
         "create:stressometer" => vec![Source::KineticStress],
         "create:cuckoo_clock" | "create:mysterious_cuckoo_clock" => vec![Source::TimeOfDay, Source::Stopwatch],
         "create:content_observer" => {
-            vec![Source::CountItems, Source::ListItems, Source::CountFluids, Source::ListFluids]
+            vec![Source::CountItems, Source::ListItems, Source::CountFluids, Source::ListFluids, Source::PackageAddress]
         }
         "create:stockpile_switch" => vec![Source::FillLevel],
         "create:belt" | "create:depot" | "create:weighted_ejector" => vec![Source::ItemNames],
@@ -237,6 +322,15 @@ pub fn sources_for(block: &str) -> Vec<Source> {
         // `track_station_source_station_summary`, `track_station_source_train_status`, `track_observer_source_observed_train_name`.
         "create:track_station" => vec![Source::StationSummary, Source::TrainStatus],
         "create:track_observer" => vec![Source::ObservedTrainName],
+        // `elevator_contact_source_current_floor`.
+        "create:elevator_contact" => vec![Source::CurrentFloor],
+        "create:fluid_tank" => vec![Source::Boiler],
+        "create:andesite_tunnel" | "create:brass_tunnel" => vec![Source::AccumulateItems, Source::ItemThroughput],
+        "minecraft:enchanting_table" => vec![Source::EnchantPower],
+        "minecraft:respawn_anchor" => vec![Source::DeathCount],
+        "minecraft:command_block" | "minecraft:chain_command_block" | "minecraft:repeating_command_block" => {
+            vec![Source::Scoreboard]
+        }
         b if b.starts_with("create:") && b.ends_with("_seat") => vec![Source::EntityName],
         b if super::nixie_tube::dye_of_block(b).is_some() => vec![Source::NixieTube],
         _ => Vec::new(),
@@ -308,8 +402,11 @@ pub struct Config {
     pub label: String,
     pub option: i32,
     pub start_time: Option<i64>,
-    /// `Filter` of a station summary: a glob of station names; absent until `populateData` (or a name tag) sets it.
+    /// `Filter` of a station summary: a glob of station names; absent until `populateData` (or a name tag) sets it. `Objective`
+    /// of a scoreboard.
     pub filter: Option<String>,
+    /// What a link on a tunnel counted.
+    pub passed: Passed,
 }
 
 impl Config {
@@ -336,6 +433,22 @@ impl Config {
     pub fn reset(&mut self, source: Source, now: i64) {
         if source == Source::Stopwatch {
             self.start_time = Some(now);
+        }
+        // `AccumulatedItemCountDisplaySource.onSignalReset`.
+        if matches!(source, Source::AccumulateItems | Source::ItemThroughput) {
+            self.passed.total = 0;
+        }
+    }
+
+    /// `itemReceived` of the tunnel sources: `amount` items passed at `now`. True when the link has something new to write.
+    pub fn items_passed(&mut self, source: Source, amount: i32, now: i64) -> bool {
+        match source {
+            Source::AccumulateItems => {
+                self.passed.count(amount);
+                true
+            }
+            Source::ItemThroughput => self.passed.measure(amount, now),
+            _ => false,
         }
     }
 }
@@ -364,6 +477,10 @@ pub enum Reading {
     Text(String),
     /// What the trains of the dimension have predicted (`GlobalTrainDisplayData.statusByDestination`).
     Departures(GlobalTrainDisplayData),
+    /// The boiler of a tank of `size` blocks.
+    Boiler { boiler: Boiler, size: i32 },
+    /// The game time, for a source that reads what its link counted.
+    Now(i64),
 }
 
 /// What a source makes of a reading, for a line of text. `None` is Create's `EMPTY_LINE`.
@@ -556,7 +673,12 @@ fn line_of(source: Source, config: &mut Config, reading: &Reading, stats: &Stats
             }
             _ => "--:--".to_owned(),
         }),
-        Source::CountItems => Some(match reading {
+        Source::AccumulateItems => Some(config.passed.total.to_string()),
+        Source::ItemThroughput => Some(match reading {
+            Reading::Now(now) => format_number(config.passed.throughput(config.option, *now)),
+            _ => "0".to_owned(),
+        }),
+        Source::CountItems | Source::EnchantPower => Some(match reading {
             Reading::Total(count) => count.to_string(),
             _ => "0".to_owned(),
         }),
@@ -568,7 +690,11 @@ fn line_of(source: Source, config: &mut Config, reading: &Reading, stats: &Stats
             Reading::Names(names) if !names.is_empty() => Some(names.concat()),
             _ => None,
         },
-        Source::EntityName | Source::TrainStatus | Source::ObservedTrainName => match reading {
+        Source::EntityName
+        | Source::TrainStatus
+        | Source::ObservedTrainName
+        | Source::CurrentFloor
+        | Source::PackageAddress => match reading {
             Reading::Name(Some(name)) => Some(name.clone()),
             _ => None,
         },
@@ -576,7 +702,13 @@ fn line_of(source: Source, config: &mut Config, reading: &Reading, stats: &Stats
             Reading::Text(text) => Some(text.clone()),
             _ => None,
         },
-        Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::StationSummary => None,
+        Source::ListItems
+        | Source::ListFluids
+        | Source::GaugeStatus
+        | Source::StationSummary
+        | Source::Boiler
+        | Source::DeathCount
+        | Source::Scoreboard => None,
     }
 }
 
@@ -620,13 +752,13 @@ fn shortened(number: i64) -> (String, &'static str) {
 
 /// `createComponentsFromEntry`: the parts of one entry's row.
 pub fn entry_parts(source: Source, config: &Config, entry: &(String, i64)) -> Vec<String> {
-    let shorten = config.option == 0;
+    let shorten = source.shortens(config);
     let name = format!("{} ", entry.0);
     if source == Source::ListFluids {
         let (number, unit) = fluid_parts(entry.1, shorten);
         return vec![number, unit.to_owned(), name];
     }
-    let value_first = matches!(source, Source::ListItems | Source::GaugeStatus);
+    let value_first = source.value_first();
     if shorten {
         let (number, suffix) = shortened(entry.1);
         if value_first {
@@ -672,10 +804,20 @@ pub fn provide_text(
             Some(line) => vec![labelled(source, config, target, line)],
             None => Vec::new(),
         }
+    } else if source == Source::Boiler {
+        match reading {
+            Reading::Boiler { boiler, size } => boiler_text(boiler, *size, stats.rows, target == Target::Lectern),
+            _ => Vec::new(),
+        }
     } else {
         list_text(source, config, reading, stats, target)
     };
     if text.is_empty() { vec![String::new()] } else { text }
+}
+
+/// Whether a board holds the boiler's rows.
+fn boiler_board(boiler: &Boiler, size: i32, stats: &Stats) -> bool {
+    boiler_fits(boiler, size, stats.rows, stats.columns, WIDE_MONOSPACE / MONOSPACE)
 }
 
 /// `provideFlapDisplayText`: the rows of a board, each the texts of its line's sections.
@@ -685,6 +827,12 @@ pub fn provide_flap_text(source: Source, config: &mut Config, reading: &Reading,
             return Vec::new();
         };
         return train_display::station_summary_rows(data, config.filter.as_deref().unwrap_or(""), stats.rows);
+    }
+    if source == Source::Boiler {
+        let Reading::Boiler { boiler, size } = reading else {
+            return Vec::new();
+        };
+        return boiler_rows(boiler, *size, boiler_board(boiler, *size, stats));
     }
     if !source.is_single_line() {
         let Reading::List(entries) = reading else {
@@ -718,13 +866,15 @@ fn value_section(shape: Shape, bar: bool, numeric_text: bool, size: i32) -> Sect
 }
 
 /// `loadFlapDisplayLayout` of a source: configures `layout` for the row `row` it is about to get,
-/// for a board that holds `max_chars(gaps)` characters a line and is `x_size` blocks wide. `reading` is what the rows are
+/// the `index`th it writes, for a board of `stats` that holds `max_chars(gaps)` characters a line and is `x_size` blocks wide. `reading` is what the rows are
 /// made from (a list source sizes its columns by the largest value).
 pub fn load_flap_layout(
     source: Source,
     config: &Config,
     reading: &Reading,
     layout: &mut Layout,
+    index: usize,
+    stats: &Stats,
     x_size: i32,
     max_chars: &dyn Fn(i32) -> i32,
 ) {
@@ -742,9 +892,30 @@ pub fn load_flap_layout(
                 x_size,
             );
         }
+        Shape::Boiler => {
+            let fits = matches!(reading, Reading::Boiler { boiler, size } if boiler_board(boiler, *size, stats));
+            let whole = max_chars(0) as f32 * MONOSPACE;
+            if index == 0 || !fits {
+                if !layout.is_layout("Default") {
+                    layout.configure("Default", vec![Section::new(whole, "alphabet", false, false)]);
+                }
+                return;
+            }
+            if !layout.is_layout("Boiler") {
+                let label = BOILER_LABEL as f32 * MONOSPACE;
+                let symbols = (max_chars(1) as f32 * MONOSPACE - label).max(0.0);
+                layout.configure(
+                    "Boiler",
+                    vec![
+                        Section::new(label, "alphabet", false, true),
+                        Section::new(symbols, "pixel", false, false).wide_flaps(),
+                    ],
+                );
+            }
+        }
         Shape::ValueList => {
-            let value_first = true;
-            let shorten = config.option == 0;
+            let value_first = source.value_first();
+            let shorten = source.shortens(config);
             let highest = match reading {
                 Reading::List(entries) => entries.iter().map(|e| e.1).max().unwrap_or(0),
                 _ => 0,
@@ -763,9 +934,9 @@ pub fn load_flap_layout(
                 .right_aligned();
             if shorten {
                 let suffix = Section::new(MONOSPACE, "shortened_numbers", false, value_first);
-                layout.configure(&key, vec![value, suffix, name]);
+                layout.configure(&key, if value_first { vec![value, suffix, name] } else { vec![name, value, suffix] });
             } else {
-                layout.configure(&key, vec![value, name]);
+                layout.configure(&key, if value_first { vec![value, name] } else { vec![name, value] });
             }
         }
         Shape::FluidList => {
@@ -1126,9 +1297,10 @@ mod tests {
         assert_eq!(sources_for("create:speedometer"), vec![Source::KineticSpeed]);
         assert_eq!(
             sources_for("create:content_observer"),
-            vec![Source::CountItems, Source::ListItems, Source::CountFluids, Source::ListFluids]
+            vec![Source::CountItems, Source::ListItems, Source::CountFluids, Source::ListFluids, Source::PackageAddress]
         );
         assert_eq!(sources_for("create:red_seat"), vec![Source::EntityName]);
+        assert_eq!(sources_for("create:elevator_contact"), vec![Source::CurrentFloor]);
         assert_eq!(sources_for("create:lime_nixie_tube"), vec![Source::NixieTube]);
         assert_eq!(sources_for("create:shaft"), Vec::<Source>::new());
         assert_eq!(Target::of_block("minecraft:oak_wall_sign", false), Some(Target::Sign));
@@ -1214,37 +1386,37 @@ mod tests {
         let max: &dyn Fn(i32) -> i32 = &|gaps| 12 - gaps;
         let mut layout = Layout::new(12);
         let mut cfg = Config::default();
-        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 4, max);
+        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("Number"));
         assert_eq!(layout.sections[0].cycle, "numeric");
         assert_eq!(layout.sections[0].flaps(), 12);
         cfg.label = "Speed".to_owned();
-        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 4, max);
+        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("5_Labeled_Number"));
         assert_eq!(layout.sections.len(), 2);
         assert_eq!(layout.sections[0].flaps(), 6);
         assert_eq!(layout.sections[1].flaps(), 6);
         // A label that fills the line leaves no room for the value.
         cfg.label = "A very long label".to_owned();
-        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 4, max);
+        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 0, &stats(20), 4, max);
         assert_eq!(layout.sections.len(), 1);
         // A bar uses the wide pixel flaps.
         let bar = Config { option: 0, ..Config::default() };
-        load_flap_layout(Source::KineticStress, &bar, &Reading::Stress { stress: 1.0, capacity: 2.0 }, &mut layout, 4, max);
+        load_flap_layout(Source::KineticStress, &bar, &Reading::Stress { stress: 1.0, capacity: 2.0 }, &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("Progress"));
         assert!(layout.sections[0].wide);
         // Lists size their number column by the largest number.
         let list = Reading::List(vec![("Iron".into(), 123_456)]);
         let full = Config { option: 1, ..Config::default() };
-        load_flap_layout(Source::ListItems, &full, &list, &mut layout, 4, max);
+        load_flap_layout(Source::ListItems, &full, &list, &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("ValueList_true_6"));
         assert_eq!(layout.sections.len(), 2);
         assert!(layout.sections[0].right_aligned);
         let short = Config { option: 0, ..Config::default() };
-        load_flap_layout(Source::ListItems, &short, &list, &mut layout, 4, max);
+        load_flap_layout(Source::ListItems, &short, &list, &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("ValueList_true_0"));
         assert_eq!(layout.sections.len(), 3);
-        load_flap_layout(Source::ListFluids, &short, &Reading::List(vec![("Water".into(), 1500)]), &mut layout, 4, max);
+        load_flap_layout(Source::ListFluids, &short, &Reading::List(vec![("Water".into(), 1500)]), &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("FluidList_5"));
         assert_eq!(layout.sections[1].cycle, "fluid_units");
         assert!(layout.sections[1].single_flap);
@@ -1341,13 +1513,54 @@ mod tests {
         let mut layout = Layout::new(30);
         let mut cfg = Config { filter: Some("Central *".to_owned()), ..Config::default() };
         let reading = Reading::Departures(GlobalTrainDisplayData::default());
-        load_flap_layout(Source::StationSummary, &cfg, &reading, &mut layout, 4, max);
+        load_flap_layout(Source::StationSummary, &cfg, &reading, &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("StationSummary50true3"));
         assert_eq!(layout.sections.len(), 5);
         // The fourth layout drops the platform column, which the board then has no room for.
         cfg.option = 3;
-        load_flap_layout(Source::StationSummary, &cfg, &reading, &mut layout, 4, max);
+        load_flap_layout(Source::StationSummary, &cfg, &reading, &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("StationSummary50true0"));
         assert_eq!(layout.sections[4].flaps(), 0);
+    }
+
+    #[test]
+    fn deaths_put_the_name_first_and_a_scoreboard_can_shorten() {
+        let list = || Reading::List(vec![("Ann".into(), 3), ("Bob".into(), 1200)]);
+        let mut cfg = Config::default();
+        assert_eq!(text(Source::DeathCount, &mut cfg, list(), Target::Sign), vec!["Bob 1200 ", "Ann 3 "]);
+        assert_eq!(text(Source::Scoreboard, &mut cfg, list(), Target::Sign), vec!["Bob 1k ", "Ann 3 "]);
+        let mut layout = Layout::new(20);
+        load_flap_layout(Source::DeathCount, &cfg, &list(), &mut layout, 0, &stats(20), 4, &|_| 20);
+        assert!(layout.is_layout("ValueList_false_4"));
+        assert_eq!(layout.sections.len(), 2);
+        assert!(layout.sections[0].size > layout.sections[1].size);
+    }
+
+    #[test]
+    fn a_tunnel_link_writes_when_items_pass_and_a_signal_clears_the_count() {
+        let mut cfg = Config::default();
+        assert!(cfg.items_passed(Source::AccumulateItems, 5, 10));
+        assert_eq!(text(Source::AccumulateItems, &mut cfg, Reading::Now(10), Target::Sign), vec!["5"]);
+        cfg.reset(Source::AccumulateItems, 20);
+        assert_eq!(text(Source::AccumulateItems, &mut cfg, Reading::Now(20), Target::Sign), vec!["0"]);
+        assert!(!cfg.items_passed(Source::ItemThroughput, 5, 30));
+        assert!(cfg.items_passed(Source::ItemThroughput, 5, 40));
+        assert_eq!(text(Source::ItemThroughput, &mut cfg, Reading::Now(41), Target::Sign), vec!["10"]);
+        assert!(!cfg.items_passed(Source::KineticSpeed, 5, 40));
+    }
+
+    #[test]
+    fn a_boiler_row_on_a_board_has_a_label_and_blocks() {
+        let boiler = Boiler { water_supply: 20.0, active_heat: 4, passive_heat: false, engines: 1, whistles: 0 };
+        let reading = Reading::Boiler { boiler, size: 8 };
+        let big = Stats { rows: 4, columns: 20 };
+        assert_eq!(provide_flap_text(Source::Boiler, &mut Config::default(), &reading, &big).len(), 4);
+        let mut layout = Layout::new(20);
+        load_flap_layout(Source::Boiler, &Config::default(), &reading, &mut layout, 1, &big, 4, &|_| 20);
+        assert!(layout.is_layout("Boiler"));
+        let small = Stats { rows: 2, columns: 20 };
+        assert_eq!(provide_flap_text(Source::Boiler, &mut Config::default(), &reading, &small).len(), 2);
+        load_flap_layout(Source::Boiler, &Config::default(), &reading, &mut layout, 1, &small, 4, &|_| 20);
+        assert!(layout.is_layout("Default"));
     }
 }

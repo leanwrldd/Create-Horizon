@@ -8,6 +8,7 @@ use create_kinetics::rules::tunnel::{self as rules, BrassAhead, Offer, Verdict};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Hooks, Host, ItemStack};
 
+use super::display_link;
 use super::tunnel_distribute as distribute;
 use super::tunnel_world::{self as world, View};
 use crate::{belt, util};
@@ -35,6 +36,7 @@ fn tunnel_over(host: &dyn Host, belt: Pos) -> Option<(Pos, View)> {
 /// into `to`.
 fn cross(host: &mut dyn Host, item: &mut Item<ItemStack>, from: Pos, to: Pos, movement: Dir) -> Crossing {
     let ahead = tunnel_over(&*host, to);
+    let transferred = item.stack.count as i32;
     let mut verdict = Crossing::Pass;
 
     if let Some((at, view)) = ahead {
@@ -82,6 +84,7 @@ fn cross(host: &mut dyn Host, item: &mut Item<ItemStack>, from: Pos, to: Pos, mo
     world::flap(host, world::above(from), movement, false);
     if let Some((at, _)) = ahead {
         world::flap(host, at, movement.opposite(), true);
+        display_link::items_passed(host, at, transferred);
     }
     verdict
 }

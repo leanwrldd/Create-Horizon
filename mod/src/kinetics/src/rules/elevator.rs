@@ -116,6 +116,12 @@ pub fn target_offset(pulley_y: i32, target_y: i32, contact_y_offset: i32) -> i32
     pulley_y - target_y + contact_y_offset - 1
 }
 
+/// The height of the block the cabin's contact is in with the cabin `offset` below its pulley (`visitNewPosition` is told of
+/// each new one): `target_offset` the other way round.
+pub fn contact_height(pulley_y: i32, offset: f32, contact_y_offset: i32) -> i32 {
+    (f64::from(pulley_y + contact_y_offset - 1) - f64::from(offset) + 0.5).floor() as i32
+}
+
 /// `ElevatorPulleyBlockEntity.getMovementSpeed`: the speed this tick and whether the cabin has
 /// arrived. `rpm` is the pulley's, `target` the offset it is sent to, `offset` where it is and
 /// `previous` the last tick's speed: it accelerates and brakes smoothly.
@@ -445,5 +451,15 @@ mod tests {
         assert_eq!(number_floors(&names(&["", "5", "", ""])), names(&["4", "5", "6", "7"]));
         // A name that isn't a number stays.
         assert_eq!(number_floors(&names(&["1", "Roof"])), names(&["1", "Roof"]));
+    }
+
+    #[test]
+    fn the_cabins_contact_is_at_the_floor_it_is_sent_to() {
+        for y in [60, 64, 71] {
+            let offset = target_offset(80, y, -3) as f32;
+            assert_eq!(contact_height(80, offset, -3), y);
+            // Half a block off is still that block.
+            assert_eq!((contact_height(80, offset + 0.4, -3), contact_height(80, offset + 0.6, -3)), (y, y - 1));
+        }
     }
 }

@@ -8,8 +8,7 @@
 //! - A girder's connections are worked out from neighbours' block state ids only (Horizon's shape
 //!   updates hand a mod no more): see the rules' header for what that leaves out (nixie tubes,
 //!   placards, brackets, tracks; any block that isn't air, fluid or a girder counts as solid).
-//! - The Wrench's highlight box (`GirderWrenchBehavior.tick`) is not drawn, and the point the Wrench
-//!   clicked is worked out from the player's look (a hook doesn't carry it).
+//! - The point the Wrench clicked is worked out from the player's look (a hook doesn't carry it).
 //! - The Extendo Grip's longer placement-assist range isn't there.
 //! - The encased shaft carries rotation like an Encased Shaft: no stress of its own
 //!   (`BlockStressValues.getImpact` of an unregistered block is 0).
@@ -327,6 +326,14 @@ impl Hooks for Girders {
 const WRENCH_ITEM: &str = util::WRENCH;
 
 /// `GirderBlock.useItemOn` and `GirderEncasedShaftBlock.onWrenched` with the Wrench.
+/// The connection a click of the Wrench at the point `at` of the girder at `pos` toggles.
+pub(super) fn wrench_target(host: &dyn Host, pos: Pos, at: [f64; 3]) -> Option<(Dir, rules::Action)> {
+    let state = read(host, pos)?;
+    let beside = |y: i32| read(host, util::add(pos, [0, y, 0])).filter(|state| !state.encased);
+    let centre = util::centre(pos);
+    rules::wrench_target(&state, beside(1), beside(-1), [0, 1, 2].map(|i| at[i] - centre[i]))
+}
+
 fn wrench(host: &mut dyn Host, pos: Pos, block: &str, hit: [f64; 3]) -> Flow {
     let Some(state) = read(host, pos) else {
         return Flow::Continue;

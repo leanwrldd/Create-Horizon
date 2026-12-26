@@ -95,8 +95,8 @@ impl View {
             config: Config {
                 label: p[9].to_owned(),
                 option: p[10].parse().ok()?,
-                start_time: None,
                 filter: p[11].strip_prefix('=').map(str::to_owned),
+                ..Config::default()
             },
             line: p[12].parse().ok()?,
         })
@@ -153,10 +153,10 @@ pub fn checked(edit: &Edit, offered: &[Source], rows: usize) -> (Option<(Source,
         let options = s.option().map_or(0, |(_, values)| values.len() as i32);
         let option = if options > 0 { edit.option.clamp(0, options - 1) } else { 0 };
         let config = Config {
-            label: if s.is_single_line() && s != Source::StationSummary { edit.label.clone() } else { String::new() },
+            label: if s.is_single_line() { edit.label.clone() } else { String::new() },
             option,
-            start_time: None,
-            filter: if s == Source::StationSummary { edit.filter.clone() } else { None },
+            filter: if s.text_is_filter() { edit.filter.clone() } else { None },
+            ..Config::default()
         };
         (s, config)
     });
@@ -178,7 +178,8 @@ pub fn option_width(s: Source) -> i32 {
     match s {
         Source::KineticSpeed => 95,
         Source::TimeOfDay => 60,
-        Source::ListItems | Source::ListFluids | Source::GaugeStatus => 75,
+        Source::ItemThroughput => 80,
+        Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::Scoreboard => 75,
         Source::StationSummary => 137,
         _ => 120,
     }
@@ -200,7 +201,7 @@ pub enum Setting {
 /// The widgets a source has: `(row, setting, width)`.
 pub fn settings(source: Source, target: Option<Target>) -> Vec<(Row, Setting, i32)> {
     let mut out = Vec::new();
-    let labels = source == Source::StationSummary || target.is_some_and(|t| source.allows_labeling(t)) && source.is_single_line();
+    let labels = source.text_is_filter() || target.is_some_and(|t| source.allows_labeling(t)) && source.is_single_line();
     if labels {
         out.push((Row::First, Setting::Text, 137));
     }
@@ -234,7 +235,7 @@ impl DisplayLinkScreen {
         let mut text = TextField::new(LABEL_LENGTH);
         let source = view.sources.get(source_index).copied();
         text.set(&match source {
-            Some(Source::StationSummary) => view.config.filter.clone().unwrap_or_default(),
+            Some(s) if s.text_is_filter() => view.config.filter.clone().unwrap_or_default(),
             _ => view.config.label.clone(),
         });
         DisplayLinkScreen { option: view.config.option, line: view.line.min(view.rows.saturating_sub(1)), source_index, text, view, closed: false }
@@ -296,7 +297,7 @@ impl DisplayLinkScreen {
         self.source_index = (self.source_index as i32 + delta).rem_euclid(n) as usize;
         self.option = 0;
         // The text box now holds the other kind of text (label or filter).
-        let (was_filter, now_filter) = (was == Some(Source::StationSummary), self.source() == Some(Source::StationSummary));
+        let (was_filter, now_filter) = (was.is_some_and(Source::text_is_filter), self.source().is_some_and(Source::text_is_filter));
         if was_filter != now_filter {
             let keep = if now_filter { self.view.config.filter.clone().unwrap_or_default() } else { self.view.config.label.clone() };
             self.text.set(&keep);
@@ -362,7 +363,7 @@ impl DisplayLinkScreen {
     pub fn edit(&self) -> Edit {
         let source = self.source();
         let text = self.text.value();
-        let summary = source == Some(Source::StationSummary);
+        let summary = source.is_some_and(Source::text_is_filter);
         Edit {
             pos: self.view.pos,
             source,
@@ -389,7 +390,7 @@ mod tests {
             target: Some(Target::Sign),
             rows: 4,
             active: Some(Source::Stopwatch),
-            config: Config { label: "Time".into(), option: 1, start_time: None, filter: None },
+            config: Config { label: "Time".into(), option: 1, ..Config::default() },
             line: 2,
         }
     }
@@ -468,7 +469,7 @@ mod tests {
         let mut v = view();
         v.sources = vec![Source::StationSummary];
         v.active = Some(Source::StationSummary);
-        v.config = Config { label: "x".into(), option: 0, start_time: None, filter: Some("Home".into()) };
+        v.config = Config { label: "x".into(), filter: Some("Home".into()), ..Config::default() };
         let mut s = DisplayLinkScreen::new(v);
         assert_eq!(s.text.value(), "Home");
         s.click((100, 50), 0);

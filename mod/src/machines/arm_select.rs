@@ -6,23 +6,20 @@
 //! known differences.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::arm_points::{self as points, Selection};
 use crate::compat::TextExt;
 use crate::compat::{
-    EquipmentSlot, Flow, Hooks, Host, LeftClickBlockEvent, ParticleOptions, PlaceBlockEvent,
-    RightClickBlockEvent, ServerTickEvent, ServerTickPhase, Text,
+    EquipmentSlot, Flow, Hooks, Host, LeftClickBlockEvent, PlaceBlockEvent, PlayerTickEvent, RightClickBlockEvent, Text,
 };
 
 use super::arm::{ID, POINTS, points_tag};
 use super::arm_world::classify_at;
+use super::outliner;
 use crate::util;
 
 const SPECTATOR: i32 = 3;
-/// Ticks between the dust that marks the selected blocks.
-const MARK_RATE: i64 = 10;
 /// `ChatFormatting.RED` and `WHITE`.
 const RED: u32 = 0xFF5555;
 const WHITE: u32 = 0xFFFFFF;
@@ -32,9 +29,6 @@ struct Select;
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Select)
 }
-
-/// Server ticks seen, for the dust's rate (a server tick has no level to read the game time from).
-static TICKS: AtomicI64 = AtomicI64::new(0);
 
 /// Each player's `currentSelection`.
 static SELECTIONS: LazyLock<Mutex<HashMap<u128, Selection>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -116,32 +110,18 @@ impl Hooks for Select {
     }
 
     /// The selection ends when the arm leaves the hand (`currentItem = null`); until then the chosen
-    /// blocks are marked with dust (Create outlines them) in the colour of their mode.
-    fn server_tick(&self, host: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        let ServerTickPhase::ServerTickStart { world_running: true } = event.phase else {
-            return;
-        };
-        let now = TICKS.fetch_add(1, Ordering::Relaxed);
-        if now.rem_euclid(MARK_RATE) != 0 {
-            return;
-        }
-        let players: Vec<u128> = selections().keys().copied().collect();
-        for uuid in players {
-            if !holds_arm(&*host, uuid) {
+    /// blocks are outlined in the colour of their mode (`ArmInteractionPointHandler.drawOutlines`).
+    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
+        let Some(uuid) = host.acting_player().map(|player| player.uuid) else { return };
+        let mut chosen = Vec::new();
+        if selections().contains_key(&uuid) {
+            if holds_arm(&*host, uuid) {
+                chosen = selections().get(&uuid).map(|s| s.points.clone()).unwrap_or_default();
+            } else {
                 selections().remove(&uuid);
-                continue;
-            }
-            let marked = selections().get(&uuid).map(|s| s.points.clone()).unwrap_or_default();
-            for point in marked {
-                let [r, g, b] = [16, 8, 0].map(|shift| ((point.mode.color() >> shift) & 0xFF) as f32 / 255.0);
-                let options = ParticleOptions::dust([r, g, b], 0.6);
-                for corner in 0..8 {
-                    let at = [0, 1, 2].map(|axis| {
-                        f64::from(point.pos[axis]) + if corner >> axis & 1 == 0 { 0.02 } else { 0.98 }
-                    });
-                    host.send_particles_to(uuid, &options, None, at, [0.0; 3], 0.0, 1, false);
-                }
             }
         }
+        let outlines = chosen.iter().filter_map(|p| outliner::round_block(&*host, p.pos, p.mode.color())).collect();
+        outliner::show(host, uuid, "arm", outlines);
     }
 }

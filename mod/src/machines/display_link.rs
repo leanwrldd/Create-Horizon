@@ -121,6 +121,16 @@ fn read_source(tag: &Compound) -> Option<(Source, Config)> {
     if util::has(tag, "StartTime") {
         config.start_time = Some(util::long(tag, "StartTime"));
     }
+    let passed = &mut config.passed;
+    passed.total = util::int(tag, "Collected");
+    passed.last = util::has(tag, "LastReceived").then(|| util::long(tag, "LastReceived"));
+    passed.last_amount = util::int(tag, "LastReceivedAmount");
+    passed.index = util::int(tag, "Index");
+    passed.rate = util::float(tag, "Rate");
+    passed.inactive = util::boolean(tag, "Inactive");
+    if let Some(Tag::List(rates)) = util::get(tag, "PrevRates") {
+        passed.rates = rates.iter().filter_map(|r| if let Tag::Float(bits) = r { Some(f32::from_bits(*bits)) } else { None }).collect();
+    }
     Some((source, config))
 }
 
@@ -136,6 +146,20 @@ fn source_tag(source: Source, config: &Config) -> Tag {
     }
     if let Some(start) = config.start_time {
         tag.insert("StartTime".into(), Tag::Long(start));
+    }
+    let passed = &config.passed;
+    if passed.total != 0 {
+        tag.insert("Collected".into(), Tag::Int(passed.total));
+    }
+    if let Some(last) = passed.last {
+        tag.insert("LastReceived".into(), Tag::Long(last));
+        tag.insert("LastReceivedAmount".into(), Tag::Int(passed.last_amount));
+        tag.insert("Index".into(), Tag::Int(passed.index));
+        tag.insert("Inactive".into(), Tag::Byte(i8::from(passed.inactive)));
+        tag.insert("PrevRates".into(), Tag::List(passed.rates.iter().map(|r| Tag::Float(r.to_bits())).collect()));
+        if let Some(rate) = passed.rate {
+            tag.insert("Rate".into(), Tag::Float(rate.to_bits()));
+        }
     }
     Tag::Compound(tag)
 }
@@ -176,6 +200,10 @@ fn read_source_at(host: &mut dyn Host, link: &Link, source: Source, src: Pos, fa
     if source == Source::GaugeStatus {
         return Reading::List(factory_gauge::status_entries(&*host, &link.panels));
     }
+    if source == Source::Scoreboard {
+        let objective = link.source.as_ref().and_then(|(_, config)| config.filter.clone()).unwrap_or_default();
+        return sources::read_scores(&*host, &objective);
+    }
     sources::read(host, source, src, facing)
 }
 
@@ -188,6 +216,45 @@ pub(super) fn refresh(host: &mut dyn Host, pos: Pos) {
 /// `DisplayLinkBlock.notifyGatherers`: every link attached to the block at `source` that reads it writes its target now
 /// (`tickSource`: the refresh count starts again, and a powered link stays still).
 pub(super) fn notify_gatherers(host: &mut dyn Host, source: Pos) {
+    for pos in links_on(host, source) {
+        let key = (host.dimension().to_owned(), pos);
+        memory(|m| m.refresh.insert(key, 0));
+        // `getOptionalValue(POWERED).orElse(true)`: a link without the property counts as powered.
+        if host.block_property(pos, "powered").as_deref() == Some("false") {
+            gather_now(host, pos);
+        }
+    }
+}
+
+/// `DisplayLinkBlock.sendToGatherers` with `AccumulatedItemCountDisplaySource.itemReceived`: `amount` items passed the tunnel at
+/// `tunnel`. A powered link doesn't count.
+pub(super) fn items_passed(host: &mut dyn Host, tunnel: Pos, amount: i32) {
+    for pos in links_on(host, tunnel) {
+        if host.block_property(pos, "powered").as_deref() != Some("false") {
+            continue;
+        }
+        let (Some(entity), Some(facing)) = (host.mod_block_entity(pos), util::facing(&*host, pos, "facing")) else {
+            continue;
+        };
+        let mut link = load(&entity.nbt);
+        let now = util::game_time(&*host);
+        let Some((source, config)) = &mut link.source else {
+            continue;
+        };
+        let before = config.passed.clone();
+        if config.items_passed(*source, amount, now) {
+            gather(host, pos, facing, &mut link);
+        } else if config.passed == before {
+            continue;
+        }
+        host.change_mod_block_entity(pos, &mut |e| store(&mut e.nbt, &link));
+        host.block_entity_sync(pos);
+    }
+}
+
+/// The links attached to the block at `source` that have a source to read.
+fn links_on(host: &mut dyn Host, source: Pos) -> Vec<Pos> {
+    let mut links = Vec::new();
     for side in Dir::ALL {
         let pos = step(source, side);
         if host.block(pos) != ID {
@@ -199,16 +266,13 @@ pub(super) fn notify_gatherers(host: &mut dyn Host, source: Pos) {
         let Some(facing) = util::facing(&*host, pos, "facing") else {
             continue;
         };
-        if facing != side.opposite() || load(&entity.nbt).source.is_none() {
+        // The link looks away from the block it reads.
+        if source_pos(pos, facing) != source || load(&entity.nbt).source.is_none() {
             continue;
         }
-        let key = (host.dimension().to_owned(), pos);
-        memory(|m| m.refresh.insert(key, 0));
-        // `getOptionalValue(POWERED).orElse(true)`: a link without the property counts as powered.
-        if host.block_property(pos, "powered").as_deref() == Some("false") {
-            gather_now(host, pos);
-        }
+        links.push(pos);
     }
+    links
 }
 
 /// Whether the chunk of `pos` is loaded (`level.isLoaded`).
@@ -329,7 +393,7 @@ fn describe(host: &dyn Host, pos: Pos, facing: Dir, link: &Link) -> String {
                 text.push_str(&format!(", label \"{}\"", config.label));
             }
             if let Some(filter) = &config.filter {
-                text.push_str(&format!(", stations \"{filter}\""));
+                text.push_str(&format!(", {} \"{filter}\"", source.text_name().to_lowercase()));
             }
             text
         }
@@ -570,20 +634,19 @@ impl Hooks for DisplayLink {
             if !util::first_click(host, player.uuid, pos) {
                 return Flow::Cancel;
             }
-            let summary = host
-                .mod_block_entity(pos)
-                .is_some_and(|e| load(&e.nbt).source.is_some_and(|(source, _)| source == Source::StationSummary));
+            let active = host.mod_block_entity(pos).and_then(|e| load(&e.nbt).source).map(|(source, _)| source);
+            let filters = active.is_some_and(Source::text_is_filter);
             edit(host, pos, |link| {
                 if let Some((_, config)) = &mut link.source {
-                    // A station summary has no label: the name is its station filter (`Filter`).
-                    if summary {
+                    // A station summary has no label: the name is its station filter, or a scoreboard's objective.
+                    if filters {
                         config.filter = Some(name.clone());
                     } else {
                         config.label = name.clone();
                     }
                 }
             });
-            say(host, format!("{}: {name}", if summary { "Station filter" } else { "Label" }));
+            say(host, format!("{}: {name}", active.map_or("Label", Source::text_name)));
             return Flow::Cancel;
         }
         Flow::Continue
@@ -720,11 +783,12 @@ pub(super) fn screen_apply(host: &mut dyn Host, pos: Pos, change: &ScreenEdit) {
     edit(host, pos, |link| {
         if let Some((s, mut config)) = source {
             config.populate(s, station.as_deref());
-            // The stopwatch's start belongs to the running link, not to the screen.
+            // The stopwatch's start and a tunnel's count belong to the running link, not to the screen.
             if let Some((old, old_config)) = &link.source
                 && *old == s
             {
                 config.start_time = old_config.start_time;
+                config.passed = old_config.passed.clone();
             }
             link.source = Some((s, config));
         }

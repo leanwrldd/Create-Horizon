@@ -50,6 +50,7 @@ use super::contraption::{
     self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, RUNNING, SYNC_TIME,
 };
 use super::diodes_signal as signal;
+use super::display_link;
 use super::portable_interface_motion as psi_motion;
 use create_kinetics::rules::actor::{Carrier, Structure};
 use crate::{kinetic, util};
@@ -76,6 +77,7 @@ const COLUMN: &str = "Column";
 const DISASSEMBLE: &str = "Disassemble";
 const SHORT_NAME: &str = "ShortName";
 const LONG_NAME: &str = "LongName";
+const LAST_FLOOR: &str = "LastReportedCurrentFloor";
 const COLUMN_TARGET: &str = "ColumnTarget";
 const COLUMN_ACTIVE: &str = "ColumnActive";
 /// The cabin's floors as its Controls show them (`namesList`, `elevator_panel::Floors`), told to the clients.
@@ -112,6 +114,8 @@ static COLUMNS: LazyLock<Mutex<HashMap<Key, Column>>> = LazyLock::new(Mutex::def
 static SEEN: LazyLock<Mutex<HashMap<(String, Pos), i64>>> = LazyLock::new(Mutex::default);
 /// The floor the cabin of each column stands at, once it has arrived: that contact powers.
 static ARRIVED: LazyLock<Mutex<HashMap<Key, i32>>> = LazyLock::new(Mutex::default);
+/// The height each column's cabin's contact was at last (`ContactMovementBehaviour.visitNewPosition`).
+static PASSED: LazyLock<Mutex<HashMap<Key, i32>>> = LazyLock::new(Mutex::default);
 /// The Elevator Contact each player last clicked, for `/elevator doors` (Create opens `ElevatorContactScreen` on it).
 static OPEN: LazyLock<Mutex<HashMap<u128, (String, Pos)>>> = LazyLock::new(Mutex::default);
 
@@ -245,6 +249,30 @@ fn number_column(host: &mut dyn Host, coords: ColumnCoords, own: i32, floors: &[
         }
     }
     mine
+}
+
+/// `ElevatorContactBlockEntity.lastReportedCurrentFloor`, for a Display Link on the contact at `pos`.
+pub(super) fn last_floor(host: &dyn Host, pos: Pos) -> Option<String> {
+    Some(text(&host.mod_block_entity(pos).filter(|entity| entity.id == CONTACT)?.nbt, LAST_FLOOR))
+}
+
+/// `ElevatorContraption.broadcastFloorData`: the cabin passes the contact at height `y`, and every contact of its column
+/// keeps that floor's short name for the Display Links on it.
+fn floor_reached(host: &mut dyn Host, key: &Key, y: i32) {
+    let floors = lock(&COLUMNS).get(key).map(Column::floors).unwrap_or_default();
+    let reached = host.mod_block_entity(key.1.contact_at(y)).filter(|entity| entity.id == CONTACT);
+    let (true, Some(reached)) = (floors.contains(&y), reached) else {
+        return;
+    };
+    let name = text(&reached.nbt, SHORT_NAME);
+    for floor in floors {
+        let at = key.1.contact_at(floor);
+        if last_floor(&*host, at).is_none_or(|last| last == name) {
+            continue;
+        }
+        host.change_mod_block_entity(at, &mut |entity| put(entity, LAST_FLOOR, Tag::String(name.as_str().into())));
+        display_link::notify_gatherers(host, at);
+    }
 }
 
 /// What the contact's screen opens with: its names and the door control.
@@ -407,6 +435,18 @@ pub(crate) fn solid_sample(
         ]
     };
     Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
+}
+
+/// `getInterpolatedOffset`: how far the cabin of the Elevator Pulley at `pos` hangs, for a Threshold Switch.
+pub(super) fn offset_now(host: &dyn Host, pos: Pos) -> Option<f32> {
+    let entity = host.mod_block_entity(pos).filter(|entity| entity.id == PULLEY)?;
+    let state = saved(&entity);
+    if !state.running {
+        return Some(state.snapshot.offset);
+    }
+    let elapsed = util::game_time(host) - state.snapshot.time;
+    let held = psi_motion::is_stalled(&entity.nbt);
+    Some(elevator::replay_as(state.snapshot, kinetic::speed(&entity), elapsed, held).0)
 }
 
 fn saved(entity: &ModBlockEntity) -> Saved {
@@ -712,7 +752,13 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         }
     }
     let held_after = psi_motion::is_stalled(&entity.nbt);
-    let (_, _, arrived) = elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held_after);
+    let (cabin, _, arrived) = elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held_after);
+    // `visitNewPosition` of the cabin's contact; the first position after it is taken or loaded doesn't count (`firstMovement`).
+    let height = elevator::contact_height(pos[1], cabin, state.contact_y);
+    let last = lock(&PASSED).insert(key.clone(), height);
+    if last.is_some_and(|last| last != height) {
+        floor_reached(host, &key, height);
+    }
     // `triggerContact`: the contact at the floor the cabin has reached powers.
     let floor = state.max_contact_y - (target);
     let reached = if arrived { Some(floor) } else { None };

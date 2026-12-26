@@ -647,6 +647,10 @@ pub struct Solution {
     /// The network each block is in, as an index into `networks`.
     pub network_of: BTreeMap<Pos, usize>,
     pub networks: Vec<Network>,
+    /// Which block drives each one (`KineticBlockEntity.source`, followed up to a block that keeps its own
+    /// `sequenceContext`): the last Sequenced Gearshift the rotation came out of, or the block the network was
+    /// reached from first, a generator where there is one.
+    pub driver_of: BTreeMap<Pos, Pos>,
 }
 
 impl Solution {
@@ -795,6 +799,7 @@ pub(crate) fn solve_once_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMa
         // The end each Sequenced Gearshift was first reached by: its input, the end its block
         // speed (the factor) is that of. Create's is the end of its source.
         let mut inputs: BTreeMap<Pos, Dir> = BTreeMap::new();
+        solution.driver_of.insert(root, root);
         while let Some(pos) = queue.pop_front() {
             let kind = nodes[&pos].kind;
             let factor = factors[&pos];
@@ -859,6 +864,10 @@ pub(crate) fn solve_once_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMa
                     None => {
                         factors.insert(next, wanted);
                         seen.insert(next);
+                        let through = sequenced_modifier(kind).is_some()
+                            && inputs.get(&pos).copied() != Dir::from_normal(offset);
+                        let driver = if through { pos } else { solution.driver_of[&pos] };
+                        solution.driver_of.insert(next, driver);
                         queue.push_back(next);
                         if let Some(face) = entered {
                             inputs.insert(next, face);
@@ -941,6 +950,29 @@ mod tests {
 
     fn passive(pos: Pos, kind: Kind) -> (Pos, Node) {
         (pos, Node::passive(kind))
+    }
+
+    /// Motor, shaft, Sequenced Gearshift, shaft, and a large cogwheel turning a small one: what is behind the gearshift
+    /// is driven by it, what is before it by the motor.
+    #[test]
+    fn a_sequenced_gearshift_drives_what_is_behind_it() {
+        let nodes = world([
+            ([0, 0, 0], motor(Dir::East, 16.0)),
+            passive([1, 0, 0], Kind::Shaft(Axis::X)),
+            passive([2, 0, 0], Kind::sequenced(Axis::X, -2)),
+            passive([3, 0, 0], Kind::Shaft(Axis::X)),
+            passive([4, 0, 0], Kind::LargeCogwheel(Axis::X)),
+            passive([4, 1, 1], Kind::Cogwheel(Axis::X)),
+        ]);
+        let solution = solve(&nodes);
+        assert_eq!(solution.driver_of[&[1, 0, 0]], [0, 0, 0]);
+        for behind in [[3, 0, 0], [4, 0, 0], [4, 1, 1]] {
+            assert_eq!(solution.driver_of[&behind], [2, 0, 0]);
+        }
+        // An idle one drives nothing.
+        let mut idle = nodes.clone();
+        idle.insert([2, 0, 0], Node::passive(Kind::sequenced(Axis::X, 0)));
+        assert_eq!(solve(&idle).driver_of[&[3, 0, 0]], [3, 0, 0]);
     }
 
     #[test]

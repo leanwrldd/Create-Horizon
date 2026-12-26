@@ -140,6 +140,18 @@ impl Adapter<'_> {
     }
 }
 
+/// A [`mod_api::BlockFace`] as the old API's normal.
+fn face_normal(face: mod_api::BlockFace) -> [i32; 3] {
+    match face {
+        mod_api::BlockFace::Down => [0, -1, 0],
+        mod_api::BlockFace::Up => [0, 1, 0],
+        mod_api::BlockFace::North => [0, 0, -1],
+        mod_api::BlockFace::South => [0, 0, 1],
+        mod_api::BlockFace::West => [-1, 0, 0],
+        _ => [1, 0, 0],
+    }
+}
+
 impl Host for Adapter<'_> {
     fn new_host(&self) -> &dyn mod_api::Host {
         match self {
@@ -858,6 +870,7 @@ impl Host for Adapter<'_> {
             x: hit.location[0],
             y: hit.location[1],
             z: hit.location[2],
+            face: Some(face_normal(hit.face)),
             block: block.split('[').next().unwrap_or("").to_owned(),
         })
     }
@@ -867,6 +880,16 @@ impl Host for Adapter<'_> {
     fn profile_by_uuid(&self, uuid: u128) -> Option<String> {
         let host = self.base()?;
         host.player(uuid)?.name(host)
+    }
+
+    fn player_stat(&self, uuid: u128, key: &str) -> Option<i32> {
+        let host = self.base()?;
+        host.player(uuid)?.stat(host, mod_api::StatType::Custom, key)
+    }
+
+    fn scoreboard_score(&self, holder: &str, objective: &str) -> Option<i32> {
+        let Adapter::Server(server) = self else { return None };
+        server.scoreboard_score(holder, objective)
     }
 
     // --- the window's own player (client) --------------------------------------------------------------------
@@ -917,6 +940,7 @@ impl Host for Adapter<'_> {
             x: hit.x,
             y: hit.y,
             z: hit.z,
+            face: None,
             block: hit.block.id(host),
         })
     }
@@ -961,6 +985,7 @@ impl Host for Adapter<'_> {
             x: hit.x,
             y: hit.y,
             z: hit.z,
+            face: None,
             block: hit.block.id(host),
         };
         Some((distance, hit))

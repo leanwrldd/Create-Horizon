@@ -47,8 +47,9 @@ use crate::compat::{
 };
 
 use super::crafter_draw as draw;
+pub use super::crafter_world::ID;
 use super::crafter_world::{
-    self as world, ANCHOR, BEFORE, COVER, COVERED, GROUPED, GameEnv, ID, PHASE, SINCE,
+    self as world, ANCHOR, BEFORE, COVER, COVERED, GROUPED, GameEnv, PHASE, SINCE,
 };
 use crate::{kinetic, util};
 
@@ -297,21 +298,35 @@ fn click(host: &mut dyn Host, pos: Pos, event_face: [i32; 3]) -> Flow {
 /// `EdgeInteractionHandler.onBlockActivated` with the Wrench: the direction of the strip the
 /// player's eye ray meets on the face clicked, if it joins a neighbour; joins or parts it.
 fn edge_click(host: &mut dyn Host, pos: Pos, face: Dir) -> bool {
-    let (Some(player), Some(facing)) = (host.acting_player(), util::facing(&*host, pos, "facing")) else {
-        return false;
-    };
+    let Some(player) = host.acting_player() else { return false };
     let eye = [
         player.position[0],
         player.position[1] + f64::from(player.eye_height),
         player.position[2],
     ];
-    let Some(hit) = rules::face_hit(pos, face, eye, view_vector(player.yaw, player.pitch)) else {
+    let Some(direction) = rules::face_hit(pos, face, eye, view_vector(player.yaw, player.pitch))
+        .and_then(|hit| edge_at(&*host, pos, face, hit))
+    else {
         return false;
     };
-    let solid = |host: &dyn Host, at: Pos| rules::face_covered(&host.block_collision(at), face.opposite());
-    // `getConnectiveSides`: nothing if the face itself is covered.
-    if solid(&*host, util::add(pos, face.normal())) {
-        return false;
+    world::toggle_connection(host, pos, util::add(pos, direction.normal()));
+    host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.25, 0.1);
+    true
+}
+
+/// Whether the crafters at `pos` and beside it in `direction` share an inventory (`CrafterHelper.areCraftersConnected`).
+pub(super) fn joined(host: &dyn Host, pos: Pos, direction: Dir) -> bool {
+    world::members(host, pos).contains(&util::add(pos, direction.normal()))
+}
+
+/// `EdgeInteractionHandler.getConnectiveSides` and `getActivatedDirection`: the edge of the face `face` that the point `hit` is
+/// on, if a click there joins or parts two crafters.
+pub(super) fn edge_at(host: &dyn Host, pos: Pos, face: Dir, hit: [f64; 3]) -> Option<Dir> {
+    let facing = util::facing(host, pos, "facing")?;
+    let solid = |at: Pos| rules::face_covered(&host.block_collision(at), face.opposite());
+    // Nothing if the face itself is covered.
+    if solid(util::add(pos, face.normal())) {
+        return None;
     }
     let mut candidates = Vec::new();
     for direction in Dir::ALL {
@@ -319,20 +334,15 @@ fn edge_click(host: &mut dyn Host, pos: Pos, face: Dir) -> bool {
             continue;
         }
         let neighbour = util::add(pos, direction.normal());
-        if solid(&*host, util::add(neighbour, face.normal())) {
+        if solid(util::add(neighbour, face.normal())) {
             continue;
         }
-        let beside = (host.block(neighbour) == ID).then(|| util::facing(&*host, neighbour, "facing")).flatten();
+        let beside = (host.block(neighbour) == ID).then(|| util::facing(host, neighbour, "facing")).flatten();
         if rules::should_connect(facing, face, direction, beside) {
             candidates.push(direction);
         }
     }
-    let Some(direction) = rules::activated_direction(pos, &candidates, hit) else {
-        return false;
-    };
-    world::toggle_connection(host, pos, util::add(pos, direction.normal()));
-    host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.25, 0.1);
-    true
+    rules::activated_direction(pos, &candidates, hit)
 }
 
 impl Hooks for Crafters {

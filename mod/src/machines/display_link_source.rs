@@ -5,17 +5,20 @@
 //! A source reads the block entities this port has: the speedometer's and stressometer's speed and
 //! network, the cuckoo clock's turning, a Smart Observer's block's items and tanks (through the
 //! observer's filter), a Threshold Switch's levels, the items on belts, depots and weighted
-//! ejectors, a seat's rider, a target block's power, a nixie tube's text and, for trains, the departures, the status of the
+//! ejectors, a seat's rider, a target block's power, a nixie tube's text, a tank's boiler, an enchanting table's shelves, the
+//! players' deaths and scores and, for trains, the departures, the status of the
 //! train at a station and the name of the train at an observer (`train_display.rs`).
 
 use create_kinetics::rules::arm_points::block_title;
 use create_kinetics::rules::display_link::{Reading, Source};
+use create_kinetics::rules::display_link_readings::{bookshelf_offsets, enchant_cost};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Hooks, Host, ItemStack};
 
 use super::chute_inv as inv;
 use super::content_observer_target as observed;
-use super::{nixie_tube, seat, train_display, weighted_ejector};
+use super::{chain_conveyor, elevator, nixie_tube, package, seat, train_display, weighted_ejector};
+use super::steam_engine_boiler::tank_at;
 use crate::{belt, depot, kinetic, util};
 
 /// A module of shared code: no hooks of its own.
@@ -104,6 +107,22 @@ pub fn read(host: &mut dyn Host, source: Source, source_pos: Pos, facing: Dir) -
         // `GlobalTrainDisplayData.prepare` is the rules': the reading is the dimension's whole table.
         Source::StationSummary => Reading::Departures(train_display::departures(host.dimension())),
         Source::TrainStatus => Reading::Name(train_display::train_status(&*host, source_pos)),
+        Source::CurrentFloor => Reading::Name(elevator::last_floor(&*host, source_pos)),
+        Source::Boiler => tank_at(&*host, source_pos)
+            .map_or(Reading::Missing, |tank| Reading::Boiler { boiler: tank.boiler, size: tank.size }),
+        // The count is the link's own (`display_link::items_passed`).
+        Source::AccumulateItems | Source::ItemThroughput => Reading::Now(util::game_time(host)),
+        Source::PackageAddress => Reading::Name(read_address(host, source_pos)),
+        Source::EnchantPower => Reading::Total(i64::from(read_enchanting(&*host, source_pos))),
+        Source::DeathCount => Reading::List(
+            host.server_players()
+                .into_iter()
+                .map(|p| (host.player_stat(p.uuid, "minecraft:deaths").unwrap_or(0), p.name))
+                .map(|(deaths, name)| (name, i64::from(deaths)))
+                .collect(),
+        ),
+        // Needs the link's objective (`display_link::read_source_at`).
+        Source::Scoreboard => Reading::Missing,
         Source::ObservedTrainName => Reading::Name(train_display::observed_train_name(&*host, source_pos)),
     }
 }
@@ -114,6 +133,50 @@ fn observed_block(host: &mut dyn Host, pos: Pos) -> Option<(inv::Filter, Pos)> {
     let (at, _) = observed::target_pos(pos, target, facing);
     let entity = host.mod_block_entity(pos)?;
     Some((inv::filter_of(&entity.nbt), at))
+}
+
+/// `ScoreboardDisplaySource.showScoreboard`: the online players' scores on `objective`, or that there are none.
+pub fn read_scores(host: &dyn Host, objective: &str) -> Reading {
+    let scores: Vec<(String, i64)> = host
+        .server_players()
+        .into_iter()
+        .filter_map(|p| host.scoreboard_score(&p.name, objective).map(|score| (p.name, i64::from(score))))
+        .collect();
+    if scores.is_empty() {
+        // Create's own stand-in entry, number and all.
+        return Reading::List(vec![(format!("\"{objective}\" not found"), 404)]);
+    }
+    Reading::List(scores)
+}
+
+/// `EnchantPowerDisplaySource.provideLine`: the third offer for a diamond pickaxe, with the shelves around the table counted
+/// (`EnchantingTableBlock.isValidBookShelf`).
+fn read_enchanting(host: &dyn Host, table: Pos) -> i32 {
+    let tagged = |by: [i32; 3], tag: &str| {
+        let block = host.block([table[0] + by[0], table[1] + by[1], table[2] + by[2]]);
+        host.block_name_in_tag(&block, tag).unwrap_or(false)
+    };
+    let shelves = bookshelf_offsets()
+        .into_iter()
+        .filter(|(shelf, between)| {
+            tagged(*shelf, "minecraft:enchantment_power_provider") && tagged(*between, "minecraft:enchantment_power_transmitter")
+        })
+        .count() as i32;
+    let random = |bound: i32| (util::random() % bound as u64) as i32;
+    enchant_cost(shelves, random(8), random(shelves.min(15) + 1))
+}
+
+/// `PackageAddressDisplaySource.provideLine`: the address of the first package in the observed inventory, or going round the
+/// observed Chain Conveyor, that passes the filter.
+fn read_address(host: &mut dyn Host, pos: Pos) -> Option<String> {
+    let (filter, at) = observed_block(host, pos)?;
+    let boxes: Vec<ItemStack> = if host.block(at) == chain_conveyor::ID {
+        let conveyor = chain_conveyor::read(&host.mod_block_entity(at)?.nbt);
+        conveyor.looping.into_iter().map(|boxed| boxed.item).collect()
+    } else {
+        observed::read_slots(host, at)?.into_iter().flatten().collect()
+    };
+    boxes.iter().find(|stack| package::is_package(stack) && filter.test(host, stack)).map(package::address)
 }
 
 /// `ItemCountDisplaySource` and `ItemListDisplaySource`: the observed inventory's stacks that pass

@@ -202,6 +202,12 @@ fn matches_own(nbt: &Compound, stack: &ItemStack) -> Option<bool> {
     filter_of(nbt).map(|filter| package_rules::match_address(&items::address(stack), &filter))
 }
 
+/// Where on the chain the frog at `pos` works, for a Wrench pointed at it.
+pub(super) fn target_point(host: &dyn Host, pos: Pos) -> Option<[f64; 3]> {
+    let target = target_of(&host.mod_block_entity(pos)?.nbt)?;
+    super::chain_conveyor::exact_location(host, pos, &target)
+}
+
 fn conveyor_of(pos: Pos, target: &Target) -> Pos {
     util::add(pos, target.relative_pos)
 }

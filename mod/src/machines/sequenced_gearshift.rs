@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::gearshift::{clutch_input, ends};
 use create_kinetics::rules::sequenced_gearshift::{
-    self as rules, Cursor, Instruction, Modifier, Op, Sequence, TRIMMED_OVERSHOOT,
+    self as rules, Cursor, Instruction, Modifier, Op, OVERSHOOT, Sequence,
 };
 use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign, looking};
 use crate::compat::{
@@ -44,6 +44,8 @@ const INDEX: &str = "InstructionIndex";
 const DURATION: &str = "InstructionDuration";
 const PROGRESS: &str = "InstructionProgress";
 const TIMER: &str = "Timer";
+/// Not Create's: `Sequence::serial`.
+const SERIAL: &str = "InstructionSerial";
 const PREV_POWERED: &str = "PrevPowered";
 const INSTRUCTIONS: &str = "Instructions";
 /// The stand-in's cursor (`Cursor::to_int`): where the edits go.
@@ -119,7 +121,8 @@ fn read_sequence(nbt: &Compound) -> Sequence {
         progress: util::float(nbt, PROGRESS).unwrap_or(0.0),
         timer: util::int(nbt, TIMER),
         powered_previously: util::boolean(nbt, PREV_POWERED),
-        overshoot: TRIMMED_OVERSHOOT,
+        serial: util::int(nbt, SERIAL),
+        overshoot: OVERSHOOT,
     }
 }
 
@@ -133,6 +136,9 @@ fn write_sequence(nbt: &mut Compound, now: &Sequence, before: &Sequence) {
     }
     if now.progress != before.progress {
         util::set_float(nbt, PROGRESS, now.progress);
+    }
+    if now.serial != before.serial {
+        nbt.insert(SERIAL.into(), Tag::Int(now.serial));
     }
     if now.timer != before.timer {
         nbt.insert(TIMER.into(), Tag::Int(now.timer));
@@ -218,6 +224,7 @@ impl Hooks for Sequencer {
         // `getRotationSpeedModifier`: the output end turns by what the instruction running says.
         let modifier = seq.modifier();
         let node = Node::passive(Kind::sequenced(axis, modifier));
+        kinetic::networks().report_target(host.dimension(), pos, seq.target());
         let Some((speed, mut changed)) = kinetic::tick(host, pos, event.entity, node) else {
             return;
         };

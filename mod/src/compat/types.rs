@@ -581,6 +581,8 @@ pub struct NativeHit {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    /// The side it was met on, where the game says.
+    pub face: Option<[i32; 3]>,
     pub block: String,
 }
 
@@ -979,6 +981,8 @@ pub enum ParticleType {
     Lava,
     /// The Wand of Symmetry's sparks.
     EndRod,
+    /// `ITEM_SLIME`: Super Glue taken off.
+    ItemSlime,
 }
 
 /// The old particle options: only what the glue builds (`simple`, `dust`).

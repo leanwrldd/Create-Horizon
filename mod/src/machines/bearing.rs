@@ -25,6 +25,8 @@
 //! by a hand: a change of speed never assembles or sets it down), and it refuses a structure with
 //! fewer than `minimumWindmillSails` sails. Known differences are listed in `rules::windmill`.
 
+use create_kinetics::rules::sequence_context::{self as sequence, Limit};
+use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::bearing as bearing_rules;
 use create_kinetics::rules::carried_block;
 use create_kinetics::rules::windmill as windmill_rules;
@@ -87,6 +89,8 @@ struct Saved {
     running: bool,
     angle: f32,
     time: i64,
+    /// `sequencedAngleLimit`, from the snapshot on.
+    limit: Option<Limit>,
     assemble: bool,
     disassemble: bool,
 }
@@ -96,16 +100,24 @@ fn saved(entity: &ModBlockEntity) -> Saved {
         running: util::boolean(&entity.nbt, RUNNING),
         angle: util::float(&entity.nbt, ANGLE).unwrap_or(0.0),
         time: util::long(&entity.nbt, SYNC_TIME),
+        limit: kinetic::limit_of(&entity.nbt, kinetic::ANGLE_LIMIT),
         assemble: util::boolean(&entity.nbt, ASSEMBLE),
         disassemble: util::boolean(&entity.nbt, DISASSEMBLE),
     }
 }
 
 /// The structure's angle at `now` (game time, with the frame's partial on a client) from the
-/// snapshot, turning at `rpm`.
-fn angle_at(angle: f32, time: i64, rpm: f32, now: f64) -> f32 {
-    let turned = f64::from(bearing_rules::convert_to_angular(rpm)) * (now - time as f64);
-    ((f64::from(angle) + turned) % 360.0) as f32
+/// snapshot, turning at `rpm` until a sequenced turn is done.
+fn angle_at(state: &Saved, rpm: f32, now: f64) -> f32 {
+    let rate = bearing_rules::convert_to_angular(rpm);
+    let now = sequence::reached(state.limit, state.time, rate, now);
+    let turned = f64::from(rate) * (now - state.time as f64);
+    ((f64::from(state.angle) + turned) % 360.0) as f32
+}
+
+/// The limit that goes with a snapshot taken at `now`.
+fn limit_at(state: &Saved, rpm: f32, now: i64) -> Option<Limit> {
+    sequence::rest(state.limit, state.time, bearing_rules::convert_to_angular(rpm), now)
 }
 
 /// Where the structure is at game time `t` and a tick before (`solid`): it turns about the facing's
@@ -128,8 +140,8 @@ pub(crate) fn solid_sample(
     let moved = psi_motion::moving_rpm(entity, kinetic::speed(entity));
     Some(crate::solid::Sample::Turn {
         axis: facing.axis(),
-        now: angle_at(state.angle, state.time, moved, t),
-        prev: angle_at(state.angle, state.time, moved, t - 1.0),
+        now: angle_at(&state, moved, t),
+        prev: angle_at(&state, moved, t - 1.0),
     })
 }
 
@@ -296,18 +308,28 @@ impl Hooks for Bearing {
         let entity = &mut *event.entity;
         let mut state = saved(entity);
         let quiet = engine::quiet_ticks(&dimension, pos, rpm);
+        // A windmill turns by itself (`!isWindmill()`).
+        let (limit, armed) =
+            if windmill { (None, false) } else { kinetic::follow(&*host, pos, Op::TurnAngle, state.limit, rpm) };
+        let changed = changed || armed;
         let manual = util::int(&entity.nbt, ASSEMBLE) == i32::from(engine::ASKED);
 
         // `onSpeedChanged`: the structure turned at the old speed up to now, and turns at the new
         // one from here.
         if changed {
             if state.running {
-                let angle = angle_at(state.angle, state.time, psi_motion::moving_rpm(entity, previous), now as f64);
+                let spin = psi_motion::moving_rpm(entity, previous);
+                let angle = angle_at(&state, spin, now as f64);
+                state.limit = limit_at(&state, spin, now);
                 util::set_float(&mut entity.nbt, ANGLE, angle);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 state.angle = angle;
                 state.time = now;
             }
+            if armed {
+                state.limit = limit;
+            }
+            kinetic::set_limit(&mut entity.nbt, kinetic::ANGLE_LIMIT, state.limit);
             // A windmill's speed changing never assembles it (`cancelAssembly`).
             if !windmill {
                 if !state.assemble {
@@ -320,7 +342,7 @@ impl Hooks for Bearing {
 
         // A click on a running bearing sets it down (`MechanicalBearingBlock.useItemOn`).
         if state.running && state.disassemble {
-            let angle = angle_at(state.angle, state.time, psi_motion::moving_rpm(entity, rpm), now as f64);
+            let angle = angle_at(&state, psi_motion::moving_rpm(entity, rpm), now as f64);
             set_down(host, pos, &entity.nbt.clone(), facing, angle);
             stop(entity, now);
             host.block_entity_sync(pos);
@@ -333,7 +355,7 @@ impl Hooks for Bearing {
                 if windmill || rpm != 0.0 {
                     put(entity, ASSEMBLE, flag(false));
                 } else if quiet >= engine::QUIET_TICKS {
-                    let angle = angle_at(state.angle, state.time, 0.0, now as f64);
+                    let angle = angle_at(&state, 0.0, now as f64);
                     // `movementMode`: a structure that isn't set down stays, still, until it turns again.
                     if bearing_rules::sets_down(util::int(&entity.nbt, super::value_box::SCROLL_VALUE), angle) {
                         set_down(host, pos, &entity.nbt.clone(), facing, angle);
@@ -359,13 +381,14 @@ impl Hooks for Bearing {
                 let state = saved(entity);
                 let held = psi_motion::is_stalled(&entity.nbt);
                 let spin = psi_motion::moving_rpm(entity, rpm);
-                let angle = |t: f64| f64::from(angle_at(state.angle, state.time, spin, t));
+                let angle = |t: f64| f64::from(angle_at(&state, spin, t));
                 let pose = psi_motion::Pose::Turning { anchor: live.moving.anchor, axis: facing.axis(), angle: &angle };
                 // The actors on the structure (drills, saws...) may stall it too (`tickActors`).
                 let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Other);
                 let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
                 if want != held {
-                    let at = angle_at(state.angle, state.time, spin, now as f64);
+                    let at = angle_at(&state, spin, now as f64);
+                    kinetic::set_limit(&mut entity.nbt, kinetic::ANGLE_LIMIT, limit_at(&state, spin, now));
                     util::set_float(&mut entity.nbt, ANGLE, at);
                     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                     psi_motion::set_stalled(&*host, pos, entity, want, now);
@@ -385,6 +408,7 @@ impl Hooks for Bearing {
         tag.insert(RUNNING.into(), flag(state.running));
         util::set_float(&mut tag, ANGLE, state.angle);
         tag.insert(SYNC_TIME.into(), Tag::Long(state.time));
+        kinetic::copy_limit(&entity.nbt, &mut tag, kinetic::ANGLE_LIMIT);
         let line = match util::get(&entity.nbt, LAST_EXCEPTION) {
             Some(Tag::String(s)) => s.to_string_lossy(),
             _ => String::new(),
@@ -417,13 +441,15 @@ impl Hooks for Bearing {
         // The turn is the game's, by the client's animation clock (`spin_phase`). It turns one thing at a time, so a
         // structure with a part that turns on its own (a Drill's head) is turned by the pose instead, frame by frame.
         let rate = f64::from(bearing_rules::convert_to_angular(psi_motion::moving_rpm(event.entity, rpm)));
-        let by_frame = parsed.as_ref().is_some_and(|parsed| parsed.has_turning_part());
+        // So is a sequenced turn, which ends by itself.
+        let by_frame = state.limit.is_some() || parsed.as_ref().is_some_and(|parsed| parsed.has_turning_part());
         let turning = parsed.is_some() && rate != 0.0 && !by_frame;
         let now = draw.game_time as f64 + f64::from(draw.partial);
         let phase = carried_block::spin_phase(f64::from(state.angle), rate, state.time, now, draw.animation);
         // A Ponder scene's `rotateBearing` turns the top by itself (`rules::ponder_anim`).
         let scripted = crate::float(&event.entity.nbt, crate::ponder::ANIMATED);
         let still_angle = if parsed.is_some() {
+            let now = sequence::reached(state.limit, state.time, rate as f32, now);
             carried_block::turned(f64::from(state.angle), rate, now - state.time as f64)
         } else {
             scripted.unwrap_or(0.0)
@@ -587,12 +613,7 @@ impl Hooks for Bearing {
             return Flow::Continue;
         };
         let now = util::game_time(host);
-        let angle = angle_at(
-            state.angle,
-            state.time,
-            psi_motion::moving_rpm(&entity, kinetic::speed(&entity)),
-            now as f64,
-        );
+        let angle = angle_at(&state, psi_motion::moving_rpm(&entity, kinetic::speed(&entity)), now as f64);
         set_down(host, pos, &entity.nbt, facing, angle);
         Flow::Continue
     }

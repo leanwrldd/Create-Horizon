@@ -779,6 +779,7 @@ impl mod_api::Hooks for Mod {
         machines::cog_placement::client_tick(&*host);
         machines::held_tools::client_tick(&*host);
         machines::potato_projectile::client_tick(&mut *host);
+        machines::outliner::client_tick(&*host);
         machines::soul_pulse::client_tick(&*host);
         machines::symmetry_wand::client_tick(&mut *host);
         machines::train_overlay::client_tick(&mut *host);
@@ -806,7 +807,10 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::click_client::right_click_block(&host, event) {
             return mod_api::Flow::Cancel;
         }
-        let flow = compat::events::right_click_block(host, event);
+        let flow = match machines::click_client::skips_block(&mut host, event) {
+            Some(flow) => flow,
+            None => compat::events::right_click_block(host, event),
+        };
         if let mod_api::Flow::Cancel = flow
             && matches!(*event.cancellation_result, mod_api::InteractionResult::Pass)
         {

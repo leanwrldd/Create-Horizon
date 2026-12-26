@@ -603,6 +603,13 @@ pub fn present_count(host: &dyn Host, freq: Freq) -> usize {
     entries_of(&mut runtime(), freq, now).len()
 }
 
+/// Where the network's blocks are in this dimension (`LogisticallyLinkedBehaviour.getAllPresent`).
+pub fn places(host: &dyn Host, freq: Freq) -> Vec<Pos> {
+    let now = util::game_time(host);
+    let entries = entries_of(&mut runtime(), freq, now);
+    entries.into_iter().filter(|(_, dimension, _)| dimension == host.dimension()).map(|(_, _, pos)| pos).collect()
+}
+
 /// How many links hold the network up now (`InventorySummary.contributingLinks`), for a status line.
 pub fn linked_count(host: &mut dyn Host, freq: Freq) -> u32 {
     summary(host, freq, false).contributing_links

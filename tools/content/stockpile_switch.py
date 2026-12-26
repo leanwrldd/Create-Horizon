@@ -10,6 +10,8 @@ The behaviour is `native/api/src/machines/stockpile_switch.rs` (known difference
 """
 from gen_content import ANDESITE, block
 
+import math
+
 # `MapColor.TERRACOTTA_BROWN`.
 TERRACOTTA_BROWN = 48
 
@@ -38,4 +40,23 @@ RECIPES = {
         "key": {"B": "create:brass_casing", "I": "minecraft:comparator", "R": "create:electron_tube"},
         "result": {"id": "create:stockpile_switch"},
     },
+}
+
+
+def _torch_turn():
+    """The torches in the switch's screen (`ThresholdSwitchScreen.renderWindow`): turned 45 degrees about y, then tipped 22.5
+    about x, both at the block's corner. Create tips it in the GUI's space, where y points down: here y points up."""
+    a, b = math.radians(22.5), math.radians(45.0)
+    tip = [[1.0, 0.0, 0.0], [0.0, math.cos(a), -math.sin(a)], [0.0, math.sin(a), math.cos(a)]]
+    turn = [[math.cos(b), 0.0, math.sin(b)], [0.0, 1.0, 0.0], [-math.sin(b), 0.0, math.cos(b)]]
+    rows = []
+    for row in tip:
+        rows += [sum(row[k] * turn[k][j] for k in range(3)) for j in range(3)] + [0.0]
+    return [round(v, 6) + 0.0 for v in rows + [0.0, 0.0, 0.0, 1.0]]
+
+
+FILES = {
+    f"assets/create/items/threshold_switch/{name}.json": {
+        "model": {"type": "minecraft:model", "model": model, "transformation": _torch_turn()}}
+    for name, model in {"torch_on": "minecraft:block/redstone_torch", "torch_off": "minecraft:block/redstone_torch_off"}.items()
 }

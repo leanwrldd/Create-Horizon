@@ -277,6 +277,54 @@ pub fn valid_direction(placed: Pos, selected: Pos, max: i32) -> Option<Dir> {
     None
 }
 
+/// What `EjectorTargetHandler.drawArc` shows while a target is chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Preview {
+    /// Whether an ejector where the player looks would reach the target.
+    pub valid: bool,
+    /// The way the ejector would face, and its arc.
+    pub facing: Dir,
+    pub launcher: Launcher,
+    /// Where an ejector would have to stand to reach the target: where the player looks, moved in line with it.
+    pub stand: Pos,
+}
+
+/// `drawArc` for an ejector at `at` and the target `selected`; None when nothing is shown.
+pub fn preview(at: Pos, selected: Pos, max: i32) -> Option<Preview> {
+    let [x, y, z] = [0, 1, 2].map(|i| selected[i] - at[i]);
+    let valid_x = if z.abs() > x.abs() { 0 } else { x };
+    let valid_z = if z.abs() < x.abs() { 0 } else { z };
+    let stand = [selected[0] - valid_x, selected[1] - y, selected[2] - valid_z];
+    let facing = valid_direction(stand, selected, max)?;
+    Some(Preview {
+        valid: (x, z) == (valid_x, valid_z),
+        facing,
+        launcher: Launcher::new((valid_x + valid_z).abs(), y),
+        stand,
+    })
+}
+
+impl Preview {
+    pub fn colour(&self) -> u32 {
+        if self.valid { 0x9E_DE73 } else { 0xFF_7171 }
+    }
+
+    /// The flat square an ejector would stand on.
+    pub fn square(&self) -> ([f64; 3], [f64; 3]) {
+        let low = self.stand.map(f64::from);
+        (low, [low[0] + 1.0, low[1], low[2] + 1.0])
+    }
+
+    /// The specks of dust on the arc at the game time `now`: three ticks of flight apart, moving on.
+    pub fn dust(&self, now: i64) -> Vec<[f64; 3]> {
+        let total = self.launcher.total_flying_ticks() + 3.0;
+        let segments = total as i32 / 3 + 1;
+        let offset = total / f64::from(segments);
+        let moved = now as f64 / 3.0 % offset;
+        (0..segments).map(|i| self.launcher.global_pos(moved + f64::from(i) * offset, self.facing, self.stand)).collect()
+    }
+}
+
 /// `EjectorTargetHandler.flushSettings`: the horizontal and vertical distance to `selected` from an
 /// ejector placed at `placed`: `h = |dx + dz|` and `v = -dy` of the placed position minus the
 /// selection.
@@ -320,6 +368,25 @@ pub fn remaining_space(setting: i32, item_max: u32, present: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_arc_shown_ends_at_the_target_and_starts_in_line_with_it() {
+        let target = [10, 65, 0];
+        let good = preview([0, 64, 0], target, MAX_DISTANCE).unwrap();
+        assert!(good.valid);
+        assert_eq!((good.facing, good.stand, good.colour()), (Dir::East, [0, 64, 0], 0x9E_DE73));
+        let dust = good.dust(0);
+        assert_eq!(dust[0], [0.5, 64.5, 0.5]);
+        assert!((dust[dust.len() - 1][0] - 10.5).abs() < 1.5, "{dust:?}");
+        // Two blocks to the side: shown where it would work, in red.
+        let aside = preview([0, 64, 2], target, MAX_DISTANCE).unwrap();
+        assert_eq!((aside.valid, aside.stand, aside.facing), (false, [0, 64, 0], Dir::East));
+        assert_eq!(aside.square(), ([0.0, 64.0, 0.0], [1.0, 64.0, 1.0]));
+        // A diagonal, the target itself and one too far away show nothing.
+        assert_eq!(preview([5, 65, 5], target, MAX_DISTANCE), None);
+        assert_eq!(preview([10, 60, 0], target, MAX_DISTANCE), None);
+        assert_eq!(preview([-40, 65, 0], target, MAX_DISTANCE), None);
+    }
 
     #[test]
     fn a_scene_ejector_nobody_launched_stays_shut() {

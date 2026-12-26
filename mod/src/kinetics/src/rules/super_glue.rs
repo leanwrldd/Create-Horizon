@@ -112,6 +112,27 @@ impl GlueBox {
 }
 
 impl GlueBox {
+    /// The box in space.
+    pub fn corners(&self) -> ([f64; 3], [f64; 3]) {
+        (self.min.map(f64::from), self.max.map(|n| f64::from(n) + 1.0))
+    }
+}
+
+/// `SuperGlueSelectionHandler.tick`: what the player is told with a first corner picked, looking at another block, and
+/// whether a click would glue.
+pub fn hover_line(can_reach: bool, can_afford: bool, sneaking: bool) -> (&'static str, bool) {
+    if !can_reach {
+        ("cannot_reach", false)
+    } else if !can_afford {
+        ("not_enough", false)
+    } else if sneaking {
+        ("click_to_discard", false)
+    } else {
+        ("click_to_confirm", true)
+    }
+}
+
+impl GlueBox {
     /// The points that outline the box (`min` to `max + 1` in space) along its twelve edges, a
     /// step apart and at each corner, at most 16 along an edge, without repeats.
     pub fn outline_points(&self, step: f64) -> Vec<[f64; 3]> {
@@ -370,6 +391,15 @@ pub fn minimised(glue: &GlueBox, structure: &[Pos]) -> Option<GlueBox> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hover_says_what_a_click_would_do() {
+        assert_eq!(hover_line(true, true, false), ("click_to_confirm", true));
+        assert_eq!(hover_line(true, true, true), ("click_to_discard", false));
+        assert_eq!(hover_line(true, false, true), ("not_enough", false));
+        assert_eq!(hover_line(false, true, false), ("cannot_reach", false));
+        assert_eq!(GlueBox::span([1, 2, 3], [0, 2, 5]).corners(), ([0.0, 2.0, 3.0], [2.0, 3.0, 6.0]));
+    }
     use crate::Axis;
     use std::collections::HashMap;
 

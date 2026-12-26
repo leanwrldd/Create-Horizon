@@ -12,6 +12,8 @@
 //!   `LerpedFloat` is told once when the speed changes; the result is the same unless a speed
 //!   changes while the pointer is moving.
 
+use super::sequence_context::Target;
+use super::sequenced_gearshift::Op;
 use crate::{Axis, Dir};
 
 /// The faces the valve's shaft ends on (`DirectionalAxisKineticBlock.hasShaftTowards`: both ends
@@ -179,6 +181,17 @@ impl Handle {
         self.backwards = sneak;
         self.cooldown = COOLDOWN;
         true
+    }
+
+    /// `SequenceContext.fromGearshift(TURN_ANGLE, rotationSpeed, target)`: what a handle in use tells the bearing it turns.
+    /// `since` is the tick the use started.
+    pub fn target(&self, since: i64) -> Option<Target> {
+        (self.in_use > 0).then(|| Target {
+            op: Op::TurnAngle,
+            value: self.angle.abs() as f32,
+            modifier: 1.0,
+            serial: since as i32,
+        })
     }
 
     /// The counters of one tick (`HandCrankBlockEntity.tick`, `ValveHandleBlockEntity.tick`),

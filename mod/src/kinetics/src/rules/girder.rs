@@ -17,7 +17,7 @@
 //!   never attach a girder; the wall, lantern, chain and attached-face (button, lever) rules do.
 //! - `getBlockSupportShape().isEmpty()` is "air or a fluid".
 
-use crate::{Axis, Dir};
+use crate::{Axis, Dir, Pos};
 
 /// `AllBlocks.METAL_GIRDER`.
 pub const GIRDER: &str = "create:metal_girder";
@@ -435,6 +435,27 @@ pub struct WrenchChange {
     pub other: Option<(Dir, State)>,
 }
 
+/// `GirderWrenchBehavior.getDirectionAndAction`: the connection a click with the Wrench toggles.
+pub fn wrench_target(state: &State, above: Option<State>, below: Option<State>, hit_from_centre: [f64; 3]) -> Option<(Dir, Action)> {
+    let valid = valid_directions(state, above, below);
+    let dirs: Vec<Dir> = valid.iter().map(|(d, _)| *d).collect();
+    let dir = *ordered_by_distance(hit_from_centre, &dirs).first()?;
+    valid.into_iter().find(|(d, _)| *d == dir)
+}
+
+/// `GirderWrenchBehavior.tick`: the box round that connection on the girder at `pos`.
+pub fn wrench_box(pos: Pos, dir: Dir, action: Action) -> ([f64; 3], [f64; 3]) {
+    let out = if action == Action::Pair { 0.8 } else { 0.5 };
+    let (mut low, mut high) = ([0.0; 3], [0.0; 3]);
+    for i in 0..3 {
+        let n = f64::from(dir.normal()[i]);
+        let ends = if n == 0.0 { [-0.3, 0.3] } else { [0.2 * n, out * n] };
+        low[i] = f64::from(pos[i]) + 0.5 + ends[0].min(ends[1]);
+        high[i] = f64::from(pos[i]) + 0.5 + ends[0].max(ends[1]);
+    }
+    (low, high)
+}
+
 /// `GirderWrenchBehavior.handleClick` for the girder `state` with the girders `above` and `below`
 /// it (none for another block): `None` when the click does nothing.
 pub fn wrench_click(
@@ -443,13 +464,7 @@ pub fn wrench_click(
     below: Option<State>,
     hit_from_centre: [f64; 3],
 ) -> Option<WrenchChange> {
-    let valid = valid_directions(state, above, below);
-    if valid.is_empty() {
-        return None;
-    }
-    let dirs: Vec<Dir> = valid.iter().map(|(d, _)| *d).collect();
-    let dir = *ordered_by_distance(hit_from_centre, &dirs).first()?;
-    let action = valid.iter().find(|(d, _)| *d == dir).map_or(Action::Single, |(_, a)| *a);
+    let (dir, action) = wrench_target(state, above, below, hit_from_centre)?;
     let (mine, theirs, other) = if dir == Dir::Up {
         (Prop::Top, Prop::Bottom, above)
     } else {
@@ -516,6 +531,15 @@ pub fn hit_from_centre(eye: [f64; 3], yaw: f32, pitch: f32, pos: [i32; 3], face:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wrenchs_box_is_at_the_end_it_toggles() {
+        let close = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+        let (low, high) = wrench_box([0, 10, 0], Dir::Up, Action::Single);
+        assert!(close(low, [0.2, 10.7, 0.2]) && close(high, [0.8, 11.0, 0.8]));
+        let (low, high) = wrench_box([0, 10, 0], Dir::Down, Action::Pair);
+        assert!(close(low, [0.2, 9.7, 0.2]) && close(high, [0.8, 10.3, 0.8]));
+    }
 
     fn nothing(_: Dir) -> Side {
         Side { air: true, ..Side::default() }

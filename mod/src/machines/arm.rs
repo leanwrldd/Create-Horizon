@@ -11,16 +11,12 @@
 //!
 //! Known differences from Create, for the README:
 //! - Create 6.0.10's arm has no point type for chests, barrels or Item Vaults: they need a funnel
-//!   or a depot, here as there. The Mechanical Crafter, the Packager and the Track Station are not
-//!   here to point at.
-//! - There is no value box: the Wrench on the arm steps the distribution method (round robin,
-//!   forced round robin, prefer first target) and names it on the action bar; sneaking picks the
-//!   arm up. Clicking the arm with Engineer's Goggles puts them on it (`ArmBlock.useItemOn`); the
+//!   or a depot, here as there.
+//! - Clicking the arm with Engineer's Goggles puts them on it (`ArmBlock.useItemOn`); the
 //!   client may also swap them onto the player's head, as Horizon predicts an equippable's use.
 //! - The selection is kept on the server per player (Create's lives on the client and is sent
-//!   back by a packet), shown as coloured dust at the corners of the chosen blocks instead of
-//!   outlines (blue to take from, yellow to deposit to), and dropped when the arm leaves the hand.
-//!   An arm's points are not shown again with the Wrench.
+//!   back by a packet) and dropped when the arm leaves the hand. The outlines are the server's too
+//!   (`arm_select.rs`, `look_outlines.rs`).
 //! - A waiting arm looks for an input every second tick (`SEARCH_RATE`), not every tick.
 //! - Redstone is polled each tick (`neighbor_signal`) instead of heard; unpowering looks for an
 //!   input at once only while the arm is searching (Create also does mid-move, which can overwrite
@@ -231,6 +227,11 @@ fn read_points(nbt: &Compound, arm: Pos) -> Vec<Point> {
             Some(Point { ty, pos: [arm[0] + x, arm[1] + y, arm[2] + z], mode })
         })
         .collect()
+}
+
+/// The points of the arm at `pos`, where their blocks still are.
+pub(super) fn points_at(host: &dyn Host, pos: Pos) -> Vec<Point> {
+    host.mod_block_entity(pos).map(|entity| read_points(&entity.nbt, pos)).unwrap_or_default()
 }
 
 fn ceiling_of(host: &dyn Host, pos: Pos) -> bool {

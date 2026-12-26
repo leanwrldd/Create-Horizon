@@ -262,6 +262,41 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 - A gantry carriage goes on when its redstone is let go or the line grows (`gantry::queues_carriages`).
 - Rig traps: a bearing's centre is its value box, click off it. A piston blocked on its first step says nothing, as in Create.
 
+**Threshold Switch screen, Display Link sources** (2026-12-26, screen played on `native-fe2aeab-c13709ce1805`).
+- The Threshold Switch has Create's screen (`machines/threshold_screen.rs`, rules `threshold_screen.rs`): the server sends what it reads every 10
+  ticks while the screen is open, and each change goes back at once. Seen: items, stacks, flip, a tank in buckets, a Rope Pulley's height,
+  the redstone. It doesn't read belts or depots (`read_level`).
+- New sources: Elevator Contact, boiler, tunnels, package address, enchanting level, deaths, scoreboard (`rules/display_link_readings.rs`). What a tunnel's link
+  counted is in its saved source (`Config::passed`), fed by `tunnel_cross.rs` through `display_link::items_passed`. Horizon can't list an
+  objective's holders, so deaths and scores are those of the players online. All played on `native-fe2aeab-3f7165ea47cd`, on signs, with the
+  colours of the boiler's bars and the tunnel's reset by redstone. Not seen: a boiler on a Display Board, an address on a Chain Conveyor.
+- `display_link::notify_gatherers` had the link's facing backwards and never matched: Train Observers, stations and elevators waited for the
+  5-second refresh. Fixed and seen on the elevator.
+- A Large Water Wheel clicked on a bare floor goes one block higher when it has no room (`WaterWheelBlockItem`'s second try). Seen.
+
+**Exact stops** (Create's `SequenceContext`; 2026-12-26, played on `native-fe2aeab-fd0570476f53`).
+- A Sequenced Gearshift's instruction and a Valve Handle's turn say how far to go (`table::report_target`). The network hands it to what
+  they drive (`Solution::driver_of`, `aim_at`), scaled by the gearing (`rules/sequence_context.rs`).
+- Bearing, piston, pulley and gantry keep what is left as a `Limit` beside their snapshot (`kinetic::follow`, `limit_of`, `set_limit`), and
+  their position is worked out at the capped time (`reached`), so the server and the clients stop at the same place. A new user of
+  the snapshot has to go through each file's `offset_at` / `angle_at`, and a new snapshot has to take `sequence::rest`.
+- Seen at 37 RPM: 90 + 90 - 45 degrees is 135.0; 1:2 gearing gives 180.0; a pulley's 2 - 1, a piston's 1 + 1 - 1 and a gantry's 2 blocks are exact.
+
+**Clicks and Packagers** (2026-12-26, played on the same builds as the exact stops and the outlines).
+- A Funnel, Super Glue or a Display Link clicked on a chest, barrel or depot no longer opens or fills it: `rules/click.rs` `skips_block`
+  sets the click event's `use_block` to `False` on both sides (NeoForge's `setUseBlock`). Another such item goes in that table.
+- Packagers and Re-Packagers are Mechanical Arm points; belts and arms use the same `packager::handler_insert` and `handler_extract`.
+
+**Outlines** (2026-12-26, played on `native-fe2aeab-9695216c67c5`).
+- `rules/outliner.rs` holds what Create's Outliner does (box or cluster, colour, width, face texture, fading, chasing) and
+  `machines/outliner.rs` draws it. The server decides what is outlined and sends it (`outliner::show` with a group name; an empty list
+  clears the group, which fades out; `flash` for a timed one). A new outline needs only that call.
+- `machines/look_outlines.rs` has the ones that follow the player's view. Seen: arm points, chassis range, girder end, crafter edge, Super Glue,
+  the ejector's target and arc, "no room" for a Large Water Wheel, a Display Link's target (a whole board as one box), a stock network, a
+  Frogport's line to its chain. Not seen: a Postbox's target, a row of Nixie Tubes.
+- The dust that stood in for them is gone, except where Create has particles itself.
+- Not done: Create's outlines for couplings, chain conveyors being joined, the Worldshaper, factory gauge links, the Linked Controller and trains.
+
 **Wand of Symmetry and the bells** (2026-12-26, played on `native-fe2aeab-800e52abba04`).
 - The wand has Create's screen (`machines/symmetry_screen.rs`), mirror models, sparks, obstruction check, tool wear and drops. The mirror
   in the screen is an item model (`assets/create/items/symmetry_mirror/*`) with a `transformation`, drawn with `DrawContext::item_model`.

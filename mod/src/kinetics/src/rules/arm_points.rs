@@ -69,6 +69,7 @@ pub enum PointType {
     Depot,
     Funnel,
     Millstone,
+    Packager,
     Saw,
     Campfire,
     Composter,
@@ -77,7 +78,7 @@ pub enum PointType {
 }
 
 impl PointType {
-    pub const ALL: [PointType; 15] = [
+    pub const ALL: [PointType; 16] = [
         PointType::Basin,
         PointType::Belt,
         PointType::BlazeBurner,
@@ -88,6 +89,7 @@ impl PointType {
         PointType::Depot,
         PointType::Funnel,
         PointType::Millstone,
+        PointType::Packager,
         PointType::Saw,
         PointType::Campfire,
         PointType::Composter,
@@ -108,6 +110,7 @@ impl PointType {
             PointType::Depot => "create:depot",
             PointType::Funnel => "create:funnel",
             PointType::Millstone => "create:millstone",
+            PointType::Packager => "create:packager",
             PointType::Saw => "create:saw",
             PointType::Campfire => "create:campfire",
             PointType::Composter => "create:composter",
@@ -198,6 +201,7 @@ pub fn can_create(ty: PointType, block: &Block<'_>) -> bool {
                 && prop("shape").as_deref() != Some("pushing")
         }
         PointType::Millstone => block.name == "create:millstone",
+        PointType::Packager => matches!(block.name, "create:packager" | "create:repackager"),
         PointType::Saw => {
             block.name == "create:mechanical_saw"
                 && prop("facing").as_deref() == Some("up")
@@ -263,7 +267,11 @@ pub fn interaction(ty: PointType, pos: Pos, facing: Option<Dir>) -> ([f64; 3], D
             Some(f) => (along(f, -0.15), f.opposite()),
             None => (centre, Dir::Up),
         },
-        PointType::Basin | PointType::BlazeBurner | PointType::Millstone | PointType::Campfire => (centre, Dir::Down),
+        PointType::Basin
+        | PointType::BlazeBurner
+        | PointType::Millstone
+        | PointType::Packager
+        | PointType::Campfire => (centre, Dir::Down),
     }
 }
 
@@ -502,6 +510,8 @@ mod tests {
             ("create:weighted_ejector", PointType::Depot),
             ("create:depot", PointType::Depot),
             ("create:millstone", PointType::Millstone),
+            ("create:packager", PointType::Packager),
+            ("create:repackager", PointType::Packager),
             ("minecraft:composter", PointType::Composter),
             ("minecraft:jukebox", PointType::Jukebox),
             ("minecraft:respawn_anchor", PointType::RespawnAnchor),

@@ -105,6 +105,25 @@ fn target_of(nbt: &Compound) -> Option<Pos> {
     }
 }
 
+/// The station a player picked with a Postbox in the hand, in this dimension.
+pub(super) fn selection(host: &dyn Host, uuid: u128) -> Option<Pos> {
+    lock(&SELECTED).get(&uuid).filter(|(dimension, _)| dimension == host.dimension()).map(|(_, pos)| *pos)
+}
+
+/// The middle of the station the Postbox at `pos` is linked to, for a Wrench pointed at it.
+pub(super) fn target_point(host: &dyn Host, pos: Pos) -> Option<[f64; 3]> {
+    if !is_postbox(&host.block(pos)) {
+        return None;
+    }
+    let relative = target_of(&host.mod_block_entity(pos)?.nbt)?;
+    Some(util::centre(util::add(pos, relative)))
+}
+
+/// Whether a Postbox at `pos` is too far from the station `centre` is the middle of.
+pub(super) fn cannot_reach(centre: [f64; 3], pos: Pos) -> Option<()> {
+    rules::validate_target(centre, pos).map(|_| ())
+}
+
 fn target_tag(relative: Pos) -> Tag {
     let mut c = Compound::new();
     c.insert(TYPE.into(), Tag::String(TRAIN_STATION.into()));
