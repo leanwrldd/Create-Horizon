@@ -183,15 +183,15 @@ pub fn orient(host: &mut dyn Host, pos: Pos) {
         return;
     };
     let sneaking = player.sneaking;
-    let order = rules::ordered_by_nearest(player.yaw, player.pitch);
-    let found = order
+    let nearest = looking(player.yaw, player.pitch);
+    let found = super::standing::looking_order(pos, player.yaw, player.pitch)
         .into_iter()
         .find(|side| readable(host, util::add(pos, side.normal()), which == Which::Observer));
     let Some(found) = found else {
         return;
     };
     let (want_target, want_facing) =
-        rules::placement(Some(found), order[0], rules::horizontal(player.yaw), sneaking);
+        rules::placement(Some(found), nearest, rules::horizontal(player.yaw), sneaking);
     if want_target != target {
         host.set_block_property(pos, "target", want_target.name());
     }

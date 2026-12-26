@@ -18,8 +18,8 @@
 use create_kinetics::rules::smart_fluid_pipe::{self as rules, Face};
 use create_kinetics::{Axis, Dir};
 use crate::compat::{
-    BlockEntityEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
-    PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    BlockEntityEvent, Compound, Flow, Hooks, Host, ItemStack,
+    PlaceBlockEvent, Tag, UseItemOnEvent,
 };
 
 use super::chute_inv::{self as inv, Filter};
@@ -87,24 +87,6 @@ impl Hooks for SmartPipes {
         (event.block == SMART_FLUID_PIPE).then(|| (SMART_FLUID_PIPE.to_owned(), Compound::new()))
     }
 
-    /// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` (the first direction the
-    /// player looks along, `canSurvive` being true); `place_block` then lines the pipe up with its
-    /// neighbours.
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != SMART_FLUID_PIPE {
-            return None;
-        }
-        let order = rules::nearest_looking(context.yaw, context.pitch);
-        let (face, facing) = rules::placement(&order, rules::horizontal_direction(context.yaw));
-        let state = level.state_with_property(event.state, "face", face.name())?;
-        level.state_with_property(state, "facing", facing.name()).map(Some)
-    }
-
     /// `SmartFluidPipeBlock.getStateForPlacement`'s search for a neighbouring pipe, tank or pump.
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
         if &*event.stack.item != SMART_FLUID_PIPE {
@@ -119,7 +101,7 @@ impl Hooks for SmartPipes {
         let (Some(face), Some(facing)) = (face, facing) else {
             return;
         };
-        let order = rules::nearest_looking(player.yaw, player.pitch);
+        let order = super::standing::looking_order(pos, player.yaw, player.pitch);
         let preferred: Option<Axis> = {
             let joins = Dir::ALL.map(|side| fluid_pipe::connects(&mut *host, pos, side));
             rules::preferred_axis(|side| joins[side as usize])

@@ -15,12 +15,11 @@
 //! - Its signal is the strongest neighbour signal (Create skips the attached side, which a Packager never powers anyway).
 //! - No bulb light, no Wi-Fi particles and no waterlogging; the Wrench only picks it up.
 
-use create_kinetics::rules::packager as packager_rules;
 use create_kinetics::rules::stock_link as rules;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks, Host,
-    LevelHost, PlaceBlockEvent, StateForPlacementEvent, UseItemOnEvent,
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, DestroyBlockEvent, Flow, Hooks, Host,
+    PlaceBlockEvent, UseItemOnEvent,
 };
 
 use super::logistics as network;
@@ -70,18 +69,6 @@ impl Hooks for StockLinks {
         if event.block == network::STOCK_LINK {
             event.ticks = true;
         }
-    }
-
-    /// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` and `PackagerLinkBlock.getStateForPlacement`.
-    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != network::STOCK_LINK {
-            return None;
-        }
-        let look = packager_rules::nearest_looking(context.yaw, context.pitch)[0];
-        let (face, facing) = rules::placement(look, create_kinetics::rules::deployer::horizontal_direction(context.yaw));
-        let state = level.state_with_property(event.state, "face", face.name())?;
-        Some(level.state_with_property(state, "facing", facing.name()))
     }
 
     /// The network the player tuned, `POWERED` from the neighbour signal, and the Packager turning `linked`.

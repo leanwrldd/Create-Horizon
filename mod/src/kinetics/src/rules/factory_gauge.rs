@@ -821,18 +821,6 @@ impl Issue {
     }
 }
 
-/// `FactoryPanelBlock.getStateForPlacement`: `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` (`look` is the first of
-/// `getNearestLookingDirections`, `horizontal` is `getHorizontalDirection`: looking up attaches to the ceiling, down to the floor, any
-/// other way to a wall facing back at the player), then a gauge on the floor faces the opposite way.
-pub fn placement(look: crate::Dir, horizontal: crate::Dir) -> (super::stock_link::AttachFace, crate::Dir) {
-    use super::stock_link::AttachFace;
-    match look {
-        crate::Dir::Up => (AttachFace::Ceiling, horizontal),
-        crate::Dir::Down => (AttachFace::Floor, horizontal.opposite()),
-        wall => (AttachFace::Wall, wall.opposite()),
-    }
-}
-
 /// The panel a gauge item put on a block goes into when the click's spot can't be read (Create picks the slot nearest to the click,
 /// `FactoryPanelBlock.getTargetedSlot`): the first free one, bottom row first.
 pub fn next_free_slot(active: [bool; 4]) -> Option<Slot> {
@@ -1060,15 +1048,6 @@ mod tests {
         let display = [(link.pos, LinkRead::Link { is_output: false, powers_panel: false })];
         assert_eq!(panel.links_to_notify(&display), vec![link.pos]);
         assert_eq!(panel.disconnect_all_links(), vec![link.pos]);
-    }
-
-    #[test]
-    fn a_gauge_faces_back_at_the_player_and_a_floor_gauge_the_other_way() {
-        use crate::Dir;
-        use crate::rules::stock_link::AttachFace;
-        assert_eq!(placement(Dir::North, Dir::South), (AttachFace::Wall, Dir::South));
-        assert_eq!(placement(Dir::Up, Dir::East), (AttachFace::Ceiling, Dir::East));
-        assert_eq!(placement(Dir::Down, Dir::East), (AttachFace::Floor, Dir::West));
     }
 
     #[test]

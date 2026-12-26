@@ -29,16 +29,22 @@ impl BlockPart for CreateBlock {
         if let Some(answer) = crate::machines::palettes::state_for_placement(level, event) {
             return Some(answer);
         }
+        if let Some(answer) = crate::machines::standing::state_for_placement(level, event) {
+            return Some(answer);
+        }
         events::state_for_placement(self.id, level, event)
     }
     fn can_survive(&self, level: &dyn LevelHost, event: &mut CanSurviveEvent) -> Option<bool> {
-        events::can_survive(level, event)
+        crate::machines::standing::can_survive(level, event).or_else(|| events::can_survive(level, event))
     }
     fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
         if let Some(state) = crate::machines::palettes::update_shape(&*level, event) {
             return Some(state);
         }
         if let Some(state) = crate::machines::bell::update_shape(&*level, event) {
+            return Some(state);
+        }
+        if let Some(state) = crate::machines::standing::update_shape(&*level, event) {
             return Some(state);
         }
         events::update_shape(level, event)

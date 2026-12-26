@@ -672,6 +672,9 @@ impl Hooks for Gantries {
             let Some(facing) = util::facing(host, pos, "facing") else { return };
             let along_first = host.block_property(pos, "axis_along_first").as_deref() == Some("true");
             let (next_facing, next_along) = piston_rules::wrench(facing, along_first, clicked);
+            if !super::standing::survives_turned(&*host, pos, &[("facing", next_facing.name())]) {
+                return;
+            }
             if next_facing != facing {
                 host.set_block_property(pos, "facing", next_facing.name());
             }

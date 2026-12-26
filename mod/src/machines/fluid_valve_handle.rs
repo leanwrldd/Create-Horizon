@@ -7,7 +7,7 @@
 //! - The handle lines up with a shaft beside it only through `place_block` of the hand crank
 //!   (not done here): it faces away from the face clicked (`HandCrankBlock.getStateForPlacement`
 //!   without `getPreferredFacing`).
-//! - `canSurvive` (the block behind must have a collision shape) is checked every ten ticks.
+//! - `canSurvive` (the block behind must have a collision shape) is checked at placement, then every ten ticks.
 //! - A handle doesn't take food (`HandCrankBlock.useItemOn` does for the plain crank; the valve
 //!   handle's `clicked` doesn't), and has no waterlogging or ponder.
 

@@ -608,32 +608,14 @@ impl Hooks for Core {
         let Some(block) = block else {
             return Flow::Continue;
         };
-        if block == Block::Motor {
-            // The speed is the value box (`machines/value_box.rs`); Create's Wrench only turns a motor.
-        } else if block == Block::Press {
-            // A quarter turn clockwise seen from above, as Create's wrench turns a horizontal
-            // block clicked on its top (`IWrenchable.getRotatedBlockState`); here on any face.
-            if let Some(facing) = host
-                .block_property(pos, "facing")
-                .as_deref()
-                .and_then(Dir::from_name)
-            {
-                let next = match facing {
-                    Dir::North => Dir::East,
-                    Dir::East => Dir::South,
-                    Dir::South => Dir::West,
-                    _ => Dir::North,
-                };
-                host.set_block_property(pos, "facing", next.name());
-                util::wrench_rotate_sound(host, pos);
-            }
-        } else if let Some(axis) = host
-            .block_property(pos, "axis")
-            .as_deref()
-            .and_then(Axis::from_name)
+        // `IWrenchable.onWrenched`: turned about the clicked side, unless it couldn't stay that way.
+        let key = if matches!(block, Block::Motor | Block::HandCrank | Block::Press) { "facing" } else { "axis" };
+        if let Some(clicked) = Dir::from_normal(event.face)
+            && let Some(value) = host.block_property(pos, key)
+            && let Some(next) = create_kinetics::rules::wrench::turned(key, &value, block == Block::Press, clicked)
+            && machines::standing::survives_turned(&*host, pos, &[(key, next)])
         {
-            let next = Axis::ALL[(axis.index() + 1) % 3];
-            host.set_block_property(pos, "axis", next.name());
+            host.set_block_property(pos, key, next);
             util::wrench_rotate_sound(host, pos);
         }
         Flow::Cancel
@@ -1163,6 +1145,11 @@ impl mod_api::Hooks for Mod {
 
     fn loot_drops(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LootDropsEvent<'_>) {
         compat::world::loot_drops(host, event)
+    }
+
+    fn block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) -> mod_api::Flow {
+        machines::removed::block_drops(level, event);
+        mod_api::Flow::Continue
     }
 
     fn menu_clicked(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::MenuClickedEvent) {

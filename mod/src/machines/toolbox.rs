@@ -12,8 +12,7 @@
 //! - A link ended by a sneak click or by taking the box leaves the hotbar as it is (Create deposits the stack when it ends
 //!   by choice), because Horizon can't change a player's slots from their own click. The radial menu does deposit it.
 //! - Breaking: a left click picks the toolbox up at once with its contents, as `ToolboxBlock.attack`
-//!   does, creative included. An explosion's drops get the contents from the block entity if it
-//!   is still readable then (untried).
+//!   does, creative included. An explosion's drops get the contents too (`removed::data_of`).
 //! - No waterlogging, and no `TOOLBOX_UUID` (nothing here tells two boxes apart by it). The dyeing recipe is
 //!   `minecraft:crafting_transmute`, which keeps the components, in place of Create's `create:toolbox_dyeing`.
 //! - A name with colours or styles is shown as plain text; the item keeps it whole.
@@ -184,15 +183,24 @@ fn carried(stack: &ItemStack) -> Compound {
 
 /// `collectComponents`: gives `stack` what the box with this saved data holds and is called.
 fn carry(host: &dyn Host, stack: &mut ItemStack, nbt: &Compound) {
-    if let Some(inventory @ Tag::Compound(_)) = util::get(nbt, INVENTORY) {
-        let (toolbox, _) = load(host, nbt);
-        if toolbox.slots.iter().any(Option::is_some) || toolbox.filters.iter().any(Option::is_some) {
-            let _ = host.set_component(stack, COMPONENT, inventory.clone());
+    for (id, value) in item_components(nbt) {
+        let _ = host.set_component(stack, id, value);
+    }
+}
+
+/// The components of the item of a box with this saved data; an empty box without a name has none.
+pub(super) fn item_components(nbt: &Compound) -> Vec<(&'static str, Tag)> {
+    let mut out = Vec::new();
+    if let Some(inventory @ Tag::Compound(held)) = util::get(nbt, INVENTORY) {
+        let holds = |key: &str| {
+            matches!(util::get(held, key), Some(Tag::List(stacks)) if stacks.iter().any(|stack| util::stack_of(stack).is_some()))
+        };
+        if holds("Items") || holds("Compartments") {
+            out.push((COMPONENT, inventory.clone()));
         }
     }
-    if let Some(name) = util::get(nbt, NAME) {
-        let _ = host.set_component(stack, NAME_COMPONENT, name.clone());
-    }
+    out.extend(util::get(nbt, NAME).map(|name| (NAME_COMPONENT, name.clone())));
+    out
 }
 
 /// The name the box at `pos` was given, as plain text.
@@ -405,8 +413,8 @@ impl Hooks for Toolboxes {
             if !rules::is_toolbox(&drop.item) || drop.data().and_then(|d| d.other(COMPONENT)).is_some() {
                 continue;
             }
-            if let Some(entity) = host.mod_block_entity(pos) {
-                carry(&*host, drop, &entity.nbt);
+            if let Some(nbt) = super::removed::data_of(&*host, pos, &drop.item) {
+                carry(&*host, drop, &nbt);
             }
         }
     }
@@ -425,7 +433,7 @@ impl Hooks for Toolboxes {
             return Flow::Continue;
         }
         let held = host.held_stack(player.uuid);
-        // The Wrench picks the toolbox up, as it does every block of Create's.
+        // The Wrench does nothing to a toolbox (`ToolboxBlock` isn't `IWrenchable`).
         if held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH) {
             return Flow::Continue;
         }

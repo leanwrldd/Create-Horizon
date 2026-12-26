@@ -49,9 +49,9 @@ use create_kinetics::rules::shop_commands::{self as commands, Gauge as Command, 
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, CubeFace, DestroyBlockEvent, Flow, Hooks, Host, ItemStack, LevelHost,
+    BlockEntityUpdateTagEvent, Compound, CubeFace, DestroyBlockEvent, Flow, Hooks, Host, ItemStack,
     LevelTickPostEvent, NativeCommand, NativeServerPlayer, NetFromServerEvent, PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+    Tag, Text, UseItemOnEvent,
 };
 
 use super::logistics as network;
@@ -470,6 +470,21 @@ pub(super) fn apply_effect(host: &mut dyn Host, at: PanelPosition, effect: &rule
     }
     if let Some(source) = &effect.source_forgets {
         update_panel(host, source, |panel| panel.targeting.retain(|p| *p != at));
+    }
+}
+
+/// `FactoryPanelBlockEntity.destroy`: a gauge for each panel but the one the block itself drops.
+pub(super) fn spares(nbt: &Compound) -> Option<ItemStack> {
+    let more = active_count(&read_panels(nbt)).checked_sub(2)?;
+    Some(ItemStack { count: more as u32 + 1, ..gauge_item() })
+}
+
+/// `FactoryPanelBehaviour.destroy` of every panel of a block that is gone from `pos`.
+pub(super) fn let_go(host: &mut dyn Host, pos: Pos, nbt: &Compound) {
+    for mut panel in read_panels(nbt).into_iter().filter(|panel| panel.active) {
+        let at = panel.position(pos);
+        let gone = panel.disconnect_all(at);
+        apply_disconnected(host, &gone);
     }
 }
 
@@ -1468,18 +1483,6 @@ impl Hooks for Gauges {
         }
     }
 
-    /// `FactoryPanelBlock.getStateForPlacement` (the part that needs no neighbours): the face it is on and the way it faces.
-    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
-            return None;
-        }
-        let look = create_kinetics::rules::packager::nearest_looking(context.yaw, context.pitch)[0];
-        let (face, facing) = rules::placement(look, create_kinetics::rules::deployer::horizontal_direction(context.yaw));
-        let state = level.state_with_property(event.state, "face", face.name())?;
-        Some(level.state_with_property(state, "facing", facing.name()))
-    }
-
     /// The first panel, on the network the player last tuned (`setPlacedBy`: `addPanel(initialSlot, networkFromStack)`).
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
         if &*event.stack.item != ID {
@@ -1539,7 +1542,7 @@ impl Hooks for Gauges {
     }
 
     /// Breaking the block takes the open panel first while there are two or more (`tryDestroySubPanelFirst`); the last one takes the
-    /// block, its connections, and any spare gauges (`destroy`).
+    /// block (`removed.rs` does the rest of `destroy`).
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -1555,17 +1558,6 @@ impl Hooks for Gauges {
         {
             remove_panel(host, player.uuid, pos, player.game_mode == util::CREATIVE);
             return Flow::Cancel;
-        }
-        for panel in panels.iter().filter(|p| p.active) {
-            let at = panel.position(pos);
-            let mut copy = panel.clone();
-            let gone = copy.disconnect_all(at);
-            apply_disconnected(host, &gone);
-        }
-        if count > 1 {
-            let mut spare = gauge_item();
-            spare.count = (count - 1) as u32;
-            util::spawn_item(host, util::centre(pos), &spare, [0.0; 3], 10);
         }
         Flow::Continue
     }
@@ -1644,6 +1636,19 @@ mod tests {
 
     fn stack(item: &str) -> ItemStack {
         key_of(item)
+    }
+
+    #[test]
+    fn a_block_that_goes_leaves_a_gauge_for_each_panel_but_one() {
+        let left = |slots: &[Slot]| {
+            let mut panels: Vec<Gauge<ItemStack>> = slots.iter().map(|slot| Gauge::new(*slot, 1)).collect();
+            panels.iter_mut().for_each(Gauge::enable);
+            let mut nbt = Compound::new();
+            store(&mut nbt, &panels, true);
+            spares(&nbt).map(|stack| stack.count)
+        };
+        assert_eq!(left(&[Slot::TopLeft]), None, "the loot table drops the only one");
+        assert_eq!(left(&[Slot::TopLeft, Slot::BottomRight, Slot::TopRight]), Some(2));
     }
 
     #[test]

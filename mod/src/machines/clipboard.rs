@@ -10,11 +10,11 @@
 //!   component). A line of text starting with `[x]` is added ticked.
 //! - No copying of block settings between clipboards and blocks (`ClipboardCloneable`,
 //!   `ClipboardValueSettingsHandler`): the port has no common settings storage for it. No
-//!   address-box completion, no waterlogging, no `canSurvive` (a placed clipboard stays if its support goes).
+//!   address-box completion, no waterlogging.
 //! - The recipe that clears a clipboard (`clipboard_clear`) is Create's: one clipboard in a crafting
 //!   grid makes a fresh one.
-//! - Taking a placed clipboard: a left click or a sneaking right click gives it back with its pages
-//!   (an explosion's drops get them if the block entity can still be read: untried).
+//! - Taking a placed clipboard: a left click or a sneaking right click gives it back with its pages;
+//!   the Wrench, an explosion and the loss of its support drop it with them (`removed::data_of`).
 //! - Edits of a held clipboard are written to the stack on the next inventory tick (Horizon can't
 //!   change a held stack from the command itself).
 
@@ -24,10 +24,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use create_kinetics::rules::clipboard::{self as rules, Content, Entry};
 use crate::compat::{
-    BlockEntityEvent, BlockStateId, Compound, ComponentTypesEvent, Direction, Flow, Hooks, Host,
-    InventoryTickEvent, ItemStack, LeftClickBlockEvent, LevelHost, LootDropsEvent, NativeCommand,
+    BlockEntityEvent, Compound, ComponentTypesEvent, Flow, Hooks, Host,
+    InventoryTickEvent, ItemStack, LeftClickBlockEvent, LootDropsEvent, NativeCommand,
     PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent,
-    StateForPlacementEvent, Tag, Text, UseItemEvent, UseItemOnEvent,
+    Tag, Text, UseItemEvent, UseItemOnEvent,
 };
 
 use crate::util;
@@ -196,17 +196,6 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn normal(face: Direction) -> [i32; 3] {
-    match face {
-        Direction::Up => [0, 1, 0],
-        Direction::Down => [0, -1, 0],
-        Direction::North => [0, 0, -1],
-        Direction::South => [0, 0, 1],
-        Direction::East => [1, 0, 0],
-        Direction::West => [-1, 0, 0],
-    }
-}
-
 impl Hooks for Clipboards {
     fn component_types(&self, event: &mut ComponentTypesEvent<'_>) {
         if !event.types.iter().any(|t| t == rules::COMPONENT) {
@@ -216,22 +205,6 @@ impl Hooks for Clipboards {
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
-    }
-
-    /// `ClipboardBlock.getStateForPlacement`: on the floor, a wall or the ceiling, by the face clicked.
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockStateId>> {
-        if event.context.item != ID {
-            return None;
-        }
-        let player = create_kinetics::looking(event.context.yaw, 0.0);
-        let (face, facing) = rules::placement(normal(event.context.face), player.name());
-        let state = level.state_with_property(event.state, "face", face.name())?;
-        let state = level.state_with_property(state, "facing", &facing)?;
-        Some(Some(state))
     }
 
     /// `ClipboardBlockItem.updateCustomBlockEntityTag`: what the item carries goes into the block.
@@ -334,7 +307,7 @@ impl Hooks for Clipboards {
         Flow::Cancel
     }
 
-    /// An explosion's drops: the pages, if the block entity can still be read.
+    /// The pages go with the item, whatever broke the block.
     fn loot_drops(&self, host: &mut dyn Host, event: &mut LootDropsEvent<'_>) {
         let Some((pos, _)) = event.context.block else {
             return;
@@ -343,8 +316,8 @@ impl Hooks for Clipboards {
             if &*drop.item != ID || drop.data().and_then(|d| d.other(rules::COMPONENT)).is_some() {
                 continue;
             }
-            if let Some(entity) = host.mod_block_entity(pos)
-                && let Some(Tag::Compound(tag)) = util::get(&entity.nbt, CONTENT)
+            if let Some(nbt) = super::removed::data_of(&*host, pos, ID)
+                && let Some(Tag::Compound(tag)) = util::get(&nbt, CONTENT)
             {
                 let _ = host.set_component(drop, rules::COMPONENT, Tag::Compound(tag.clone()));
             }
@@ -439,6 +412,11 @@ impl Hooks for Clipboards {
         pending.remove(&player.uuid);
         PENDING_COUNT.store(pending.len(), Ordering::Relaxed);
     }
+}
+
+/// The components of the item of a clipboard with this saved data.
+pub(super) fn item_components(nbt: &Compound) -> Vec<(&'static str, Tag)> {
+    util::get(nbt, CONTENT).map(|content| (rules::COMPONENT, content.clone())).into_iter().collect()
 }
 
 fn content_at(nbt: &Compound) -> Content {

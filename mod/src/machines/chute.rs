@@ -23,8 +23,6 @@
 //!   one starts unpowered (the declared default, where Create registers `true` and sets it from
 //!   `hasNeighborSignal` in `getStateForPlacement`), so it doesn't read as powered for the ticks
 //!   before the poll.
-//! - A chute under a diagonal one is not refused at placement (`ChuteBlock.canSurvive`: the
-//!   placement hook can't read neighbours).
 //! - Putting items into a container is tried for real when the item is half way through the
 //!   block, not simulated first and done at the end (see `chute_inv`), so an item enters a
 //!   container about two ticks earlier than in Create. An inventory is looked at every other tick

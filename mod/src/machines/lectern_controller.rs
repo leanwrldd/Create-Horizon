@@ -134,6 +134,16 @@ pub(super) fn controller_items(nbt: &Compound) -> Option<Vec<Option<ItemStack>>>
 }
 
 /// `createLinkedController`: the item with its frequencies.
+/// The controller on the lectern with this saved data.
+pub(super) fn held(block: &str, nbt: &Compound) -> Option<ItemStack> {
+    let Some(data @ Tag::Compound(_)) = util::get(nbt, CONTROLLER_DATA).filter(|_| block == ID) else {
+        return None;
+    };
+    let mut stack = ItemStack::new(controller_rules::CONTROLLER, 1);
+    stack.data_mut().set_other(controller_rules::COMPONENT, Some(data.clone()));
+    Some(stack)
+}
+
 fn controller_stack(host: &dyn Host, data: &Compound) -> ItemStack {
     let mut stack = ItemStack { item: controller_rules::CONTROLLER.into(), count: 1, damage: 0, extra: None };
     let _ = host.set_component(&mut stack, controller_rules::COMPONENT, Tag::Compound(data.clone()));

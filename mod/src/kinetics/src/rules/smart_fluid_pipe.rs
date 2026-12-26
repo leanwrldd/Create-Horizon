@@ -76,17 +76,6 @@ pub fn horizontal_direction(yaw: f32) -> Dir {
     }
 }
 
-/// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement`: the first of the directions the
-/// player looks along that the block can survive on (always the first: `canSurvive` is true).
-pub fn placement(order: &[Dir; 6], horizontal: Dir) -> (Face, Dir) {
-    let look = order[0];
-    if look.axis() == Axis::Y {
-        (if look == Dir::Up { Face::Ceiling } else { Face::Floor }, horizontal)
-    } else {
-        (Face::Wall, look.opposite())
-    }
-}
-
 /// `SmartFluidPipeBlock.getStateForPlacement`'s search: the axis every neighbour it would
 /// connect to (`prefersConnectionTo`) lies on, or `None` when there are none or they differ.
 pub fn preferred_axis(prefers: impl Fn(Dir) -> bool) -> Option<Axis> {
@@ -200,17 +189,6 @@ mod tests {
         assert_eq!(horizontal_direction(90.0), Dir::West);
         assert_eq!(horizontal_direction(180.0), Dir::North);
         assert_eq!(horizontal_direction(-90.0), Dir::East);
-    }
-
-    #[test]
-    fn a_pipe_placed_looking_down_stands_on_the_floor_facing_the_player() {
-        let order = nearest_looking(0.0, 80.0);
-        assert_eq!(placement(&order, Dir::South), (Face::Floor, Dir::South));
-        let order = nearest_looking(0.0, -80.0);
-        assert_eq!(placement(&order, Dir::South), (Face::Ceiling, Dir::South));
-        // Looking at a wall: on the wall, facing back at the player.
-        let order = nearest_looking(0.0, 0.0);
-        assert_eq!(placement(&order, Dir::South), (Face::Wall, Dir::North));
     }
 
     #[test]

@@ -235,27 +235,6 @@ impl Face {
     }
 }
 
-/// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` and `ClipboardBlock`: placed on the
-/// top of a block it lies on the floor, on the underside it hangs from the ceiling, on a side it
-/// stands on the wall facing out. `clicked` is the normal of the face clicked and `player_facing` the
-/// horizontal direction the player looks along. The facing is a horizontal name.
-pub fn placement(clicked: [i32; 3], player_facing: &str) -> (Face, String) {
-    let opposite = |f: &str| match f {
-        "north" => "south",
-        "south" => "north",
-        "east" => "west",
-        _ => "east",
-    };
-    match clicked {
-        [0, 1, 0] => (Face::Floor, opposite(player_facing).to_owned()),
-        [0, -1, 0] => (Face::Ceiling, opposite(player_facing).to_owned()),
-        [0, 0, -1] => (Face::Wall, "north".to_owned()),
-        [0, 0, 1] => (Face::Wall, "south".to_owned()),
-        [1, 0, 0] => (Face::Wall, "east".to_owned()),
-        _ => (Face::Wall, "west".to_owned()),
-    }
-}
-
 /// Whether the entry an edit names is ticked (`Check`, `Uncheck`, `Toggle` of entry `n`, 1-based, on the open page).
 pub fn checked_of(content: &Content, edit: &Edit) -> Option<bool> {
     let (Edit::Check(n) | Edit::Uncheck(n) | Edit::Toggle(n)) = edit else { return None };
@@ -400,14 +379,5 @@ mod tests {
         let mut c = Content::default();
         add(&mut c, &"x".repeat(200));
         assert_eq!(c.pages[0][0].text.chars().count(), MAX_TEXT);
-    }
-
-    #[test]
-    fn placement_picks_the_surface() {
-        assert_eq!(placement([0, 1, 0], "north"), (Face::Floor, "south".into()));
-        assert_eq!(placement([0, -1, 0], "east"), (Face::Ceiling, "west".into()));
-        assert_eq!(placement([0, 0, -1], "south"), (Face::Wall, "north".into()));
-        assert_eq!(placement([1, 0, 0], "west"), (Face::Wall, "east".into()));
-        assert_eq!(placement([-1, 0, 0], "east"), (Face::Wall, "west".into()));
     }
 }

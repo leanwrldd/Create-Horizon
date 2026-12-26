@@ -50,6 +50,17 @@ fn placed_from(nbt: &Compound) -> Option<Compound> {
 }
 const TIMER: &str = "Timer";
 
+/// The components of the item of a tank with this saved data: those it was placed with, and its air.
+pub(super) fn item_components(nbt: &Compound) -> Vec<(String, Tag)> {
+    let placed = placed_from(nbt).and_then(|item| match util::get(&item, "components") {
+        Some(Tag::Compound(components)) => Some(components.clone()),
+        _ => None,
+    });
+    let placed = placed.unwrap_or_default().into_iter().map(|(id, value)| (id.to_string_lossy(), value));
+    let air = rules::drop_air(Some(util::int(nbt, AIR)), None);
+    placed.filter(|(id, _)| id != rules::COMPONENT).chain(air.map(|air| (rules::COMPONENT.to_owned(), Tag::Int(air)))).collect()
+}
+
 struct Backtanks;
 
 pub fn hooks() -> Box<dyn Hooks> {
