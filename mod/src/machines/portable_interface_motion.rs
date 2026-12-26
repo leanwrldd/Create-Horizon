@@ -24,9 +24,10 @@
 //! timeout), and goes on. The decisions are `rules::portable_interface`.
 //!
 //! Every controller stalls its structure this way (the piston, the bearing and so the windmill, the
-//! gantry, the rope pulley and the elevator). Known differences from Create: the moving interface's own extension toward the stationary one isn't animated (it is drawn
-//! at rest). `Carriage` contraptions (trains) aren't in this port.
+//! gantry, the rope pulley and the elevator). Known difference from Create: the moving interface goes back in as soon as the structure goes on, not once
+//! it has left the block it linked in. `Carriage` contraptions (trains) aren't in this port.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -70,18 +71,87 @@ pub fn moving_rpm(entity: &ModBlockEntity, rpm: f32) -> f32 {
     rules::moving_speed(is_stalled(&entity.nbt) || is_waiting(&entity.nbt), rpm)
 }
 
-/// Holds the structure still, or lets it go (only a write when that changes anything). Whether it did.
-pub fn set_stalled(entity: &mut ModBlockEntity, on: bool) -> bool {
+/// The interfaces that hold, or last held, the structure still: `x, y, z` in the structure and the link's distance
+/// (its bits), four numbers each. With [`REACH_SINCE`], when that began or ended, a client draws them reaching out.
+const REACH: &str = "Reach";
+const REACH_SINCE: &str = "ReachSince";
+
+/// Holds the structure of the controller at `controller` still, or lets it go (only a write when that changes
+/// anything).
+pub fn set_stalled(host: &dyn Host, controller: Pos, entity: &mut ModBlockEntity, on: bool, now: i64) {
     if is_stalled(&entity.nbt) == on {
-        return false;
+        return;
     }
     entity.nbt.insert(STALLED.into(), Tag::Byte(i8::from(on)));
-    true
+    entity.nbt.insert(REACH_SINCE.into(), Tag::Long(now));
+    if on {
+        let reaching = with_actors(|actors| {
+            let dimension = host.dimension();
+            let mut out: Vec<i32> = Vec::new();
+            for ((_, _, local), memory) in
+                actors.iter().filter(|((at, pos, _), m)| m.actor.stall && *pos == controller && at == dimension)
+            {
+                out.extend(local);
+                out.push(memory.distance.to_bits() as i32);
+            }
+            out
+        });
+        entity.nbt.insert(REACH.into(), Tag::IntArray(reaching));
+    }
+}
+
+/// Forgets that the structure was held (it was set down).
+pub fn clear(nbt: &mut Compound) {
+    for key in [STALLED, REACH, REACH_SINCE] {
+        nbt.remove(&key.into());
+    }
 }
 
 /// What the controller's update tag carries (always sent, so a client drops it when it goes).
-pub fn tag_value(nbt: &Compound) -> Tag {
-    Tag::Byte(i8::from(is_stalled(nbt)))
+pub fn add_to_tag(tag: &mut Compound, nbt: &Compound) {
+    tag.insert(STALLED.into(), Tag::Byte(i8::from(is_stalled(nbt))));
+    tag.insert(REACH.into(), util::get(nbt, REACH).cloned().unwrap_or_else(|| Tag::IntArray(Vec::new())));
+    tag.insert(REACH_SINCE.into(), Tag::Long(util::long(nbt, REACH_SINCE)));
+}
+
+/// How the interfaces of the structure being drawn reach out (client).
+#[derive(Clone, Default)]
+struct Reaching {
+    /// Each one's position in the structure and its link's distance.
+    of: Vec<(Pos, f32)>,
+    out: bool,
+    ticks: f32,
+    /// The block being drawn.
+    at: Pos,
+}
+
+thread_local! {
+    static REACHING: RefCell<Reaching> = RefCell::default();
+}
+
+/// Reads from a controller's data how its structure's interfaces reach out, for the next `draw_blocks`. Whether
+/// they move on this frame: what is drawn then isn't kept.
+pub fn set_reach(nbt: &Compound, draw: &BlockEntityDraw) -> bool {
+    let of: Vec<(Pos, f32)> = match util::get(nbt, REACH) {
+        Some(Tag::IntArray(all)) => {
+            all.chunks_exact(4).map(|c| ([c[0], c[1], c[2]], f32::from_bits(c[3] as u32))).collect()
+        }
+        _ => Vec::new(),
+    };
+    let ticks = (draw.game_time - util::long(nbt, REACH_SINCE)) as f32 + draw.partial;
+    let moves = of.iter().any(|(_, distance)| !rules::reach_settled(*distance, ticks));
+    REACHING.with(|r| *r.borrow_mut() = Reaching { of, out: is_stalled(nbt), ticks, at: [0; 3] });
+    moves
+}
+
+/// `draw_blocks` is at the structure's block at `local`.
+pub(super) fn at_block(local: Pos) {
+    REACHING.with(|r| r.borrow_mut().at = local);
+}
+
+/// `draw_blocks` is done: what draws next has its interfaces at rest.
+pub(super) fn end_reach() {
+    REACHING.with(|r| *r.borrow_mut() = Reaching::default());
 }
 
 /// Where a structure is at a game time, for a controller.
@@ -145,6 +215,8 @@ struct Memory {
     actor: Actor,
     /// The grid cell the probe was in last (`shouldActorTrigger`).
     cell: Option<Pos>,
+    /// How far apart the two of the last link are.
+    distance: f32,
     seen: i64,
 }
 
@@ -223,6 +295,7 @@ fn tick_one(
     let mut memory = with_actors(|actors| actors.remove(&key)).unwrap_or(Memory {
         actor: Actor::default(),
         cell: None,
+        distance: 0.0,
         seen: now,
     });
     memory.seen = now;
@@ -244,6 +317,7 @@ fn tick_one(
                     link.start(controller, distance);
                     *link
                 });
+                memory.distance = link.distance;
                 stationary::publish(host, found, &link, now);
             }
         }
@@ -287,13 +361,19 @@ fn tick_one(
 }
 
 /// What a controller's `block_entity_submit` leaves out of a structure block that is an interface:
-/// its middle and top, at rest (Create's renderer draws them as the block's own parts in the
-/// structure).
+/// its middle and top, as far out as [`set_reach`] says (Create's renderer draws them as the block's own
+/// parts in the structure).
 pub fn draw_moving(host: &dyn Host, draw: &mut BlockEntityDraw, state: &State) {
     if !stationary::is_ours(&state.name) {
         return;
     }
     if let Some(facing) = state.dir("facing") {
-        stationary::draw_parts(host, draw, &state.name, facing, false, 0.0);
+        let (lit, out) = REACHING.with(|r| {
+            let r = r.borrow();
+            r.of.iter().find(|(local, _)| *local == r.at).map_or((true, 0.0), |(_, distance)| {
+                (rules::reach_settled(*distance, r.ticks), rules::reach(*distance, r.out, r.ticks))
+            })
+        });
+        stationary::draw_parts(host, draw, &state.name, facing, lit, out);
     }
 }

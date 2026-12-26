@@ -106,7 +106,7 @@ impl Wheel {
     }
 
     /// For a steady turn once settled: the speed in degrees a tick and the phase that
-    /// `BlockEntityDraw::spin` needs (`angle = game_time * degrees + phase`).
+    /// turns with it by the game time (`angle = game_time * degrees + phase`).
     pub fn steady(self) -> (f32, f32) {
         let n = self.settles_after();
         let angle = self.angle_after(n as f64);

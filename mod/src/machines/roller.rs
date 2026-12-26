@@ -50,14 +50,11 @@ pub(super) fn draw_wheel(host: &dyn Host, draw: &mut BlockEntityDraw, facing: Di
     let n = facing.normal();
     draw.translate([n[0] as f32 * 17.0 / 16.0, n[1] as f32 * 17.0 / 16.0, n[2] as f32 * 17.0 / 16.0]);
     crate::draw::face_south(draw, facing);
-    if rate != 0.0 {
-        // About `Direction.WEST`.
-        draw.spin([-1.0, 0.0, 0.0], [0.0; 3], rate, 0.0);
-    }
+    // About `Direction.WEST`.
+    draw.rotate_about([-1.0, 0.0, 0.0], super::actor_draw::turned(draw, rate), [0.0; 3]);
     draw.translate([0.0, -0.5, 0.5]);
     draw.rotate_about([0.0, 1.0, 0.0], 90.0, [0.0; 3]);
     host.draw_model(draw, WHEEL, 0xFF_FFFF);
-    draw.still();
     draw.pop();
 }
 

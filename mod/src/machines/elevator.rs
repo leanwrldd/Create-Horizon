@@ -502,7 +502,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, offset: f32, initial:
 
 fn stop(entity: &mut ModBlockEntity, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
-    entity.nbt.remove(&psi_motion::STALLED.into());
+    psi_motion::clear(&mut entity.nbt);
     entity.nbt.remove(&CONTRAPTION.into());
     util::set_float(&mut entity.nbt, OFFSET, 0.0);
     util::set_float(&mut entity.nbt, SPEED, 0.0);
@@ -614,7 +614,7 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             util::set_float(&mut entity.nbt, OFFSET, moved.offset);
             util::set_float(&mut entity.nbt, SPEED, moved.speed);
             entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
-            psi_motion::set_stalled(entity, want);
+            psi_motion::set_stalled(&*host, pos, entity, want, now);
             state.snapshot = moved;
             host.block_entity_sync(pos);
         }
@@ -696,7 +696,7 @@ impl Hooks for Elevators {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        psi_motion::add_to_tag(&mut tag, &entity.nbt);
         Some(tag)
     }
 
@@ -773,6 +773,7 @@ impl Hooks for Elevators {
             (anchor[2] - event.pos[2]) as f32,
         ];
         // How it moves, for the actors' heads.
+        psi_motion::set_reach(&event.entity.nbt, draw);
         actor_draw::set_motion(if held {
             actor_draw::Motion::Stalled
         } else {

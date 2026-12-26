@@ -722,6 +722,10 @@ impl mod_api::Hooks for Mod {
         connected_textures::register(event)
     }
 
+    fn modify_baking_result(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ModifyBakingResultEvent<'_, '_>) {
+        connected_textures::keep_faces(event)
+    }
+
     fn standalone_models(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
         compat::events::standalone_models(event)
     }

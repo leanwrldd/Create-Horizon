@@ -282,6 +282,18 @@ impl Host for Adapter<'_> {
         draw.ctx().block(key, properties)
     }
 
+    fn draw_block_entity(
+        &self,
+        draw: &mut BlockEntityDraw,
+        state: BlockStateId,
+        entity: &mod_api::SceneBlockEntity,
+        at: [i32; 3],
+    ) -> bool {
+        let Some(state) = state.state() else { return false };
+        let in_scene = draw.in_scene;
+        super::events::carried(at, in_scene, || draw.ctx().block_entity(state, entity))
+    }
+
     fn draw_cube(
         &self,
         draw: &mut BlockEntityDraw,

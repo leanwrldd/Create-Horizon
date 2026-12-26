@@ -315,7 +315,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, cell: i3
 
 fn stop(entity: &mut ModBlockEntity, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
-    entity.nbt.remove(&psi_motion::STALLED.into());
+    psi_motion::clear(&mut entity.nbt);
     entity.nbt.remove(&CONTRAPTION.into());
     util::set_float(&mut entity.nbt, OFFSET, 0.0);
     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
@@ -415,7 +415,7 @@ fn tick_structure(
         let offset = gantry::offset_at(from, at, speed, now as f64);
         util::set_float(&mut entity.nbt, OFFSET, offset);
         entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
-        psi_motion::set_stalled(entity, want);
+        psi_motion::set_stalled(&*host, pos, entity, want, now);
         host.block_entity_sync(pos);
     }
     let moved = gantry::pinion_speed(psi_motion::moving_rpm(entity, rpm));
@@ -466,7 +466,7 @@ impl Hooks for Gantries {
                 };
                 tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
                 tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-                tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+                psi_motion::add_to_tag(&mut tag, &entity.nbt);
                 Some(tag)
             }
             _ => None,
@@ -520,6 +520,7 @@ impl Hooks for Gantries {
         let anchor = parsed.moving.anchor;
         let base = [0, 1, 2].map(|i| (anchor[i] - event.pos[i]) as f32 + n[i] as f32 * offset);
         // How it moves, for the actors' heads.
+        psi_motion::set_reach(&event.entity.nbt, draw);
         actor_draw::set_motion(if psi_motion::is_stalled(&event.entity.nbt) {
             actor_draw::Motion::Stalled
         } else {

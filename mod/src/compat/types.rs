@@ -196,6 +196,8 @@ pub struct ModFluidTanks {
 pub struct BlockEntityDraw {
     pub partial: f32,
     pub game_time: i64,
+    /// The client's own clock, which turns what `spin` marks. It has nothing to do with the game time.
+    pub animation: f64,
     pub light: u32,
     // The old handle had no lifetime, so this holds the borrowed context as a pointer. A `BlockEntityDraw` is made
     // by `events.rs` for one `block_entity_submit` call and dropped before it returns; nothing keeps it.
@@ -214,9 +216,10 @@ impl BlockEntityDraw {
     /// The result must not outlive the borrow of `ctx`.
     pub(crate) unsafe fn new(ctx: &mut dyn BlockEntityDrawContext) -> Self {
         let (partial, game_time, light) = (ctx.partial(), ctx.game_time(), ctx.light());
+        let animation = ctx.animation_time();
         // SAFETY: only the trait object's lifetime bound is erased; the caller keeps the borrow alive.
         let ctx: &mut (dyn BlockEntityDrawContext + 'static) = unsafe { std::mem::transmute(ctx) };
-        Self { partial, game_time, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, scene_pose: None }
+        Self { partial, game_time, animation, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, scene_pose: None }
     }
     pub(crate) fn ctx(&mut self) -> &mut dyn BlockEntityDrawContext {
         // SAFETY: see `new`.

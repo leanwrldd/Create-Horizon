@@ -235,6 +235,25 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 - Also played, nothing to fix: Sand Paper (off hand and floor), and sequenced assembly: three deployers over a belt, 6 sheets in, 5 mechanisms
   and a nugget out, 30 of each part used.
 
+**What holds a structure together, and how a moving one looks** (2026-12-26, played on `native-fe2aeab-9171a052f056` and `native-fe2aeab-bb10bfdac4b5`).
+- A windmill of plain sails was refused as one block: `rules/contraption.rs` `attached_towards` lacked most of Create's own blocks. Sails now
+  hold on in their plane, actors, valve handles, links, diodes, bells, doors and ladders follow what they hang on, and a tank or vault moves
+  whole. 49 sails give 6 RPM and 3072 su.
+- Carried blocks drew only their plain model. Their block entities draw now too (`contraption::draw_carried`, rules `carried_block.rs`): a
+  tank's fluid, a lever's handle, a gearbox's shafts. The client gets each one's update tag, without items.
+- The game's `spin` takes one turn at a time and counts by the client's animation clock. A harvester's head ended the bearing's own turn for
+  every block after it, and a bearing's angle was off by the clocks' difference. Actor heads are now turned by the pose, and phases go through `spin_phase`
+  (the Flywheel too, its angle not looked at).
+- **Connected textures on structures:** `connected_textures::keep_faces` keeps the baked faces of those blocks (`modify_baking_result`), and
+  `rules/ct_faces.rs` picks each one's piece from its neighbours in the structure, once per structure. The game's quads are two-sided, so a block one can see into is drawn
+  as copies of a one-face model (`create:block/unit_face`), which is one-sided. A new block with properties needs a line in `ct_faces::properties`.
+  Seen beside the standing version, sliding and turning: casings, encased shaft, windows, panes, copper shingles, chassis, tank. Not seen: a train, trapdoors, crafters.
+- The moving half of a Portable Interface reaches out and lights up.
+- Played, nothing to fix: Clockwork Bearing, Super Glue, Radial and Linear Chassis (a sticky end only takes its own side), Sticker, both
+  Portable Interfaces on a piston (20 items and 5000 mB out, then it goes on), Mechanical Crafter (5x5 wheel recipe, a group split and rejoined,
+  Slot Cover, chute, a wrong recipe thrown out). `/setblock` over a crafter doesn't drop its cover.
+- Rig traps: a bearing's centre is its value box, click off it. A piston blocked on its first step says nothing, as in Create.
+
 **`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule
 for the screen's packet, which only acts in assembly mode. It sets the train down now, and every command says what it did or why not.
 
@@ -1078,6 +1097,7 @@ side by side with Create in Java.
   a block with `render_shape: ENTITYBLOCK_ANIMATED` can't use it; the gearbox's casing moved to the chunk mesh for that.
 - **A picker can't read block entities**, and a change of their data doesn't rebuild the mesh. Tanks and crafters have `joined_*` states and
   the Brass Tunnel a `joined` one, which their ticks keep right; blocks from older saves get them within two seconds.
+- **On moving structures** the mesher isn't asked: `rules/ct_faces.rs` ("What holds a structure together" above).
 - **Pillars and metal scaffolding** (`machines/palettes.rs`, `rules/connected_pillar.rs`, `rules/metal_scaffolding.rs`) keep Create's states
   through `state_for_placement`, `update_shape`, `on_place` and `tick_block`. Scaffolding can be stood on, climbed and sneaked through
   (`scaffolding_collision` in its declaration), and stacks when clicked with its own item. Played in survival

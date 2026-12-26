@@ -226,23 +226,25 @@ fn draw_structure(
     carriage: Option<Pos>,
     hats: &[Pos],
     aim: Option<&super::burner::Aim>,
+    motion: super::actor_draw::Motion,
 ) {
-    for block in &parsed.moving.blocks {
+    for (index, block) in parsed.moving.blocks.iter().enumerate() {
         draw.push();
         draw.translate([block.local[0] as f32, block.local[1] as f32, block.local[2] as f32]);
         // `ControlsBlock.updateShape`: the block is `open` in a contraption.
         if block.state.is(create_kinetics::rules::trains::carriage_contraption::CONTROLS) {
             let mut open: State = block.state.clone();
             open.set("open", "true");
-            engine::draw_state(host, draw, &open);
+            engine::draw_carried(host, draw, parsed, index, &open);
             let facing = block.state.get("facing").and_then(create_kinetics::Dir::from_name).unwrap_or(create_kinetics::Dir::North);
             super::train_controls::draw_levers(host, draw, carriage, block.local, facing);
         } else {
-            engine::draw_state(host, draw, &block.state);
+            engine::draw_carried(host, draw, parsed, index, &block.state);
         }
         // The burner's head, in a hat when it conducts a train that has a schedule (`Hats`, written by `trains.rs`).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
         super::burner::draw_in_structure(host, draw, &block.state, block.local, hats.contains(&block.local), goggles, aim);
+        super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
         draw.pop();
     }
 }
@@ -512,7 +514,9 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     if let Some(carriage) = carriage {
         super::train_controls::drawn(carriage, at.yaw);
     }
-    draw_structure(host, draw, &parsed, carriage, &hats_of(nbt), aim.as_ref());
+    let speed = motion.velocity.iter().map(|v| v * v).sum::<f64>().sqrt() as f32;
+    let actors = super::actor_draw::Motion::Slide(speed);
+    draw_structure(host, draw, &parsed, carriage, &hats_of(nbt), aim.as_ref(), actors);
     draw.pop();
     // The bogeys (`translateBogey`) from the entity's position.
     let leading_upside_down = bogeys.iter().find(|b| b.leading).is_some_and(|b| b.upside_down);
