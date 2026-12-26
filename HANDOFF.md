@@ -268,7 +268,8 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   the redstone. It doesn't read belts or depots (`read_level`).
 - New sources: Elevator Contact, boiler, tunnels, package address, enchanting level, deaths, scoreboard (`rules/display_link_readings.rs`). What a tunnel's link
   counted is in its saved source (`Config::passed`), fed by `tunnel_cross.rs` through `display_link::items_passed`. Horizon can't list an
-  objective's holders, so deaths and scores are those of the players online.
+  objective's holders, so deaths and scores are those of the players online. All played on `native-fe2aeab-3f7165ea47cd`, on signs, with the
+  colours of the boiler's bars and the tunnel's reset by redstone. Not seen: a boiler on a Display Board, an address on a Chain Conveyor.
 - `display_link::notify_gatherers` had the link's facing backwards and never matched: Train Observers, stations and elevators waited for the
   5-second refresh. Fixed and seen on the elevator.
 - A Large Water Wheel clicked on a bare floor goes one block higher when it has no room (`WaterWheelBlockItem`'s second try). Seen.
