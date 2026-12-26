@@ -104,6 +104,25 @@ fn say(host: &dyn Host, key: &str) -> String {
     super::goggles::lang(host).translate(key, &[])
 }
 
+/// `ValueSettingsClient.showHoverTip`: a box's label and what a click does, as language keys.
+pub(super) fn hover_tip(host: &mut dyn Host, event: &mut HudEvent<'_>, keys: &[&str]) {
+    let Some(client) = host.client_state() else {
+        return;
+    };
+    if client.screen != NativeScreenKind::Playing || client.gui_hidden {
+        return;
+    }
+    let (w, h) = (client.gui_size[0], client.gui_size[1]);
+    let mut y = h - 75.0 - keys.len() as f32 * 12.0;
+    for (i, key) in keys.iter().enumerate() {
+        let line = say(&*host, key);
+        let width = host.text_width(&line);
+        let rgb = if i == 0 { 0xFB_DC7D } else { 0xFF_FFFF };
+        host.text(event.batch, &line, [(w - width) / 2.0, y], rgb, true);
+        y += 12.0;
+    }
+}
+
 // --- the world --------------------------------------------------------------------------------------------
 
 /// What a filter slot holds, for where its amount is written.
@@ -165,41 +184,28 @@ impl Hooks for Draw {
         if !host.window() || host.sneaking() {
             return;
         }
-        let Some(client) = host.client_state() else {
-            return;
-        };
-        if client.screen != NativeScreenKind::Playing || client.gui_hidden {
-            return;
-        }
         let Some(looked) = looked_at(&*host) else {
             return;
         };
         let Some(item) = shown(&*host, &looked).into_iter().find(|item| item.hovered) else {
             return;
         };
-        let mut lines = vec![say(&*host, item.def.label())];
+        let mut lines = vec![item.def.label()];
         match item.def.kind {
-            Kind::Value { .. } => lines.push(say(&*host, "create.gui.value_settings.hold_to_edit")),
+            Kind::Value { .. } => lines.push("create.gui.value_settings.hold_to_edit"),
             Kind::Filter { .. } => {
                 let tip = if item.filter.is_none() {
                     "create.logistics.filter.click_to_set"
                 } else {
                     "create.logistics.filter.click_to_replace"
                 };
-                lines.push(say(&*host, tip));
+                lines.push(tip);
                 if item.counts {
-                    lines.push(say(&*host, "create.logistics.filter.hold_to_set_amount"));
+                    lines.push("create.logistics.filter.hold_to_set_amount");
                 }
             }
         }
-        let (w, h) = (client.gui_size[0], client.gui_size[1]);
-        let mut y = h - 75.0 - lines.len() as f32 * 12.0;
-        for (i, line) in lines.iter().enumerate() {
-            let width = host.text_width(line);
-            let rgb = if i == 0 { 0xFB_DC7D } else { 0xFF_FFFF };
-            host.text(event.batch, line, [(w - width) / 2.0, y], rgb, true);
-            y += 12.0;
-        }
+        hover_tip(host, event, &lines);
     }
 
     /// `FilteringRenderer.renderOnBlockEntity`: the filter item on its slot, drawn with the slot's own pose.

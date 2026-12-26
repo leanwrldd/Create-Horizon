@@ -1,6 +1,9 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "create:item/extendo_grip"
+    "type": "minecraft:special",
+    "base": "create:item/extendo_grip",
+    "model": {
+      "type": "create:held_tool"
+    }
   }
 }

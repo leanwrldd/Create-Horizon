@@ -11,7 +11,7 @@ ITEMS = {
         "template": "minecraft:iron_ingot",
         "max_stack_size": 1,
         # `Item.Properties.durability(99)`.
-        "components": {"minecraft:max_damage": 99},
+        "components": {"minecraft:max_damage": 99, "minecraft:damage": 0},
     },
 }
 
@@ -30,4 +30,5 @@ RECIPES = {
 }
 
 # NeoForge's `c:slimeballs` (`Tags.Items.SLIMEBALLS`) of vanilla's items.
-TAGS = {"c:item/slimeballs": ["minecraft:slime_ball"]}
+TAGS = {"c:item/slimeballs": ["minecraft:slime_ball"],
+        "minecraft:item/enchantable/durability": ["create:super_glue"]}

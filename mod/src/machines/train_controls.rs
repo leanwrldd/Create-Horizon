@@ -5,7 +5,7 @@
 //! A player starts with a click on a carriage's Train Controls (`ControlsInteractionBehaviour`; `structure_click.rs` finds the
 //! block) or `/train drive` near one. The server then says so (`create:train_controls`, [`STARTED`] and which controls), and
 //! while it holds the client reads the six
-//! keys ([`rules::KEYS`]: forward, back, left, right, jump, sneak), takes the movement keys away from the player
+//! keys (the player's own forward, back, left, right, jump and sneak), takes the movement keys away from the player
 //! (`kb.setDown(false)`: a player at the controls doesn't walk) and sends what changed, and a keepalive every
 //! [`rules::PACKET_RATE`] ticks. Sneaking stops it (the server answers [`STOPPED`]).
 //!
@@ -13,8 +13,7 @@
 //! moves the levers of the controls held (`ControlsMovementBehaviour`), which `train_draw.rs` draws; both are
 //! `rules::trains::train_hud`.
 //!
-//! Differences from Create: the keys are the default bindings (Horizon gives a mod no way to read a rebound
-//! key, as for the Linked Controller) and no Escape handling (the sneak key and distance end it).
+//! Difference from Create: no Escape handling (the sneak key and distance end it).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -24,7 +23,7 @@ use create_kinetics::rules::trains::train_controls as rules;
 use create_kinetics::rules::trains::train_hud::{self as hud, Hud, Levers, Line, News, Seat};
 use create_kinetics::Dir;
 use crate::compat::{
-    Adapter, BlockEntityDraw, ClientTickPostEvent, Hooks, Host, HudBatch, KeyEvent, MovementInputEvent, NativeScreenKind, NetFromClientEvent,
+    Adapter, BlockEntityDraw, ClientTickPostEvent, Hooks, Host, HudBatch, MovementInputEvent, NativeScreenKind, NetFromClientEvent,
     NetFromServerEvent, StandaloneModelsEvent,
 };
 
@@ -186,15 +185,6 @@ fn send(host: &mut dyn Host, keys: &[i32], pressed: bool) {
 impl Hooks for Controls {
     // ---- the client ----------------------------------------------------------------------------------------
 
-    fn key(&self, host: &mut dyn Host, event: &mut KeyEvent<'_>) {
-        if !host.window() {
-            return;
-        }
-        if let Some(i) = rules::KEYS.iter().position(|k| *k == event.key) {
-            lock().down[i] = event.pressed;
-        }
-    }
-
     /// `ControlsHandler.tick`.
     fn client_tick_post(&self, host: &mut dyn Host, _: &mut ClientTickPostEvent) {
         if !host.window() {
@@ -240,7 +230,12 @@ impl Hooks for Controls {
 
     /// `controls.forEach(kb -> kb.setDown(false))`: the movement keys belong to the train while controlling.
     fn movement_input(&self, host: &dyn Host, event: &mut MovementInputEvent) {
-        if host.window() && lock().controlling {
+        if !host.window() {
+            return;
+        }
+        let mut client = lock();
+        client.down = event.keys;
+        if client.controlling {
             event.forward = 0.0;
             event.strafe = 0.0;
             event.jump = false;

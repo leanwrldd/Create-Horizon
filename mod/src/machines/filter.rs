@@ -324,7 +324,7 @@ impl Facts for ItemFacts<'_> {
             Singleton::MaxEnchanted => self.stack.enchantments().iter().any(|(id, level)| {
                 tables::enchant_max(id).is_some_and(|max| max <= *level)
             }),
-            Singleton::Renamed => self.stack.data().is_some_and(|data| data.custom_name.is_some()),
+            Singleton::Renamed => self.stack.data().is_some_and(|data| data.other("minecraft:custom_name").is_some()),
             Singleton::Damaged => self.stack.damage > 0 && tables::max_damage(item).is_some(),
             Singleton::BadlyDamaged => tables::max_damage(item).is_some_and(|max| {
                 self.stack.damage > 0 && self.stack.damage as f32 / max as f32 > 3.0 / 4.0
@@ -370,7 +370,7 @@ impl Facts for ItemFacts<'_> {
         if !self.stack.item.ends_with("shulker_box") {
             return None;
         }
-        let contents = self.stack.data().map(|data| data.container.as_slice()).unwrap_or_default();
+        let contents = self.stack.data().map(|data| data.container()).unwrap_or_default();
         let full = contents.len() >= 27
             && contents.iter().all(|(_, held)| {
                 self.host.and_then(|host| host.max_stack_size(&held.item)).is_some_and(|max| held.count == max)
@@ -397,11 +397,11 @@ impl Facts for ItemFacts<'_> {
     }
 
     fn book_author(&self) -> Option<String> {
-        self.stack.data().and_then(|data| data.written.as_ref().map(|book| book.author.clone()))
+        self.stack.data().and_then(|data| data.written().map(|book| book.author))
     }
 
     fn book_generation(&self) -> Option<i32> {
-        self.stack.data().and_then(|data| data.written.as_ref().map(|book| i32::from(book.generation)))
+        self.stack.data().and_then(|data| data.written().map(|book| i32::from(book.generation)))
     }
 
     fn fluids(&self) -> Vec<String> {

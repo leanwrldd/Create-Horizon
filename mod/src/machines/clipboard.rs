@@ -3,18 +3,14 @@
 //! The pages and what can be done to them are `create_kinetics::rules::clipboard`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - **No clipboard screen** (`ClipboardScreen`: 870 lines of editing UI Horizon doesn't give a
-//!   mod). A right click with the clipboard in hand, or on a placed one, writes the open page into
-//!   the chat; the pages are edited with `/clipboard add|check|uncheck|toggle|remove|edit|page|
-//!   newpage|removepage|clear|show`. The command works on the clipboard in the main hand, else on
-//!   the placed one right-clicked last.
+//! - A right click opens the screen (`clipboard_screen.rs`). `/clipboard add|check|uncheck|toggle|remove|edit|page|
+//!   newpage|removepage|clear|show` edits the clipboard in the main hand too, else the placed one right-clicked last.
 //! - Entries are text and a checkbox: the item icon of an entry (`ClipboardEntry.icon`) is kept when
 //!   present but there is no way to set it; the text is saved as a plain string (a valid text
 //!   component). A line of text starting with `[x]` is added ticked.
 //! - No copying of block settings between clipboards and blocks (`ClipboardCloneable`,
 //!   `ClipboardValueSettingsHandler`): the port has no common settings storage for it. No
-//!   address-box completion, no `clipboard_type` model overrides (the item always uses the plain
-//!   model), no waterlogging, no `canSurvive` (a placed clipboard stays if its support goes).
+//!   address-box completion, no waterlogging, no `canSurvive` (a placed clipboard stays if its support goes).
 //! - The recipe that clears a clipboard (`clipboard_clear`) is Create's: one clipboard in a crafting
 //!   grid makes a fresh one.
 //! - Taking a placed clipboard: a left click or a sneaking right click gives it back with its pages
@@ -40,6 +36,25 @@ const ID: &str = "create:clipboard";
 const CONTENT: &str = "Content";
 
 struct Clipboards;
+
+/// `ClipboardOverrides`: the item's picture goes by its content's type.
+pub(crate) const TYPE_PROPERTY: &str = "create:clipboard_type";
+
+/// `ItemProperties.register(item, ClipboardType.ID, ..)`: blank without content, written with, a quill while it is edited.
+pub(crate) fn item_model_select_property(event: &mut mod_api::ItemModelSelectPropertyEvent<'_>) {
+    if event.property != TYPE_PROPERTY {
+        return;
+    }
+    let content = event.stack.components().and_then(|patch| patch.as_nbt().get(&rules::COMPONENT.into()));
+    let kind = match content {
+        Some(Tag::Compound(content)) => match content.get(&"type".into()) {
+            Some(Tag::String(kind)) => kind.to_string_lossy(),
+            _ => rules::EMPTY_TYPE.to_owned(),
+        },
+        _ => rules::EMPTY_TYPE.to_owned(),
+    };
+    *event.value = Some(kind);
+}
 
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Clipboards)
@@ -73,7 +88,7 @@ fn tag_of(content: &Content) -> Compound {
         .collect();
     let mut tag = Compound::new();
     // `ClipboardType`: written once there is something on it.
-    tag.insert("type".into(), Tag::String(if content.is_empty() { "empty_clipboard" } else { "clipboard" }.into()));
+    tag.insert("type".into(), Tag::String(if content.is_empty() { rules::EMPTY_TYPE } else { rules::WRITTEN_TYPE }.into()));
     tag.insert("pages".into(), Tag::List(pages));
     tag.insert("read_only".into(), Tag::Byte(i8::from(content.read_only)));
     tag.insert("previously_opened_page".into(), Tag::Int(content.page as i32));

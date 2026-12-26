@@ -5,13 +5,8 @@
 //! are in `diodes_signal.rs`.
 //!
 //! Known differences from Create, for the README:
-//! - There is no frequency slot box: clicking the front of a link with an item sets the frequency
-//!   slot that its upper half (a link on a wall) or its south half (a link lying flat) stands for,
-//!   which is the first, and the other half sets the second (the way `LinkHandler` picks a slot for a
-//!   fake player: the nearer slot's centre). The click is told where it landed by following the
-//!   player's eye ray to the front of the link. An empty hand clears the slot, as in Create. The
-//!   action bar names the item. Clicks on the other faces of a link (to put a block beside it)
-//!   are left alone.
+//! - Where a click landed is found by following the player's eye ray to the front of the link. The slot looked at is
+//!   outlined and named as the other value boxes are (`value_box_draw.rs`, whose header has its differences).
 //! - A transmitter reads `getBestNeighborSignal` (the strongest of its six neighbours); Create also
 //!   asks every side again as if from above (`getSignal(pos, UP)`), which lets it hear redstone
 //!   wire that doesn't point at it.
@@ -30,18 +25,20 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::redstone_link::{
-    Frequency, Key, Links, first_slot_hit, front_hit, horizontal_angle, slot_centre, view_vector,
+    Frequency, Key, Links, front_hit, horizontal_angle, slot_centre, slot_hit, slot_pose, view_vector,
 };
+use create_kinetics::rules::linked_controller::CONTROLLER;
+use create_kinetics::rules::value_box_face as face;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, DisplayContext, Flow,
-    Hooks, Host, IsSignalSourceEvent, ItemStack, LevelHost, ModBlockEntity, RightClickBlockEvent,
-    ServerTickEvent, ServerTickPhase, StateForPlacementEvent, Tag, UseItemOnEvent,
+    Hooks, Host, HudEvent, IsSignalSourceEvent, ItemStack, LevelHost, ModBlockEntity, NativeScreenKind, RightClickBlockEvent,
+    ServerTickEvent, ServerTickPhase, StateForPlacementEvent, Tag, UseItemOnEvent, WorldPrimitivesEvent,
 };
 
 use super::diodes_signal as signal;
-use super::panel_support;
+use super::{panel_support, value_box_draw};
 use crate::{int, util};
 
 pub const ID: &str = "create:redstone_link";
@@ -286,6 +283,32 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     }
 }
 
+/// The frequency slot of a link the crosshair is on.
+struct LookedSlot {
+    pos: Pos,
+    facing: Dir,
+    first: bool,
+    /// It holds an item.
+    filled: bool,
+}
+
+fn looked_at(host: &dyn Host) -> Option<LookedSlot> {
+    if !host.window() || host.client_state()?.screen != NativeScreenKind::Playing {
+        return None;
+    }
+    let target = host.crosshair_block()?;
+    let pos = target.pos;
+    if host.block(pos) != ID {
+        return None;
+    }
+    let facing = util::facing(host, pos, "facing")?;
+    let local = [0, 1, 2].map(|i| target.point[i] - f64::from(pos[i]));
+    let first = slot_hit(facing.normal(), local)?;
+    let key = if first { FREQUENCY_FIRST } else { FREQUENCY_LAST };
+    let filled = host.mod_block_entity(pos).is_some_and(|entity| slot_stack(&entity.nbt, key).is_some());
+    Some(LookedSlot { pos, facing, first, filled })
+}
+
 // --- the hooks ----------------------------------------------------------------------------------
 
 impl Hooks for RedstoneLink {
@@ -374,6 +397,23 @@ impl Hooks for RedstoneLink {
         draw.keep();
     }
 
+    /// `LinkRenderer.tick`: the outline of the slot looked at.
+    fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
+        if let Some(slot) = looked_at(host) {
+            let outline = face::outline(&slot_pose(slot.facing, slot.first), slot.filled);
+            event.primitives.model(outline.model, slot.pos.map(f64::from), outline.transform, outline.color);
+        }
+    }
+
+    /// `LinkRenderer.tick`'s hover tip.
+    fn hud(&self, host: &mut dyn Host, event: &mut HudEvent<'_>) {
+        if let Some(slot) = looked_at(&*host) {
+            let label = if slot.first { "create.logistics.firstFrequency" } else { "create.logistics.secondFrequency" };
+            let tip = if slot.filled { "create.logistics.filter.click_to_replace" } else { "create.logistics.filter.click_to_set" };
+            value_box_draw::hover_tip(host, event, &[label, tip]);
+        }
+    }
+
     /// `RedstoneLinkBlock.getStateForPlacement`: facing out of the face clicked.
     fn state_for_placement(
         &self,
@@ -444,8 +484,9 @@ impl Hooks for RedstoneLink {
             }
             return Flow::Cancel;
         }
-        // `LinkHandler`: not for spectators or while holding the Wrench (which toggles).
-        if player.game_mode == SPECTATOR || signal::holds_wrench(host) {
+        // `LinkHandler`: not for spectators or while holding the Wrench (which toggles) or a Linked Controller (which binds).
+        let holds_controller = host.held_stack(player.uuid).is_some_and(|stack| &*stack.item == CONTROLLER);
+        if player.game_mode == SPECTATOR || signal::holds_wrench(host) || holds_controller {
             return Flow::Continue;
         }
         let Some(facing) = util::facing(host, pos, "facing") else {
@@ -467,7 +508,9 @@ impl Hooks for RedstoneLink {
         ) else {
             return Flow::Continue;
         };
-        let first = first_slot_hit(facing.normal(), local);
+        let Some(first) = slot_hit(facing.normal(), local) else {
+            return Flow::Continue;
+        };
         let held = host.held_stack(player.uuid).map(|mut stack| {
             stack.count = 1;
             stack
@@ -518,12 +561,6 @@ fn set_frequency(host: &mut dyn Host, pos: Pos, first: bool, stack: Option<ItemS
         host.block_entity_sync(pos);
     }
     signal::sound(host, "minecraft:entity.item_frame.add_item", pos, 0.25, 0.1);
-    let which = if first { "Frequency #1" } else { "Frequency #2" };
-    let line = match &stack {
-        Some(stack) => format!("{which}: {}", stack.item),
-        None => format!("{which}: cleared"),
-    };
-    signal::tell(host, &line);
 }
 
 // --- the Linked Controller (`machines/linked_controller.rs`) ------------------------------------

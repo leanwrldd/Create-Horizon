@@ -9,6 +9,8 @@ pub const COMPONENT: &str = "create:banktank_air";
 pub const AIR_IN_BACKTANK: i32 = 900;
 /// `CEquipment.enchantedBacktankCapacity`: what a level of the Capacity enchantment adds.
 pub const ENCHANTED_CAPACITY: i32 = 300;
+/// `AllEnchantments.CAPACITY`.
+pub const CAPACITY: &str = "create:capacity";
 /// `BacktankItem.BAR_COLOR`.
 pub const BAR_COLOR: u32 = 0xEF_EFEF;
 /// `BuilderTransformers.backtank`: `CStress.setImpact(4.0)`.

@@ -147,6 +147,10 @@ RECIPES = {
 TAGS = {
     # `AllItemTags.PRESSURIZED_AIR_SOURCES`.
     "create:item/pressurized_air_sources": ["create:copper_backtank", "create:netherite_backtank"],
+    # `AllEnchantments.CAPACITY`.
+    "c:item/enchantables": ["#create:pressurized_air_sources"],
+    "minecraft:enchantment/in_enchanting_table": [{"id": "create:capacity", "required": False}],
+    "minecraft:enchantment/non_treasure": [{"id": "create:capacity", "required": False}],
     "minecraft:item/chest_armor": ["create:copper_backtank", "create:netherite_backtank"],
     "minecraft:item/head_armor": ["create:copper_diving_helmet", "create:netherite_diving_helmet"],
     "minecraft:item/foot_armor": ["create:copper_diving_boots", "create:netherite_diving_boots"],
@@ -157,3 +161,27 @@ TAGS = {
 
 TAB = ["copper_backtank", "netherite_backtank", "copper_diving_helmet", "netherite_diving_helmet",
        "copper_diving_boots", "netherite_diving_boots"]
+
+# `data/create/enchantment/capacity.json`.
+FILES = {
+    "data/create/enchantment/capacity.json": {
+        "anvil_cost": 1,
+        "description": {
+            "translate": "enchantment.create.capacity"
+        },
+        "max_cost": {
+            "base": 45,
+            "per_level_above_first": 15
+        },
+        "max_level": 3,
+        "min_cost": {
+            "base": 15,
+            "per_level_above_first": 15
+        },
+        "slots": [
+            "mainhand"
+        ],
+        "supported_items": "#create:pressurized_air_sources",
+        "weight": 10
+    },
+}

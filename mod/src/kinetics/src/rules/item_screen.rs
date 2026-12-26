@@ -656,10 +656,10 @@ pub fn scroll_selector(current: usize, count: usize, forward: bool) -> usize {
     next.min(count - 1)
 }
 
-/// The linked controller's tooltip line for a frequency slot (`linked_controller.frequency_slot_1/2`).
-pub fn frequency_line(slot: usize) -> String {
-    let key = super::linked_controller::KEY_LABELS.get(slot / 2).copied().unwrap_or("?");
-    format!("Frequency #{} for [{}]", slot % 2 + 1, key)
+/// The linked controller's tooltip line for a frequency slot: Create's text and the key mapping it names.
+pub fn frequency_line(slot: usize) -> (&'static str, &'static str) {
+    let text = if slot % 2 == 0 { "create.linked_controller.frequency_slot_1" } else { "create.linked_controller.frequency_slot_2" };
+    (text, super::linked_controller::MAPPINGS.get(slot / 2).copied().unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -722,7 +722,7 @@ mod tests {
         assert_eq!(Kind::Controller.ghost_at(6), (12 + 3 * 24, 34));
         assert_eq!(Kind::Controller.ghost_at(8), (12 + 4 * 24 + 11, 34));
         assert_eq!(Kind::Controller.ghost_at(11), (12 + 5 * 24 + 11, 52));
-        assert_eq!(frequency_line(3), "Frequency #2 for [S]");
+        assert_eq!(frequency_line(3), ("create.linked_controller.frequency_slot_2", "key.back"));
     }
 
     #[test]

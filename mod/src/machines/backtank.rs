@@ -7,10 +7,8 @@
 //! - The worn tank is drawn as an iron (copper) or netherite chestplate: the items are made from
 //!   those templates, with Create's armour values, and Create's own armour layers (and the backpack
 //!   model `BacktankArmorLayer`) are not in the port. A copper tank has no equip sound of its own.
-//! - No Capacity enchantment (`AllEnchantments.CAPACITY`: a tank holds 900 air, 300 more a level):
-//!   the port has no enchantment of its own, so a tank holds 900.
 //! - The air shows as the item's bar (13 pixels, `BacktankItem.getBarWidth`); no air overlay
-//!   (`RemainingAirOverlay`), no first-person netherite model, no comparator output, no custom name,
+//!   (`RemainingAirOverlay`), no first-person netherite model, no comparator output,
 //!   no waterlogging (a placed tank under water still fills), and no air particles or fill effect.
 //! - A placed tank keeps its air in its block entity (`Air`, `Timer`) and gives it back as the
 //!   component when broken by a player, an explosion or a piston: the drop gets the air from the block
@@ -32,14 +30,27 @@ use crate::{kinetic, util};
 
 const AIR: &str = "Air";
 
-/// The air of each placed tank as its tick and its placing last saw it, by dimension and position: the loot hook
+/// `CapacityEnchantment`: the level of Capacity the item had.
+const CAPACITY: &str = "CapacityEnchantment";
+/// The item the tank was placed from, for its name and enchantments.
+const ITEM: &str = "Item";
+
+/// The air of each placed tank as its tick and its placing last saw it, and the item it was placed from, by dimension and position: the loot hook
 /// that gives the drop its air may find the block entity already gone.
-static REMEMBERED: std::sync::Mutex<std::collections::BTreeMap<(String, [i32; 3]), i32>> =
+static REMEMBERED: std::sync::Mutex<std::collections::BTreeMap<(String, [i32; 3]), (i32, Option<Compound>)>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-fn remember(dimension: &str, pos: [i32; 3], air: i32) {
+fn remember(dimension: &str, pos: [i32; 3], air: i32, item: Option<Compound>) {
     let mut table = REMEMBERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    table.insert((dimension.to_owned(), pos), air);
+    table.insert((dimension.to_owned(), pos), (air, item));
+}
+
+/// The item a placed tank came from.
+fn placed_from(nbt: &Compound) -> Option<Compound> {
+    match util::get(nbt, ITEM) {
+        Some(Tag::Compound(item)) => Some(item.clone()),
+        _ => None,
+    }
 }
 const TIMER: &str = "Timer";
 
@@ -49,10 +60,19 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Backtanks)
 }
 
+fn capacity(stack: &ItemStack) -> i32 {
+    stack.enchantments().iter().find(|(id, _)| &**id == rules::CAPACITY).map_or(0, |(_, level)| *level as i32)
+}
+
+/// `BacktankUtil.maxAir` of a stack.
+pub(crate) fn max_of(stack: &ItemStack) -> i32 {
+    rules::max_air(capacity(stack))
+}
+
 /// `BacktankUtil.getAir` of a stack.
 pub(crate) fn air_of(stack: &ItemStack) -> i32 {
     match stack.data().and_then(|d| d.other(rules::COMPONENT)) {
-        Some(Tag::Int(air)) => rules::air_of(*air, rules::max_air(0)),
+        Some(Tag::Int(air)) => rules::air_of(*air, max_of(stack)),
         _ => 0,
     }
 }
@@ -99,7 +119,7 @@ impl Hooks for Backtanks {
         if !rules::is_backtank(&event.stack.item) {
             return;
         }
-        *event.bar = Some((rules::bar_width(air_of(event.stack), rules::max_air(0)), rules::BAR_COLOR));
+        *event.bar = Some((rules::bar_width(air_of(event.stack), max_of(event.stack)), rules::BAR_COLOR));
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
@@ -133,8 +153,9 @@ impl Hooks for Backtanks {
         }
         let air = util::int(&event.entity.nbt, AIR);
         let timer = util::int(&event.entity.nbt, TIMER);
-        remember(host.dimension(), pos, air);
-        let Fill { air: new_air, timer: new_timer } = rules::fill_tick(rpm, air, timer, rules::max_air(0));
+        remember(host.dimension(), pos, air, placed_from(&event.entity.nbt));
+        let max = rules::max_air(util::int(&event.entity.nbt, CAPACITY));
+        let Fill { air: new_air, timer: new_timer } = rules::fill_tick(rpm, air, timer, max);
         if new_air != air || new_timer != timer {
             event.entity.nbt.insert(AIR.into(), Tag::Int(new_air));
             event.entity.nbt.insert(TIMER.into(), Tag::Int(new_timer));
@@ -186,10 +207,16 @@ impl Hooks for Backtanks {
             return;
         }
         let air = air_of(event.stack);
+        let item = match util::stack_tag(&ItemStack { count: 1, ..event.stack.clone() }) {
+            Tag::Compound(item) => item,
+            _ => return,
+        };
         host.change_mod_block_entity(event.pos, &mut |entity| {
             entity.nbt.insert(AIR.into(), Tag::Int(air));
+            entity.nbt.insert(CAPACITY.into(), Tag::Int(capacity(event.stack)));
+            entity.nbt.insert(ITEM.into(), Tag::Compound(item.clone()));
         });
-        remember(host.dimension(), event.pos, air);
+        remember(host.dimension(), event.pos, air, Some(item));
     }
 
     /// The loot table's `copy_components` of the air: the drop carries what the block held.
@@ -201,13 +228,21 @@ impl Hooks for Backtanks {
             if !rules::is_backtank(&drop.item) {
                 continue;
             }
-            let live = host.mod_block_entity(pos).map(|entity| util::int(&entity.nbt, AIR));
+            let live = host.mod_block_entity(pos).filter(|entity| is_block(&entity.id)).map(|entity| (util::int(&entity.nbt, AIR), placed_from(&entity.nbt)));
             let remembered = REMEMBERED
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(&(event.context.dimension.to_owned(), pos))
-                .copied();
-            if let Some(air) = rules::drop_air(live, remembered) {
+                .cloned();
+            let air = rules::drop_air(live.as_ref().map(|(air, _)| *air), remembered.as_ref().map(|(air, _)| *air));
+            let known = live.or(remembered);
+            // `setComponentPatch`: the name and enchantments it was placed with.
+            if let Some(from) = known.as_ref().and_then(|(_, item)| util::stack_of(&Tag::Compound(item.clone()?)))
+                && from.item == drop.item
+            {
+                *drop = ItemStack { count: drop.count, ..from };
+            }
+            if let Some(air) = air {
                 let _ = host.set_component(drop, rules::COMPONENT, Tag::Int(air));
             }
         }

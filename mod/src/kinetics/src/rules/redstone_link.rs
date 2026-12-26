@@ -10,12 +10,11 @@
 //! - Create's `newPosition` flag (a loaded link ignores updates until it has re-registered) is not
 //!   needed: a link takes part in the network from its first tick, and a loaded receiver keeps the
 //!   `Receive` it saved until then.
-//! - The frequency slots are told apart by the nearer of the two slot centres (the way
-//!   `LinkHandler` picks one for a fake player) rather than by Create's small value-box hit test.
 
 use std::collections::BTreeMap;
 
-use crate::Pos;
+use super::value_box::Pose;
+use crate::{Axis, Dir, Pos};
 
 /// `CLogistics.linkRange`: "Maximum possible range in blocks of redstone link connections", 256
 /// by default (`RedstoneLinkNetworkHandler.withinRange` takes `closerThan`).
@@ -272,17 +271,27 @@ pub fn slot_centre(facing: [i32; 3], first: bool) -> [f64; 3] {
     at
 }
 
-/// Which slot a click lands on: the one whose centre is nearer to where the click crossed the
-/// front of the link (its two coordinates across the facing). True for the first slot.
-pub fn first_slot_hit(facing: [i32; 3], local_hit: [f64; 3]) -> bool {
-    let distance = |first: bool| {
-        let centre = slot_centre(facing, first);
-        (0..3)
-            .filter(|&i| facing[i] == 0)
-            .map(|i| (centre[i] - local_hit[i]).powi(2))
-            .sum::<f64>()
+/// `RedstoneLinkFrequencySlot.getScale`.
+pub const SLOT_SCALE: f64 = 0.4975;
+
+/// `ValueBoxTransform.Dual.testHit`: the slot whose centre is within `scale / 3.5` of where a click met the link, true for
+/// the first; none for a click beside them.
+pub fn slot_hit(facing: [i32; 3], local_hit: [f64; 3]) -> Option<bool> {
+    [false, true].into_iter().find(|first| {
+        let centre = slot_centre(facing, *first);
+        (0..3).map(|i| (centre[i] - local_hit[i]).powi(2)).sum::<f64>().sqrt() < SLOT_SCALE / 3.5
+    })
+}
+
+/// `RedstoneLinkFrequencySlot`'s box, for its outline.
+pub fn slot_pose(facing: Dir, first: bool) -> Pose {
+    let normal = facing.normal();
+    let (y, x) = match facing {
+        Dir::Up => (0.0, 90.0),
+        Dir::Down => (0.0, 270.0),
+        _ => (horizontal_angle(normal) + 180.0, 0.0),
     };
-    distance(true) <= distance(false)
+    Pose { offset: slot_centre(normal, first), rotations: vec![(Axis::Y, y), (Axis::X, x)], scale: SLOT_SCALE }
 }
 
 /// Where the eye ray `origin` + t * `dir` crosses the plane of the link's front, in the block's
@@ -488,13 +497,28 @@ mod tests {
     }
 
     #[test]
-    fn the_upper_half_of_a_wall_link_is_the_first_slot() {
-        assert!(first_slot_hit([0, 0, 1], [0.5, 0.8, 0.19]));
-        assert!(!first_slot_hit([0, 0, 1], [0.5, 0.3, 0.19]));
-        assert!(first_slot_hit([1, 0, 0], [0.19, 0.7, 0.5]));
-        // Lying flat, the south half (up) is the first, the north half the last.
-        assert!(first_slot_hit([0, 1, 0], [0.5, 0.19, 0.8]));
-        assert!(!first_slot_hit([0, 1, 0], [0.5, 0.19, 0.2]));
+    fn a_click_sets_the_slot_it_is_on() {
+        let depth = 3.0 / 16.0;
+        assert_eq!(slot_hit([0, 0, 1], [0.5, 0.7, depth]), Some(true));
+        assert_eq!(slot_hit([0, 0, 1], [0.5, 0.3, depth]), Some(false));
+        assert_eq!(slot_hit([1, 0, 0], [depth, 0.7, 0.5]), Some(true));
+        // Between the slots and beside them there is nothing to set.
+        assert_eq!(slot_hit([0, 0, 1], [0.5, 0.5, depth]), None);
+        assert_eq!(slot_hit([0, 0, 1], [0.75, 0.7, depth]), None);
+        // Lying flat, the south one (up) is the first, the north one the last.
+        assert_eq!(slot_hit([0, 1, 0], [0.5, depth, 0.7]), Some(true));
+        assert_eq!(slot_hit([0, 1, 0], [0.5, depth, 0.3]), Some(false));
+    }
+
+    #[test]
+    fn a_slots_box_faces_out_of_the_link() {
+        for facing in Dir::ALL {
+            let pose = slot_pose(facing, true);
+            let (at, front) = (pose.front(0.0), pose.front(1.0));
+            let out = [0, 1, 2].map(|i| front[i] - at[i]);
+            let normal = facing.normal().map(|v| f64::from(v) * SLOT_SCALE);
+            assert!((0..3).all(|i| (out[i] - normal[i]).abs() < 1e-9), "{facing:?}: {out:?}");
+        }
     }
 
     #[test]

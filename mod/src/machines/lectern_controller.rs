@@ -8,7 +8,8 @@
 //! - right-click a lectern with no book holding a Linked Controller: the controller goes on it (Creative keeps it);
 //! - right-click the Lectern Controller from close by (within 0.4 of your reach): you use it until you leave, put
 //!   the keys away by walking off, or break it;
-//! - sneak + right-click: the controller comes off as an item and the block is a plain lectern again.
+//! - sneak + right-click: the controller comes off as an item and the block is a plain lectern again; with another
+//!   controller in hand the two change places.
 //!
 //! The block entity (`create:lectern_controller`) saves `ControllerData` (the controller's frequency items) and
 //! `User` (the player's UUID as four ints). Which players use a lectern is kept in memory (Create's
@@ -24,13 +25,14 @@ use create_kinetics::rules::lectern_controller::{self as rules, Session, User};
 use create_kinetics::rules::linked_controller as controller_rules;
 use create_kinetics::rules::redstone_link::horizontal_angle;
 use crate::compat::{
-    AnalogOutputEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, Compound, DestroyBlockEvent, DisplayContext, Flow,
+    Adapter, AnalogOutputEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, DestroyBlockEvent, Flow,
     HasAnalogOutputEvent, Hooks, Host, ItemStack, LevelHost, LevelTickPostEvent, LootDropsEvent,
-    NativeInventoryKind, NetFromServerEvent, PlayerTickEvent, RightClickBlockEvent, Tag, UseItemOnEvent,
+    NativeInventoryKind, NativeServerPlayer, NetFromServerEvent, PlayerTickEvent, RightClickBlockEvent, Tag,
 };
 
 use super::diodes_signal as signal;
+use super::held_tools;
 use super::linked_controller as controller;
 use crate::util;
 
@@ -242,6 +244,10 @@ fn put(host: &mut dyn Host, job: &Put) {
         return;
     }
     let dimension = host.dimension();
+    if host.block(job.pos) == ID {
+        swap(host, job);
+        return;
+    }
     if !rules::takes_controller(&host.block(job.pos), host.block_property(job.pos, "has_book").as_deref() == Some("true")) {
         return;
     }
@@ -264,15 +270,69 @@ fn put(host: &mut dyn Host, job: &Put) {
     }
     host.set_block_property(job.pos, "facing", &facing);
     host.set_block_property(job.pos, "powered", if powered { "true" } else { "false" });
-    let data = match job.stack.data().and_then(|d| d.other(controller_rules::COMPONENT)) {
+    set_controller(host, job.pos, &job.stack);
+}
+
+/// A player's own hook can't change their stack: it is done on the next tick.
+fn queue(host: &dyn Host, player: &NativeServerPlayer, pos: [i32; 3], stack: ItemStack) {
+    lock(&PUTS).push(Put {
+        uuid: player.uuid,
+        dimension: host.dimension(),
+        pos,
+        stack,
+        slot: usize::from(player.selected_slot),
+        creative: player.game_mode == util::CREATIVE,
+    });
+}
+
+/// `LinkedControllerItem.onItemUseFirst` on a lectern: the item is asked before the block, since a lectern with no book
+/// takes every click.
+pub(crate) fn item_use_first(
+    host: &mut dyn mod_api::ServerHost,
+    event: &mod_api::OnItemUseFirstEvent<'_>,
+) -> Option<mod_api::InteractionResult> {
+    let host = &mut Adapter::Server(host);
+    let pos = event.click.pos;
+    let has_book = host.block_property(pos, "has_book").as_deref() == Some("true");
+    if !rules::takes_controller(&host.block(pos), has_book) {
+        return None;
+    }
+    let player = host.acting_player()?;
+    let stack = host.held_stack(player.uuid).filter(|stack| &*stack.item == controller_rules::CONTROLLER)?;
+    if player.sneaking {
+        return None;
+    }
+    if util::first_click(host, player.uuid, pos) {
+        queue(host, &player, pos, stack);
+    }
+    Some(mod_api::InteractionResult::Success)
+}
+
+/// `LecternControllerBlockEntity.swapControllers`: the held controller goes on the lectern and the lectern's into the hand.
+fn swap(host: &mut dyn Host, job: &Put) {
+    let Some(entity) = host.mod_block_entity(job.pos) else {
+        return;
+    };
+    let Some(Tag::Compound(old)) = util::get(&entity.nbt, CONTROLLER_DATA).cloned() else {
+        return;
+    };
+    let given = controller_stack(&*host, &old);
+    if host.set_inventory_slot_typed(job.uuid, NativeInventoryKind::Player, job.slot, Some(&job.stack), Some(given)).is_err() {
+        return;
+    }
+    set_controller(host, job.pos, &job.stack);
+}
+
+fn set_controller(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack) {
+    let data = match stack.data().and_then(|d| d.other(controller_rules::COMPONENT)) {
         Some(Tag::Compound(tag)) => tag.clone(),
         _ => Compound::new(),
     };
-    host.change_mod_block_entity(job.pos, &mut |e| {
+    host.change_mod_block_entity(pos, &mut |e| {
         e.nbt.insert(CONTROLLER_DATA.into(), Tag::Compound(data.clone()));
     });
-    host.block_entity_sync(job.pos);
-    util::create_sound_at(host, "controller_put", job.pos, 1.0, 1.0);
+    host.block_entity_sync(pos);
+    util::create_sound_at(host, "controller_put", pos, 1.0, 1.0);
 }
 
 fn is_lectern_state(level: &dyn LevelHost, state: crate::compat::BlockStateId) -> bool {
@@ -321,6 +381,14 @@ impl Hooks for Lectern {
         }
     }
 
+    /// `LecternControllerBlockEntity.write` to the client: who uses it. Always there, since a client keeps a key it isn't sent.
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        (event.entity.id == ID).then(|| {
+            let user = util::get(&event.entity.nbt, USER).cloned().unwrap_or(Tag::IntArray(Vec::new()));
+            Compound::from([(USER.into(), user)])
+        })
+    }
+
     fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
         if event.block == ID {
             *event.bounds = [0.0, 0.0, 0.0, 1.0, 2.0, 1.0];
@@ -328,8 +396,7 @@ impl Hooks for Lectern {
     }
 
     /// `LecternControllerRenderer`: the controller lies on the slope, tilted 22 degrees. The pose follows Create's
-    /// (`translate(0.5, 1.45, 0.5)`, turn to the facing, `translate(0.28, 0, 0)`, `rotateZ(-22)`); it has not been
-    /// looked at in game.
+    /// (`translate(0.5, 1.45, 0.5)`, turn to the facing, `translate(0.28, 0, 0)`, `rotateZ(-22)`).
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         if event.block != ID {
             return;
@@ -340,16 +407,20 @@ impl Hooks for Lectern {
             Some("south") => [0, 0, 1],
             _ => [0, 0, -1],
         };
-        let stack = ItemStack { item: controller_rules::CONTROLLER.into(), count: 1, damage: 0, extra: None };
+        let user = user_of(&event.entity.nbt);
+        let mine = user.is_some() && user == host.new_client().and_then(|client| client.local_player()).map(|player| player.uuid());
         let draw = &mut *event.draw;
         draw.push();
         draw.translate([0.5, 1.45, 0.5]);
         draw.rotate_about([0.0, 1.0, 0.0], (horizontal_angle(facing) - 90.0) as f32, [0.0; 3]);
         draw.translate([0.28, 0.0, 0.0]);
         draw.rotate_about([0.0, 0.0, 1.0], -22.0, [0.0; 3]);
-        host.draw_item(draw, &stack, DisplayContext::Fixed, None, 0);
+        held_tools::draw_on_lectern(draw, user.is_some(), mine);
         draw.pop();
-        draw.keep();
+        // Its buttons move under the user's keys.
+        if !mine {
+            draw.keep();
+        }
     }
 
     /// `LecternControllerBlock.useItemOn`: a click from close by uses it, sneaking takes the controller off.
@@ -369,45 +440,14 @@ impl Hooks for Lectern {
             return Flow::Cancel;
         }
         if player.sneaking {
-            replace_with_lectern(host, event.pos);
+            match host.held_stack(player.uuid) {
+                // `LinkedControllerItem.onItemUseFirst`: with a controller in hand the two change places.
+                Some(stack) if &*stack.item == controller_rules::CONTROLLER => queue(host, &player, event.pos, stack),
+                _ => replace_with_lectern(host, event.pos),
+            }
         } else {
             try_start(host, player.uuid, event.pos, eye);
         }
-        Flow::Cancel
-    }
-
-    /// `LinkedControllerItem.onItemUseFirst`: a controller on a lectern with no book. On the Lectern Controller itself
-    /// it does nothing (`PASS`).
-    fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
-        if &*event.stack.item != controller_rules::CONTROLLER {
-            return Flow::Continue;
-        }
-        let block = host.block(event.pos);
-        if block == ID {
-            return Flow::Cancel;
-        }
-        let has_book = host.block_property(event.pos, "has_book").as_deref() == Some("true");
-        if !rules::takes_controller(&block, has_book) {
-            return Flow::Continue;
-        }
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if host.held_stack(player.uuid).as_ref() != Some(event.stack) {
-            return Flow::Continue;
-        }
-        if !util::first_click(host, player.uuid, event.pos) {
-            return Flow::Cancel;
-        }
-        // A player's own hook can't change their stack: it is done on the next tick.
-        lock(&PUTS).push(Put {
-            uuid: player.uuid,
-            dimension: host.dimension(),
-            pos: event.pos,
-            stack: event.stack.clone(),
-            slot: usize::from(player.selected_slot),
-            creative: player.game_mode == util::CREATIVE,
-        });
         Flow::Cancel
     }
 

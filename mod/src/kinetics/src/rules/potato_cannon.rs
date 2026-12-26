@@ -5,15 +5,15 @@
 //! Each type's numbers are Create's datagen output as the jar holds it: `damage` 1, `reload_ticks` 10,
 //! `split` 1, `knockback` 1, `velocity_multiplier` 1, `sound_pitch` 1 where a file doesn't say. The block
 //! hit actions (planting a crop, placing a melon or pumpkin), the chorus teleport and curing a zombie
-//! villager are not in the table: see `machines/potato_cannon.rs`.
+//! villager are in `potato_projectile`.
 
 pub const POTATO_CANNON: &str = "create:potato_cannon";
-/// `AllItems.POTATO_CANNON`: `durability(100)`.
-pub const MAX_DAMAGE: u32 = 100;
 /// `CEquipment.maxPotatoCannonShots`: free shots a full Copper Backtank gives.
 pub const MAX_SHOTS: i32 = 200;
 /// `PotatoCannonItem.use`: `.normalize().scale(2).scale(velocityMultiplier)`.
 pub const MUZZLE_SPEED: f64 = 2.0;
+/// The barrel's `correction` of the line of fire, as `held_item::barrel` takes it.
+pub const CORRECTION: [f64; 3] = [-0.05, 0.0, 0.0];
 /// The size of a spray's offset from the line of fire (`new Vec3(0, 0.1, 0)`).
 pub const SPRAY_RADIUS: f64 = 0.1;
 /// `PotatoCannonProjectileType.damage` and the damage type of a hit (`data/create/damage_type/potato_cannon.json`).
@@ -226,7 +226,7 @@ pub static TYPES: &[Type] = &[
         sound_pitch: 1.1,
         sticky: false,
         fire_ticks: 0,
-        effects: &[],
+        effects: &[Effect { id: "minecraft:regeneration", amplifier: 1, ticks: 100 }, Effect { id: "minecraft:absorption", amplifier: 0, ticks: 2400 }],
         drop: None,
     },
     Type {
@@ -415,8 +415,32 @@ pub fn spray_angles(split: i32, base_roll: f32, jitter_rolls: &[f32]) -> Vec<f32
         .collect()
 }
 
-/// `recoveryChance` is 0 for all but the first of a spray; Create's enchantment (Potato Recovery) isn't
-/// in the port, so nothing is recovered.
+/// `applyCooldown`: how long until the next shot, with a cannon in the other hand too (`two`) or not.
+pub fn cooldown(t: &Type, two: bool) -> i32 {
+    if two { t.reload_ticks * 2 / 3 } else { t.reload_ticks }
+}
+
+/// A float as Java prints it, with whole damage as an integer (`damageF == Mth.floor(damageF)`).
+fn java_float(value: f32) -> String {
+    if value.fract() == 0.0 { format!("{value:.1}") } else { format!("{value}") }
+}
+
+/// `_attack`, `_knockback`.
+pub const ATTACK_DAMAGE: &str = "potato_cannon.ammo.attack_damage";
+pub const KNOCKBACK: &str = "potato_cannon.ammo.knockback";
+
+/// `appendHoverText`'s three lines for the ammunition: the language key (under `create.`) and its value.
+pub fn ammo_lines(t: &Type, power: u32, punch: u32) -> [(&'static str, String); 3] {
+    let damage = t.damage as f32 * (1.0 + power as f32 * 0.2);
+    let damage = if damage.fract() == 0.0 { format!("{damage:.0}") } else { format!("{damage}") };
+    [
+        (ATTACK_DAMAGE, damage),
+        ("potato_cannon.ammo.reload_ticks", t.reload_ticks.to_string()),
+        (KNOCKBACK, java_float(t.knockback + punch as f32 * 0.5)),
+    ]
+}
+
+/// `LivingEntity.knockback(knockback * 0.6, ..)` as a push along the shot's flight.
 pub fn extra_knockback_push(t: &Type, flight: [f64; 2]) -> Option<[f64; 3]> {
     let len = (flight[0] * flight[0] + flight[1] * flight[1]).sqrt();
     if len == 0.0 || t.knockback <= 0.0 {
@@ -431,27 +455,15 @@ pub fn backtank_cost(max_air: i32) -> i32 {
     (max_air / MAX_SHOTS).max(1)
 }
 
-/// What a shot does to the cannon.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wear {
-    Damaged(u32),
-    Broken,
-}
-
-pub fn wear(damage: u32, shots: u32) -> Wear {
-    let total = damage.saturating_add(shots);
-    if total >= MAX_DAMAGE { Wear::Broken } else { Wear::Damaged(total) }
-}
-
 /// A UUID as a command wants it (`8-4-4-4-12` hex).
 pub fn uuid_text(uuid: u128) -> String {
     let h = format!("{uuid:032x}");
     format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
 }
 
-/// `effect give <target> <id> <seconds> <amplifier> true` for one of a hit's effects.
+/// `effect give <target> <id> <seconds> <amplifier>` for one of a hit's effects.
 pub fn effect_command(uuid: u128, e: &Effect) -> String {
-    format!("effect give {} {} {} {} true", uuid_text(uuid), e.id, (e.ticks / 20).max(1), e.amplifier)
+    format!("effect give {} {} {} {}", uuid_text(uuid), e.id, (e.ticks / 20).max(1), e.amplifier)
 }
 
 #[cfg(test)]
@@ -529,16 +541,28 @@ mod tests {
     }
 
     #[test]
-    fn a_backtank_pays_four_air_a_shot_and_the_cannon_breaks_after_a_hundred() {
+    fn a_backtank_pays_four_air_a_shot() {
         assert_eq!(backtank_cost(900), 4);
-        assert_eq!(wear(98, 1), Wear::Damaged(99));
-        assert_eq!(wear(99, 1), Wear::Broken);
+    }
+
+    #[test]
+    fn two_cannons_fire_faster() {
+        let apple = type_for("minecraft:apple").unwrap();
+        assert_eq!((cooldown(apple, false), cooldown(apple, true)), (10, 6));
+    }
+
+    #[test]
+    fn the_tooltip_counts_power_and_punch_in() {
+        let apple = type_for("minecraft:apple").unwrap();
+        let values = |power, punch| ammo_lines(apple, power, punch).map(|(_, value)| value);
+        assert_eq!(values(0, 0), ["5", "10", "0.5"]);
+        assert_eq!(values(1, 1), ["6", "10", "1.0"]);
     }
 
     #[test]
     fn commands_name_the_target_by_uuid() {
         assert_eq!(uuid_text(1), "00000000-0000-0000-0000-000000000001");
         let e = Effect { id: "minecraft:slowness", amplifier: 1, ticks: 160 };
-        assert_eq!(effect_command(0xab, &e), "effect give 00000000-0000-0000-0000-0000000000ab minecraft:slowness 8 1 true");
+        assert_eq!(effect_command(0xab, &e), "effect give 00000000-0000-0000-0000-0000000000ab minecraft:slowness 8 1");
     }
 }

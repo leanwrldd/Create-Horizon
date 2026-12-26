@@ -26,16 +26,6 @@ pub const SPACE: i32 = 4;
 /// Sneak: stops controlling (`heldControls.contains(5)` fails `control`).
 pub const SNEAK: i32 = 5;
 
-/// The vanilla names of the six keys, in `ControlsUtil`'s order.
-pub const KEYS: [&str; 6] = [
-    "key.keyboard.w",
-    "key.keyboard.s",
-    "key.keyboard.a",
-    "key.keyboard.d",
-    "key.keyboard.space",
-    "key.keyboard.left.shift",
-];
-
 /// `ControlsHandler.PACKET_RATE`: ticks between a held key's packets.
 pub const PACKET_RATE: i32 = 5;
 /// `ControlsServerHandler.TIMEOUT`: ticks a key stays pressed with no packet.

@@ -30,7 +30,7 @@ use crate::compat::{
     LivingBreatheEvent, LivingIncomingDamageV3Event, NativeInventoryKind, PlayerTickEvent, Tag, Text,
 };
 
-use super::backtank::air_of;
+use super::backtank::{air_of, max_of};
 use crate::util;
 
 /// The chest slot in `NativeInventoryKind::Player`'s numbering (36 feet, 37 legs, 38 chest, 39 head).
@@ -65,6 +65,49 @@ struct Worn {
     position: [f64; 3],
 }
 
+/// One use of an air-using tool.
+struct Use {
+    player: u128,
+    item: &'static str,
+    slot: EquipmentSlot,
+    cost: i32,
+}
+
+/// Uses since each player's last tick.
+static USES: Mutex<Vec<Use>> = Mutex::new(Vec::new());
+
+/// `if (!BacktankUtil.canAbsorbDamage(player, uses)) stack.hurtAndBreak(1, player, slot)` at the player's next tick: a worn tank
+/// pays `cost` air, else the `item` in `slot` wears.
+pub(super) fn use_tool(player: u128, item: &'static str, slot: EquipmentSlot, cost: i32) {
+    USES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Use { player, item, slot, cost });
+}
+
+fn settle_uses(host: &mut dyn Host, uuid: u128, creative: bool) {
+    let mine: Vec<Use> = {
+        let mut uses = USES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if uses.is_empty() {
+            return;
+        }
+        uses.extract_if(.., |one| one.player == uuid).collect()
+    };
+    for one in mine {
+        if creative || owe_air(uuid, one.cost) || !id_of(host, uuid, one.slot).is_some_and(|stack| &*stack.item == one.item) {
+            continue;
+        }
+        let server = host.new_server();
+        if let Some(living) = server.player(uuid).and_then(|player| server.living(player.entity())) {
+            living.hurt_and_break(server, one.slot, 1);
+        }
+    }
+}
+
+/// `BacktankUtil.getBarWidth` and `getBarColor` of an air-using tool: those of the worn tank, while it has air.
+pub(super) fn tank_bar(host: &dyn Host) -> Option<(i32, u32)> {
+    let chest = host.equipment(EquipmentSlot::Chest).filter(|stack| tank::is_backtank(&stack.item))?;
+    let air = air_of(&chest);
+    (air > 0).then(|| (tank::bar_width(air, max_of(&chest)), tank::BAR_COLOR))
+}
+
 static WORN: Mutex<BTreeMap<u128, Worn>> = Mutex::new(BTreeMap::new());
 
 fn worn() -> std::sync::MutexGuard<'static, BTreeMap<u128, Worn>> {
@@ -96,6 +139,7 @@ impl Hooks for Diving {
             return;
         };
         let uuid = player.uuid;
+        settle_uses(host, uuid, player.game_mode == util::CREATIVE);
         let helmet = id_of(&*host, uuid, EquipmentSlot::Head);
         let chest = id_of(&*host, uuid, EquipmentSlot::Chest);
         let legs = id_of(&*host, uuid, EquipmentSlot::Legs);
@@ -198,7 +242,7 @@ impl Hooks for Diving {
                 }
                 continue;
             }
-            let max = tank::max_air(0);
+            let max = max_of(&stack);
             let air = air_of(&stack);
             let new_air = tank::consume(air, max, owed);
             let mut new_stack = stack.clone();

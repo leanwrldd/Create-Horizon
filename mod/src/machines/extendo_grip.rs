@@ -1,37 +1,23 @@
-//! The Extendo Grip (`ExtendoGripItem`): held in a hand it adds 3 blocks to the player's reach
-//! (`Attributes.BLOCK_INTERACTION_RANGE`), 5 with one in each hand; attacks with it knock back 2 more;
-//! each block broken, block placed or hit given wears it, unless a worn Backtank pays for the use. The
-//! numbers are `create_kinetics::rules::extendo_grip`; this is the glue.
+//! The Extendo Grip (`ExtendoGripItem`): held in a hand it adds 3 blocks to the player's reach, 5 with one in each hand; attacks
+//! with it knock back 2 more; each block broken, block placed or hit given wears it, unless a worn Backtank pays for the use. The
+//! numbers are `create_kinetics::rules::extendo_grip`; how it looks is `held_tools.rs`.
 //!
 //! Known differences from Create, for the README:
-//! - The reach is the player's `block_interaction_range` *base*, set by the grip's rule in their tick
-//!   (Create adds a transient modifier): it is put back to 4.5 when no grip is held, and any other
-//!   base (another mod's) is left alone. A world closed while holding one keeps the longer reach
-//!   until the player's next tick without it.
-//! - Only a grip in the main hand wears (a wear is written to the held stack on the next inventory
-//!   tick, which Horizon only gives for the selected slot); a grip in the off hand never does. Creative
-//!   players don't wear it (Create's `hurtAndBreak` and `canAbsorbDamage` skip them).
-//! - No `dontMissEntitiesWhenYouHaveHighReachDistance` and no `ExtendoGripInteractionPacket`: Horizon's
-//!   client picks entities with the reach it has, so reaching a mob 6 blocks away may need the
-//!   crosshair on a block behind it. No drawn arms (`ExtendoGripItemRenderer`), no durability
-//!   enchantment tag, no Backtank bar on the grip.
-//! - The knockback bonus uses `living_knockback`, which names the player that hit.
+//! - Entities are in reach as far as Create lets a click on nothing find them, through the player's own
+//!   `entity_interaction_range`; so one that stands before a block is reached too, where Create takes the block.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use create_kinetics::rules::backtank as tank;
-use create_kinetics::rules::extendo_grip::{self as rules, Wear};
+use create_kinetics::rules::extendo_grip as rules;
 use crate::compat::{
-    DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent, ItemStack,
-    LivingIncomingDamageV3Event, LivingKnockbackEvent, PlaceBlockEvent, PlayerTickEvent,
+    DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, ItemBarEvent, ItemStack, LivingIncomingDamageV3Event,
+    LivingKnockbackEvent, PlayerTickEvent,
 };
 
 use super::diving;
 use crate::util;
-
-const REACH: &str = "minecraft:block_interaction_range";
 
 struct Extendo;
 
@@ -41,9 +27,8 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 /// Entity ids of the players holding a grip.
 static HOLDING: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
-/// Uses waiting to be written to the held grip, by player.
-static WEAR: Mutex<BTreeMap<u128, u32>> = Mutex::new(BTreeMap::new());
-static WEAR_COUNT: AtomicUsize = AtomicUsize::new(0);
+/// Players who hit something since their last tick, once for each hit.
+static HITS: Mutex<Vec<u128>> = Mutex::new(Vec::new());
 
 fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -53,27 +38,52 @@ fn is_grip(stack: &ItemStack) -> bool {
     &*stack.item == rules::EXTENDO_GRIP
 }
 
-/// `findAndDamageExtendoGrip`: a use of the grip in the player's main hand.
-fn use_up(host: &mut dyn Host, uuid: u128) {
-    let Some(player) = host.server_players().into_iter().find(|p| p.uuid == uuid).or_else(|| host.acting_player().filter(|p| p.uuid == uuid))
-    else {
+fn holds(host: &dyn Host, uuid: u128, slot: EquipmentSlot) -> bool {
+    host.player_equipment(uuid, slot).is_some_and(|stack| is_grip(&stack))
+}
+
+/// `findAndDamageExtendoGrip`: a use of the grip in the player's main hand, else of the one in the other.
+fn use_up(host: &dyn Host, uuid: u128) {
+    let Some(slot) = [EquipmentSlot::MainHand, EquipmentSlot::OffHand].into_iter().find(|slot| holds(host, uuid, *slot)) else {
         return;
     };
-    if player.game_mode == util::CREATIVE || player.game_mode == util::SPECTATOR {
-        return;
+    if let Some(cost) = rules::backtank_cost(tank::AIR_IN_BACKTANK, rules::MAX_ACTIONS) {
+        diving::use_tool(uuid, rules::EXTENDO_GRIP, slot, cost);
     }
-    if !host.held_stack(uuid).is_some_and(|stack| is_grip(&stack)) {
-        return;
+}
+
+/// `consumeDurabilityOnPlace` (`BlockEvent.EntityPlaceEvent`, any mod's block or the game's).
+pub(crate) fn placed(host: &mut dyn mod_api::ServerHost, event: &mod_api::EntityPlaceEvent) {
+    let player = event.placer.and_then(|placer| host.living(placer)).and_then(|living| living.player(&*host));
+    if let Some(uuid) = player.map(|player| player.uuid()) {
+        use_up(&crate::compat::Adapter::Server(host), uuid);
     }
-    // A worn backtank with air pays for it (`BacktankUtil.canAbsorbDamage`).
-    if let Some(cost) = rules::backtank_cost(tank::AIR_IN_BACKTANK, rules::MAX_ACTIONS)
-        && diving::owe_air(uuid, cost)
-    {
-        return;
+}
+
+/// Puts the grips' modifiers on the player, or takes them off.
+fn set_reach(host: &mut dyn Host, uuid: u128, grips: u8, creative: bool) {
+    let server = host.new_server();
+    let Some(living) = server.player(uuid).and_then(|player| server.living(player.entity())) else { return };
+    for reach in rules::reach(grips, creative) {
+        let Some(on) = living.attribute_modifiers(&*server, reach.attribute) else { continue };
+        let now = on.iter().find(|modifier| modifier.id.to_string() == reach.id).map(|modifier| modifier.amount);
+        if now == reach.adds {
+            continue;
+        }
+        let Ok(id) = mod_api::Identifier::parse(reach.id) else { continue };
+        match reach.adds {
+            Some(adds) => {
+                let modifier = mod_api::AttributeModifier::new(id, adds, mod_api::AttributeOperation::AddValue);
+                living.replace_attribute_modifier(server, reach.attribute, modifier, mod_api::ModifierLifetime::Transient);
+            }
+            None => {
+                living.remove_attribute_modifier(server, reach.attribute, &id);
+            }
+        }
     }
-    let mut wear = lock(&WEAR);
-    *wear.entry(uuid).or_insert(0) += 1;
-    WEAR_COUNT.store(wear.len(), Ordering::Relaxed);
+    if living.attribute_base(&*server, rules::BLOCK_REACH).is_some_and(rules::left_behind) {
+        living.set_attribute_base(server, rules::BLOCK_REACH, rules::BASE_REACH);
+    }
 }
 
 impl Hooks for Extendo {
@@ -83,9 +93,7 @@ impl Hooks for Extendo {
             return;
         };
         let uuid = player.uuid;
-        let main = host.held_stack(uuid).is_some_and(|s| is_grip(&s));
-        let off = host.player_equipment(uuid, EquipmentSlot::OffHand).is_some_and(|s| is_grip(&s));
-        let grips = rules::grips(main, off);
+        let grips = rules::grips(holds(&*host, uuid, EquipmentSlot::MainHand), holds(&*host, uuid, EquipmentSlot::OffHand));
         {
             let mut holding = lock(&HOLDING);
             if grips > 0 {
@@ -94,33 +102,33 @@ impl Hooks for Extendo {
                 holding.remove(&(player.entity_id as u32));
             }
         }
-        let Some((base, _)) = host.attribute(uuid, REACH) else {
-            return;
+        set_reach(host, uuid, grips, player.game_mode == util::CREATIVE);
+        let hits = {
+            let mut hits = lock(&HITS);
+            let all = hits.len();
+            hits.retain(|who| *who != uuid);
+            all - hits.len()
         };
-        if let Some(wanted) = rules::needs_update(base, grips) {
-            host.set_attribute_base(uuid, REACH, wanted);
+        for _ in 0..hits {
+            use_up(&*host, uuid);
         }
     }
 
     /// `consumeDurabilityOnBlockBreak`.
     fn destroy_block(&self, host: &mut dyn Host, _: &mut DestroyBlockEvent) -> Flow {
         if let Some(player) = host.acting_player() {
-            use_up(host, player.uuid);
+            use_up(&*host, player.uuid);
         }
         Flow::Continue
     }
 
-    /// `consumeDurabilityOnPlace`.
-    fn place_block(&self, host: &mut dyn Host, _: &mut PlaceBlockEvent<'_>) {
-        if let Some(player) = host.acting_player() {
-            use_up(host, player.uuid);
+    /// `bufferLivingAttackEvent`: a hit by a player with a grip wears it, at their next tick.
+    fn living_incoming_damage_v3(&self, event: &mut LivingIncomingDamageV3Event<'_>) -> Flow {
+        if let Some(uuid) = event.attacker_uuid
+            && event.attacker.is_some_and(|id| lock(&HOLDING).contains(&id))
+        {
+            lock(&HITS).push(uuid);
         }
-    }
-
-    /// `bufferLivingAttackEvent`: a hit by a player with a grip wears it.
-    fn living_incoming_damage_v3(&self, _: &mut LivingIncomingDamageV3Event<'_>) -> Flow {
-        // The attacker's UUID is all this hook has and the host isn't passed: the wear of an attack is
-        // not counted (see the module header).
         Flow::Continue
     }
 
@@ -132,34 +140,12 @@ impl Hooks for Extendo {
         Flow::Continue
     }
 
-    /// The uses are written to the held grip.
-    fn inventory_tick(&self, host: &mut dyn Host, event: &mut InventoryTickEvent) {
-        if !event.selected || WEAR_COUNT.load(Ordering::Relaxed) == 0 {
-            return;
-        }
-        let Some(player) = host.acting_player() else {
-            return;
-        };
-        let Some(uses) = lock(&WEAR).get(&player.uuid).copied() else {
-            return;
-        };
-        let Some(stack) = host.carried_stack(event.slot) else {
-            return;
-        };
-        if !is_grip(stack) {
-            return;
-        }
-        match rules::wear(stack.damage, uses) {
-            Wear::Damaged(damage) => stack.damage = damage,
-            Wear::Broken => stack.count = 0,
-        }
-        let broke = stack.count == 0;
-        let mut wear = lock(&WEAR);
-        wear.remove(&player.uuid);
-        WEAR_COUNT.store(wear.len(), Ordering::Relaxed);
-        drop(wear);
-        if broke {
-            host.play_sound("minecraft:entity.item.break", player.position, 7, 0.8, 1.0);
+    /// `ExtendoGripItem.getBarWidth`: a worn tank's air instead of the wear.
+    fn item_bar(&self, host: &dyn Host, event: &mut ItemBarEvent<'_>) {
+        if is_grip(event.stack)
+            && let Some(bar) = diving::tank_bar(host)
+        {
+            *event.bar = Some(bar);
         }
     }
 }

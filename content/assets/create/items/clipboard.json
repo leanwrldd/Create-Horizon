@@ -1,6 +1,33 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "create:item/clipboard"
+    "type": "minecraft:select",
+    "property": "create:clipboard_type",
+    "cases": [
+      {
+        "when": "empty_clipboard",
+        "model": {
+          "type": "minecraft:model",
+          "model": "create:item/clipboard_0"
+        }
+      },
+      {
+        "when": "clipboard",
+        "model": {
+          "type": "minecraft:model",
+          "model": "create:item/clipboard_1"
+        }
+      },
+      {
+        "when": "clipboard_and_quill",
+        "model": {
+          "type": "minecraft:model",
+          "model": "create:item/clipboard_2"
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "create:item/clipboard_0"
+    }
   }
 }

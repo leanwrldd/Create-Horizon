@@ -59,7 +59,7 @@ pub fn use_item(host: HostSide<'_>, event: &mut mod_api::UseItemEvent<'_>) -> Op
         HostSide::Server(host) => stack_old(&**host, event.stack),
         HostSide::Client(host) => stack_old(&**host, event.stack),
     }?;
-    let mut old = UseItemEvent { stack: &stack };
+    let mut old = UseItemEvent { stack: &stack, off_hand: event.hand == mod_api::Hand::Off };
     let flow = with_side(host, |adapter| create().use_item(adapter, &mut old));
     match flow {
         Flow::Continue => None,

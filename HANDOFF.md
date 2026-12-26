@@ -262,6 +262,21 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 - A gantry carriage goes on when its redstone is let go or the line grows (`gantry::queues_carriages`).
 - Rig traps: a bearing's centre is its value box, click off it. A piston blocked on its first step says nothing, as in Create.
 
+**Held tools, the Potato Cannon and two enchantments** (2026-12-26, played on `native-fe2aeab-f96bd9393eef` and `-77905d4c6a14`).
+- The Extendo Grip, Potato Cannon, Wand of Symmetry, Worldshaper and Linked Controller are drawn with Create's moving parts
+  (`rules/held_item.rs`, `machines/held_tools.rs`, item models of type `minecraft:special`). Seen in the first person, right hand
+  only. Not seen: third person, left-handed, on the ground.
+- Create's potato projectile is an entity type of the mod's own (`data/create/horizon/entity_type/potato_projectile.json`), flown by
+  `machines/potato_projectile.rs`; the snowball stand-in is gone.
+- The Extendo Grip's reach is two attribute modifiers now, not a changed base (an old build's base is put back), and hits, blocks placed
+  and an off-hand grip wear it. An item with `minecraft:max_damage` also needs `minecraft:damage: 0`, or the game takes it for
+  unbreakable: all four of Create's tools were.
+- Capacity and Potato Recovery exist and come from the enchanting table. **Their entries in vanilla's enchantment tags must stay
+  `"required": false`**: the game reads those tags once before it knows a mod's enchantments, and a missing entry drops the whole tag,
+  which empties the enchanting table.
+- The stacks the modules read never had their enchantments, book author or container contents (`compat/types.rs`), so an Attribute
+  Filter's "is enchanted", "has enchantment", "renamed", book and shulker attributes never matched. Fixed with a test; not tried in game.
+
 **`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule
 for the screen's packet, which only acts in assembly mode. It sets the train down now, and every command says what it did or why not.
 

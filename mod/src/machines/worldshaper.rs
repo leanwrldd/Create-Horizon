@@ -16,6 +16,7 @@
 
 use std::sync::{LazyLock, Mutex};
 
+use create_kinetics::rules::held_item;
 use create_kinetics::rules::worldshaper::{self as rules, Brush, Edit, Placement, Pos, Terrain, Tool};
 use create_kinetics::{Dir, rules::worldshaper::UNBREAKABLE};
 use crate::compat::{
@@ -24,6 +25,7 @@ use crate::compat::{
 };
 
 use super::diodes_signal as signal;
+use super::held_tools;
 use crate::util;
 
 pub const ID: &str = "create:handheld_worldshaper";
@@ -57,6 +59,11 @@ fn string(stack: &ItemStack, id: &str) -> Option<String> {
         Tag::String(value) => Some(value.to_string_lossy()),
         _ => None,
     }
+}
+
+/// The block it works with (`SHAPER_BLOCK_USED`), for its icon.
+pub(super) fn block_used(stack: &ItemStack) -> Option<String> {
+    string(stack, BLOCK)
 }
 
 fn read(stack: &ItemStack) -> Settings {
@@ -161,6 +168,10 @@ fn activate(host: &mut dyn Host, settings: &Settings) {
     };
     // `ZapperRenderHandler.playSound`, where the beam ends: `WORLDSHAPER_PLACE.play(.., 0.1f, mainHand ? 0.1f : 0.9f)`.
     util::create_sound_at(host, "worldshaper_place", target, 0.1, 0.1);
+    // `ZapperBeamPacket`: to the point the look meets the block at.
+    let barrel = held_item::barrel(player.yaw, player.pitch, false, held_item::SHAPER_BARREL);
+    let end = held_item::on_face(eye, look, target, face);
+    held_tools::shot(host, player.uuid, held_item::Tool::Worldshaper, false, [0, 1, 2].map(|i| eye[i] + barrel[i]), Some(end));
     let params = settings.brush.params(settings.size);
     let tool = settings.brush.redirect(settings.tool);
     let world = World { host: &*host };
