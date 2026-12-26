@@ -21,7 +21,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::drill::hardness;
 use create_kinetics::rules::symmetry_wand::{self as rules, Kind, Mirror};
-use create_kinetics::rules::worldshaper::UNBREAKABLE;
+use create_kinetics::rules::schematic_printer::unbreakable;
+use create_kinetics::rules::contraption::State;
 use crate::compat::{
     self, ComponentTypesEvent, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent, ItemStack,
     LevelTickPostEvent, NativeInventoryKind, NetFromServerEvent, ParticleOptions, ParticleType, PlaceBlockEvent,
@@ -329,7 +330,7 @@ fn place(
         if !creative {
             // A survival copy needs a place to go and an item to pay with.
             let there = host.block(*pos);
-            if !signal::replaceable(&there) || UNBREAKABLE.contains(&there.as_str()) {
+            if !signal::replaceable(&there) || unbreakable(&State::parse(&there)) {
                 continue;
             }
             let Some(stacks) = stacks.as_mut() else {

@@ -60,9 +60,7 @@ Still stand-ins:
   text clears it); a Packager reads the text of a sign touching it; a Frogport or Postbox takes the name of a renamed
   Name Tag used on it; a Chain Conveyor takes iron chains (click one, then another; a sneaking click on a chain with the
   Wrench takes it off);
-- the **Creative Worldshaper** is set
-  by sneaking right-clicks (empty off hand: brush, Wrench: tool, stick: size, paper: placement) and a left-click
-  on the block to use.
+- the **Creative Worldshaper** has Create's screen (a sneaking right-click); a left-click on a block chooses the block to use.
 
 Clicks that do what a screen also does, or stand in for one:
 

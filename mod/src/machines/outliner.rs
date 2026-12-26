@@ -193,6 +193,11 @@ impl Hooks for Outlines {
     }
 }
 
+/// What `group` shows from now on, for a client that works it out itself.
+pub(super) fn show_here(group: &str, outlines: Vec<Outline>) {
+    lock(&CLIENT).get_or_insert_default().set(group, outlines);
+}
+
 /// `Outliner.tickOutlines`.
 pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
     let mut client = lock(&CLIENT);

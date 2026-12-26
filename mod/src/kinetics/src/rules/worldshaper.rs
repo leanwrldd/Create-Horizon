@@ -1,20 +1,15 @@
-//! The Handheld Worldshaper's rules (`WorldshaperItem`, `TerrainBrushes`, `CuboidBrush`,
-//! `SphereBrush`, `CylinderBrush`, `DynamicBrush`, `TerrainTools`, `PlacementOptions`): which
-//! blocks a brush covers and what each tool does to them. No game types: the game glue is
-//! `machines/worldshaper.rs`.
+//! The Creative Worldshaper's rules (`WorldshaperItem`, `TerrainBrushes`, `CuboidBrush`, `SphereBrush`, `CylinderBrush`,
+//! `DynamicBrush`, `TerrainTools`, `FlattenTool`, `PlacementOptions`, `PlacementPatterns`, `ZapperInteractionHandler`): which
+//! blocks a brush covers, what each tool does to them and which blocks can be chosen. No game types: the game glue is
+//! `machines/worldshaper.rs`; the screen is `worldshaper_screen.rs`.
 //!
-//! Known differences from Create, for the README:
-//! - No screen. The brush, tool, size and placement are cycled with sneaking right clicks (the
-//!   glue lists them) and the block to use is picked by left-clicking it.
-//! - The size is one number for every dimension of the brush (a cuboid is n x n x n, a cylinder has
-//!   radius and height n); Create's screen sets width, height and length apart. The Surface and
-//!   Cluster brushes keep Create's defaults for diagonals and fuzziness (both on).
-//! - The Flatten tool (`FlattenTool`) is left out: it copies whole block states up and down a
-//!   smoothed height map, and Horizon gives a mod no way to read a block's full state back.
-//! - No placement patterns (`PlacementPatterns`: checkered, random, ...), and the block to use is
-//!   its default state (no facing, no block entity data).
+//! Known difference from Create, for the README: of a chosen block's saved data only what a schematic keeps is placed again
+//! (`schematic_cannon::safe_block_entity_data`).
 
-use crate::Dir;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+use super::contraption::State;
+use crate::{Axis, Dir};
 
 pub type Pos = [i32; 3];
 
@@ -45,19 +40,38 @@ impl Brush {
         Self::ALL.into_iter().find(|b| b.name() == name)
     }
 
-    pub fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|b| *b == self).unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
+    /// `Brush.amtParams`: how many of the three numbers the brush uses.
+    pub fn amount(self) -> usize {
+        match self {
+            Self::Cuboid => 3,
+            Self::Cylinder => 2,
+            Self::Sphere | Self::Surface | Self::Cluster => 1,
+        }
     }
 
-    /// `Brush.getMax` and `getMin` of the size.
-    pub fn size_range(self) -> (i32, i32) {
+    /// `Brush.getMin` and `getMax` of one of its numbers.
+    pub fn range(self, index: usize) -> (i32, i32) {
         match self {
             Self::Cuboid => (1, 32),
             Self::Sphere => (0, 10),
-            Self::Cylinder => (1, 8),
+            Self::Cylinder => (i32::from(index != 0), 8),
             Self::Surface | Self::Cluster => (1, 10),
         }
+    }
+
+    /// `Brush.getParamLabel`: a key in Create's language file, after `create.`.
+    pub fn label(self, index: usize) -> &'static str {
+        match self {
+            Self::Surface | Self::Cluster => "generic.range",
+            Self::Sphere => "generic.radius",
+            Self::Cylinder if index == 0 => "generic.radius",
+            _ => ["generic.width", "generic.height", "generic.length"][index.min(2)],
+        }
+    }
+
+    /// `Brush.hasConnectivityOptions`.
+    pub fn follows(self) -> bool {
+        matches!(self, Self::Surface | Self::Cluster)
     }
 
     /// `Brush.getSupportedTools`.
@@ -65,7 +79,7 @@ impl Brush {
         match self {
             Self::Surface => &[Tool::Overlay, Tool::Replace, Tool::Clear],
             Self::Cluster => &[Tool::Replace, Tool::Clear],
-            _ => &[Tool::Fill, Tool::Place, Tool::Replace, Tool::Clear, Tool::Overlay],
+            _ => &Tool::ALL,
         }
     }
 
@@ -79,22 +93,9 @@ impl Brush {
         if self == Self::Surface && tool == Tool::Overlay { Tool::Place } else { tool }
     }
 
-    /// The brush's three parameters for a size (`Brush.set`): the cuboid's width, height and
-    /// length; the sphere's radius; the cylinder's radius and height; the dynamic brushes' range
-    /// then 0, 0 (diagonals and fuzzy on).
-    pub fn params(self, size: i32) -> [i32; 3] {
-        let (min, max) = self.size_range();
-        let n = size.clamp(min, max);
-        match self {
-            Self::Cuboid => [n, n, n],
-            Self::Sphere => [n, 0, 0],
-            Self::Cylinder => [n, n, 0],
-            Self::Surface | Self::Cluster => [n, 0, 0],
-        }
-    }
 }
 
-/// `TerrainTools` (without Flatten).
+/// `TerrainTools`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Fill,
@@ -102,9 +103,12 @@ pub enum Tool {
     Replace,
     Clear,
     Overlay,
+    Flatten,
 }
 
 impl Tool {
+    pub const ALL: [Tool; 6] = [Self::Fill, Self::Place, Self::Replace, Self::Clear, Self::Overlay, Self::Flatten];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Fill => "fill",
@@ -112,27 +116,17 @@ impl Tool {
             Self::Replace => "replace",
             Self::Clear => "clear",
             Self::Overlay => "overlay",
+            Self::Flatten => "flatten",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Fill, Self::Place, Self::Replace, Self::Clear, Self::Overlay]
-            .into_iter()
-            .find(|t| t.name() == name)
+        Self::ALL.into_iter().find(|t| t.name() == name)
     }
 
     /// `TerrainTools.requiresSelectedBlock`.
     pub fn requires_block(self) -> bool {
-        self != Self::Clear
-    }
-}
-
-/// The next tool the brush supports after `tool`.
-pub fn next_tool(brush: Brush, tool: Tool) -> Tool {
-    let tools = brush.tools();
-    match tools.iter().position(|t| *t == tool) {
-        Some(at) => tools[(at + 1) % tools.len()],
-        None => tools[0],
+        !matches!(self, Self::Clear | Self::Flatten)
     }
 }
 
@@ -145,6 +139,8 @@ pub enum Placement {
 }
 
 impl Placement {
+    pub const ALL: [Placement; 3] = [Self::Merged, Self::Attached, Self::Inserted];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Merged => "merged",
@@ -154,16 +150,120 @@ impl Placement {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Merged, Self::Attached, Self::Inserted].into_iter().find(|p| p.name() == name)
+        Self::ALL.into_iter().find(|p| p.name() == name)
     }
 
-    pub fn next(self) -> Self {
+}
+
+/// `PlacementPatterns`: which of the positions are left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pattern {
+    Solid,
+    Checkered,
+    InverseCheckered,
+    Chance25,
+    Chance50,
+    Chance75,
+}
+
+impl Pattern {
+    pub const ALL: [Pattern; 6] =
+        [Self::Solid, Self::Checkered, Self::InverseCheckered, Self::Chance25, Self::Chance50, Self::Chance75];
+
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Merged => Self::Attached,
-            Self::Attached => Self::Inserted,
-            Self::Inserted => Self::Merged,
+            Self::Solid => "solid",
+            Self::Checkered => "checkered",
+            Self::InverseCheckered => "inversecheckered",
+            Self::Chance25 => "chance25",
+            Self::Chance50 => "chance50",
+            Self::Chance75 => "chance75",
         }
     }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// `applyPattern`: whether the position stays; `toss` is `RandomSource.nextBoolean`.
+    pub fn keeps(self, pos: Pos, toss: &mut dyn FnMut() -> bool) -> bool {
+        let odd = (pos[0] + pos[1] + pos[2]) % 2 != 0;
+        match self {
+            Self::Solid => true,
+            Self::Checkered => odd,
+            Self::InverseCheckered => !odd,
+            Self::Chance25 => !(toss() || toss()),
+            Self::Chance50 => !toss(),
+            Self::Chance75 => !(toss() && toss()),
+        }
+    }
+}
+
+/// What the screen sets (`ConfigureWorldshaperPacket`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub pattern: Pattern,
+    pub brush: Brush,
+    pub params: [i32; 3],
+    pub tool: Tool,
+    pub placement: Placement,
+}
+
+impl Settings {
+    /// What a new one has (`getOrDefault`), with the numbers its screen starts from.
+    pub const NEW: Settings = Settings {
+        pattern: Pattern::Solid,
+        brush: Brush::Cuboid,
+        params: [1, 1, 1],
+        tool: Tool::Fill,
+        placement: Placement::Merged,
+    };
+
+    pub fn encode(&self) -> String {
+        let [a, b, c] = self.params;
+        format!("{} {} {a} {b} {c} {} {}", self.pattern.name(), self.brush.name(), self.tool.name(), self.placement.name())
+    }
+
+    /// None for a message no screen sends: the numbers must be ones the brush takes.
+    pub fn decode(text: &str) -> Option<Self> {
+        let words: Vec<&str> = text.split(' ').collect();
+        let [pattern, brush, a, b, c, tool, placement] = words[..] else { return None };
+        let brush = Brush::from_name(brush)?;
+        let params = [a.parse().ok()?, b.parse().ok()?, c.parse().ok()?];
+        let tool = Tool::from_name(tool).filter(|tool| brush.tools().contains(tool))?;
+        for (index, value) in params.iter().enumerate() {
+            let (min, max) = if brush.follows() && index > 0 { (0, 1) } else { brush.range(index) };
+            if !(min..=max).contains(value) {
+                return None;
+            }
+        }
+        Some(Self { pattern: Pattern::from_name(pattern)?, brush, params, tool, placement: Placement::from_name(placement)? })
+    }
+}
+
+/// `ZapperInteractionHandler.trySelect`: the state to use for the block looked at; None for one that can't be chosen. `item` says
+/// whether an item places it, `data` whether it has a block entity and `safe` whether that may be copied (`create:safe_nbt`).
+pub fn chosen(state: &State, item: bool, data: bool, safe: bool) -> Option<State> {
+    let is = |key: &str, values: &[&str]| state.props.iter().any(|(k, v)| k == key && values.contains(&v.as_str()));
+    if !item
+        || (data && !safe)
+        || is("half", &["upper", "lower"])
+        || is("part", &["head", "foot"])
+        || ["attached", "hanging"].iter().any(|key| is(key, &["true", "false"]))
+    {
+        return None;
+    }
+    let mut out = state.clone();
+    if is("shape", &["straight", "inner_left", "inner_right", "outer_left", "outer_right"]) {
+        out.set("shape", "straight");
+    }
+    if is("persistent", &["true", "false"]) {
+        out.set("persistent", "true");
+    }
+    if is("waterlogged", &["true", "false"]) {
+        out.set("waterlogged", "false");
+    }
+    Some(out)
 }
 
 fn add(a: Pos, b: Pos) -> Pos {
@@ -242,9 +342,9 @@ pub fn offset(brush: Brush, params: [i32; 3], face: Dir, placement: Placement) -
             let offset = if attached { if negative { 2 } else { 1 } } else { 0 };
             let part = |p: i32| (p + if p == 0 { 0 } else { offset }) / 2;
             let along = match face.axis() {
-                crate::Axis::X => part(params[0]),
-                crate::Axis::Y => part(params[1]),
-                crate::Axis::Z => part(params[2]),
+                Axis::X => part(params[0]),
+                Axis::Y => part(params[1]),
+                Axis::Z => part(params[2]),
             };
             relative(face, along * sign)
         }
@@ -263,7 +363,7 @@ pub fn offset(brush: Brush, params: [i32; 3], face: Dir, placement: Placement) -
             };
             let r = params[0] + 1 + offset;
             let y = (params[1] + if params[1] == 0 { 0 } else { y_offset }) / 2;
-            relative(face, (if face.axis() == crate::Axis::Y { y } else { r }) * sign)
+            relative(face, (if face.axis() == Axis::Y { y } else { r }) * sign)
         }
         Brush::Surface | Brush::Cluster => [0; 3],
     }
@@ -302,9 +402,9 @@ pub fn dynamic_positions(
             for z in -1..=1i32 {
                 let steps = x.abs() + y.abs() + z.abs();
                 let along = match face.axis() {
-                    crate::Axis::X => x,
-                    crate::Axis::Y => y,
-                    crate::Axis::Z => z,
+                    Axis::X => x,
+                    Axis::Y => y,
+                    Axis::Z => z,
                 };
                 if (steps < 2 || search_diagonals) && (along == 0 || !surface) {
                     offsets.push([x, y, z]);
@@ -313,14 +413,13 @@ pub fn dynamic_positions(
         }
     }
     let start = if replace { target } else { add(target, relative(face, 1)) };
-    let mut visited: Vec<Pos> = Vec::new();
-    let mut frontier = std::collections::VecDeque::from([start]);
+    let mut visited: HashSet<Pos> = HashSet::new();
+    let mut frontier = VecDeque::from([start]);
     let mut affected = Vec::new();
     while let Some(current) = frontier.pop_front() {
-        if visited.contains(&current) {
+        if !visited.insert(current) {
             continue;
         }
-        visited.push(current);
         let d = [current[0] - start[0], current[1] - start[1], current[2] - start[2]];
         if f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) >= range * range {
             continue;
@@ -366,6 +465,8 @@ pub fn run(terrain: &dyn Terrain, tool: Tool, positions: &[Pos], painted_is_same
     for &p in positions {
         match tool {
             Tool::Clear => edits.push(Edit::Air(p)),
+            // Its own: `flatten`.
+            Tool::Flatten => {}
             Tool::Fill => {
                 if terrain.replaceable(p) {
                     edits.push(Edit::Set(p));
@@ -391,60 +492,121 @@ pub fn run(terrain: &dyn Terrain, tool: Tool, positions: &[Pos], painted_is_same
     edits
 }
 
-/// Blocks `getDestroySpeed` answers -1 for.
-pub const UNBREAKABLE: &[&str] = &[
-    "minecraft:bedrock",
-    "minecraft:barrier",
-    "minecraft:command_block",
-    "minecraft:chain_command_block",
-    "minecraft:repeating_command_block",
-    "minecraft:structure_block",
-    "minecraft:jigsaw",
-    "minecraft:end_portal",
-    "minecraft:end_portal_frame",
-    "minecraft:end_gateway",
-    "minecraft:nether_portal",
+/// What [`flatten`] asks of the world; `S` is a block state.
+pub trait Ground<S> {
+    fn get(&self, pos: Pos) -> S;
+    fn replaceable(&self, state: &S) -> bool;
+    /// `state.getBlock() instanceof LiquidBlock`.
+    fn liquid(&self, state: &S) -> bool;
+    /// `getFluidState().createLegacyBlock()`: the water left where a wet block goes, else air.
+    fn drained(&self, state: &S) -> S;
+}
+
+/// `FlattenTool.kernel`: gaussian with sigma 1.
+const KERNEL: [[f32; 5]; 5] = [
+    [0.003765, 0.015019, 0.023792, 0.015019, 0.003765],
+    [0.015019, 0.059912, 0.094907, 0.059912, 0.015019],
+    [0.023792, 0.094907, 0.150342, 0.094907, 0.023792],
+    [0.015019, 0.059912, 0.094907, 0.059912, 0.015019],
+    [0.003765, 0.015019, 0.023792, 0.015019, 0.003765],
 ];
 
-/// The first solid block along a ray (`Level.clip` with `Block.OUTLINE`, no fluids) and the face
-/// it was entered through, for `solid(pos)`. `dir` need not be a unit vector.
-pub fn raycast(origin: [f64; 3], dir: [f64; 3], range: f64, solid: &dyn Fn(Pos) -> bool) -> Option<(Pos, Dir)> {
-    let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
-    if len == 0.0 {
-        return None;
+/// `FlattenTool.apply`: smooths the surface that faces `facing` among `positions`; what each changed block becomes.
+pub fn flatten<S: Clone + PartialEq>(ground: &dyn Ground<S>, positions: &[Pos], facing: Dir) -> Vec<(Pos, S)> {
+    /// A column with no surface: only air (`MIN_VALUE`), or solid to the brush's edge (`MAX_VALUE`).
+    #[derive(Clone, Copy, PartialEq)]
+    enum Column {
+        Empty,
+        Full,
+        At(i32),
     }
-    let d = [dir[0] / len, dir[1] / len, dir[2] / len];
-    let mut cell = [origin[0].floor() as i32, origin[1].floor() as i32, origin[2].floor() as i32];
-    let step: [i32; 3] = std::array::from_fn(|i| if d[i] > 0.0 { 1 } else { -1 });
-    let mut t_max: [f64; 3] = std::array::from_fn(|i| {
-        if d[i] == 0.0 {
-            f64::INFINITY
-        } else {
-            let edge = if d[i] > 0.0 { f64::from(cell[i]) + 1.0 } else { f64::from(cell[i]) };
-            (edge - origin[i]) / d[i]
+    let (along, across) = match facing.axis() {
+        Axis::X => (0, [2, 1]),
+        Axis::Y => (1, [0, 2]),
+        Axis::Z => (2, [0, 1]),
+    };
+    let up = facing.sign();
+    let coords = |p: Pos| [p[across[0]], p[across[1]]];
+    let mut changed: HashMap<Pos, S> = HashMap::new();
+    let mut surfaces: Vec<Pos> = Vec::new();
+    let (mut lowest, mut highest) = (i32::MAX, i32::MIN);
+    let mut heights: BTreeMap<[i32; 2], Column> = BTreeMap::new();
+    for &below in positions {
+        let column = heights.entry(coords(below)).or_insert(Column::Empty);
+        if ground.replaceable(&ground.get(below)) {
+            continue;
         }
-    });
-    let t_delta: [f64; 3] = std::array::from_fn(|i| if d[i] == 0.0 { f64::INFINITY } else { 1.0 / d[i].abs() });
-    let mut face = None;
-    loop {
-        if face.is_some() && solid(cell) {
-            return face.map(|f| (cell, f));
+        let p = add(below, facing.normal());
+        if !ground.replaceable(&ground.get(p)) {
+            if *column == Column::Empty {
+                *column = Column::Full;
+            }
+            continue;
         }
-        let axis = (0..3).min_by(|a, b| t_max[*a].total_cmp(&t_max[*b]))?;
-        if t_max[axis] > range {
-            return None;
+        surfaces.push(p);
+        match *column {
+            Column::At(height) if height * up >= p[along] * up => {}
+            _ => {
+                *column = Column::At(p[along]);
+                (lowest, highest) = (lowest.min(p[along]), highest.max(p[along]));
+            }
         }
-        cell[axis] += step[axis];
-        t_max[axis] += t_delta[axis];
-        face = Some(match (axis, step[axis] > 0) {
-            (0, true) => Dir::West,
-            (0, false) => Dir::East,
-            (1, true) => Dir::Down,
-            (1, false) => Dir::Up,
-            (_, true) => Dir::North,
-            (_, false) => Dir::South,
-        });
     }
+    let Some(low) = heights.keys().copied().reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1])]) else { return Vec::new() };
+    if surfaces.is_empty() {
+        return Vec::new();
+    }
+    let height_of = |at: [i32; 2]| {
+        heights.get(&at).map(|column| match *column {
+            Column::At(height) => height,
+            Column::Full => if up == 1 { highest + 2 } else { lowest - 2 },
+            Column::Empty => if up == 1 { lowest - 2 } else { highest + 2 },
+        })
+    };
+    let high = heights.keys().copied().fold(low, |a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+    // `applyKernel`: what lies outside the brush counts as high as the column itself.
+    let smooth = |at: [i32; 2]| {
+        let own = height_of(at).unwrap_or(0);
+        let mut sum = 0.0f32;
+        for (i, row) in KERNEL.iter().enumerate() {
+            for (j, weight) in row.iter().enumerate() {
+                let near = [at[0] + i as i32 - 2, at[1] + j as i32 - 2];
+                let inside = (0..2).all(|k| (low[k]..=high[k]).contains(&near[k]));
+                sum += weight * if inside { height_of(near).unwrap_or(own) } else { own } as f32;
+            }
+        }
+        (sum + 0.5).floor() as i32
+    };
+    let read = |changed: &HashMap<Pos, S>, pos: Pos| changed.get(&pos).cloned().unwrap_or_else(|| ground.get(pos));
+    let mut order: Vec<Pos> = Vec::new();
+    let mut write = |changed: &mut HashMap<Pos, S>, pos: Pos, state: S| {
+        if changed.insert(pos, state).is_none() {
+            order.push(pos);
+        }
+    };
+    for mut p in surfaces {
+        let mut from = p[along] * up;
+        let to = smooth(coords(p)) * up;
+        let state = read(&changed, p);
+        while from > to {
+            let below = add(p, facing.opposite().normal());
+            write(&mut changed, below, state.clone());
+            write(&mut changed, p, ground.drained(&state));
+            p = below;
+            from -= 1;
+        }
+        while from < to {
+            let above = add(p, facing.normal());
+            if !ground.liquid(&state) {
+                write(&mut changed, above, state.clone());
+            }
+            let under = read(&changed, add(p, facing.opposite().normal()));
+            write(&mut changed, p, under);
+            p = above;
+            from += 1;
+        }
+    }
+    order.into_iter().filter_map(|pos| changed.get(&pos).map(|state| (pos, state.clone()))).filter(|(pos, state)| ground.get(*pos) != *state).collect()
 }
 
 #[cfg(test)]
@@ -480,28 +642,118 @@ mod tests {
 
     #[test]
     fn the_placement_options_move_the_brush_off_the_face() {
-        let params = Brush::Sphere.params(2);
+        let params = [2, 0, 0];
         assert_eq!(offset(Brush::Sphere, params, Dir::Up, Placement::Merged), [0, 0, 0]);
         // Attached: the sphere sits on the face, radius + 1 blocks out.
         assert_eq!(offset(Brush::Sphere, params, Dir::Up, Placement::Attached), [0, 3, 0]);
         // Inserted: it is pushed into the block instead.
         assert_eq!(offset(Brush::Sphere, params, Dir::Up, Placement::Inserted), [0, -2, 0]);
-        let cube = Brush::Cuboid.params(3);
+        let cube = [3; 3];
         assert_eq!(offset(Brush::Cuboid, cube, Dir::East, Placement::Attached), [2, 0, 0]);
         assert_eq!(offset(Brush::Cuboid, cube, Dir::West, Placement::Attached), [-2, 0, 0]);
     }
 
     #[test]
-    fn brushes_and_tools_cycle_within_what_they_support() {
-        assert_eq!(Brush::Cluster.next(), Brush::Cuboid);
-        assert_eq!(next_tool(Brush::Cluster, Tool::Replace), Tool::Clear);
-        assert_eq!(next_tool(Brush::Cluster, Tool::Clear), Tool::Replace);
-        assert_eq!(next_tool(Brush::Surface, Tool::Fill), Tool::Overlay);
+    fn brushes_take_the_tools_and_numbers_create_gives_them() {
+        assert_eq!(Brush::Cluster.tools(), [Tool::Replace, Tool::Clear]);
+        assert_eq!(Brush::Sphere.tools().len(), 6);
         assert_eq!(Brush::Surface.redirect(Tool::Overlay), Tool::Place);
-        assert!(!Tool::Clear.requires_block());
-        assert_eq!(Brush::from_name("sphere"), Some(Brush::Sphere));
-        assert_eq!(Tool::from_name("clear"), Some(Tool::Clear));
-        assert_eq!(Placement::Inserted.next(), Placement::Merged);
+        assert!(!Tool::Clear.requires_block() && !Tool::Flatten.requires_block() && Tool::Fill.requires_block());
+        assert_eq!((Brush::Cylinder.range(0), Brush::Cylinder.range(1)), ((0, 8), (1, 8)));
+        assert_eq!((Brush::Cylinder.label(0), Brush::Cylinder.label(1), Brush::Cuboid.label(2)), ("generic.radius", "generic.height", "generic.length"));
+        for brush in Brush::ALL {
+            assert_eq!(Brush::from_name(brush.name()), Some(brush));
+        }
+        for tool in Tool::ALL {
+            assert_eq!(Tool::from_name(tool.name()), Some(tool));
+        }
+    }
+
+    #[test]
+    fn settings_read_back_and_nonsense_is_refused() {
+        let set = Settings { pattern: Pattern::Chance25, brush: Brush::Surface, params: [7, 0, 1], tool: Tool::Overlay, placement: Placement::Attached };
+        assert_eq!(Settings::decode(&set.encode()), Some(set));
+        assert_eq!(Settings::decode(&Settings::NEW.encode()), Some(Settings::NEW));
+        for bad in [
+            "solid cuboid 33 1 1 fill merged",
+            "solid cuboid 1 0 1 fill merged",
+            "solid surface 3 2 0 overlay merged",
+            "solid cluster 3 0 0 overlay merged",
+            "solid cuboid 1 1 1 fill",
+            "",
+        ] {
+            assert_eq!(Settings::decode(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn patterns_leave_positions_out() {
+        let mut never = || false;
+        assert!(Pattern::Solid.keeps([1, 1, 1], &mut never));
+        assert!(!Pattern::Checkered.keeps([1, -1, 0], &mut never) && Pattern::Checkered.keeps([-1, 0, 0], &mut never));
+        assert!(Pattern::InverseCheckered.keeps([1, -1, 0], &mut never) && !Pattern::InverseCheckered.keeps([-1, 0, 0], &mut never));
+        // Every outcome of two tosses once: a quarter, a half and three quarters stay.
+        let count = |pattern: Pattern| {
+            (0..4)
+                .filter(|n| {
+                    let mut tosses = [n & 1 == 0, n & 2 == 0].into_iter();
+                    pattern.keeps([0; 3], &mut || tosses.next().unwrap())
+                })
+                .count()
+        };
+        assert_eq!([Pattern::Chance25, Pattern::Chance50, Pattern::Chance75].map(count), [1, 2, 3]);
+    }
+
+    #[test]
+    fn only_whole_blocks_can_be_chosen_and_they_are_tidied() {
+        let pick = |text: &str| chosen(&State::parse(text), true, false, false).map(|state| state.text());
+        assert_eq!(pick("minecraft:oak_door[half=lower,facing=east]"), None);
+        assert_eq!(pick("minecraft:red_bed[part=head]"), None);
+        assert_eq!(pick("minecraft:lantern[hanging=false,waterlogged=false]"), None);
+        let stairs = chosen(&State::parse("minecraft:oak_stairs[half=top,shape=inner_left,waterlogged=true]"), true, false, false).unwrap();
+        assert_eq!((stairs.get("half"), stairs.get("shape"), stairs.get("waterlogged")), (Some("top"), Some("straight"), Some("false")));
+        // A rail's shape is another thing.
+        assert_eq!(chosen(&State::parse("minecraft:rail[shape=east_west]"), true, false, false).unwrap().get("shape"), Some("east_west"));
+        assert_eq!(chosen(&State::parse("minecraft:oak_leaves[persistent=false]"), true, false, false).unwrap().get("persistent"), Some("true"));
+        let chest = State::new("minecraft:chest");
+        assert_eq!((chosen(&chest, true, true, false), chosen(&chest, false, false, false)), (None, None));
+        assert!(chosen(&chest, true, true, true).is_some());
+    }
+
+    /// Columns of ground: `height(x)` is the first free block.
+    struct Hills(fn(i32) -> i32);
+
+    impl Ground<char> for Hills {
+        fn get(&self, p: Pos) -> char {
+            if p[1] < (self.0)(p[0]) { 'g' } else { ' ' }
+        }
+        fn replaceable(&self, state: &char) -> bool {
+            *state != 'g'
+        }
+        fn liquid(&self, state: &char) -> bool {
+            *state == '~'
+        }
+        fn drained(&self, _: &char) -> char {
+            ' '
+        }
+    }
+
+    #[test]
+    fn flatten_leaves_flat_ground_and_takes_a_spike_down() {
+        let brush = shape(Brush::Cuboid, [9, 9, 9]);
+        assert!(flatten(&Hills(|_| 1), &brush, Dir::Up).is_empty());
+        // A wall three high in the middle: it goes down and the ground beside it comes up.
+        let edits = flatten(&Hills(|x| if x == 0 { 4 } else { 1 }), &brush, Dir::Up);
+        assert!(edits.contains(&([0, 3, 0], ' ')), "{edits:?}");
+        assert!(edits.contains(&([1, 1, 0], 'g')), "{edits:?}");
+        // The middle: 0.4 of 4 and 0.6 of 1 is 2.2, so one block of the three stays.
+        assert!(edits.contains(&([0, 2, 0], ' ')) && !edits.iter().any(|(p, _)| *p == [0, 1, 0]), "{edits:?}");
+    }
+
+    #[test]
+    fn overlay_with_the_surface_brush_covers_the_ground() {
+        let found = dynamic_positions(&Floor, true, [2, 0, 0], [0, 0, 0], Dir::Up, Tool::Overlay);
+        assert!(found.contains(&[1, 1, 1]) && found.iter().all(|p| p[1] == 1));
     }
 
     /// A world of a stone floor (y <= 0) and air.
@@ -545,18 +797,5 @@ mod tests {
         assert!(found.contains(&[1, 0, 1]));
         assert!(!found.contains(&[2, 0, 0]));
         assert!(found.iter().all(|p| p[1] == 0));
-    }
-
-    #[test]
-    fn a_ray_stops_at_the_first_solid_block_and_names_the_face() {
-        let solid = |p: Pos| p[1] <= 0;
-        // Looking straight down from above the floor.
-        let hit = raycast([0.5, 5.5, 0.5], [0.0, -1.0, 0.0], 20.0, &solid);
-        assert_eq!(hit, Some(([0, 0, 0], Dir::Up)));
-        // Looking along the floor at a wall.
-        let wall = |p: Pos| p[0] >= 5;
-        assert_eq!(raycast([0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 20.0, &wall), Some(([5, 0, 0], Dir::West)));
-        assert_eq!(raycast([0.5, 0.5, 0.5], [-1.0, 0.0, 0.0], 20.0, &wall), None);
-        assert_eq!(raycast([0.5, 5.5, 0.5], [0.0, -1.0, 0.0], 3.0, &solid), None);
     }
 }

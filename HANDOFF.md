@@ -295,7 +295,13 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   the ejector's target and arc, "no room" for a Large Water Wheel, a Display Link's target (a whole board as one box), a stock network, a
   Frogport's line to its chain. Not seen: a Postbox's target, a row of Nixie Tubes.
 - The dust that stood in for them is gone, except where Create has particles itself.
-- Not done: Create's outlines for couplings, the Worldshaper, factory gauge links, the Linked Controller and trains.
+- The Worldshaper's outline is a client's own: `outliner::show_here` (from `worldshaper::client_tick`) with `Shape::Hull`, whose faces are
+  found once and then only moved. 32x32x32 costs no frame rate.
+- Not done: Create's outlines for factory gauge links and trains. Couplings have only dust in Create too.
+
+**Creative Worldshaper** (2026-12-26, played on `native-fe2aeab-27732ff7aa2e`; the block's place in the screen was moved after it).
+- It has Create's screen, sizes per dimension, patterns, the Flatten tool, block states and block entity data (`create:safe_nbt` only), and
+  works from the off hand. `rules/worldshaper.rs` decides, `machines/worldshaper.rs` applies with the level's next tick.
 
 **Wand of Symmetry and the bells** (2026-12-26, played on `native-fe2aeab-800e52abba04`).
 - The wand has Create's screen (`machines/symmetry_screen.rs`), mirror models, sparks, obstruction check, tool wear and drops. The mirror
