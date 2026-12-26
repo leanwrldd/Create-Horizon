@@ -347,6 +347,19 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   transaction uses `portable_interface_storage::save_in_doubt`, which keeps the cached copy out of use until the tick ends.
 - Not seen: two players in one Toolbox, a Packager on one, a Creative Crate being filled, an interface on a gantry, rope pulley or elevator.
 
+**Belts, tanks, engines and crushers on structures** (2026-12-26, played on `native-fe2aeab-d3b282c53af6`).
+- A structure takes belts (always the whole belt), Creative Fluid Tanks, Steam Engines, Powered Shafts (as plain shafts, powered again where they
+  land) and Crushing Wheel Controllers. The port's own list of blocks that stay behind is gone.
+- **Fixed:** a tank or vault wider than one block that a bearing turned by a quarter or a half came down with its controller in the wrong corner,
+  so the tank would split and keep only the fluid that fits (read in the code, not reproduced on the old build). The new smallest corner takes over (`rules/moved_multiblock.rs`,
+  `contraption::settle_data`). Turned over, the blocks stand alone, share the fluid and join again (Create spills some of it).
+- A belt's turn is worked out from the way it runs and its shafts' axis (`belt_slope::turned`), so its start stays its start; a belt that becomes
+  vertical drops what it carries. A vault keeps lying flat when it is turned over (`axis=y` isn't a state of it).
+- A Creative Fluid Tank gives its fluid without end through a Portable Fluid Interface and voids what is put in.
+- Seen: a tank with 40 buckets, a belt with items, a vault, an engine, two wheels and a creative tank turned by a quarter and a half; a tank with 60
+  buckets, a vault, a flat and a sloped belt turned over; a running belt pushed with its motor, running again after. Not seen: a belt with
+  tunnels or funnels on it, a sideways belt, a belt on a train or a cart.
+
 **Factory Gauge** (2026-12-26, played on `native-fe2aeab-2e6eba8d5e67` and `-a8b7339bf0f2`).
 - It has Create's screens: choosing the item (`FactoryPanelSetItemScreen`), the recipe and restocker settings, and the value board for the
   amount. `rules/gauge_screen.rs`, `gauge_box.rs` and `factory_gauge_geometry.rs` decide; `machines/gauge_screen.rs`, `gauge_connect.rs`

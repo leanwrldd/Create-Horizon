@@ -135,6 +135,7 @@ pub mod menu_input;
 pub mod metal_scaffolding;
 pub mod millstone;
 pub mod mixer;
+pub mod moved_multiblock;
 pub mod nixie_tube;
 pub mod open_pipe;
 pub mod outliner;

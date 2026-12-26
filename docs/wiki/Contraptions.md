@@ -22,7 +22,7 @@ A structure is saved in the controller's block entity in Create's layout (`Ancho
 a reload resumes it. Known differences from Create: nothing collides with a moving structure (no one rides,
 stands on or is pushed by it), blocks in it draw their block entity too and join their textures, no seats with riders or
 movement interactions (actors: see below), only the "move and place" mode, the Cart Assembler is
-in (see below), belts and the Creative Fluid Tank can't be moved (a Fluid Tank can, with its content, if the whole tank is in the structure; its multi-block `Controller` is kept relative to the structure), and a controller destroyed by an explosion loses its structure. A structure can be held still (the `Stalled` flag of the controller, which every controller honours; the Portable Interfaces and the actors use it). Tested in
+in (see below), and a controller destroyed by an explosion loses its structure. A structure can be held still (the `Stalled` flag of the controller, which every controller honours; the Portable Interfaces and the actors use it). Tested in
 game (build `8d883ba`): extend and retract, sticky pistons and the slime ball, stopping at an obstacle, slime
 structures, the bearing turning and setting down every way, save and reload mid-stroke, and breaking a
 controller while it runs. The gantry, Rope Pulley and Elevator Pulley
@@ -41,7 +41,7 @@ differences. The ones worth knowing:
   placement assist; powering and a carriage losing its shaft are polled.
 - **Rope Pulley**: no mirrored pulleys (several on one structure), no waterlogged rope, the world's floor is
   taken as -64 in the Overworld and 0 elsewhere.
-- **Portable Interfaces**: the structure's storage is chests, trapped chests, barrels, shulker boxes, Item Vaults, Toolboxes, Depots, Creative Crates and Fluid Tanks (not another mod's container; a double chest is two storages); it is read and changed in the controller's saved structure, in position order; every controller (piston, bearing, gantry, rope pulley, elevator) holds a structure still for an interface (unplayed on the gantry, rope pulley and elevator); the top's yaw about its axis may differ from Create's.
+- **Portable Interfaces**: the structure's storage is chests, trapped chests, barrels, shulker boxes, Item Vaults, Toolboxes, Depots, Creative Crates, Fluid Tanks and Creative Fluid Tanks (not another mod's container; a double chest is two storages); it is read and changed in the controller's saved structure, in position order; every controller (piston, bearing, gantry, rope pulley, elevator) holds a structure still for an interface (unplayed on the gantry, rope pulley and elevator); the top's yaw about its axis may differ from Create's.
 - **Elevator**: the cabin's contact is a Redstone Contact, as Create's (the Wrench makes one that faces the floors
   an Elevator Contact; the placed item doesn't); a name taken away is numbered again at once (Create leaves it empty until the
   world is loaded again).

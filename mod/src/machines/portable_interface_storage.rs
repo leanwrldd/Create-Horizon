@@ -267,9 +267,11 @@ fn set_list_at(data: &mut Compound, path: &[&str], list: Vec<Tag>) {
 
 // --- fluids -----------------------------------------------------------------------------------------------
 
-/// A Fluid Tank's controller block has no `Controller` of its own.
+const CREATIVE_TANK: &str = "create:creative_fluid_tank";
+
+/// A tank's controller block has no `Controller` of its own.
 fn is_tank_controller(block: &super::contraption::MovedBlock) -> bool {
-    block.state.name == "create:fluid_tank"
+    matches!(block.state.name.as_str(), "create:fluid_tank" | CREATIVE_TANK)
         && block.data.as_ref().is_none_or(|data| !util::has(data, "Controller"))
 }
 
@@ -303,17 +305,17 @@ pub(crate) fn tanks_of(moving: &Moving) -> Tanks {
             }
             _ => (None, 0),
         };
-        tanks.insert(
-            block.local,
-            StorageTank { block: block.local, capacity: width * width * height * CAPACITY, fluid, amount },
-        );
+        let capacity = width * width * height * CAPACITY;
+        let endless = block.state.name == CREATIVE_TANK;
+        let amount = if endless && fluid.is_some() { capacity } else { amount };
+        tanks.insert(block.local, StorageTank { block: block.local, capacity, fluid, amount, endless });
     }
     Tanks { tanks: tanks.into_values().collect() }
 }
 
 /// Writes the tanks' contents into the blocks' saved `TankContent`.
 pub(crate) fn apply_tanks(moving: &mut Moving, tanks: &Tanks) {
-    for tank in &tanks.tanks {
+    for tank in tanks.tanks.iter().filter(|tank| !tank.endless) {
         let Some(block) = moving.blocks.iter_mut().find(|b| b.local == tank.block) else {
             continue;
         };
