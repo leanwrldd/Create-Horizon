@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::clipboard::Content;
+use create_kinetics::rules::material_checklist::localised;
 use create_kinetics::rules::clipboard_screen::{self as rules, at, colour, Editor, Ticked};
 use create_kinetics::rules::gui_textures as tex;
 use create_kinetics::rules::gui_textures_logistics as gui;
@@ -49,6 +50,11 @@ impl Hooks for Screens {
             return;
         }
         let Some((target, content)) = std::str::from_utf8(event.data).ok().and_then(rules::decode) else { return };
+        // A printed Material List is read in the player's own language.
+        let content = {
+            let lang = super::goggles::lang(&*host);
+            localised(content, &|id| lang.item_name(id), &|key| lang.get(key))
+        };
         kit::open(host, Box::new(ClipboardScreen::new(target, &content)));
     }
 
@@ -189,7 +195,12 @@ impl ModScreen for ClipboardScreen {
             let shift = entry.text.chars().count() - chars.len();
             for (n, (s, e)) in lines.iter().enumerate() {
                 let line: String = chars[*s..*e].iter().collect();
-                c.text(&line, x + at::TEXT_X + icon_offset, yy + at::TEXT_Y, colour, false);
+                let pieces = rules::printed_colours(self.editor.read_only, entry, &line);
+                let mut px = x + at::TEXT_X + icon_offset;
+                for (piece, colour) in pieces.unwrap_or_else(|| vec![(line, colour)]) {
+                    c.text(&piece, px, yy + at::TEXT_Y, colour, false);
+                    px += c.text_width(&piece) as i32;
+                }
                 if editing == Some(i) && n == rules::line_of(&lines, self.editor.cursor.saturating_sub(shift)) {
                     let col = self.editor.cursor.saturating_sub(shift).clamp(*s, *e);
                     let before: String = chars[*s..col].iter().collect();

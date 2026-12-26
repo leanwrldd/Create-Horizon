@@ -313,7 +313,9 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   `machines/removed.rs` hears it from `parts.rs` `pre_remove_side_effects`, which has no `Host` and names no level: what drops is queued there and
   spawned in `level_tick_post`. A block that swaps itself (`funnel.rs` `swap`) or that a structure picks up sets flag 256 (`SKIP_DROPS`), or
   its Filter would be there twice. Plain `/setblock` and `/fill` have that flag, as in vanilla. A new block with such contents needs an arm in
-  `removed::inside`. Not seen: TNT on a Packager, Frogport, Chain Conveyor or Brass Tunnel.
+  `removed::inside`. Not seen: TNT on a Packager, Frogport or Brass Tunnel.
+  A Chain Conveyor's chains go the same way, but spread along the line (`chain_conveyor::loose_chains`), and once when both ends go in one
+  blast; played with TNT, by hand and in creative on `native-fe2aeab-6047ca6083dc`. Its shape is Create's wheel, the collision the block.
 - A broken belt comes down at once, keeps its shafts and drops one connector and its items. With a connector in the hand, specks run from the
   first shaft to where you look: green where a belt can go, red where it can't.
 - The Threshold Switch reads belts, Depots and Weighted Ejectors. An ejector whose stack size was never set reads 0, as in Create.
@@ -374,6 +376,27 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   90 degrees and mirrored, and by the cannon turned 180 degrees out of a chest: every setting and target right, and the items taken matched. After
   printing, a belt carried an item off, an arm moved items to its turned target, and breaking the curve cut the other end and dropped its 15 tracks.
 - **Not seen:** a train on a printed curve, stations and signals, Factory Gauges, sideways and vertical belts, a tilted track.
+
+**Entities in schematics** (2026-12-26, played on `native-fe2aeab-6047ca6083dc`, straight, turned and mirrored).
+- `rules/schematic_entities.rs`: the Schematic and Quill saves item frames, armor stands, paintings and glue (cropped to the box, as Create's
+  `create:super_glue` entity, so files go both ways); they turn and mirror with the schematic; a Schematicannon prints them after the
+  blocks. A frame's item and what a stand wears must be in the containers exactly (damage, enchantments and potion; other data is left off),
+  glue wears a Super Glue by one, a painting can't be paid for and is skipped (as in Create). `/schematic print` places them all.
+- Glue is a box in the level (`super_glue::put`), everything else is summoned (`schematic_world::place_entity`).
+- A live entity's data (`Host::entity_nbt`) doesn't name its kind: ask `entity_kind`.
+- The cannon's settings stay on its item: its block entity is gone when `loot_drops` runs, so they are remembered each tick (`SETTINGS`).
+- A click with a Clipboard goes to the Schematicannon, Schematic Table and Create's doors first (`click::block_goes_first`).
+
+**Material List** (2026-12-26, played on `native-fe2aeab-d1334b31d7a5` and `39e2b79a4ef9`).
+- A Book, Written Book or Clipboard in the Schematicannon's third slot becomes a Material List in the fourth, one a second. `rules/material_checklist.rs`
+  writes the pages, `schematic_cannon::tick_paper` times them, the glue counts what the containers beside the cannon hold. Its control screen
+  (sneak-click) shows the progress and what lies in the slots.
+- A printed clipboard is saved with English names made from the ids, and shown in the reader's language (`material_checklist::localised`).
+- **Stock Ticker:** opened with a clipboard that has items on it, the screen orders those items (Create's schematic list mode, `Open::wanted`), more than
+  nine kinds too, and closes once sent.
+- **Settings on the item:** a broken cannon keeps its replace mode and switches (`create:schematicannon_options`). A newly placed one skips
+  missing blocks, as Create's does.
+- **Not seen:** the warning for unloaded ground, and a seated mob as the keeper with a clipboard (a Blaze Burner was used).
 
 **Factory Gauge** (2026-12-26, played on `native-fe2aeab-2e6eba8d5e67` and `-a8b7339bf0f2`).
 - It has Create's screens: choosing the item (`FactoryPanelSetItemScreen`), the recipe and restocker settings, and the value board for the
@@ -1017,7 +1040,7 @@ held clipboard reaching the stack (next inventory tick), a placed clipboard upda
 
 Known differences: a mod screen cannot hold item slots (they belong to a container menu), so the table's and the cannon's slots stay on their hopper
 menus and the screens carry the controls; the clipboard has no selection, copy, paste or Shift+Enter line break; page buttons are flat arrows; the
-cannon's indicator lamps are not drawn and the placement settings are always shown; no checklist printer progress; the table's folder button is inert.
+cannon's indicator lamps are not drawn and the placement settings are always shown; the table's folder button is inert.
 
 Not done, and why:
 - **Stock Ticker request and category screens, Redstone Requester screen:** done since, see their own sections below.
@@ -1155,7 +1178,7 @@ Cloth in the hand, the address remembered, the category editor (taking a filter 
 the window closes when the player walks away, the ticker is broken or the keeper leaves.
 
 Known differences from Create:
-- No JEI sync button, no craftable-recipes strip, no clipboard "schematic list" mode, no address suggestions, no keeper or Blaze Burner drawn beside the window,
+- No JEI sync button, no craftable-recipes strip, no address suggestions, no keeper or Blaze Burner drawn beside the window,
   no custom cursor while dragging the scroll bar, no click-to-place cursor in the text boxes, no item tooltips beyond the name.
 - A mod screen holds no item slots: items on the wire are numbered per session (`kid`) and the server looks the stack up, so an order cannot name what the stock
   does not hold. The category editor takes a filter from a picture of the inventory, and only when the screen closes (replaced or deleted filters go back then).

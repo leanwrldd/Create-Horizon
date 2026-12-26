@@ -13,6 +13,7 @@ use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::gui_textures::{self as tex, Blit};
 use create_kinetics::rules::gui_textures_logistics as art;
 use create_kinetics::rules::stock_categories::{self as cats, Editor, Hit};
+use create_kinetics::rules::clipboard_screen::split_lines;
 use create_kinetics::rules::stock_ticker::ORDER_ENTRIES;
 use create_kinetics::rules::stock_grid::{count_pieces, count_text, COL_WIDTH, ROW_HEIGHT};
 use create_kinetics::rules::stock_screen::{
@@ -125,6 +126,7 @@ impl Request {
         if out.drag {
             DRAG.store(true, Ordering::Relaxed);
         }
+        self.close |= out.close;
     }
 
     fn fit(&mut self, size: [i32; 2]) {
@@ -250,11 +252,16 @@ impl ModScreen for Request {
             let alpha = ((b.empty_ticks as f32 - 10.0) / 5.0).clamp(0.0, 1.0);
             if alpha > 0.5 {
                 let text = b.trouble();
-                let width = c.text_width(text) as i32;
-                let (tx, ty) = (x + WINDOW_WIDTH / 2 - width / 2, l.items_y() + 20 - scroll_px);
-                if inside(clip, ty, 10) {
-                    c.text(text, tx + 1, ty + 1, 0x4A2D31, false);
-                    c.text(text, tx, ty, 0xF8F8EC, false);
+                let lines = split_lines(text, 160.0, &|s| c.text_width(s));
+                for (i, (from, to)) in lines.iter().enumerate() {
+                    // The messages are plain ASCII, so a place in the characters is one in the bytes.
+                    let line = &text[*from..*to];
+                    let width = c.text_width(line) as i32;
+                    let (tx, ty) = (x + WINDOW_WIDTH / 2 - width / 2, l.items_y() + 20 - scroll_px + i as i32 * 10);
+                    if inside(clip, ty, 10) {
+                        c.text(line, tx + 1, ty + 1, 0x4A2D31, false);
+                        c.text(line, tx, ty, 0xF8F8EC, false);
+                    }
                 }
             }
         }

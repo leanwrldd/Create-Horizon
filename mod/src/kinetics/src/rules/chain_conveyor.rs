@@ -109,6 +109,22 @@ pub fn chain_cost(connection: Pos) -> i32 {
     ((offset_length(connection) / 2.5).round() as i32).max(1)
 }
 
+/// `ChainConveyorBlockEntity.forPointsAlongChains`: so many points spread along both chains to `connection`, from the
+/// block's lower corner.
+pub fn chain_points(connection: Pos, reversed: bool, positions: i32) -> Vec<[f64; 3]> {
+    let stats = connection_stats(connection, reversed);
+    let direction = sub(stats.end, stats.start);
+    // `direction.cross(up).normalize()`: across the chains, level.
+    let across = [-direction[2], 0.0, direction[0]];
+    let across = across.map(|v| v / length(across).max(1e-9));
+    let out = (stats.start[0] - 0.5) * across[0] + (stats.start[2] - 0.5) * across[2];
+    let second = [0, 1, 2].map(|i| stats.start[i] - 2.0 * out * across[i]);
+    let along = |start: [f64; 3], steps: i32| {
+        (0..steps).map(move |i| [0, 1, 2].map(|axis| start[axis] + direction[axis] * (0.5 + f64::from(i)) / f64::from(steps)))
+    };
+    along(stats.start, positions / 2 + positions % 2).chain(along(second, positions / 2)).collect()
+}
+
 /// `getPackagePosition` of a package looping round the wheel.
 pub fn loop_position(chain_position: f32) -> [f64; 3] {
     let turned = rotate_y([0.0, 6.0 / 16.0, 0.875], f64::from(chain_position));
@@ -744,6 +760,17 @@ pub fn nearest_target(candidates: &[Candidate]) -> Option<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chains_of_a_cut_connection_fall_along_both_sides() {
+        let points = chain_points([10, 0, 0], false, 5);
+        assert_eq!(points.len(), 5);
+        assert!(points.iter().all(|p| p[0] > 0.0 && p[0] < 11.0), "{points:?}");
+        // One side has the odd one, the other runs opposite it.
+        let side = |i: usize| points[i][2] - 0.5;
+        assert!(side(0) * side(2) > 0.0 && (side(0) + side(3)).abs() < 1e-3, "{points:?}");
+        assert_eq!(chain_points([0, 0, 4], true, 1).len(), 1);
+    }
 
     #[derive(Default)]
     struct World {

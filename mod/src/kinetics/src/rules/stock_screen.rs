@@ -13,7 +13,7 @@
 //!   components apart, each with an id number of its own for the order).
 //! - The search matches names and the id's path, `@` the mod's namespace (as Create), and `#` the item's tags: the tags come from the
 //!   server, which answers a query with the items of the stock that carry a matching tag (`Up::Tags`, `Down::Tags`).
-//! - The recipe viewer (JEI) sync button, the craftable recipes strip, the clipboard's "schematic list" mode, the address box's
+//! - The recipe viewer (JEI) sync button, the craftable recipes strip, the address box's
 //!   suggestions and the shopkeeper's picture are not ported. The scroll bar is dragged by following the pointer while the left
 //!   button is down, without hiding or holding the cursor.
 //! - The text box places the cursor at the end of the text on a click.
@@ -103,6 +103,9 @@ pub struct Open {
     pub hidden: Vec<i32>,
     /// The ticker's categories' names (a filter's hover name; empty for an empty slot).
     pub names: Vec<String>,
+    /// `clipboardItem`: the player holds a clipboard with items on it, and the screen orders them, `(kid, amount)`, instead of
+    /// showing the stock (`isSchematicListMode`).
+    pub wanted: Option<Vec<(u32, u32)>>,
 }
 
 /// One kind of stack in the stock: `kid` is the id number the server gave the kind (it stays the same all session), `list` the
@@ -186,6 +189,20 @@ pub(crate) fn parse_pos(x: &str, y: &str, z: &str) -> Option<[i32; 3]> {
     Some([x.parse().ok()?, y.parse().ok()?, z.parse().ok()?])
 }
 
+fn pairs(items: &[(u32, u32)]) -> String {
+    join(items.iter().map(|(k, c)| format!("{k}{PART_SEP}{c}")), LIST_SEP)
+}
+
+fn parse_pairs(text: &str) -> Option<Vec<(u32, u32)>> {
+    split(text, LIST_SEP)
+        .into_iter()
+        .map(|entry| {
+            let (k, c) = entry.split_once(PART_SEP)?;
+            Some((k.parse().ok()?, c.parse().ok()?))
+        })
+        .collect()
+}
+
 impl Down {
     pub fn encode(&self) -> String {
         let f = |parts: Vec<String>| parts.join(&SEP.to_string());
@@ -204,6 +221,8 @@ impl Down {
                     join(o.hidden.iter().map(|h| h.to_string()), LIST_SEP),
                     o.names.len().to_string(),
                     join(o.names.iter().map(|n| clean(n)), LIST_SEP),
+                    bit(o.wanted.is_some()).into(),
+                    pairs(o.wanted.as_deref().unwrap_or_default()),
                 ])
             }
             Down::Stock(c) => f(vec![
@@ -225,7 +244,7 @@ impl Down {
     pub fn decode(text: &str) -> Option<Down> {
         let p: Vec<&str> = text.split(SEP).collect();
         match *p.first()? {
-            "open" if p.len() >= 11 => {
+            "open" if p.len() >= 13 => {
                 let n: usize = p[9].parse().ok()?;
                 let mut names: Vec<String> = split(p[10], LIST_SEP).into_iter().map(str::to_owned).collect();
                 if n == 0 {
@@ -241,6 +260,7 @@ impl Down {
                     address: p[7].to_owned(),
                     hidden: split(p[8], LIST_SEP).into_iter().filter_map(|h| h.parse().ok()).collect(),
                     names,
+                    wanted: if flag(p[11])? { Some(parse_pairs(p[12])?) } else { None },
                 }))
             }
             "stock" if p.len() >= 5 => {
@@ -273,7 +293,7 @@ impl Up {
                 "order".into(),
                 bit(*program).into(),
                 clean(address),
-                join(items.iter().map(|(k, c)| format!("{k}{PART_SEP}{c}")), LIST_SEP),
+                pairs(items),
             ]),
             Up::Lock(on) => f(vec!["lock".into(), bit(*on).into()]),
             Up::Leave { address, hidden } => f(vec!["leave".into(), clean(address), join(hidden.iter().map(|h| h.to_string()), LIST_SEP)]),
@@ -286,14 +306,7 @@ impl Up {
         let p: Vec<&str> = text.split(SEP).collect();
         match *p.first()? {
             "refresh" => Some(Up::Refresh),
-            "order" if p.len() >= 4 => {
-                let mut items = Vec::new();
-                for entry in split(p[3], LIST_SEP) {
-                    let (k, c) = entry.split_once(PART_SEP)?;
-                    items.push((k.parse().ok()?, c.parse().ok()?));
-                }
-                Some(Up::Order { program: flag(p[1])?, address: p[2].to_owned(), items })
-            }
+            "order" if p.len() >= 4 => Some(Up::Order { program: flag(p[1])?, address: p[2].to_owned(), items: parse_pairs(p[3])? }),
             "lock" if p.len() >= 2 => Some(Up::Lock(flag(p[1])?)),
             "leave" if p.len() >= 3 => {
                 Some(Up::Leave { address: p[1].to_owned(), hidden: split(p[2], LIST_SEP).into_iter().filter_map(|h| h.parse().ok()).collect() })
@@ -438,7 +451,7 @@ impl Layout {
     pub fn hover(&self, browser: &Browser, mouse: [f32; 2]) -> Option<Hover> {
         let (mx, my) = (mouse[0] as i32, mouse[1] as i32);
         let x = mx + 1;
-        if x < self.items_x() || x >= self.items_x() + COLS * COL_WIDTH {
+        if x < self.items_x() || x >= self.items_x() + COLS * COL_WIDTH || browser.open.wanted.is_some() {
             return None;
         }
         let order_y = self.order_y();
@@ -536,6 +549,8 @@ pub struct Outcome {
     pub drag: bool,
     /// Whether the screen took the input (a key it left alone goes to the game).
     pub handled: bool,
+    /// A clipboard's order was sent: the screen closes (`closeContainer`).
+    pub close: bool,
 }
 
 /// The state of the request screen.
@@ -708,6 +723,18 @@ impl Browser {
             self.scroll.clamp(0);
             return;
         };
+        if let Some(wanted) = &self.open.wanted {
+            // `requestSchematicList`: what is in stock of the clipboard's items makes the order, and the stock isn't shown.
+            self.order.items = wanted
+                .iter()
+                .map(|(kid, amount)| (*kid, stock.count_of(*kid).min(*amount).min(i32::MAX as u32) as i32))
+                .filter(|(_, count)| *count > 0)
+                .collect();
+            self.shown = Vec::new();
+            self.grid = Grid::new(Vec::new(), Vec::new());
+            self.scroll.clamp(0);
+            return;
+        }
         let search = Search::parse(&self.search.value());
         let tag_kids = self.tags.as_ref().filter(|(q, _)| matches!(&search, Search::Tag(s) if s == q)).map(|(_, k)| k);
         self.shown = stock
@@ -767,6 +794,13 @@ impl Browser {
         match &self.stock {
             None => "Checking stocks...",
             Some(stock) if stock.links == 0 => "No Packagers Linked",
+            Some(_) if self.open.wanted.is_some() => {
+                if self.order.items.is_empty() {
+                    "Nothing on your checklist is in stock"
+                } else {
+                    "Press 'Send' to order everything on your checklist that is in stock"
+                }
+            }
             Some(_) => "No matching items found",
         }
     }
@@ -871,9 +905,7 @@ impl Browser {
 
         // Send.
         if lmb && layout.confirm().has(mouse) {
-            if let Some(up) = self.send_it() {
-                out.up.push(up);
-            }
+            self.send(&mut out);
             out.cues.push(Cue::Click);
             return out;
         }
@@ -1027,9 +1059,7 @@ impl Browser {
             return out;
         }
         if enter && shift {
-            if let Some(up) = self.send_it() {
-                out.up.push(up);
-            }
+            self.send(&mut out);
             out.handled = true;
             return out;
         }
@@ -1054,6 +1084,14 @@ impl Browser {
     }
 
     // --- sending -----------------------------------------------------------------------------------------------
+
+    /// [`Browser::send_it`] for a click or a key.
+    fn send(&mut self, out: &mut Outcome) {
+        if let Some(up) = self.send_it() {
+            out.up.push(up);
+            out.close = self.open.wanted.is_some();
+        }
+    }
 
     /// `sendIt`: the order goes to the server, and the stock shows less of it until the next answer.
     pub fn send_it(&mut self) -> Option<Up> {
@@ -1114,6 +1152,7 @@ mod tests {
             address: "Mine".into(),
             hidden: vec![],
             names: vec!["Ores".into(), "Wood".into()],
+            wanted: None,
         }
     }
 
@@ -1168,6 +1207,8 @@ mod tests {
             Down::Open(open()),
             Down::Open(Open { names: vec![], hidden: vec![-1, 0], ..open() }),
             Down::Open(Open { names: vec![String::new()], ..open() }),
+            Down::Open(Open { wanted: Some(vec![(0, 64), (3, 5)]), ..open() }),
+            Down::Open(Open { wanted: Some(vec![]), ..open() }),
             Down::Stock(chunk(&[(0, 1, "minecraft:iron_ingot", 500), (1, 9, "create:cogwheel", 7)], 3, false)),
             Down::Stock(chunk(&[], 0, true)),
             Down::Tags { query: "logs".into(), kids: vec![1, 5] },
@@ -1413,6 +1454,32 @@ mod tests {
         let mut guest = Browser::new(Open { admin: false, ..open() }, 300);
         guest.tick();
         assert!(guest.click(&l, lock, 0, false, false, &max64).up.is_empty());
+    }
+
+    #[test]
+    fn a_clipboard_orders_what_is_in_stock_of_its_items() {
+        // Twelve kinds: more than the nine a player can pick by hand.
+        let wanted: Vec<(u32, u32)> = (0..12).map(|k| (k, 10)).collect();
+        let mut b = Browser::new(Open { wanted: Some(wanted), ..open() }, 300);
+        b.receive(chunk(&[(0, 20, "minecraft:dirt", 5)], 0, true));
+        assert_eq!(b.trouble(), "Nothing on your checklist is in stock");
+        assert!(b.send_it().is_none());
+        let ids: Vec<String> = (0..12).map(|k| format!("m:i{k}")).collect();
+        let entries: Vec<(u32, u32, &str, u32)> =
+            ids.iter().enumerate().map(|(k, id)| (0, k as u32, id.as_str(), if k == 3 { 4 } else { 500 })).collect();
+        b.receive(chunk(&entries, 0, true));
+        assert!(b.trouble().starts_with("Press 'Send'"));
+        assert!(b.grid.is_empty());
+        assert_eq!(b.order.items.len(), 12);
+        assert_eq!(b.order.items[3], (3, 4));
+        // The order isn't changed by hand.
+        let l = Layout::new([640, 300]);
+        let first = [l.items_x() as f32 + 5.0, l.order_y() as f32 + 5.0];
+        assert_eq!(l.hover(&b, first), None);
+        let send = l.confirm();
+        let out = b.click(&l, [send.x as f32 + 2.0, send.y as f32 + 2.0], 0, false, false, &max64);
+        assert!(out.close);
+        assert!(matches!(&out.up[..], [Up::Order { items, .. }] if items.len() == 12 && items[3] == (3, 4)));
     }
 
     #[test]

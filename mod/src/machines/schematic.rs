@@ -561,6 +561,10 @@ fn print(host: &mut dyn Host, uuid: u128) {
             placed += 1;
         }
     }
+    for entity in layout.entities.iter().filter(|entity| layout.bounds.contains(entity.block_pos)) {
+        let (at, nbt) = create_kinetics::rules::schematic_entities::landing(entity, data.anchor);
+        world::place_entity(host, at, &nbt);
+    }
     say(host, uuid, format!("Placed {placed} blocks"));
 }
 

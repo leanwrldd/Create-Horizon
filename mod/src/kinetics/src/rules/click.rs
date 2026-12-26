@@ -122,6 +122,13 @@ pub fn skips_block(item: &str, block: &str) -> bool {
     }
 }
 
+/// Blocks whose own click (`useWithoutItem`) comes before that of the item in hand: a Clipboard opens their menu, or the
+/// door, and not itself. Create's others with a click of their own answer it before the item is asked.
+pub fn block_goes_first(block: &str) -> bool {
+    matches!(block, "create:schematicannon" | "create:schematic_table")
+        || block.strip_prefix("create:").is_some_and(|path| path.ends_with("_door") || path.ends_with("_trapdoor"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +139,14 @@ mod tests {
         assert!(skips_block("create:display_link", "create:depot") && !skips_block("create:display_link", "create:display_link"));
         assert!(skips_block("create:super_glue", "minecraft:barrel") && !skips_block("create:super_glue", "create:linear_chassis"));
         assert!(!skips_block("create:wrench", "minecraft:chest"));
+    }
+
+    #[test]
+    fn menus_and_doors_open_before_a_clipboard() {
+        for block in ["create:schematicannon", "create:schematic_table", "create:brass_door", "create:train_trapdoor"] {
+            assert!(block_goes_first(block), "{block}");
+        }
+        assert!(!block_goes_first("create:shaft") && !block_goes_first("minecraft:stone"));
     }
 
     #[test]

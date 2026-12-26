@@ -7,8 +7,8 @@
 //!
 //! Known differences from Create, for the README (the stand-ins for its screen):
 //! - **Slots.** Right-clicking the cannon opens a hopper-shaped menu: slot 1 the Schematic, slot 2
-//!   where the Empty Schematic comes out, slot 3 and 4 the Material List's book and its output
-//!   (unused: no list is printed), slot 5 the gunpowder. The menu does not check what goes in a slot:
+//!   where the Empty Schematic comes out, slot 3 the Book, Written Book or Clipboard that slot 4's
+//!   Material List is printed on, slot 5 the gunpowder. The menu does not check what goes in a slot:
 //!   a slot holding the wrong item is ignored (a Schematic slot that holds something else reads as
 //!   an invalid schematic). Hoppers and funnels can't reach the slots.
 //! - **Status and settings.** `/schematicannon status` shows what the screen's status and fuel show
@@ -16,8 +16,8 @@
 //!   containers beside hold, `play`, `pause` and `stop` are its buttons (the Wrench on the cannon
 //!   toggles play and pause, sneaking with it picks the cannon up), `replace <dont|solid|any|empty>`,
 //!   `skip <on|off>` and `protect <on|off>` its options.
-//! - No Material List printing, no entities (`schematic_cannon.rs` and `schematic_printer.rs`
-//!   in the rules). Settings are not copied onto the dropped item.
+//! - Printed lists of one kind stack in slot 4 only up to what the item stacks to, and a list of the
+//!   other kind waits for the slot to be emptied (Create stacks past it and turns them into the new kind).
 //! - The cannon's inventories are read as the chutes read them (`chute_inv.rs`): chests, barrels,
 //!   hoppers, shulker boxes and Create's containers with items in them; a container that is empty
 //!   for the moment is found only once it holds something, and the beside-look is every 100 ticks.
@@ -30,20 +30,24 @@ use std::sync::Mutex;
 use create_kinetics::rules::chute::Mode;
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::schematic_cannon::{
-    self as rules, Blueprint, Cannon, Effect, Flying, Io, LoadError, RunState, SKIPS_PER_TICK, cannon_angles,
+    self as rules, Blueprint, Cannon, Effect, Flying, Io, LoadError, Paper, RunState, SKIPS_PER_TICK, cannon_angles,
     flight_pose, recoil,
 };
-use create_kinetics::rules::schematic_printer::{Existing, Layout, Printer};
+use create_kinetics::rules::material_checklist as material;
+use create_kinetics::rules::schematic_printer::{Checklist, Existing, Layout, Printer};
+use create_kinetics::rules::schematic_nbt::Nbt;
 use create_kinetics::rules::schematic_structure::Pos;
+use create_kinetics::rules::super_glue;
 use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
-    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow,
-    Hooks, Host, ItemStack, ModBlockEntity, ModContainer, NativeCommand, PerformCommandEvent, PlaceBlockEvent,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, ComponentTypesEvent, Compound, DisplayContext, Flow,
+    Hooks, Host, ItemStack, LootDropsEvent, ModBlockEntity, ModContainer, NativeCommand, PerformCommandEvent, PlaceBlockEvent,
     RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
 
 use super::chute_inv as inv;
+use super::clipboard;
 use super::schematic::{self as items, EMPTY};
 use super::schematic_files as files;
 use super::schematic_world as world;
@@ -56,11 +60,18 @@ const CREATIVE_CRATE: &str = "create:creative_crate";
 const GUNPOWDER: &str = "minecraft:gunpowder";
 
 /// `SchematicannonInventory`: the schematic, the empty schematic out, the book in and the checklist
-/// out (unused here), the gunpowder.
+/// out, the gunpowder.
 const SLOTS: usize = 5;
 const BLUEPRINT: usize = 0;
 const OUTPUT: usize = 1;
+const PAPER: usize = 2;
+const LIST: usize = 3;
 const FUEL: usize = 4;
+
+/// `AllDataComponents.SCHEMATICANNON_OPTIONS`: the settings a picked-up cannon carries.
+const OPTIONS: &str = "create:schematicannon_options";
+const BOOK: &str = "minecraft:book";
+const WRITTEN_BOOK: &str = "minecraft:written_book";
 
 struct Cannons;
 
@@ -109,6 +120,9 @@ fn flying_tag(f: &Flying) -> Tag {
     if let Some(data) = &f.data {
         tag.insert("Data".into(), files::tag_of(data));
     }
+    if let Some(at) = f.entity {
+        tag.insert("EntityPos".into(), files::tag_of(&Nbt::doubles(&at)));
+    }
     Tag::Compound(tag)
 }
 
@@ -135,6 +149,13 @@ fn flying_of(tag: &Tag) -> Option<Flying> {
         },
         state: State::parse(&state.to_string_lossy()),
         data: tag.get("Data").and_then(files::nbt_of),
+        entity: match tag.get("EntityPos") {
+            Some(Tag::List(at)) => match at[..] {
+                [Tag::Double(x), Tag::Double(y), Tag::Double(z)] => Some([x, y, z].map(f64::from_bits)),
+                _ => None,
+            },
+            _ => None,
+        },
     })
 }
 
@@ -153,17 +174,17 @@ fn read_cannon(nbt: &Compound, pos: Pos) -> Cannon {
     cannon.last_total = int(nbt, "LastTotal");
     cannon.printer_cooldown = int(nbt, "Cooldown");
     cannon.position_not_loaded = util::boolean(nbt, "PositionNotLoaded");
+    cannon.paper_progress = match util::get(nbt, "PaperProgress") {
+        Some(Tag::Float(bits)) => f32::from_bits(*bits),
+        _ => 0.0,
+    };
+    cannon.list_printed = util::boolean(nbt, "ListPrinted");
     cannon.missing_item = match util::get(nbt, "MissingItem") {
         Some(Tag::String(s)) if !s.to_string_lossy().is_empty() => Some(s.to_string_lossy()),
         _ => None,
     };
     if let Some(Tag::Compound(options)) = util::get(nbt, "Options") {
-        cannon.replace_mode = match util::get(options, "replace_mode") {
-            Some(Tag::Int(v)) => (*v).clamp(0, 3),
-            _ => 2,
-        };
-        cannon.skip_missing = util::boolean(options, "skip_missing");
-        cannon.replace_block_entities = util::boolean(options, "replace_block_entities");
+        read_options(&mut cannon, options);
     }
     if let Some(Tag::List(list)) = util::get(nbt, "FlyingBlocks") {
         cannon.flying = list.iter().filter_map(flying_of).collect();
@@ -171,12 +192,26 @@ fn read_cannon(nbt: &Compound, pos: Pos) -> Cannon {
     cannon
 }
 
-/// `SchematicannonBlockEntity.write`, as the values to put in the compound.
-fn write_cannon(cannon: &Cannon, target: Option<Pos>, previous: Option<Pos>) -> Vec<(&'static str, Tag)> {
+/// `SchematicannonOptions.CODEC`: the cannon's settings, in its own data and on its item.
+fn read_options(cannon: &mut Cannon, options: &Compound) {
+    cannon.replace_mode = match util::get(options, "replace_mode") {
+        Some(Tag::Int(v)) => (*v).clamp(0, 3),
+        _ => 2,
+    };
+    cannon.skip_missing = util::boolean(options, "skip_missing");
+    cannon.replace_block_entities = util::boolean(options, "replace_block_entities");
+}
+
+fn options_tag(cannon: &Cannon) -> Tag {
     let mut options = Compound::new();
     options.insert("replace_mode".into(), Tag::Int(cannon.replace_mode));
     options.insert("skip_missing".into(), Tag::Byte(i8::from(cannon.skip_missing)));
     options.insert("replace_block_entities".into(), Tag::Byte(i8::from(cannon.replace_block_entities)));
+    Tag::Compound(options)
+}
+
+/// `SchematicannonBlockEntity.write`, as the values to put in the compound.
+fn write_cannon(cannon: &Cannon, target: Option<Pos>, previous: Option<Pos>) -> Vec<(&'static str, Tag)> {
     vec![
         ("Status", Tag::String(cannon.status.as_str().into())),
         ("State", Tag::String(cannon.state.name().into())),
@@ -188,7 +223,9 @@ fn write_cannon(cannon: &Cannon, target: Option<Pos>, previous: Option<Pos>) -> 
         ("Cooldown", Tag::Int(cannon.printer_cooldown)),
         ("PositionNotLoaded", Tag::Byte(i8::from(cannon.position_not_loaded))),
         ("MissingItem", Tag::String(cannon.missing_item.as_deref().unwrap_or("").into())),
-        ("Options", Tag::Compound(options)),
+        ("Options", options_tag(cannon)),
+        ("PaperProgress", Tag::Float(cannon.paper_progress.to_bits())),
+        ("ListPrinted", Tag::Byte(i8::from(cannon.list_printed))),
         ("FlyingBlocks", Tag::List(cannon.flying.iter().map(flying_tag).collect())),
         ("Target", pos_tag(target)),
         ("PrevTarget", pos_tag(previous)),
@@ -228,6 +265,10 @@ struct Around {
 static AROUND: Mutex<Option<HashMap<Pos, Around>>> = Mutex::new(None);
 /// The printer of each cannon (`SchematicPrinter`), loaded from its Schematic.
 static PRINTERS: Mutex<Option<HashMap<Pos, Printer>>> = Mutex::new(None);
+/// The list each cannon printed last, for the rest of a stack of paper (`dontUpdateChecklist`).
+static LISTS: Mutex<Option<HashMap<Pos, Checklist>>> = Mutex::new(None);
+/// The settings each cannon had when it last ticked: a broken block's data is gone by the time its drops are made.
+static SETTINGS: Mutex<Option<HashMap<(String, Pos), Tag>>> = Mutex::new(None);
 /// The cannon each player right-clicked last, for the commands.
 static TARGETS: Mutex<Option<HashMap<u128, Pos>>> = Mutex::new(None);
 
@@ -326,6 +367,49 @@ impl Io for Live<'_> {
         remaining == 0
     }
 
+    fn take_exact(&mut self, stack: &Nbt, simulate: bool) -> bool {
+        if self.around.creative {
+            return true;
+        }
+        let Some(wanted) = util::stack_of(&files::tag_of(stack)) else { return false };
+        let like = |stack: &ItemStack| ItemStack { count: 1, ..stack.clone() } == wanted;
+        for (inventory, face) in &self.around.inventories {
+            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, 1, &mut |_, stack| like(stack)) else {
+                continue;
+            };
+            if plan.count > 0 && (simulate || inv::take(&mut *self.host, *inventory, *face, &plan).is_some()) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn wear(&mut self, item: &str, simulate: bool) -> bool {
+        if self.around.creative {
+            return true;
+        }
+        for (inventory, face) in &self.around.inventories {
+            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, 1, &mut |_, stack| {
+                *stack.item == *item && super_glue::has_charge(stack.damage)
+            }) else {
+                continue;
+            };
+            if plan.count == 0 {
+                continue;
+            }
+            if simulate {
+                return true;
+            }
+            let Some(mut used) = inv::take(&mut *self.host, *inventory, *face, &plan) else { continue };
+            if let Some(damage) = super_glue::use_charge(used.damage) {
+                used.damage = damage;
+                let _ = inv::insert(&mut *self.host, *inventory, *face, &used, false);
+            }
+            return true;
+        }
+        false
+    }
+
     /// `refillFuelIfPossible`'s gunpowder: slot 5 first, then the containers beside.
     fn take_gunpowder(&mut self) -> bool {
         if let Some(Some(stack)) = self.items.get_mut(FUEL)
@@ -348,6 +432,77 @@ impl Io for Live<'_> {
             }
         }
         false
+    }
+}
+
+// ---- the Material List --------------------------------------------------------------------------------
+
+/// `isItemValid` for the paper slot: what the sheet in it becomes.
+fn printed_on(paper: Option<&ItemStack>) -> Option<&'static str> {
+    match &*paper?.item {
+        BOOK | WRITTEN_BOOK => Some(WRITTEN_BOOK),
+        item if item == clipboard::ID => Some(clipboard::ID),
+        _ => None,
+    }
+}
+
+/// `updateChecklist`: what the Schematic needs, and what the containers beside the cannon hold of it now (`findInventories`).
+fn count_materials(cannon: &mut Cannon, printer: Option<&Printer>, live: &mut Live<'_>) {
+    cannon.update_checklist(printer, live);
+    for (inventory, _) in &look_around(&mut *live.host, cannon.pos).inventories {
+        for (_, stack) in inv::items_of(&mut *live.host, *inventory).unwrap_or_default() {
+            if cannon.checklist.required.contains_key(&*stack.item) {
+                cannon.checklist.collect(&stack.item, stack.count);
+            }
+        }
+    }
+}
+
+/// `Item.getDescriptionId`: a block's item is called after the block, but for the two crops whose item isn't what is sown.
+fn description_id(host: &dyn Host, item: &str) -> String {
+    let named_as_item = matches!(item, "minecraft:wheat" | "minecraft:nether_wart");
+    let kind = if !named_as_item && host.default_state(item).is_some() { "block" } else { "item" };
+    format!("{kind}.{}", item.replace([':', '/'], "."))
+}
+
+/// `createWrittenBook` and `createWrittenClipboard`: one printed list.
+fn written_list(host: &dyn Host, kind: &str, list: &Checklist) -> ItemStack {
+    let mut stack = ItemStack { item: kind.into(), count: 1, damage: 0, extra: None };
+    let (component, content) = if kind == WRITTEN_BOOK {
+        let book = material::book(list, &material::server_name, &|item| description_id(host, item));
+        ("minecraft:written_book_content", files::tag_of(&book))
+    } else {
+        let content = material::clipboard(list, &material::server_name);
+        (create_kinetics::rules::clipboard::COMPONENT, Tag::Compound(clipboard::tag_of(&content)))
+    };
+    let _ = host.set_component(&mut stack, component, content);
+    let _ = host.set_component(&mut stack, "minecraft:custom_name", files::tag_of(&material::custom_name(kind == WRITTEN_BOOK)));
+    stack
+}
+
+/// `tickPaperPrinter`.
+fn tick_paper(cannon: &mut Cannon, printer: Option<&Printer>, live: &mut Live<'_>) {
+    let kind = printed_on(live.items[PAPER].as_ref());
+    let full = live.items[LIST].as_ref().is_some_and(|out| {
+        kind.is_some_and(|kind| *out.item != *kind) || out.count >= live.host.max_stack_size(&out.item).unwrap_or(1)
+    });
+    let Paper::Print { recount } = cannon.tick_paper(printer.is_some(), kind.is_some(), full) else { return };
+    let Some(kind) = kind else { return };
+    let kept = if recount { None } else { lock(&LISTS).get_or_insert_with(HashMap::new).get(&cannon.pos).cloned() };
+    let list = kept.unwrap_or_else(|| {
+        count_materials(cannon, printer, live);
+        lock(&LISTS).get_or_insert_with(HashMap::new).insert(cannon.pos, cannon.checklist.clone());
+        cannon.checklist.clone()
+    });
+    let mut out = written_list(&*live.host, kind, &list);
+    // The lists already there become copies of the new one, as in Create.
+    out.count += live.items[LIST].as_ref().map_or(0, |old| old.count);
+    live.items[LIST] = Some(out);
+    if let Some(paper) = live.items[PAPER].as_mut() {
+        paper.count -= 1;
+        if paper.count == 0 {
+            live.items[PAPER] = None;
+        }
     }
 }
 
@@ -426,9 +581,39 @@ impl Hooks for Cannons {
         let turned = player.yaw + if player.sneaking { 180.0 } else { 0.0 };
         let steps = ((turned * 16.0 / 360.0 + 0.5).floor() as i32).wrapping_neg() & 15;
         let yaw = steps as f32 * 360.0 / 16.0;
+        // `applyImplicitComponents`: the item's settings, or a new cannon's, which skips what is missing.
+        let mut cannon = Cannon::new(event.pos);
+        cannon.skip_missing = true;
+        if let Some(Tag::Compound(options)) = event.stack.data().and_then(|data| data.other(OPTIONS)) {
+            read_options(&mut cannon, options);
+        }
+        let options = options_tag(&cannon);
         host.change_mod_block_entity(event.pos, &mut |entity| {
             entity.nbt.insert("DefaultYaw".into(), Tag::Float(yaw.to_bits()));
+            entity.nbt.insert("Options".into(), options.clone());
         });
+    }
+
+    fn component_types(&self, event: &mut ComponentTypesEvent<'_>) {
+        if !event.types.iter().any(|t| t == OPTIONS) {
+            event.types.push(OPTIONS.to_owned());
+        }
+    }
+
+    /// `collectImplicitComponents`, which Create's loot table copies onto the item.
+    fn loot_drops(&self, host: &mut dyn Host, event: &mut LootDropsEvent<'_>) {
+        let Some((pos, _)) = event.context.block else { return };
+        for drop in event.drops.iter_mut().filter(|drop| &*drop.item == ID) {
+            let live = host.mod_block_entity(pos).and_then(|entity| util::get(&entity.nbt, "Options").cloned());
+            let key = (event.context.dimension.to_owned(), pos);
+            let last = lock(&SETTINGS).as_ref().and_then(|settings| settings.get(&key).cloned());
+            // An item with a new cannon's settings says nothing of them, and stacks with one never placed.
+            let mut new = Cannon::new(pos);
+            new.skip_missing = true;
+            if let Some(options) = live.or(last).filter(|options| *options != options_tag(&new)) {
+                let _ = host.set_component(drop, OPTIONS, options);
+            }
+        }
     }
 
     /// `SchematicannonBlockEntity.tick`.
@@ -452,6 +637,9 @@ impl Hooks for Cannons {
             lock(&AROUND).get_or_insert_with(HashMap::new).insert(pos, around.clone());
         }
         cannon.has_creative_crate = around.creative;
+        lock(&SETTINGS)
+            .get_or_insert_with(HashMap::new)
+            .insert((host.dimension().to_owned(), pos), options_tag(&cannon));
 
         let mut printer = lock(&PRINTERS).get_or_insert_with(HashMap::new).remove(&pos);
         let mut effects: Vec<Effect> = Vec::new();
@@ -459,11 +647,15 @@ impl Hooks for Cannons {
 
         // The blocks that have landed.
         for landed in cannon.landed(now) {
-            world::place_schematic_block(host, landed.target, &landed.state, landed.data.as_ref());
+            match (landed.entity, &landed.data) {
+                (Some(at), Some(data)) => world::place_entity(host, at, data),
+                _ => world::place_schematic_block(host, landed.target, &landed.state, landed.data.as_ref()),
+            };
         }
         {
             let mut live = Live { host: &mut *host, items: &mut slots, around: &around };
             effects.extend(cannon.tick_loader(&mut printer, &mut live));
+            tick_paper(&mut cannon, printer.as_ref(), &mut live);
             cannon.refill_fuel_if_possible(&mut live, &mut effects);
             let mut skips = SKIPS_PER_TICK;
             loop {
@@ -569,6 +761,13 @@ impl Hooks for Cannons {
             draw.rotate_about([0.0, 1.0, 0.0], turn as f32, [0.0; 3]);
             draw.rotate_about([1.0, 0.0, 0.0], turn as f32, [0.0; 3]);
             draw.translate([-0.125, -0.125, -0.125]);
+            if f.entity.is_some() {
+                draw.scale([1.2, 1.2, 1.2]);
+                let icon = ItemStack { item: f.icon.as_str().into(), count: 1, damage: 0, extra: None };
+                host.draw_item(draw, &icon, DisplayContext::Ground, None, 0);
+                draw.pop();
+                continue;
+            }
             draw.scale([0.3, 0.3, 0.3]);
             let props: Vec<(&str, &str)> = f.state.props.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             if !host.draw_block(draw, &f.state.name, &props) {
@@ -647,9 +846,9 @@ impl Hooks for Cannons {
 fn apply(host: &mut dyn Host, pos: Pos, cannon: &Cannon) {
     let values = write_cannon(cannon, None, None);
     host.change_mod_block_entity(pos, &mut |entity| {
-        // The target and the flying blocks belong to the tick; the rest is the cannon's.
+        // The target, the flying blocks and the paper belong to the tick; the rest is the cannon's.
         for (key, value) in &values {
-            if matches!(*key, "Target" | "PrevTarget" | "FlyingBlocks") {
+            if matches!(*key, "Target" | "PrevTarget" | "FlyingBlocks" | "PaperProgress" | "ListPrinted") {
                 continue;
             }
             if util::differs(&entity.nbt, key, value) {
@@ -789,18 +988,8 @@ fn checklist(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity,
         say(live.host, uuid, "The Schematic's file could not be read");
         return;
     };
-    cannon.update_checklist(Some(&printer), &mut live);
-    let mut list = cannon.checklist.clone();
-    // What the containers hold of each needed item.
-    for (inventory, _) in &around.inventories {
-        if let Some(stacks) = inv::items_of(&mut *live.host, *inventory) {
-            for (_, stack) in stacks {
-                if list.required.contains_key(&*stack.item) {
-                    list.collect(&stack.item, stack.count);
-                }
-            }
-        }
-    }
+    count_materials(&mut cannon, Some(&printer), &mut live);
+    let list = cannon.checklist.clone();
     let lines = list.lines();
     say(live.host, uuid, format!("{} blocks to place; {} kinds of items needed", cannon.blocks_to_place, lines.len()));
     for line in lines.iter().take(40) {
@@ -834,6 +1023,8 @@ pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<create_kineti
         skip_missing: cannon.skip_missing,
         replace_block_entities: cannon.replace_block_entities,
         missing_item: cannon.missing_item.clone(),
+        paper: (cannon.paper_progress.clamp(0.0, 1.0) * 100.0) as i32,
+        slots: (0..SLOTS).map(|i| entity.items.get(i)?.as_ref().map(|s| ((&*s.item).to_owned(), s.count))).collect(),
     })
 }
 

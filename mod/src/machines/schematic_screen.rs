@@ -264,6 +264,24 @@ impl SchematicScreen {
         if w > 0 {
             c.blit(&gui::SCHEMATICANNON_PROGRESS.cropped(x + cannon_at::PROGRESS.0, y + cannon_at::PROGRESS.1, w, 16));
         }
+        for (slot, at) in v.slots.iter().zip(cannon_at::SLOTS) {
+            let Some((item, count)) = slot else { continue };
+            let (sx, sy) = (x + at.0, y + at.1);
+            c.item(item, sx, sy);
+            if *count > 1 {
+                let text = count.to_string();
+                let tw = c.text_width(&text) as i32;
+                c.text(&text, sx + 17 - tw, sy + 9, 0xFFFFFF, true);
+            }
+        }
+        let w = rules::bar_width(16, v.paper as f32 / 100.0);
+        if w > 0 {
+            let at = cannon_at::PAPER_PROGRESS;
+            c.blit(&gui::SCHEMATICANNON_CHECKLIST_PROGRESS.cropped(x + at.0, y + at.1, w, 14));
+        }
+        if c.inside(x + cannon_at::PAPER.0, y + cannon_at::PAPER.1, 16, 16) {
+            c.tooltip(vec!["Checklist Printer".to_owned(), "Put a Book or a Clipboard in the cannon's third slot".to_owned()]);
+        }
         let fuel = (x + cannon_at::FUEL.0, y + cannon_at::FUEL.1);
         if v.creative {
             c.gui(&gui::SCHEMATICANNON_FUEL_CREATIVE, fuel.0, fuel.1);

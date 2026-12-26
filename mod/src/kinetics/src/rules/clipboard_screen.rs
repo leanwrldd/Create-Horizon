@@ -62,6 +62,32 @@ pub mod colour {
     pub const BOX_TICKED: u32 = 0x668D7F6B;
     pub const PAGE_NUMBER: u32 = 0x43FFFFFF;
     pub const SELECTION: u32 = 0xA0_4C7FFF;
+    /// `ChatFormatting`'s, which a printed checklist's entries carry.
+    pub const BLACK: u32 = 0x000000;
+    pub const GRAY: u32 = 0xAAAAAA;
+    pub const DARK_GRAY: u32 = 0x555555;
+    pub const DARK_GREEN: u32 = 0x00AA00;
+    pub const RED: u32 = 0xFF5555;
+}
+
+/// The colours a line of a printed checklist is drawn in (`MaterialChecklist.entry` and its notes); nothing for a clipboard a
+/// player writes on, whose entries have the board's own.
+pub fn printed_colours(read_only: bool, entry: &Entry, line: &str) -> Option<Vec<(String, u32)>> {
+    if !read_only {
+        return None;
+    }
+    if entry.icon.is_none() {
+        let colour = match (entry.text == super::material_checklist::MORE, entry.checked) {
+            (true, false) => colour::DARK_GRAY,
+            (true, true) => colour::DARK_GREEN,
+            (false, _) => colour::RED,
+        };
+        return Some(vec![(line.to_owned(), colour)]);
+    }
+    if let Some(at) = line.find(" | ").filter(|_| line.starts_with(" x")) {
+        return Some(vec![(line[..at].to_owned(), colour::BLACK), (line[at..].to_owned(), colour::GRAY)]);
+    }
+    entry.checked.then(|| vec![(line.to_owned(), colour::DARK_GREEN)])
 }
 
 /// `entry.text` starts with `#` and has something after it: an address, drawn on its own plate.
@@ -86,6 +112,12 @@ pub fn split_lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec
     let (mut start, mut i) = (0usize, 0usize);
     let mut last_space: Option<usize> = None;
     while i < n {
+        // A break of the text's own (only a printed list has them).
+        if chars[i] == '\n' {
+            lines.push((start, i));
+            (start, i, last_space) = (i + 1, i + 1, None);
+            continue;
+        }
         if chars[i] == ' ' {
             last_space = Some(i);
         }
@@ -508,7 +540,7 @@ pub enum Target {
 }
 
 fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect()
+    text.chars().filter(|c| !c.is_control() || *c == '\n').take(MAX_TEXT).collect()
 }
 
 /// `target FS read_only FS page FS pages`; the pages are separated by `GS`, the entries by `RS`, an entry's fields by `US`.
@@ -569,7 +601,8 @@ pub fn decode(text: &str) -> Option<(Target, Content)> {
 /// What a server does with an edit: refused when the clipboard it holds is read only (only the page it was left at may change).
 pub fn accept(existing: &Content, sent: Content) -> Option<Content> {
     if existing.read_only {
-        return (sent.pages == existing.pages).then(|| Content { page: sent.page.min(existing.pages.len().saturating_sub(1)), ..existing.clone() });
+        // Only the page it is open at: the screen shows a printed list in the reader's language, so its text may differ.
+        return Some(Content { page: sent.page.min(existing.pages.len().saturating_sub(1)), ..existing.clone() });
     }
     let mut sent = sent;
     sent.read_only = false;
@@ -812,7 +845,8 @@ mod tests {
         let mut c = Content::default();
         c.pages.push(vec![entry("a\u{1f}b\u{1e}c\nd")]);
         let (_, back) = decode(&encode(Target::Held, &c)).unwrap();
-        assert_eq!(back.pages[0][0].text, "abcd");
+        // A line break is part of a printed list.
+        assert_eq!(back.pages[0][0].text, "abc\nd");
     }
 
     #[test]
@@ -820,12 +854,34 @@ mod tests {
         let existing = Content { pages: vec![vec![entry("a")], vec![entry("b")]], read_only: true, page: 0 };
         let mut edited = existing.clone();
         edited.pages[0][0].text = "hacked".into();
-        assert!(accept(&existing, edited).is_none());
+        assert_eq!(accept(&existing, edited).unwrap(), existing);
         let turned = Content { page: 1, ..existing.clone() };
         assert_eq!(accept(&existing, turned).unwrap().page, 1);
         let open = Content { pages: vec![vec![entry("a")]], read_only: false, page: 0 };
         let sent = Content { read_only: true, ..open.clone() };
         assert!(!accept(&open, sent).unwrap().read_only);
+    }
+
+    #[test]
+    fn a_printed_entry_breaks_where_it_says_and_has_its_colours() {
+        let text = "Oak Planks\n x70 | 1\u{25A4} +6";
+        let lines = split_lines(text, 130.0, &m);
+        let chars: Vec<char> = text.chars().collect();
+        let shown: Vec<String> = lines.iter().map(|(s, e)| chars[*s..*e].iter().collect()).collect();
+        assert_eq!(shown, ["Oak Planks", " x70 | 1\u{25A4} +6"]);
+        // A long name wraps first.
+        assert_eq!(split_lines("Exposed Cut Copper Stairs\n x1 | 0\u{25A4} +1", 130.0, &m).len(), 3);
+
+        let item = Entry { checked: false, text: text.into(), icon: Some(("minecraft:oak_planks".into(), 70)) };
+        assert_eq!(printed_colours(true, &item, &shown[0]), None);
+        assert_eq!(
+            printed_colours(true, &item, &shown[1]),
+            Some(vec![(" x70".into(), colour::BLACK), (" | 1\u{25A4} +6".into(), colour::GRAY)])
+        );
+        let done = Entry { checked: true, ..item.clone() };
+        assert_eq!(printed_colours(true, &done, "Oak Planks"), Some(vec![("Oak Planks".into(), colour::DARK_GREEN)]));
+        assert_eq!(printed_colours(true, &entry(">>>"), ">>>"), Some(vec![(">>>".into(), colour::DARK_GRAY)]));
+        assert_eq!(printed_colours(false, &done, "Oak Planks"), None);
     }
 
     #[test]

@@ -163,6 +163,16 @@ pub fn capture(host: &mut dyn Host, found: &[Pos], structure: &[Pos], origin: Po
         .collect()
 }
 
+/// One more glue in the level (a schematic's); false when it was there already.
+pub fn put(host: &mut dyn Host, glue: GlueBox) -> bool {
+    let mut set = load(host);
+    let new = set.add(glue);
+    if new {
+        store(host, &set);
+    }
+    new
+}
+
 /// Puts a structure's glue back where it lands (`Contraption.addBlocksToWorld`): `glue` is
 /// relative to the anchor, `transform` takes the structure's positions to the world.
 pub fn restore(host: &mut dyn Host, glue: &[GlueBox], transform: &Transform) {

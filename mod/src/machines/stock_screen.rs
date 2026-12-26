@@ -26,6 +26,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::filter_items::ITEM_TAGS;
 use create_kinetics::rules::logistics_network::Freq;
+use create_kinetics::rules::material_checklist::wanted;
 use create_kinetics::rules::package::Context;
 use create_kinetics::rules::stock_categories::{self as categories_rules, CategoryEntry, Edit, InvSlot};
 use create_kinetics::rules::stock_screen::{
@@ -40,7 +41,7 @@ use crate::compat::{
 
 use super::logistics as network;
 use super::stock_ticker as ticker;
-use super::{filter, seat, table_cloth};
+use super::{clipboard, filter, seat, table_cloth};
 use crate::util;
 
 struct Screens;
@@ -174,6 +175,9 @@ fn programs(host: &dyn Host, uuid: u128) -> bool {
     host.held_stack(uuid).is_some_and(|held| &*held.item == network::REDSTONE_REQUESTER || table_cloth::is_cloth(&held.item))
 }
 
+/// The most kinds one order may name: more than any clipboard lists (51 pages of 7).
+const MAX_ORDER: usize = 512;
+
 /// `StockTickerBlock`'s refusals shared by both screens: the ticker has a network, the player may use it, and (when it matters) a
 /// keeper is there. The ticker's frequency.
 fn may_open(host: &mut dyn Host, uuid: u128, pos: Pos, needs_keeper: bool) -> Option<Freq> {
@@ -205,6 +209,19 @@ pub(super) fn open_request(host: &mut dyn Host, uuid: u128, pos: Pos, needs_keep
     let cats = categories_of(&*host, pos);
     let names = cats.iter().map(|c| c.as_ref().map(hover_name).unwrap_or_default()).collect();
     let admin = network::may_administrate(freq, uuid) && network::is_lockable(freq);
+    let dimension = host.dimension().to_owned();
+    let mut session = Session { mode: Mode::Request, ticker: pos, dimension, needs_keeper, keys: Vec::new() };
+    // A clipboard with items on it is ordered from (`clipboardItem`); its items are plain ones.
+    let listed = host.held_stack(uuid).filter(clipboard::is_clipboard_item).and_then(|held| wanted(&clipboard::content_of_stack(&held)));
+    let listed = listed.map(|items| {
+        items
+            .into_iter()
+            .filter_map(|(item, amount)| {
+                let key = ItemStack { item: item.as_str().into(), count: 1, damage: 0, extra: None };
+                kid_of(&mut session, &key).map(|kid| (kid, amount))
+            })
+            .collect()
+    });
     let open = Open {
         ticker: pos,
         admin,
@@ -213,9 +230,9 @@ pub(super) fn open_request(host: &mut dyn Host, uuid: u128, pos: Pos, needs_keep
         address: previous_address(&*host, pos),
         hidden: hidden_of(&*host, pos, uuid),
         names,
+        wanted: listed,
     };
-    let dimension = host.dimension().to_owned();
-    lock(&SESSIONS).insert(uuid, Session { mode: Mode::Request, ticker: pos, dimension, needs_keeper, keys: Vec::new() });
+    lock(&SESSIONS).insert(uuid, session);
     lock(&INBOX).remove(&uuid);
     send_down(host, uuid, &Down::Open(open));
     true
@@ -309,7 +326,8 @@ fn tag_matches(host: &dyn Host, session: &Session, query: &str) -> Vec<u32> {
 /// the requester in the hand.
 fn order(host: &mut dyn Host, uuid: u128, session: &Session, freq: Freq, program: bool, address: String, items: Vec<(u32, u32)>) {
     let mut list = OrderList::<ItemStack>::default();
-    for (kid, count) in items.into_iter().take(ticker_rules::ORDER_ENTRIES) {
+    // A clipboard's list may name more than the nine kinds a player picks by hand.
+    for (kid, count) in items.into_iter().take(MAX_ORDER) {
         let Some(key) = session.keys.get(kid as usize) else { continue };
         if count == 0 || list.items.iter().any(|(k, _)| k == key) {
             continue;
@@ -512,7 +530,7 @@ fn use_shop(host: &mut dyn Host, uuid: u128, pos: Pos, held: Option<&ItemStack>)
 }
 
 /// The ticker beside a Blaze Burner at `pos` (`BlazeBurnerBlock.useItemOn` → `getStockTickerPosition`).
-fn ticker_of_burner(host: &dyn Host, pos: Pos) -> Option<Pos> {
+pub(super) fn ticker_of_burner(host: &dyn Host, pos: Pos) -> Option<Pos> {
     if host.block(pos) != HEATER {
         return None;
     }

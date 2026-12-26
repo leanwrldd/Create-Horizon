@@ -64,6 +64,10 @@ pub struct CannonView {
     pub skip_missing: bool,
     pub replace_block_entities: bool,
     pub missing_item: Option<String>,
+    /// `bookPrintingProgress` in hundredths.
+    pub paper: i32,
+    /// What lies in the cannon's slots, to be seen (they are changed in the cannon's menu).
+    pub slots: Vec<Option<(String, u32)>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,7 +95,7 @@ pub fn encode_view(pos: [i32; 3], view: &View) -> String {
     match view {
         View::Table(t) => format!("table{FS}{at}{FS}{}{FS}{}{FS}{}", u8::from(t.can_write), u8::from(t.finished), t.files.join(&GS.to_string())),
         View::Cannon(c) => format!(
-            "cannon{FS}{at}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}",
+            "cannon{FS}{at}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}",
             c.state,
             c.status,
             c.placed,
@@ -103,6 +107,12 @@ pub fn encode_view(pos: [i32; 3], view: &View) -> String {
             u8::from(c.skip_missing),
             u8::from(c.replace_block_entities),
             c.missing_item.clone().unwrap_or_default(),
+            c.paper,
+            c.slots
+                .iter()
+                .map(|s| s.as_ref().map_or_else(String::new, |(item, count)| format!("{item} {count}")))
+                .collect::<Vec<_>>()
+                .join(&GS.to_string()),
         ),
     }
 }
@@ -143,6 +153,18 @@ pub fn decode_view(text: &str) -> Option<([i32; 3], View)> {
                     skip_missing: parts[10] == "1",
                     replace_block_entities: parts[11] == "1",
                     missing_item: parts.get(12).filter(|m| !m.is_empty()).map(|m| (*m).to_owned()),
+                    paper: parts.get(13).and_then(|n| n.parse().ok()).unwrap_or(0),
+                    slots: parts
+                        .get(14)
+                        .filter(|s| !s.is_empty())
+                        .map(|s| {
+                            let slot = |text: &str| {
+                                let (item, count) = text.split_once(' ')?;
+                                Some((item.to_owned(), count.parse().ok()?))
+                            };
+                            s.split(GS).map(slot).collect()
+                        })
+                        .unwrap_or_default(),
                 }),
             ))
         }
@@ -230,6 +252,11 @@ pub mod cannon_at {
     pub const STATUS_CENTRE: (i32, i32) = (103, 53);
     pub const MISSING_ITEM: (i32, i32) = (128, 49);
     pub const TITLE_Y: i32 = 2;
+    /// The arrow between the paper and the list, and the picture that says what it is (`listPrinter`).
+    pub const PAPER_PROGRESS: (i32, i32) = (154, 20);
+    pub const PAPER: (i32, i32) = (112, 19);
+    /// `SchematicannonMenu.addSlots`: the schematic, the empty one, the paper, the list, the gunpowder.
+    pub const SLOTS: [(i32, i32); 5] = [(15, 65), (171, 65), (134, 19), (174, 19), (15, 19)];
 }
 
 /// The buttons' look for a run state: (play, pause, stop) active.
@@ -298,6 +325,8 @@ mod tests {
             skip_missing: true,
             replace_block_entities: false,
             missing_item: Some("minecraft:stone".into()),
+            paper: 45,
+            slots: vec![Some(("create:schematic".into(), 1)), None, Some(("minecraft:book".into(), 12)), None, None],
         });
         assert_eq!(decode_view(&encode_view([5, 6, 7], &view)).unwrap().1, view);
         let none = View::Cannon(CannonView { state: "STOPPED".into(), ..CannonView::default() });
