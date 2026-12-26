@@ -25,8 +25,6 @@
 //!   does. The server's own ray (the player's eye against the block's collision boxes) stands in for
 //!   `BlockHitResult.getLocation`, which `RightClickBlockEvent` doesn't carry.
 //! - A box on a block whose collision shape differs from its outline can be missed by a few pixels at its edge.
-//! - Clipboard copy and paste of settings (`ValueSettingsBehaviour.writeToClipboard`) and the bulk edit with Ctrl
-//!   (`BulkScrollValueBehaviour`) are not ported.
 //! - Create's `Dual` box transform is not ported (nothing here uses it).
 
 use std::collections::BTreeMap;
@@ -239,6 +237,21 @@ pub fn takes_board(def: &BoxDef, p: &Props, values: &Values, filled: bool) -> bo
     }
 }
 
+/// [`takes_board`] of a box of the block at `pos`: whether it has a value to copy or paste (`acceptsValueSettings`).
+pub(super) fn has_board(host: &dyn Host, pos: Pos, block: &str, def: &BoxDef, side: Dir) -> bool {
+    with_props(host, pos, block, |p, nbt| nbt.is_some_and(|nbt| board_on(host, def, p, nbt, side)))
+}
+
+/// `FilteringBehaviour.withPredicate`: the Roller takes only a block it can pave with, Contraption Controls an actor.
+pub(super) fn accepts(host: &dyn Host, def: &BoxDef, item: Option<&ItemStack>) -> bool {
+    let Some(item) = item else { return true };
+    match def.kind {
+        Kind::Filter { kind: FilterKind::Paving, .. } => super::roller::accepts(host, &item.item),
+        Kind::Filter { kind: FilterKind::Actor, .. } => super::contraption_controls::accepts(host, item),
+        _ => true,
+    }
+}
+
 /// [`takes_board`] of a box as it is saved.
 fn board_on(host: &dyn Host, def: &BoxDef, p: &Props, nbt: &Compound, side: Dir) -> bool {
     takes_board(def, p, &values_of(host, nbt, def, side), def.is_filter() && filter_item(nbt, def, side).is_some())
@@ -277,7 +290,7 @@ fn write_scroll(host: &mut dyn Host, pos: Pos, block: &str, value: i32) {
 }
 
 /// `FilteringBehaviour.setFilter`: the item (one of it) becomes the filter, a new item keeping the amount.
-fn write_filter(host: &mut dyn Host, pos: Pos, def: &BoxDef, side: Dir, item: Option<&ItemStack>) {
+pub(super) fn write_filter(host: &mut dyn Host, pos: Pos, def: &BoxDef, side: Dir, item: Option<&ItemStack>) {
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
     };
@@ -363,11 +376,7 @@ pub fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, d
         one.count = 1;
         one
     });
-    // `FilteringBehaviour.setFilter`'s predicate: the Roller takes only a block it can pave with.
-    if matches!(def.slot, Slot::Roller { .. })
-        && let Some(item) = &new
-        && !super::roller::accepts(&*host, &item.item)
-    {
+    if !accepts(&*host, def, new.as_ref()) {
         super::roller::deny(host, player);
         return;
     }
@@ -379,7 +388,15 @@ pub fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, d
 }
 
 /// `ValueSettingsBehaviour.setValueSettings`, from a settings message already checked.
-fn apply_settings(host: &mut dyn Host, uuid: u128, pos: Pos, block: &str, def: &BoxDef, side: Dir, settings: board::Settings) {
+pub(super) fn apply_settings(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    block: &str,
+    def: &BoxDef,
+    side: Dir,
+    settings: board::Settings,
+) {
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
     };
@@ -416,13 +433,18 @@ fn apply_settings(host: &mut dyn Host, uuid: u128, pos: Pos, block: &str, def: &
 /// client's release or board.
 pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     let pos = event.pos;
+    let Some(player) = host.acting_player() else {
+        return Flow::Continue;
+    };
+    // The boxes leave a Clipboard's click alone: it copies the block's settings.
+    if host.held_stack(player.uuid).is_some_and(|held| super::clipboard::is_clipboard_item(&held)) {
+        let taken = super::clipboard_values::right_click(&*host, &player, pos, event.face);
+        return if taken { Flow::Cancel } else { Flow::Continue };
+    }
     let block = host.block(pos);
     if !table::has_boxes(&block) {
         return Flow::Continue;
     }
-    let Some(player) = host.acting_player() else {
-        return Flow::Continue;
-    };
     if !can_interact(&player) {
         return Flow::Continue;
     }
@@ -455,9 +477,16 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
 static INBOX: Mutex<BTreeMap<u128, Vec<Message>>> = Mutex::new(BTreeMap::new());
 
 fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
+    let grouped = matches!(message, Message::SetGroup { .. });
     let (pos, net_id, side, settings) = match message {
         Message::Short { pos, net_id, side } => (pos, net_id, side, None),
-        Message::Set { pos, net_id, side, row, value } => (pos, net_id, side, Some(board::Settings { row, value })),
+        Message::Set { pos, net_id, side, row, value } | Message::SetGroup { pos, net_id, side, row, value } => {
+            (pos, net_id, side, Some(board::Settings { row, value }))
+        }
+        Message::Ctrl { down } => {
+            super::look_outlines::set_ctrl(player.uuid, down);
+            return;
+        }
     };
     let Some(side) = Dir::ALL.get(usize::from(side)).copied() else {
         return;
@@ -488,6 +517,22 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
         None => {
             if !super::diodes::short_click(host, player, pos, &block) {
                 super::fluid_valve_handle::short_click(host, player, pos, &block);
+            }
+        }
+        // `BulkScrollValueBehaviour.setValueSettings`: the whole group's, with one sound.
+        Some(settings) if board && grouped && create_kinetics::rules::chassis::is_chassis(&block) => {
+            let Some(board::Behaviour::Range { .. }) = def.behaviour() else { return };
+            let mut changed = false;
+            for at in super::chassis::group(&*host, pos) {
+                let Some(entity) = host.mod_block_entity(at) else { continue };
+                let values = values_of(&*host, &entity.nbt, def, side);
+                if let Some(next) = def.behaviour().and_then(|behaviour| board::apply(behaviour, &values, settings)) {
+                    write_scroll(host, at, &block, next.scroll);
+                    changed = true;
+                }
+            }
+            if changed {
+                play_feedback(host, pos);
             }
         }
         Some(settings) if board => apply_settings(host, player.uuid, pos, &block, def, side, settings),

@@ -183,6 +183,13 @@ fn invert(host: &mut dyn Host, pos: Pos) {
     signal::lever_click(host, pos, 0.3, diodes::click_pitch(inverted));
 }
 
+/// `BrassDiodeBlockEntity.readFromClipboard`.
+pub(super) fn set_inverted(host: &mut dyn Host, pos: Pos, inverted: bool) {
+    if flag(host, pos, "inverted") != inverted {
+        set(host, pos, "inverted", inverted);
+    }
+}
+
 /// `BrassDiodeScrollValueBehaviour.onShortInteract`: a short click on the value box is a click on the diode. Answers
 /// whether `block` is one.
 pub(super) fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, block: &str) -> bool {

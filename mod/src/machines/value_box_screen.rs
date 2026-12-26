@@ -84,12 +84,15 @@ struct Client {
     hold: Option<(Hold, Target)>,
     open: Option<Open>,
     outbox: Vec<Message>,
+    /// Ctrl is held with a Wrench in hand, as last told to the server.
+    ctrl: bool,
 }
 
 static CLIENT: Mutex<Client> = Mutex::new(Client {
     hold: None,
     open: None,
     outbox: Vec::new(),
+    ctrl: false,
 });
 
 fn client() -> std::sync::MutexGuard<'static, Client> {
@@ -136,6 +139,11 @@ impl Hooks for Screen {
     fn client_tick_post(&self, host: &mut dyn Host, _: &mut ClientTickPostEvent) {
         if !host.window() {
             return;
+        }
+        // `ChassisRangeDisplay` reads Ctrl; its outlines are shown from the server here.
+        let ctrl = host.has_control_down() && host.own_main_hand().as_deref() == Some(crate::util::WRENCH);
+        if std::mem::replace(&mut client().ctrl, ctrl) != ctrl {
+            let _ = host.net_send_to_server(input::CHANNEL, &Message::Ctrl { down: ctrl }.encode());
         }
         // What the board's hooks, which have no `&mut Host`, asked for.
         let (messages, close) = {
@@ -252,12 +260,13 @@ impl Hooks for Screen {
         {
             open.selected = layout.closest(event.screen.mouse, host.has_shift_down());
         }
-        let message = Message::Set {
-            pos: open.target.pos,
-            net_id: open.target.def.net_id,
-            side: open.target.side_id(),
-            row: open.selected.row,
-            value: open.selected.value,
+        let (pos, net_id, side) = (open.target.pos, open.target.def.net_id, open.target.side_id());
+        let board::Settings { row, value } = open.selected;
+        // `ValueSettingsPacket.ctrlDown`.
+        let message = if host.has_control_down() {
+            Message::SetGroup { pos, net_id, side, row, value }
+        } else {
+            Message::Set { pos, net_id, side, row, value }
         };
         open.closing = true;
         c.outbox.push(message);

@@ -26,6 +26,8 @@ pub enum FilterKind {
     Cargo,
     /// `CreativeCrateBlockEntity`'s filter: the item it gives without end.
     Supply,
+    /// `ContraptionControlsBlockEntity`'s filter: the kind of actor it switches.
+    Actor,
     /// `FactoryPanelBehaviour`: the item a panel of a Factory Gauge watches; `gauge_box` words it.
     Panel,
 }
@@ -40,6 +42,7 @@ impl FilterKind {
             FilterKind::Paving => super::roller::FILTER_LABEL,
             FilterKind::Cargo => "create.logistics.train_observer.cargo_filter",
             FilterKind::Supply => "create.logistics.creative_crate.supply",
+            FilterKind::Actor => "create.contraptions.contoller.target",
             FilterKind::Panel => "create.factory_panel.new_factory_task",
         }
     }
@@ -240,6 +243,11 @@ static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Ca
 // `CreativeCrateBlockEntity.addBehaviours`.
 static CREATIVE_CRATE: [BoxDef; 1] = [filter(Slot::CreativeCrate, FilterKind::Supply, never, always)];
 
+// `BasinBlockEntity.addBehaviours`.
+static BASIN: [BoxDef; 1] = [filter(Slot::Basin, FilterKind::Recipes, never, always)];
+// `ContraptionControlsBlockEntity.addBehaviours`.
+static CONTROLS: [BoxDef; 1] = [filter(Slot::Controls, FilterKind::Actor, never, always)];
+
 // `ItemHatchBlockEntity.addBehaviours`.
 static ITEM_HATCH: [BoxDef; 1] = [filter(Slot::Hatch, FilterKind::Items, never, always)];
 
@@ -372,6 +380,8 @@ const BLOCKS: &[&str] = &[
     "create:radial_chassis",
     "create:factory_gauge",
     "create:item_hatch",
+    "create:basin",
+    "create:contraption_controls",
 ];
 
 /// The language keys of every option a box here can show.
@@ -414,6 +424,8 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:radial_chassis" => &RADIAL_CHASSIS,
         "create:factory_gauge" => &FACTORY_GAUGE,
         "create:item_hatch" => &ITEM_HATCH,
+        "create:basin" => &BASIN,
+        "create:contraption_controls" => &CONTROLS,
         // The copper one and the sixteen dyed ones.
         name if name.starts_with("create:") && name.ends_with("_valve_handle") => &VALVE_HANDLE,
         _ => &[],
@@ -495,6 +507,28 @@ mod tests {
         }
         assert!(!has_boxes("create:andesite_funnel"));
         assert!(!has_boxes("create:shaft"));
+    }
+
+    #[test]
+    fn a_basin_takes_its_recipe_filter_on_its_sides() {
+        let none = |_: &str| None;
+        let p = props("create:basin", &none);
+        let hit = |side, at| hit_box("create:basin", &p, side, at, false).map(|def| def.label());
+        assert_eq!(hit(Dir::South, [0.5, 0.75, 1.0]), Some("create.logistics.recipe_filter"));
+        assert_eq!(hit(Dir::West, [0.0, 0.75, 0.5]), Some("create.logistics.recipe_filter"));
+        assert_eq!(hit(Dir::South, [0.5, 0.3, 1.0]), None);
+        assert_eq!(hit(Dir::Up, [0.5, 1.0, 0.5]), None);
+    }
+
+    #[test]
+    fn contraption_controls_take_their_filter_on_the_slope() {
+        let south = |key: &str| (key == "facing").then(|| "south".to_owned());
+        let p = props("create:contraption_controls", &south);
+        assert!(hit_box("create:contraption_controls", &p, Dir::Up, [0.5, 0.875, 0.34], false).is_some());
+        assert!(hit_box("create:contraption_controls", &p, Dir::Up, [0.5, 0.875, 0.8], false).is_none());
+        let north = |key: &str| (key == "facing").then(|| "north".to_owned());
+        let at = Slot::Controls.offset(&props("create:contraption_controls", &north), Dir::Up).expect("a place");
+        assert!((at[2] - 10.5 / 16.0).abs() < 1e-6, "{at:?}");
     }
 
     #[test]

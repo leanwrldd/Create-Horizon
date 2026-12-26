@@ -9,7 +9,7 @@ option lists are `native/kinetics/src/rules/value_box*.rs`, ported from `ValueBo
 at the bottom of the screen.
 
 - **Filter slot** (Smart Chute, Brass Funnel and Brass Belt Funnel, each open side of a Brass Tunnel, Mechanical Saw
-  (the recipe filter), Deployer, Smart Observer, Threshold Switch, Item Hatch, Smart Fluid Pipe): right-click it with an item to
+  (the recipe filter), Basin (the recipe filter, on its four sides), Contraption Controls, Deployer, Smart Observer, Threshold Switch, Item Hatch, Smart Fluid Pipe): right-click it with an item to
   set that item as the filter, with an empty hand to clear it. A List or Attribute Filter is taken from your hand
   (survival) and the old one handed back. The filter item is drawn on the slot. Where the block shows an amount (a
   Smart Chute that pulls from an inventory, a Brass Funnel that extracts or pushes) the slot waits to tell a short
@@ -19,6 +19,13 @@ at the bottom of the screen.
   value board opens: move the pointer along the bar (the mouse wheel steps it, Shift for the marked steps) and let go
   of the button to set it; Escape leaves it as it was. The speed boards have a row for each direction (⟳ and ⟲),
   the filter's amount board has "Up to" and "Exactly".
+- **A group of chassis:** hold Ctrl while you let go of the board to set the range of every joined chassis; their boxes and what they take
+  along are outlined together while Ctrl is held.
+- **Copying settings:** a right click with a Clipboard in hand copies a block's settings (every value, option and filter, a
+  brass diode's inversion, a Redstone Link's two frequencies), a left click puts them on another block. Only what both blocks have
+  goes over: a motor's speed onto a Rotation Speed Controller, a funnel's filter onto a Deployer. In Survival a List, Attribute or
+  Package Filter costs one from your inventory, and the old one comes back. On a placed Clipboard either click adds its
+  entries to the one in your hand.
 - Sneaking, or being in adventure or spectator mode, leaves a box alone, as in Create. The Wrench on a box does
   nothing; elsewhere on the block it does what it always did.
 
@@ -32,7 +39,6 @@ Differences from Create (a real in-game check of the boxes is still to do):
   a board at once and the client says at the release whether it was a short click, or sends the board's setting. A
   synthetic click from the agent tools doesn't start a hold, so a board needs a real mouse. The hit point is worked out
   from the player's eye ray and the block's collision boxes.
-- No clipboard copy of settings and no Ctrl bulk edit (`BulkScrollValueBehaviour`).
 - The Brass Funnel has a filter slot only (Create 6.0.10 has no "mode" box on it), the Mechanical Arm one option box
   (the selection mode; no range). A Threshold Switch's thresholds, the Sequenced Gearshift's program and the Display Link's
   configuration are screens, as in Create (below).
@@ -73,8 +79,8 @@ Clicks that do what a screen also does, or stand in for one:
   (down, north, west). Slots after the first `End` are skipped; change an `End` to something else to add an
   instruction (five at most). Editing stops a running sequence, as saving the screen does.
 - **Contraption Controls** (its filter slot): an item in `create:contraption_controlled` (a drill, saw, deployer, funnel,
-  door, bell, campfire, dispenser, dropper) right-clicked on it sets the filter; a sneaking empty hand clears it; the
-  Wrench turns it a quarter turn. A plain click toggles it, as in Create.
+  door, bell, campfire, dispenser, dropper) right-clicked on the slot sets the filter, an empty hand clears it; the
+  Wrench turns the block a quarter turn. A click beside the slot toggles it, as in Create.
 - **Schematic And Quill, Schematic, Schematic Table and Schematicannon** (their name screen, tool belt, upload screen and
   cannon screen): see the [Schematics](Schematics.md) table. In short: three clicks with the Quill save a box (`/schematic save
   <name>` to name it, `/schematic expand <n>` to resize); a Schematic is positioned by right-clicking a block and turned

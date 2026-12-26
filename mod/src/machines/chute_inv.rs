@@ -38,7 +38,7 @@ pub const FILTER_AMOUNT: &str = "FilterAmount";
 pub const UP_TO: &str = "UpTo";
 
 /// The block entity's filter.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filter {
     pub item: Option<ItemStack>,
     pub amount: Amount,

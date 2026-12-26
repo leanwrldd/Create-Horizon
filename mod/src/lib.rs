@@ -830,6 +830,7 @@ impl mod_api::Hooks for Mod {
         machines::chain_interaction::client_tick(&mut *host);
         machines::worldshaper::client_tick(&*host);
         machines::gauge_connect::client_tick(&mut *host);
+        machines::clipboard_values::client_tick(&*host);
         solid::registry::client_tick_over();
         machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
@@ -1048,6 +1049,9 @@ impl mod_api::Hooks for Mod {
             return mod_api::Flow::Cancel;
         }
         if let mod_api::Flow::Cancel = machines::gauge_connect::interaction_key(&mut *host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::clipboard_values::interaction_key(&mut *host, event) {
             return mod_api::Flow::Cancel;
         }
         machines::linked_controller::interaction_key(&mut *host, event);

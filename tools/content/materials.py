@@ -644,7 +644,7 @@ RECIPES = {
             "S": "#c:nuggets/zinc"
         },
         "result": {
-            "id": "minecraft:chain"
+            "id": "minecraft:iron_chain"
         }
     },
     "crafting/appliances/slime_ball": {

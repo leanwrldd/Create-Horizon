@@ -9,7 +9,6 @@
 //! (`AbstractChassisBlock.useItemOn`). The range is a value box that shows with a Wrench in hand.
 //!
 //! Known differences from Create, for the README:
-//! - Each chassis keeps its own range: Ctrl doesn't set the whole group at once (`BulkScrollValueBehaviour`).
 //! - The Wrench doesn't turn a chassis (`IWrenchable` default): pick one up and place it again;
 //!   it is placed along the look or the neighbour (`LinearChassisBlock.getStateForPlacement`).
 //! - No waterlogging.
@@ -44,6 +43,11 @@ fn new_entity() -> Compound {
 fn state_at(host: &dyn Host, pos: Pos) -> Option<State> {
     let level = host.level(host.dimension())?;
     crate::compat::state_text(host, level, pos).map(|text| State::parse(&text))
+}
+
+/// `ChassisBlockEntity.collectChassisGroup`.
+pub(super) fn group(host: &dyn Host, pos: Pos) -> Vec<Pos> {
+    rules::group(pos, &|at| rules::is_chassis(&host.block(at)).then(|| state_at(host, at)).flatten())
 }
 
 /// A neighbour as `glueAllowedOnSide` wants it: its name and axis if it is a chassis.

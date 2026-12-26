@@ -8,9 +8,8 @@
 //! while the cabin travels ([`show_floors`], rules `elevator_panel`). The rules are `create_kinetics::rules::contraption_controls`; its header lists
 //! the known differences. The ones that live here:
 //!
-//! - **The filter is set by clicking with an item** in `create:contraption_controlled` in hand (Create's
-//!   value box), and cleared by clicking with a sneaking empty hand (where Create toggles). A click with
-//!   anything else, even a block, toggles it, as `useWithoutItem` does; sneak to place a block on it.
+//! - A click beside the filter slot (a value box, `value_box.rs`) toggles it whatever is held, as `useWithoutItem` does;
+//!   sneak to place a block on it.
 //! - The Wrench turns the panel a quarter turn, and picks it up sneaking.
 //! - Redstone is polled each tick (`neighborChanged` in Create).
 //! - The status message's words come from Create's language keys.
@@ -187,6 +186,11 @@ fn write_controls(nbt: &mut Compound, controls: Controls) {
     }
 }
 
+/// `filtering.withPredicate(AllItemTags.CONTRAPTION_CONTROLLED::matches)`.
+pub(super) fn accepts(host: &dyn Host, item: &ItemStack) -> bool {
+    host.server_item_in_tag(item, FILTER_TAG).unwrap_or(false)
+}
+
 fn filter_of(nbt: &Compound) -> Option<ItemStack> {
     util::get(nbt, FILTER).and_then(util::stack_of)
 }
@@ -324,8 +328,7 @@ impl Hooks for ContraptionControls {
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 
-    /// `useWithoutItem`: the click toggles; an item of the filter's kind sets the filter; sneaking with an
-    /// empty hand clears it.
+    /// `useWithoutItem`: the click toggles.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -344,33 +347,6 @@ impl Hooks for ContraptionControls {
             return Flow::Continue;
         }
         if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-
-        if let Some(stack) = held.as_ref()
-            && host.server_item_in_tag(stack, FILTER_TAG).unwrap_or(false)
-        {
-            let mut one = stack.clone();
-            one.count = 1;
-            let tag = util::stack_tag(&one);
-            host.change_mod_block_entity(pos, &mut |entity| {
-                entity.nbt.insert(FILTER.into(), tag.clone());
-            });
-            let line = Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", vec![])
-                .append(Text::literal(": "))
-                .append(item_name(&one));
-            host.action_bar(player.uuid, line);
-            return Flow::Cancel;
-        }
-        if player.sneaking {
-            host.change_mod_block_entity(pos, &mut |entity| {
-                util::remove(&mut entity.nbt, FILTER);
-            });
-            host.action_bar(
-                player.uuid,
-                Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", vec![])
-                    .append(Text::literal(": ")),
-            );
             return Flow::Cancel;
         }
 

@@ -434,7 +434,7 @@ pub fn movement_allowed(world: &dyn World, state: &State, pos: Pos) -> bool {
     if hardness(&state.name) < 0.0 {
         return false;
     }
-    if world.in_tag(&state.name, "minecraft:relocation_not_supported")
+    if world.in_tag(&state.name, "c:relocation_not_supported")
         || world.in_tag(&state.name, "create:non_movable")
     {
         return false;

@@ -120,6 +120,10 @@ pub const CHANNEL: &str = "create:value_box";
 pub enum Message {
     Short { pos: [i32; 3], net_id: u8, side: u8 },
     Set { pos: [i32; 3], net_id: u8, side: u8, row: i32, value: i32 },
+    /// [`Message::Set`] with Ctrl held: the whole group's (`BulkScrollValueBehaviour`).
+    SetGroup { pos: [i32; 3], net_id: u8, side: u8, row: i32, value: i32 },
+    /// Ctrl went down or up with a Wrench in hand: whose range is outlined, the chassis' or its group's.
+    Ctrl { down: bool },
 }
 
 impl Message {
@@ -127,6 +131,8 @@ impl Message {
         let (tag, pos, net_id, side, row, value) = match *self {
             Message::Short { pos, net_id, side } => (0u8, pos, net_id, side, 0, 0),
             Message::Set { pos, net_id, side, row, value } => (1u8, pos, net_id, side, row, value),
+            Message::SetGroup { pos, net_id, side, row, value } => (2u8, pos, net_id, side, row, value),
+            Message::Ctrl { down } => (3u8, [0; 3], 0, 0, 0, i32::from(down)),
         };
         let mut out = vec![tag, net_id, side];
         for number in [pos[0], pos[1], pos[2], row, value] {
@@ -148,6 +154,8 @@ impl Message {
         match bytes[0] {
             0 => Some(Message::Short { pos, net_id, side }),
             1 => Some(Message::Set { pos, net_id, side, row: number(3), value: number(4) }),
+            2 => Some(Message::SetGroup { pos, net_id, side, row: number(3), value: number(4) }),
+            3 => Some(Message::Ctrl { down: number(4) != 0 }),
             _ => None,
         }
     }
@@ -156,6 +164,14 @@ impl Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_messages_of_a_group_come_back_as_sent() {
+        let set = Message::SetGroup { pos: [1, -2, 3], net_id: 4, side: 5, row: 0, value: 7 };
+        for message in [set, Message::Ctrl { down: true }, Message::Ctrl { down: false }] {
+            assert_eq!(Message::decode(&message.encode()), Some(message));
+        }
+    }
 
     #[test]
     fn a_message_survives_the_wire() {
