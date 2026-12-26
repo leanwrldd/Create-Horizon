@@ -7,8 +7,8 @@
 //! Known differences from Create:
 //! - `create:tea` and `create:potion` have no `Fluid` of their own: Horizon declares fluids that
 //!   flow in the world (`data/<id>/horizon/fluid/`) and Create's are virtual, so they exist only
-//!   as ids tanks hold (as Horizon's tank API takes any id outside `minecraft`). Potions
-//!   (`PotionFluid`) are not carried at all.
+//!   as ids tanks hold (as Horizon's tank API takes any id outside `minecraft`). A potion's
+//!   id says which (`rules/potion_fluid.rs`).
 //! - Honey and chocolate flow in the world as Horizon's water does, with Create's numbers
 //!   (`AllFluids`), and are drawn from one sprite for still and flowing (Create's art is only
 //!   imported from the jar for the still one). Their lava interactions (`registerFluidInteractions`)
@@ -167,13 +167,14 @@ pub fn classify_for(host: &mut dyn Host, pos: Pos, fluid: Option<&str>) -> Cell 
             Some(facing) => Cell::Pump(facing),
             None => Cell::Nothing,
         },
-        "minecraft:air" => Cell::Nothing,
+        "minecraft:air" => Cell::Open(Faces::of(&Dir::ALL)),
         _ => {
             // `hasFluidCapability`: any block entity holding tanks (ours, other mods').
             if has_fluid_capability(host, pos, Direction::Up) {
                 Cell::Handler
             } else {
-                Cell::Nothing
+                // `FluidPropagator.isOpenEnd`: the pipe spills there, or takes what stands there.
+                Cell::Open(super::open_pipe::open_faces(&*host, pos))
             }
         }
     }

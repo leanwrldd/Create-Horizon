@@ -991,6 +991,14 @@ impl Host for Adapter<'_> {
 
     /// Offers `amount` of `fluid` to the tanks of the block at `pos` from `face`; says how much was NOT taken.
     fn fluid_insert(&mut self, pos: [i32; 3], face: Direction, fluid: &str, amount: i32) -> i32 {
+        // A block whose tanks the modules serve takes any id, those Horizon has no fluid for (potions) too.
+        let offered = NativeFluidStack { fluid: fluid.to_owned(), amount, components: Compound::new() };
+        if let Some(taken) = self.server_mut().and_then(|host| containers::fill_served(host, pos, face, &offered)) {
+            return amount - taken.clamp(0, amount.max(0));
+        }
+        if self.server_mut().is_some_and(|host| host.fluid_key(fluid).is_none()) {
+            return amount - self.move_unnamed(pos, face, |tanks| create_kinetics::rules::fluids::fill_tanks(tanks, fluid, amount), fluid);
+        }
         let want = amount.max(0) as u32;
         let Some(level) = self.level_here() else { return amount };
         let Some(host) = self.server_mut() else { return amount };
@@ -1013,6 +1021,18 @@ impl Host for Adapter<'_> {
     }
     /// Drains up to `amount` of whatever the first filled tank of the block at `pos` holds, seen from `face`.
     fn fluid_extract(&mut self, dimension: &str, pos: [i32; 3], face: Direction, amount: i32) -> Option<(String, i32)> {
+        if let Some(answer) = self.server_mut().and_then(|host| containers::drain_served(host, pos, face, amount)) {
+            return answer.filter(|taken| taken.amount > 0).map(|taken| (taken.fluid, taken.amount));
+        }
+        let first = self.fluid_tanks(dimension, pos, face).and_then(|tanks| {
+            tanks.into_iter().find(|t| t.can_drain && t.amount > 0).and_then(|t| t.fluid)
+        });
+        if let Some(fluid) = first
+            && self.server_mut().is_some_and(|host| host.fluid_key(&fluid).is_none())
+        {
+            let moved = self.move_unnamed(pos, face, |tanks| create_kinetics::rules::fluids::drain_tanks(tanks, amount), &fluid);
+            return (moved > 0).then_some((fluid, moved));
+        }
         let want = amount.max(0) as u32;
         let host = self.server_mut()?;
         let level = host.level(dimension)?;

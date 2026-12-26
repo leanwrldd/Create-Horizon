@@ -35,7 +35,7 @@ The gaps that belong to one area are on its page.
 
 ## Not done, and known differences from Create
 
-- Open pipe ends. [Trains](Trains.md) are in. Schematics are in, with the differences listed in their section (the Schematicannon's
+- [Trains](Trains.md) are in. Schematics are in, with the differences listed in their section (the Schematicannon's
   Material List, entities and belts are missing).
 - The Deployer, the storage blocks, the Mechanical Arm, the Mechanical Crafter, tunnels, the Display Link,
   Display Board and Nixie Tubes, girders, seats and copycats have not been tried in

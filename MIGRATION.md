@@ -104,8 +104,8 @@ Each of these compiles and follows the docs, but nothing ran:
   keep their direct path for those. If so, `container_accepts` (Depot, Basin, Crafter, ...) is enforced for funnels,
   arms and anything that looks the `ITEMS` capability up, but not for a hopper. Check a hopper into a Depot.
 * **Fluids and transactions:** `CustomFluids` and the old fluid hooks write at once, not into the transaction's journal:
-  an aborted transaction does not undo them. Fluid components (potions) are dropped (the new `Components` cannot be
-  built from a compound).
+  an aborted transaction does not undo them. Fluid components are dropped (the new `Components` cannot be
+  built from a compound); a potion is told by its id, and moved past the capability (`containers::move_unnamed`).
 * **Damage hooks and uuids:** the damage hooks name entities by id; the players' uuids come from a table
   `player_tick_pre` fills, so a hit before a player's first tick has no uuid (Diving fire immunity, Cardboard Sword).
 * **Commands:** the old usages are registered as typed commands; the raw line is rebuilt from the usage. Try
@@ -129,7 +129,7 @@ These are the places where the new API has no equivalent in the context the old 
 * `update_tag` / `submit` events have no host that reads item slots, so `ModBlockEntity::items` is empty there.
 * `parse_snbt` — no text NBT parser reaches a mod: always an error (schematic text files).
 * `Text::colored`, `with_color` — the new API doesn't export `TextStyle`: plain text.
-* `brewing::potion_color` — no read of vanilla's potion colours: water's.
+* `brewing::potion_color` — no read of vanilla's potion colours or effects: baked in (`rules/potion_facts.rs`).
 * Block entity ticks clone the NBT and items into the old struct and write back only what changed.
 * `Host::new_server` off the server panics (a client hook cannot be given a `ServerHost`). `compat::guarded` wraps
   every module's hook call and, since the first smoke run showed it, remembers a (hook, module) pair that panicked and skips

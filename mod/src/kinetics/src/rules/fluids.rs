@@ -167,6 +167,23 @@ pub fn saved_tank_views(
         .unwrap_or_default()
 }
 
+/// `SmartFluidTankBehaviour`'s `fill` and `drain` of `tanks` (as [`saved_tank_views`] gave them), for a fluid the
+/// game's own storage can't name (tea, milk, potions): what the tank it goes to or comes from holds afterwards, and how
+/// much moved. A fluid that is in one tank already goes to no other (`enforceVariety`).
+pub fn fill_tanks(tanks: &[TankView], fluid: &str, amount: i32) -> Option<(usize, i32, i32)> {
+    let holds = |t: &&TankView| t.can_fill && t.fluid.as_deref() == Some(fluid);
+    let tank = tanks.iter().find(holds).or_else(|| tanks.iter().find(|t| t.can_fill && t.fluid.is_none()))?;
+    let moved = amount.min(tank.capacity - tank.amount);
+    (moved > 0).then_some((tank.tank, tank.amount + moved, moved))
+}
+
+/// The drain that goes with [`fill_tanks`]: from the first tank that gives anything.
+pub fn drain_tanks(tanks: &[TankView], amount: i32) -> Option<(usize, i32, i32)> {
+    let tank = tanks.iter().find(|t| t.can_drain && t.fluid.is_some() && t.amount > 0)?;
+    let moved = amount.min(tank.amount);
+    (moved > 0).then_some((tank.tank, tank.amount - moved, moved))
+}
+
 /// `FluidPropagator.hasFluidCapability`: the block has a block entity (`blockEntity == null` is false) and the
 /// level's fluid-handler capability answers on that face. A block without a block entity, such as the vanilla
 /// cauldron, is not a handler for a pipe or a pump.
@@ -177,6 +194,26 @@ pub fn has_capability(has_block_entity: bool, has_handler: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fluid_the_game_has_no_name_for_goes_in_and_out_of_a_tank() {
+        let tank = |tank, fluid: Option<&str>, amount| TankView {
+            tank,
+            fluid: fluid.map(str::to_owned),
+            amount,
+            capacity: 1000,
+            can_fill: true,
+            can_drain: true,
+        };
+        let tanks = [tank(0, None, 0), tank(1, Some(TEA), 900)];
+        // Into the tank that has some, and no further than it.
+        assert_eq!(fill_tanks(&tanks, TEA, 250), Some((1, 1000, 100)));
+        assert_eq!(fill_tanks(&tanks, MILK, 250), Some((0, 250, 250)));
+        assert_eq!(fill_tanks(&tanks[1..], MILK, 250), None);
+        assert_eq!(fill_tanks(&[tank(0, Some(TEA), 1000)], TEA, 1), None);
+        assert_eq!(drain_tanks(&tanks, 250), Some((1, 650, 250)));
+        assert_eq!(drain_tanks(&tanks[..1], 250), None);
+    }
 
     #[test]
     fn a_handler_needs_a_block_entity() {
