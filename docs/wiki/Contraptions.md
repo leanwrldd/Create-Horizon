@@ -41,7 +41,7 @@ differences. The ones worth knowing:
   that shaft can't be moved and a shaft runs one carriage at a time; the carriage's wheels aren't drawn; no shaft
   placement assist; powering and a carriage losing its shaft are polled.
 - **Rope Pulley**: no mirrored pulleys (several on one structure), no waterlogged rope, the world's floor is
-  taken as -64 in the Overworld and 0 elsewhere, the coil doesn't scroll.
+  taken as -64 in the Overworld and 0 elsewhere.
 - **Portable Interfaces**: the structure's storage is chests, trapped chests, barrels, shulker boxes, Item Vaults and Fluid Tanks (no Creative Crate, Depot, Dispenser, Toolbox or another mod's container; a double chest is two storages); it is read and changed in the controller's saved structure, in position order; every controller (piston, bearing, gantry, rope pulley, elevator) holds a structure still for an interface (unplayed on the gantry, rope pulley and elevator); the comparator reads nothing; a hopper beside the stationary interface can't reach the structure's items (Horizon's hoppers see only a block's own container), nor can the Mechanical Arm; the moving interface is drawn at rest, not reaching out; the top's yaw about its axis may differ from Create's.
 - **Elevator**: the cabin's contact is a Redstone Contact, as Create's (the Wrench makes one that faces the floors
   an Elevator Contact; the placed item doesn't); no floor screen, door controls, Contraption Controls or Display Link source; a contact

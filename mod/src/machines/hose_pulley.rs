@@ -20,7 +20,7 @@
 //! a pipe doesn't turn to meet it (`getPreferredHorizontalFacing` reads neighbours a placement hook
 //! can't; it faces away from the player); the pulley's pipe side answers for any side asked of a
 //! pump's probe, so a pipe beside its other faces connects; the hose offset is saved as a float
-//! and a time, not Create's `LerpedFloat`; the coil's texture doesn't scroll.
+//! and a time, not Create's `LerpedFloat`.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -45,6 +45,7 @@ use crate::{kinetic, util};
 const ID: &str = rules::HOSE_PULLEY;
 /// `AllPartialModels.HOSE_COIL`, `HOSE`, `HOSE_MAGNET`, `HOSE_HALF`, `HOSE_HALF_MAGNET`.
 const COIL: &str = "create:block/hose_pulley/hose_coil";
+const COIL_SPRITE: &str = "create:block/hose_pulley_coil";
 const HOSE: &str = "create:block/hose_pulley/rope";
 const MAGNET: &str = "create:block/hose_pulley/pulley_magnet";
 const HOSE_HALF: &str = "create:block/hose_pulley/rope_half";
@@ -523,6 +524,9 @@ impl Hooks for Hose {
         let axis = shaft_face(facing).axis();
         let draw = &mut *event.draw;
         kinetic::draw_shaft(host, draw, axis, rpm, event.pos);
+        let motion = motion_of(&event.entity.nbt);
+        let now = draw.game_time as f64 + f64::from(draw.partial);
+        let offset = rules::drawn_offset(motion.offset_at(rpm, now));
         // The coil is authored along X, like the block: it turns with the block's own rotation.
         draw.push();
         let turn = match facing {
@@ -534,11 +538,8 @@ impl Hooks for Hose {
         if turn != 0.0 {
             draw.rotate_about([0.0, 1.0, 0.0], turn, [0.5; 3]);
         }
-        host.draw_model(draw, COIL, 0xFF_FFFF);
+        crate::draw::draw_shifted(host, draw, COIL, pulley_rules::coil_shift(COIL_SPRITE, offset, 1.0).as_ref());
         draw.pop();
-        let motion = motion_of(&event.entity.nbt);
-        let now = draw.game_time as f64 + f64::from(draw.partial);
-        let offset = rules::drawn_offset(motion.offset_at(rpm, now));
         // `AbstractPulleyRenderer.renderSafe` with `isRunning` always true.
         let plan = pulley_rules::plan(offset, true);
         if let Some((y, half)) = plan.magnet {

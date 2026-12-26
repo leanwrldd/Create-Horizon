@@ -12,10 +12,11 @@
 //! - No mirrored pulleys (`mirrorParent`, several pulleys on one structure): each runs its own.
 //! - The rope isn't waterlogged where it passes through water (no waterlogging, as elsewhere), and
 //!   a world's lowest block is taken as -64 in the Overworld and 0 elsewhere.
-//! - The coil's texture doesn't scroll.
+//! - The coil's texture doesn't scroll in a Ponder scene.
 
 use std::collections::HashSet;
 
+use crate::belt::SpriteShift;
 use crate::rules::contraption::{Config, Fail, Found, State, World, is_brittle, movement_necessary, search};
 use crate::rules::piston::convert_to_linear;
 use crate::{Axis, Dir, Pos};
@@ -135,6 +136,27 @@ pub struct Plan {
     pub magnet: Option<(f32, bool)>,
     pub half_rope: Option<f32>,
     pub ropes: Vec<f32>,
+}
+
+/// `AbstractPulleyRenderer.scrollCoil`: how a pulley's coil is textured with `offset` paid out. `sprite`
+/// is the coil's own; its `_scroll` sheet is twice as high, and the coil shows half of it, moved along
+/// with the rope (`speed` is Create's `speedModifier`). Nothing paid out: the coil as it is.
+pub fn coil_shift(sprite: &str, offset: f32, speed: f32) -> Option<SpriteShift> {
+    if offset == 0.0 {
+        return None;
+    }
+    let turned = offset * speed / 2.0 + 3.0 / 16.0;
+    Some(scrolled(sprite, -turned - (turned * -2.0).floor() / 2.0))
+}
+
+/// The Elevator Pulley's belt, which runs along with the cabin (`ElevatorPulleyRenderer`, `beltScroll`).
+pub fn belt_shift(sprite: &str, offset: f32) -> SpriteShift {
+    let run = -(offset + 0.5);
+    scrolled(sprite, (run - run.floor()) / 2.0)
+}
+
+fn scrolled(sprite: &str, down: f32) -> SpriteShift {
+    SpriteShift { source: sprite.to_owned(), target: format!("{sprite}_scroll"), scale: [1.0, 0.5], offset: [0.0, down] }
 }
 
 pub fn plan(offset: f32, running: bool) -> Plan {
@@ -275,6 +297,31 @@ mod tests {
         assert!((plan(3.1, true).half_rope.unwrap() - 0.1).abs() < 1e-5);
         let near_next = plan(3.9, true).half_rope.unwrap();
         assert!(near_next < 0.0 && near_next > -0.25);
+    }
+
+    #[test]
+    fn the_coil_and_the_belt_scroll_within_their_sheets() {
+        assert_eq!(coil_shift("create:block/rope_pulley_coil", 0.0, 1.0), None);
+        for i in 1..200 {
+            let offset = i as f32 * 0.137;
+            for shift in [
+                coil_shift("a", offset, 1.0).unwrap(),
+                coil_shift("a", offset, 2.0).unwrap(),
+                belt_shift("a", offset),
+            ] {
+                assert_eq!((shift.target.as_str(), shift.scale), ("a_scroll", [1.0, 0.5]));
+                // Half the sheet from there stays on it.
+                assert!((-1e-5..=0.5).contains(&shift.offset[1]), "{offset}: {:?}", shift.offset);
+            }
+        }
+        // One block of rope is a whole coil's height; the elevator's turns twice as fast.
+        let at = |offset, speed| coil_shift("a", offset, speed).unwrap().offset[1];
+        assert!((at(1.25, 1.0) - at(2.25, 1.0)).abs() < 1e-5);
+        assert!((at(1.25, 2.0) - at(1.75, 2.0)).abs() < 1e-5);
+        assert!((at(1.25, 1.0) - at(1.5, 1.0) - 0.125).abs() < 1e-5);
+        // As Create has it at one block: -(0.5 + 3/16) + 1.
+        assert!((at(1.0, 1.0) - 0.3125).abs() < 1e-5);
+        assert!((belt_shift("a", 0.25).offset[1] - 0.125).abs() < 1e-5);
     }
 
     #[test]

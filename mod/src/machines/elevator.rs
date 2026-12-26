@@ -56,6 +56,8 @@ const PULLEY: &str = elevator::PULLEY;
 const CONTACT: &str = elevator::CONTACT;
 /// `AllPartialModels.ELEVATOR_COIL`, `ELEVATOR_BELT`, `ELEVATOR_BELT_HALF`, `ELEVATOR_MAGNET`.
 const COIL: &str = "create:block/elevator_pulley/rope_coil";
+const COIL_SPRITE: &str = "create:block/elevator_pulley_coil";
+const BELT_SPRITE: &str = "create:block/elevator_pulley_belt";
 const BELT: &str = "create:block/elevator_pulley/rope";
 const BELT_HALF: &str = "create:block/elevator_pulley/rope_half";
 const MAGNET: &str = "create:block/elevator_pulley/pulley_magnet";
@@ -504,7 +506,8 @@ fn stop(entity: &mut ModBlockEntity, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
     psi_motion::clear(&mut entity.nbt);
     entity.nbt.remove(&CONTRAPTION.into());
-    util::set_float(&mut entity.nbt, OFFSET, 0.0);
+    // `ElevatorPulleyBlockEntity.disassemble`: the end of the belt shows, not the magnet.
+    util::set_float(&mut entity.nbt, OFFSET, -1.0);
     util::set_float(&mut entity.nbt, SPEED, 0.0);
     entity.nbt.insert(TARGET.into(), Tag::Int(0));
     entity.nbt.insert(INITIAL_OFFSET.into(), Tag::Int(0));
@@ -719,10 +722,6 @@ impl Hooks for Elevators {
             Dir::North => 180.0,
             _ => 270.0,
         };
-        draw.push();
-        draw.rotate_about([0.0, 1.0, 0.0], -angle, [0.5; 3]);
-        host.draw_model(draw, COIL, 0xFF_FFFF);
-        draw.pop();
         let now = draw.game_time as f64 + f64::from(draw.partial);
         // A held cabin (an actor or an interface stalls it) stands still; its speed, for the
         // heads of the actors on it, is what it has built up.
@@ -735,13 +734,18 @@ impl Hooks for Elevators {
             cabin_speed = speed;
             if held { offset } else { offset + speed * (now - whole) as f32 }
         } else {
-            0.0
+            state.snapshot.offset
         };
+        draw.push();
+        draw.rotate_about([0.0, 1.0, 0.0], -angle, [0.5; 3]);
+        crate::draw::draw_shifted(host, draw, COIL, pulley_rules::coil_shift(COIL_SPRITE, offset, 2.0).as_ref());
+        draw.pop();
+        let belt = pulley_rules::belt_shift(BELT_SPRITE, offset);
         let turned = |draw: &mut crate::compat::BlockEntityDraw, y: f32, model: &str| {
             draw.push();
             draw.translate([0.0, -y, 0.0]);
             draw.rotate_about([0.0, 1.0, 0.0], -(180.0 + angle), [0.5; 3]);
-            host.draw_model(draw, model, 0xFF_FFFF);
+            crate::draw::draw_shifted(host, draw, model, (model != MAGNET).then_some(&belt));
             draw.pop();
         };
         if state.running || offset == 0.0 {
