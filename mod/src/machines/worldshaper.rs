@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::outliner::{Hull, Outline, Texture};
 use create_kinetics::rules::worldshaper::{self as rules, Brush, Edit, Ground, Pattern, Placement, Pos, Settings, Terrain, Tool};
-use create_kinetics::rules::{held_item, schematic_cannon, schematic_printer, symmetry_wand};
+use create_kinetics::rules::{block_data, held_item, schematic_printer, symmetry_wand};
 use create_kinetics::Dir;
 use mod_api::HostBlockStates;
 
@@ -28,7 +28,7 @@ use crate::compat::{
     NativeInventoryKind, NativeServerPlayer, Tag, Text, TextExt, UseItemEvent, UseItemOnEvent,
 };
 
-use super::{held_tools, outliner, schematic_files};
+use super::{held_tools, outliner, schematic_files, schematic_world};
 use crate::util;
 
 pub const ID: &str = "create:handheld_worldshaper";
@@ -286,15 +286,15 @@ fn activate(host: &mut dyn Host, player: &NativeServerPlayer, stack: &ItemStack,
     let data = used.as_ref().filter(|_| set.tool.requires_block()).and_then(|state| {
         let Tag::Compound(data) = stack.data()?.other(DATA)? else { return None };
         let nbt = schematic_files::nbt_of(&Tag::Compound(data.clone())).filter(|_| !data.is_empty())?;
-        schematic_cannon::safe_block_entity_data(state, &nbt).map(|nbt| schematic_files::tag_of(&nbt))
+        block_data::safe(state, &nbt).map(|nbt| schematic_files::tag_of(&nbt))
     });
     let dimension = host.dimension();
+    let name = used.as_ref().map_or("", |state| state.name.as_str());
     for (pos, state) in edits {
         if host.set_block(dimension, pos, state.into(), util::UPDATE_ALL)
             && let Some(data) = &data
         {
-            host.set_block_tag(dimension, pos, data.clone());
-            host.block_entity_sync(pos);
+            schematic_world::give_data(host, pos, name, data);
         }
     }
 }

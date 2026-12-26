@@ -507,6 +507,23 @@ pub fn queue_retrack(dimension: &str, pos: Pos) {
     }
 }
 
+/// A track block put down with its curves by a schematic: each is given to its other end too, if that stands and lacks it, and the
+/// graph takes them up.
+pub fn printed(host: &mut dyn Host, pos: Pos) {
+    let dimension = host.dimension().to_owned();
+    for bc in connections_at(&*host, pos) {
+        let other = bc.key();
+        if host.block(other) != TRACK {
+            continue;
+        }
+        if !connections_at(&*host, other).iter().any(|c| c.key() == pos) {
+            add_connection(host, other, &bc.secondary());
+        }
+        queue_retrack(&dimension, other);
+    }
+    queue_retrack(&dimension, pos);
+}
+
 fn queue_removed(dimension: &str, pos: Pos) {
     let mut states = lock(&STATE);
     let st = states.entry(dimension.to_owned()).or_default();

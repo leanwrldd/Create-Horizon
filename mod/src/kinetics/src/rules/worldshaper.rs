@@ -4,7 +4,7 @@
 //! `machines/worldshaper.rs`; the screen is `worldshaper_screen.rs`.
 //!
 //! Known difference from Create, for the README: of a chosen block's saved data only what a schematic keeps is placed again
-//! (`schematic_cannon::safe_block_entity_data`).
+//! (`block_data::safe`).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 

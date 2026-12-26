@@ -12,7 +12,7 @@
 //! An item's position counts blocks along the chain, as in [`crate::belt`].
 
 use crate::belt::{Part, Slope};
-use crate::rules::contraption::{axis_positive, rotate_dir, rotate_pos};
+use crate::rules::contraption::{State, axis_positive, rotate_dir};
 use crate::{Axis, Dir, Pos};
 
 fn add(a: Pos, b: Pos) -> Pos {
@@ -64,7 +64,20 @@ fn shafts(facing: Dir, slope: Slope) -> Axis {
 /// `axis`. Worked out from the way the chain runs and the axis of its shafts, both turned, so that its start stays its
 /// start (Create swaps the parts of some instead). `None` for a slope laid on its side, which no belt can be.
 pub fn turned(facing: Dir, slope: Slope, axis: Axis, quarters: i32) -> Option<(Dir, Slope)> {
-    let [x, y, z] = rotate_pos(step(facing, slope), axis, quarters);
+    moved(facing, slope, &|dir| rotate_dir(dir, axis, quarters))
+}
+
+/// The facing and slope in a belt's state.
+pub fn shape(state: &State) -> Option<(Dir, Slope)> {
+    Some((state.dir("facing")?, Slope::from_name(state.get("slope")?)?))
+}
+
+/// [`turned`], or mirrored: `to` is where each direction goes.
+pub fn moved(facing: Dir, slope: Slope, to: &dyn Fn(Dir) -> Dir) -> Option<(Dir, Slope)> {
+    let [x, y, z] = step(facing, slope);
+    let [x, y, z] = [(Dir::East, x), (Dir::Up, y), (Dir::South, z)]
+        .into_iter()
+        .fold([0; 3], |sum, (dir, by)| add(sum, scale(to(dir).normal(), by)));
     if slope.is_diagonal() {
         let slope = match y {
             0 => return None,
@@ -73,7 +86,7 @@ pub fn turned(facing: Dir, slope: Slope, axis: Axis, quarters: i32) -> Option<(D
         };
         return Some((Dir::from_normal([x, 0, z])?, slope));
     }
-    let shafts = rotate_dir(axis_positive(shafts(facing, slope)), axis, quarters).axis();
+    let shafts = to(axis_positive(shafts(facing, slope))).axis();
     if y == 0 {
         let slope = if shafts == Axis::Y { Slope::Sideways } else { Slope::Horizontal };
         return Some((Dir::from_normal([x, 0, z])?, slope));
@@ -358,7 +371,7 @@ mod tests {
             for slope in Slope::ALL {
                 for axis in [Axis::X, Axis::Y, Axis::Z] {
                     for quarters in 0..4 {
-                        let run = rotate_pos(step(facing, slope), axis, quarters);
+                        let run = crate::rules::contraption::rotate_pos(step(facing, slope), axis, quarters);
                         let Some((f, s)) = turned(facing, slope, axis, quarters) else {
                             // Only a slope laid on its side.
                             assert!(slope.is_diagonal() && run[1] == 0);
