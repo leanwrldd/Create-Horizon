@@ -44,7 +44,7 @@ impl Adapter<'_> {
 /// The new API issues a particle key at registration only; `register_particles` asks for the ones the glue uses.
 static PARTICLE_KEYS: LazyLock<Mutex<HashMap<&'static str, mod_api::ParticleKey>>> = LazyLock::new(Mutex::default);
 
-const PARTICLE_IDS: [(ParticleType, &str); 15] = [
+const PARTICLE_IDS: [(ParticleType, &str); 16] = [
     (ParticleType::LargeSmoke, "minecraft:large_smoke"),
     (ParticleType::HappyVillager, "minecraft:happy_villager"),
     (ParticleType::Dust, "minecraft:dust"),
@@ -60,6 +60,7 @@ const PARTICLE_IDS: [(ParticleType, &str); 15] = [
     (ParticleType::Poof, "minecraft:poof"),
     (ParticleType::Spit, "minecraft:spit"),
     (ParticleType::Lava, "minecraft:lava"),
+    (ParticleType::EndRod, "minecraft:end_rod"),
 ];
 
 /// Called from `Hooks::register`.
@@ -96,7 +97,12 @@ pub fn add_client_tinted_particle(host: &mut dyn mod_api::ClientHost, sprite: &s
 
 /// `ClientLevel.addParticle` of one plain particle of the glue's kind, for a client hook that holds a `ClientHost`.
 pub fn add_client_particle(host: &mut dyn mod_api::ClientHost, ty: ParticleType, at: [f64; 3], velocity: [f64; 3]) -> bool {
-    let Some(options) = particle_new(&ParticleOptions::simple(ty)) else { return false };
+    add_client_options(host, &ParticleOptions::simple(ty), at, velocity)
+}
+
+/// `ClientLevel.addParticle` of `options` (a dust in its colour and size).
+pub fn add_client_options(host: &mut dyn mod_api::ClientHost, options: &ParticleOptions, at: [f64; 3], velocity: [f64; 3]) -> bool {
+    let Some(options) = particle_new(options) else { return false };
     let added = host.add_particle(&options, at, velocity);
     super::fx_stats::bump(if added { &super::fx_stats::CLIENT_TRUE } else { &super::fx_stats::CLIENT_FALSE });
     added

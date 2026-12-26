@@ -38,6 +38,9 @@ impl BlockPart for CreateBlock {
         if let Some(state) = crate::machines::palettes::update_shape(&*level, event) {
             return Some(state);
         }
+        if let Some(state) = crate::machines::bell::update_shape(&*level, event) {
+            return Some(state);
+        }
         events::update_shape(level, event)
     }
     fn on_place(&self, level: &mut dyn LevelWriteHost, event: &mut OnPlaceEvent) -> Flow {

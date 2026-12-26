@@ -1,4 +1,4 @@
-//! Create's GUI textures for the item screens (filters, Linked Controller) and the Sequenced Gearshift screen
+//! Create's GUI textures for the item screens (filters, Linked Controller, Wand of Symmetry) and the Sequenced Gearshift screen
 //! (`AllGuiTextures` `FILTER`, `ATTRIBUTE_FILTER`, `PACKAGE_FILTER`, `PLAYER_INVENTORY`, `LINKED_CONTROLLER`, `SEQUENCER*`,
 //! and the `AllIcons` those screens' buttons use). Same rules as `gui_textures`: pixels of Create's own sheets, imported from
 //! the player's jar at staging (`tools/gui_assets.py`), never committed; a missing sheet makes the screens draw flat.
@@ -6,12 +6,13 @@
 use super::gui_textures::{gui, icon, Gui};
 
 /// The sheets this file names (the staging step copies them; `tools/test_gui_assets.py` checks the list).
-pub const SCREEN_SHEETS: [&str; 5] = ["filters", "filters_2", "player_inventory", "curiosities_2", "sequencer"];
+pub const SCREEN_SHEETS: [&str; 6] = ["filters", "filters_2", "player_inventory", "curiosities", "curiosities_2", "sequencer"];
 
 pub const PLAYER_INVENTORY: Gui = gui("player_inventory", 0, 0, 176, 108);
 pub const FILTER: Gui = gui("filters", 0, 0, 214, 99);
 pub const ATTRIBUTE_FILTER: Gui = gui("filters", 0, 99, 241, 85);
 pub const PACKAGE_FILTER: Gui = gui("filters_2", 0, 0, 218, 79);
+pub const WAND_OF_SYMMETRY: Gui = gui("curiosities", 0, 131, 188, 101);
 pub const LINKED_CONTROLLER: Gui = gui("curiosities_2", 0, 0, 179, 109);
 
 pub const SEQUENCER: Gui = gui("sequencer", 0, 0, 173, 161);

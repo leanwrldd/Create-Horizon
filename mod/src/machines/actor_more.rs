@@ -6,8 +6,6 @@
 //! rules are `create_kinetics::rules::actor_misc` and `rules::redstone_contact`.
 //!
 //! Known differences from Create:
-//! - **Bells:** the Haunted Bell's soul pulse (`HauntedBellPulser.sendPulse`, a client effect) isn't drawn;
-//!   it still rings and recharges. A bell on a train's carriage rings (there are no trains).
 //! - **Campfires:** Create spawns the smoke on the client (`isClientSide`, `addAlwaysVisibleParticle`); here the
 //!   server sends the particles to everyone near, with the same positions and the 0.07 rise as the speed of a
 //!   `count: 0` packet (not played: whether the new API reads it so).
@@ -23,6 +21,7 @@
 
 use create_kinetics::rules::actor::Kind;
 use create_kinetics::rules::actor_misc::{self as misc, BellKind, Rng};
+use create_kinetics::rules::bell;
 use create_kinetics::rules::redstone_contact as rules;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Compound, Hooks, Host, ItemStack, ParticleOptions, ParticleType, RandomSource, Tag};
@@ -83,7 +82,7 @@ fn play(host: &mut dyn Host, sound: misc::Sound, at: [f64; 3]) {
 pub(super) fn visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     match actor.kind {
         Kind::Contact => contact_visit(cx, actor, cell),
-        Kind::Bell(BellKind::Haunted) => haunted_visit(cx, actor),
+        Kind::Bell(BellKind::Haunted) => haunted_visit(cx, actor, cell),
         Kind::Dispenser { dropper } => dispense_visit(cx, actor, cell, dropper),
         _ => {}
     }
@@ -192,9 +191,10 @@ fn recharge_of(actor: &Actor) -> i32 {
     }
 }
 
-/// `HauntedBellMovementBehaviour.visitNewPosition`: when recharged, it pulses (not drawn), recharges and rings.
-fn haunted_visit(cx: &mut Cx<'_>, actor: &mut Actor) {
+/// `HauntedBellMovementBehaviour.visitNewPosition`: when recharged, it pulses, recharges and rings.
+fn haunted_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     if let Some(next) = misc::haunted_visit(recharge_of(actor)) {
+        super::soul_pulse::send(cx.host, cell, bell::DISTANCE);
         actor.extra = Extra::Bell { moved: false, recharge: Some(next) };
         ring(cx, actor, BellKind::Haunted);
     }
