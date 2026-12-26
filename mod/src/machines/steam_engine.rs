@@ -316,6 +316,9 @@ fn tick_engine(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // A floor or ceiling engine takes the direction its block faces (`facing.getAxis() == Y`).
     let facing_used = if connected.axis() == Axis::Y { facing } else { connected };
     let efficiency = tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0);
+    if efficiency > 0.0 {
+        super::advancements::award(host, pos, create_kinetics::rules::advancements::STEAM_ENGINE);
+    }
     let mut conveyed = rules::conveyed_direction(
         efficiency,
         target_axis,

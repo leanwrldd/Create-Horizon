@@ -216,6 +216,11 @@ pub fn settle_cell(marker: [f64; 3], cells: &[[i32; 3]]) -> Option<[i32; 3]> {
     best.map(|(cell, _)| cell)
 }
 
+/// `AllAdvancements.LONG_TRAVEL`: a ride of 5000 blocks or more, end to end.
+pub fn is_a_long_way(from: [f64; 3], to: [f64; 3]) -> bool {
+    (0..3).map(|i| (to[i] - from[i]).powi(2)).sum::<f64>() >= 5000.0 * 5000.0
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -341,5 +346,11 @@ mod tests {
         assert_eq!(settle_cell(marker, &[[9, 70, 4]]), None);
         assert_eq!(settle_cell(marker, &[]), None);
         assert!(carried_lift()[1] < 0.0);
+    }
+
+    #[test]
+    fn a_long_ride_is_counted_end_to_end() {
+        assert!(!is_a_long_way([0.0, 64.0, 0.0], [4999.0, 64.0, 0.0]));
+        assert!(is_a_long_way([-2500.0, 64.0, 0.0], [2500.0, 64.0, 0.0]));
     }
 }

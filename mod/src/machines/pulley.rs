@@ -17,6 +17,7 @@
 //! stops its actors (`onSpeedChanged`), and setting the structure down stops them first. The
 //! Roller sleeps on a pulley (`PulleyContraption`). The drills' heads turn with the rope's speed.
 
+use create_kinetics::rules::advancements::PULLEY_MAXED;
 use create_kinetics::rules::sequence_context::{self as sequence, Limit};
 use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::contraption::{self as rules, Transform, add};
@@ -24,6 +25,7 @@ use create_kinetics::rules::drill::hardness;
 use create_kinetics::rules::pulley as pulley_rules;
 use create_kinetics::rules::piston as piston_rules;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
@@ -258,6 +260,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32
     let has_structure = !found.blocks.is_empty() && !blocked;
     if has_structure {
         let moving = engine::capture(host, anchor, &found.blocks, &[], &|p| rules::sub(p, anchor));
+        advancements::assembled(host, pos, &moving);
         engine::remove_from_world(host, &moving, &|local| add(local, anchor), &mut |_, _, _| false);
         engine::set_live(&dimension, pos, moving.clone());
         entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
@@ -474,6 +477,9 @@ impl Hooks for Pulley {
         let speed = if arrived { 0.0 } else { pulley_rules::speed(moved) };
         let offset = offset_at(&state, moved, now as f64, range);
         let next = offset_at(&state, moved, (now + 1) as f64, range);
+        if offset < pulley_rules::MAXED_AT && next >= pulley_rules::MAXED_AT {
+            advancements::award(host, pos, PULLEY_MAXED);
+        }
         let mut settle_at = None;
         if let Some(live) = &live {
             if speed != 0.0 {

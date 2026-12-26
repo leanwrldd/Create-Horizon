@@ -190,6 +190,9 @@ impl Hooks for Pipes {
                 let Some(axis) = rules::glass_axis(&sides, clicked) else {
                     return;
                 };
+                if host.mod_block_entity(pos).is_some_and(|entity| super::pipe_flow::has_flow(&entity.nbt)) {
+                    super::advancements::award_acting(host, create_kinetics::rules::advancements::GLASS_PIPE);
+                }
                 if let Some(state) = host.default_state(GLASS_FLUID_PIPE) {
                     host.set_block(dimension, pos, state, util::UPDATE_ALL);
                     host.set_block_property(pos, "axis", axis.name());

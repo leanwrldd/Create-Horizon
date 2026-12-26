@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:clockwork_bearing"
+    },
+    "title": {
+      "translate": "advancement.create.clockwork_bearing"
+    },
+    "description": {
+      "translate": "advancement.create.clockwork_bearing.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:haunted_bell"
+}

@@ -32,6 +32,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use create_kinetics::rules::advancements::{ENCASED_FAN, FAN_PROCESSING};
 use create_kinetics::rules::fan_particles::{self as particles, Particle};
 use create_kinetics::rules::fan::{
     self, Aabb, Carried, Cell, Flame, Haunted, Heat, Kind, Known, Passage, Progress, Segment,
@@ -48,6 +49,8 @@ use crate::compat::{
 use crate::compat::recipe_lookup::{self, Found, Input};
 use create_kinetics::rules::vanilla_recipes;
 use crate::{belt, depot, kinetic, util};
+
+use super::advancements;
 
 pub const ID: &str = "create:encased_fan";
 const PROPELLER: &str = "create:block/encased_fan/propeller";
@@ -318,6 +321,9 @@ fn tick_current(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32) {
         .is_none_or(|built| now - built >= i64::from(fan::BLOCK_CHECK_RATE) || now < built);
     if stale || current.facing != Some(facing) || current.speed != speed {
         rebuild(host, dimension, pos, facing, speed, &mut current);
+        if current.bounds.is_some() {
+            advancements::award(host, pos, ENCASED_FAN);
+        }
         current.built = Some(now);
         current.facing = Some(facing);
         current.speed = speed;
@@ -333,7 +339,7 @@ fn tick_current(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32) {
         }
         affect_entities(host, dimension, pos, facing, speed, &mut current);
         for &(at, is_belt, kind) in &current.handlers {
-            blow_on(host, dimension, at, is_belt, kind);
+            blow_on(host, dimension, pos, at, is_belt, kind);
         }
         spawn_flow(host, dimension, pos, facing, &current);
     } else {
@@ -572,7 +578,7 @@ fn affect_entities(
         };
         if body.kind == "minecraft:item" {
             item_sparks(host, dimension, kind, body.position);
-            process_item(host, dimension, kind, &body, velocity);
+            process_item(host, dimension, pos, kind, &body, velocity);
         } else {
             affect_entity(host, dimension, kind, &body);
         }
@@ -743,7 +749,7 @@ fn type_process(
 }
 
 /// `FanProcessing.canProcess` and `applyProcessing` for an item entity, one tick.
-fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, velocity: [f64; 3]) {
+fn process_item(host: &mut dyn Host, dimension: &str, fan_at: Pos, kind: Kind, body: &Body, velocity: [f64; 3]) {
     let holder = Holder::Entity(body.id);
     let mut progress = PROCESSING.get_existing(host.new_server(), holder).ok().flatten();
     let known = fan::can_process(progress.as_ref(), kind);
@@ -786,6 +792,7 @@ fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, v
         let _ = PROCESSING.set(host.new_server(), holder, state);
         return;
     };
+    advancements::award(host, fan_at, FAN_PROCESSING);
     if stacks.is_empty() {
         // `entity.discard()`.
         host.set_item_entity(dimension, body.id, ItemStack::new("minecraft:air", 0));
@@ -801,7 +808,7 @@ fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, v
 
 /// `AirCurrent.tickAffectedHandlers`: one tick of air of `kind` on what lies on the belt or
 /// depot at `at`.
-fn blow_on(host: &mut dyn Host, dimension: &str, at: Pos, is_belt: bool, kind: Kind) {
+fn blow_on(host: &mut dyn Host, dimension: &str, fan_at: Pos, at: Pos, is_belt: bool, kind: Kind) {
     let work = &mut |host: &mut dyn Host, stack: &ItemStack, state: &mut Carried, place: [f64; 3]| {
         item_sparks(host, dimension, kind, place);
         let done = fan::carried_tick(state, kind, stack.count, || {
@@ -813,6 +820,8 @@ fn blow_on(host: &mut dyn Host, dimension: &str, at: Pos, is_belt: bool, kind: K
         let made = type_process(host, dimension, kind, stack);
         if made.is_none() {
             state.time = 0; // The engine could not answer: ask again next tick.
+        } else {
+            advancements::award(host, fan_at, FAN_PROCESSING);
         }
         made
     };

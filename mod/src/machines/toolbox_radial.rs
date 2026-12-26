@@ -59,6 +59,11 @@ enum Request {
 }
 
 /// What the clients said, kept for the level tick (a message arrives with no player swapped in).
+/// `ToolboxDisposeAllPacket` from the Toolbox's own screen: done with the level's next tick.
+pub(super) fn ask_dispose(uuid: u128, pos: [i32; 3]) {
+    lock(&INBOX).entry(uuid).or_default().push(Request::Dispose(pos));
+}
+
 static INBOX: Mutex<BTreeMap<u128, Vec<Request>>> = Mutex::new(BTreeMap::new());
 /// The last links text each player was sent.
 static SENT: Mutex<BTreeMap<u128, String>> = Mutex::new(BTreeMap::new());
@@ -149,7 +154,7 @@ fn return_to_main(host: &mut dyn Host, stacks: &mut [Option<ItemStack>], uuid: u
 
 /// `ToolboxHandler.unequip`: the slot's link ends; unless `keep`, or the box is out of reach, its stack goes back into the
 /// compartment (`ToolboxBlockEntity.unequip`).
-fn unequip(host: &mut dyn Host, uuid: u128, position: [f64; 3], stacks: &mut [Option<ItemStack>], hotbar: usize, keep: bool) {
+pub(super) fn unequip(host: &mut dyn Host, uuid: u128, position: [f64; 3], stacks: &mut [Option<ItemStack>], hotbar: usize, keep: bool) {
     let Some(link) = toolbox_state::state().links.get_mut(&uuid).and_then(|links| links.remove(&hotbar)) else { return };
     if keep || link.dimension != host.dimension() || !within_range(position, link.pos) || !is_box(&*host, link.pos) {
         return;

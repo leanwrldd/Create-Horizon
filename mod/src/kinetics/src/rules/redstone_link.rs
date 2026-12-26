@@ -148,6 +148,11 @@ impl Links {
         self.update_network_of(level, key, pos);
     }
 
+    /// Whether a receiver within reach of `pos` listens to `key`.
+    pub fn is_heard(&self, level: u8, key: &Key, pos: Pos) -> bool {
+        self.networks.get(&(level, key.clone())).is_some_and(|network| network.iter().any(|e| e.listening && within_range(e.pos, pos)))
+    }
+
     /// `LinkBehaviour.notifySignalChange` after `RedstoneLinkBlockEntity.transmit`: the signal a
     /// transmitter gives changed.
     pub fn set_transmit(&mut self, level: u8, key: &Key, pos: Pos, strength: i32) {

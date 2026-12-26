@@ -30,6 +30,7 @@ use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::gantry::{self as gantry, Part, ShaftState};
 use create_kinetics::rules::piston as piston_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
@@ -296,6 +297,7 @@ fn try_assemble(
             continue;
         }
         let moving = engine::capture(host, carriage, &found.blocks, &[], &|p| rules::sub(p, carriage));
+        advancements::assembled(host, pos, &moving);
         engine::remove_from_world(host, &moving, &|local| add(local, carriage), &mut |_, _, _| false);
         engine::set_live(&dimension, pos, moving.clone());
         entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));

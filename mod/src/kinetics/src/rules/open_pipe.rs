@@ -7,9 +7,7 @@
 //! `impl/effect` (`WaterEffectHandler`, `LavaEffectHandler`, `MilkEffectHandler`, `PotionEffectHandler`,
 //! `TeaEffectHandler`) and `FluidFX.spawnPouringLiquid`.
 //!
-//! Known differences from Create:
-//! - `CFluids.pipesPlaceFluidSourceBlocks` is always its default, true;
-//! - the `HONEY_DRAIN` and `WATER_SUPPLY` advancements aren't awarded.
+//! Known difference from Create: `CFluids.pipesPlaceFluidSourceBlocks` is always its default, true.
 
 use super::fluids::{CHOCOLATE, HONEY, LAVA, MILK, TEA, WATER};
 use super::hose_pulley::has_block_state;

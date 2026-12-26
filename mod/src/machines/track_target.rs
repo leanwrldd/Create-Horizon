@@ -15,7 +15,6 @@
 //!   which sends `create:curve_click` (`CurvedTrackSelectionPacket`); [`select_curve`] answers it as the packet does. The selection then
 //!   carries the curve and its segment (`TRACK_TARGETING_ITEM_BEZIER`) as a `bezier` entry of the component.
 //! - The selection is kept when the block can't be placed (Create clears it before it tries).
-//! - The signal advancement (`AllAdvancements.SIGNAL`) isn't awarded.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -266,6 +265,9 @@ impl Hooks for Targets {
             return;
         }
         net::say(host, player.uuid, "create.track_target.success", &[]);
+        if type_of(item) == Some(EdgePointType::Signal) {
+            super::advancements::award_player(host, player.uuid, create_kinetics::rules::advancements::SIGNAL);
+        }
     }
 
     /// `create:curve_click` from a client (`CurvedTrackSelectionPacket`): kept for the sender's next turn.

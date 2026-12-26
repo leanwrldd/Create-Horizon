@@ -34,6 +34,7 @@ use create_kinetics::belt::Processing;
 use create_kinetics::press::{
     self, BASIN_POLL, ENTITY_SCAN, IMPACT, InWorld, Mode, Next, PICKUP_DELAY, Press, Step, TOSS,
 };
+use create_kinetics::rules::advancements::{COMPACTING, PRESS, TRACK_CRAFTING};
 use create_kinetics::rules::basin::BACKUP_CHECK_TICKS;
 use create_kinetics::rules::sequenced::Machine;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
@@ -44,6 +45,7 @@ use crate::compat::{
 
 use std::collections::BTreeMap;
 
+use crate::machines::advancements;
 use crate::machines::basin::{self, Kind as RecipeKind};
 use crate::machines::sequenced;
 use crate::{belt, depot, float, int, util};
@@ -67,6 +69,8 @@ const SINCE: &str = "Since";
 const RECIPE: &str = "RecipeId";
 /// `basinChecker.needsUpdate`: look at the basin again.
 const RECHECK: &str = "Recheck";
+/// The tracks made so far, for an advancement.
+const TRACKS: &str = "TracksCreated";
 /// What the basin looked like when last looked at (`BasinBlockEntity.contentsChanged`).
 const SIGNATURE: &str = "BasinSignature";
 
@@ -226,14 +230,28 @@ pub fn tick(
         }
         Step::Apply => {
             sync = true;
+            let mut tracks = 0;
             match state.mode {
                 Mode::World => {
-                    if press_items(host, pos) {
+                    if press_items(host, pos, &mut tracks) {
                         state.pressed();
                     }
                 }
-                Mode::Belt => press_held(host, pos),
-                Mode::Basin => apply_basin(host, basin_pos, recipe_id(&entity.nbt)),
+                Mode::Belt => press_held(host, pos, &mut tracks),
+                Mode::Basin => {
+                    if apply_basin(host, basin_pos, recipe_id(&entity.nbt)) {
+                        advancements::award(host, pos, COMPACTING);
+                    }
+                }
+            }
+            // `onItemPressed`.
+            if tracks > 0 {
+                let all = int(&entity.nbt, TRACKS) + tracks as i32;
+                let done = all >= press::TRACKS_FOR_A_FACTORY;
+                if done {
+                    advancements::award(host, pos, TRACK_CRAFTING);
+                }
+                entity.nbt.insert(TRACKS.into(), Tag::Int(if done { 0 } else { all }));
             }
             activation_sound(host, pos, rpm);
         }
@@ -316,13 +334,15 @@ pub(crate) fn holding(host: &dyn Host, press: Pos) -> Option<Processing> {
 
 /// The head is down over a belt or a depot: presses the item held in the middle of the block two
 /// under the press (`BeltPressingCallbacks.whenItemHeld` at `runningTicks == CYCLE / 2`).
-fn press_held(host: &mut dyn Host, pos: Pos) {
+fn press_held(host: &mut dyn Host, pos: Pos, tracks: &mut u32) {
     let target = [pos[0], pos[1] - 2, pos[2]];
     let dimension = host.dimension();
     // `tryProcessOnBelt`: the results for `stack`, one roll per item.
     let mut results = |host: &mut dyn Host, stack: &ItemStack| -> Option<Vec<ItemStack>> {
         let recipe = recipe_for(host, stack)?;
-        Some(made_from(host, dimension, stack.count, &recipe))
+        let made = made_from(host, dimension, stack.count, &recipe);
+        pressed(host, pos, &made, tracks);
+        Some(made)
     };
     let name = host.block(target);
     if name == belt::ID {
@@ -330,6 +350,15 @@ fn press_held(host: &mut dyn Host, pos: Pos) {
     } else if name == depot::ID {
         depot::process_held(host, target, &mut results);
     }
+}
+
+/// `MechanicalPressBlockEntity.onItemPressed`: the advancement, and the tracks among what it made.
+fn pressed(host: &dyn Host, pos: Pos, made: &[ItemStack], tracks: &mut u32) {
+    if made.is_empty() {
+        return;
+    }
+    advancements::award(host, pos, PRESS);
+    *tracks += made.iter().filter(|stack| &*stack.item == "create:track").map(|stack| stack.count).sum::<u32>();
 }
 
 /// `PressingBehaviour.tick`'s test for a handler under the press: the belt or depot two blocks
@@ -344,10 +373,8 @@ fn handler_below(host: &dyn Host, pos: Pos) -> bool {
 
 /// The head is down over a basin: applies the recipe the cycle started for. Nothing to apply
 /// (a reload lost it, the basin changed) does nothing, as Create's `currentRecipe == null` does.
-fn apply_basin(host: &mut dyn Host, basin_pos: Pos, id: Option<String>) {
-    if let Some(recipe) = id.and_then(|id| basin::recipe_by_id(host, &id)) {
-        basin::apply(host, basin_pos, &recipe);
-    }
+fn apply_basin(host: &mut dyn Host, basin_pos: Pos, id: Option<String>) -> bool {
+    id.and_then(|id| basin::recipe_by_id(host, &id)).is_some_and(|recipe| basin::apply(host, basin_pos, &recipe))
 }
 
 /// `AllSoundEvents.MECHANICAL_PRESS_ACTIVATION` (and `_ON_BELT` over wool, which a belt is).
@@ -394,7 +421,7 @@ fn something_to_press(host: &mut dyn Host, pos: Pos) -> bool {
 
 /// The head is down: presses the first item on the ground under it that a recipe takes, or
 /// every one with Create's `bulkPressing`. Answers whether any item lay there on the ground.
-fn press_items(host: &mut dyn Host, pos: Pos) -> bool {
+fn press_items(host: &mut dyn Host, pos: Pos, tracks: &mut u32) -> bool {
     let (min, max) = below(pos, 0.0);
     let dimension = host.dimension();
     let mut found = false;
@@ -406,6 +433,8 @@ fn press_items(host: &mut dyn Host, pos: Pos) -> bool {
         if let Some(recipe) = recipe_for(host, &item.stack) {
             press_one(
                 host,
+                pos,
+                tracks,
                 dimension,
                 item.id,
                 item.position,
@@ -423,6 +452,8 @@ fn press_items(host: &mut dyn Host, pos: Pos) -> bool {
 /// `MechanicalPressBlockEntity.tryProcessInWorld` with the recipe's results for one item.
 fn press_one(
     host: &mut dyn Host,
+    pos: Pos,
+    tracks: &mut u32,
     dimension: &'static str,
     id: u32,
     at: [f64; 3],
@@ -433,6 +464,7 @@ fn press_one(
         InWorld::Convert => {
             // The whole stack, one roll per item (`RecipeApplier.applyRecipeOn`).
             let made = made_from(host, dimension, stack.count, recipe);
+            pressed(host, pos, &made, tracks);
             let motion = host
                 .entity(id)
                 .and_then(|entity| host.entity_velocity(entity))
@@ -447,7 +479,9 @@ fn press_one(
             }
         }
         InWorld::TakeOne => {
-            for made in roll_once(host, dimension, recipe) {
+            let made = roll_once(host, dimension, recipe);
+            pressed(host, pos, &made, tracks);
+            for made in made {
                 let motion = toss(host, dimension);
                 spawn(host, dimension, at, made, motion, PICKUP_DELAY);
             }

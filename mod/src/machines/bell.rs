@@ -135,6 +135,9 @@ fn do_ring(host: &mut dyn Host, dimension: &str, ring: &Ring, now: i64) -> bool 
         // `HauntedBellPulser.sendPulse(.., DISTANCE, false)` and `effectTicks = EFFECT_TICKS`.
         soul_pulse::send(host, ring.pos, rules::RING_PULSE_DISTANCE);
         lock(&EFFECTS).get_or_insert_with(HashMap::new).insert(key, rules::EFFECT_TICKS);
+        if let Some(uuid) = ring.player {
+            super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::HAUNTED_BELL);
+        }
     }
     true
 }

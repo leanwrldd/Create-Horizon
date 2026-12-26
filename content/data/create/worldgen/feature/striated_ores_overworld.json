@@ -1,0 +1,5 @@
+{
+  "type": "create:layered_ore",
+  "patterns": "overworld",
+  "size": 32
+}

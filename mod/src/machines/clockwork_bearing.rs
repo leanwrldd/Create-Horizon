@@ -21,11 +21,13 @@
 //!   (`hourAngle = 0; minuteAngle = 0; applyRotations()`).
 //! - Hands are drawn as their block models only; the block's top turns with the hour hand.
 
+use create_kinetics::rules::advancements::CLOCKWORK_BEARING;
 use create_kinetics::rules::bearing as bearing_rules;
 use create_kinetics::rules::clockwork::{self as rules, Clock, Hands};
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks,
@@ -146,6 +148,10 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
         });
         (moving, *offset)
     });
+    advancements::award(host, pos, CLOCKWORK_BEARING);
+    for hand in std::iter::once(&hour).chain(minute.as_ref().map(|(moving, _)| moving)) {
+        advancements::assembled(host, pos, hand);
+    }
     engine::remove_from_world(host, &hour, &|local| add(local, hour_anchor), &mut |_, _, _| false);
     engine::set_live(&dimension, pos, hour.clone());
     entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(hour.to_nbt(false)));

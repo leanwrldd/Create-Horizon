@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:steam_engine"
+    },
+    "title": {
+      "translate": "advancement.create.steam_engine_maxed"
+    },
+    "description": {
+      "translate": "advancement.create.steam_engine_maxed.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:hose_pulley_lava"
+}

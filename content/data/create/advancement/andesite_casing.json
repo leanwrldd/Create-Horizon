@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:andesite_casing"
+    },
+    "title": {
+      "translate": "advancement.create.andesite_casing"
+    },
+    "description": {
+      "translate": "advancement.create.andesite_casing.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:andesite_alloy"
+}

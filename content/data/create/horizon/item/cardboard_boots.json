@@ -1,0 +1,39 @@
+{
+  "template": "minecraft:iron_boots",
+  "components": {
+    "minecraft:max_damage": 52,
+    "minecraft:enchantable": {
+      "value": 4
+    },
+    "minecraft:repairable": {
+      "items": "create:cardboard"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "minecraft:armor.boots",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ],
+    "minecraft:equippable": {
+      "slot": "feet",
+      "asset_id": "create:cardboard",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
+    "minecraft:cooking_fuel": {
+      "burn_time": {
+        "type": "minecraft:div",
+        "left": 1000,
+        "right": {
+          "type": "minecraft:conditional",
+          "condition": "minecraft:block/fast_cooking",
+          "on_false": "minecraft:cooking/normal_burn_time_reduction_factor",
+          "on_true": "minecraft:cooking/fast_burn_time_reduction_factor"
+        }
+      },
+      "speed_multiplier": "minecraft:cooking/speed_default"
+    }
+  }
+}

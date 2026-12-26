@@ -52,8 +52,8 @@ manifest owns `namespaces = ["create"]`, so content stays `create:`. Block entit
 loaded as `create:depot`, a new motor turned a shaft at 16 RPM, and on save the world recorded `create_rs` 0.1.6.
 The installers remove an earlier beta whose manifest says id `create` and name "Create (Rust)".
 
-**Breadth:** 225 of 246 Create blocks and items (91%), counted by `python tools/progress.py`. What's missing is
-trains, minecart contraptions (blocked on Horizon) and a few list fields.
+**Breadth:** every block and item that `python tools/progress.py` counts is there (243 of 243). It counts from a list written
+by hand, so a thing left off that list is not missed: the Cardboard Armour was found that way on 2026-12-26.
 
 | Area | Done | | Area | Done |
 |---|---:|---|---|---:|
@@ -295,7 +295,7 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   the ejector's target and arc, "no room" for a Large Water Wheel, a Display Link's target (a whole board as one box), a stock network, a
   Frogport's line to its chain. Not seen: a Postbox's target, a row of Nixie Tubes.
 - The dust that stood in for them is gone, except where Create has particles itself.
-- Not done: Create's outlines for couplings, chain conveyors being joined, the Worldshaper, factory gauge links, the Linked Controller and trains.
+- Not done: Create's outlines for couplings, the Worldshaper, factory gauge links, the Linked Controller and trains.
 
 **Wand of Symmetry and the bells** (2026-12-26, played on `native-fe2aeab-800e52abba04`).
 - The wand has Create's screen (`machines/symmetry_screen.rs`), mirror models, sparks, obstruction check, tool wear and drops. The mirror
@@ -432,7 +432,7 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
 **Overnight 2026-11-20/21** (all type-checked and unit-tested; **none of it built or played yet**):
 - **Compat:** `carried_stack`/`carried_items` (Clipboard pages, package addresses, wand), SNBT block entity reads and
   writes, fluid insert/extract, `use_as_player` (Deployer), screen blur, `fluid_tanks` for mod tanks, the Toolbox
-  menu (a generic 9x4 chest view, clicks handled in `rules/menu_input.rs`).
+  menu (a generic 9x4 chest view then; Create's own screen since 2026-12-26).
 - **Vanilla recipes through `recipe_for`:** fan smoking and blasting, the crafter, shapeless mixing, press compacting,
   saw stonecutting, the blueprint, attribute filters. The baked tables are gone.
 - **Package logistics part 2, all of it:** Stock Link, Stock Ticker (`/stock`), Redstone Requester (`/requester`),
@@ -856,7 +856,7 @@ atlas, so a jar-less dev build keeps the flat drawing). `tools/test_gui_assets.p
 | Assembly window | flat panel, word buttons | `STATION_ASSEMBLING`, quit (`I_DISABLE`), assemble (wide `I_ASSEMBLE_TRAIN`), close (`I_PRIORITY_VERY_LOW`) |
 | Value settings board | flat rectangles | outer background, two brass frames, bar background, label background, tiled bars, milestones, cursor in three pieces (icon-mode cursor is the frame only) |
 | Ponder | textured (`gui/ponder`) | unchanged |
-| Everything else (schedule editor, clipboard, toolbox, linked controller, stock ticker, filters, schematic table and cannon, display link, sequenced gearshift, frogport, requester, ...) | no screen: commands, chest views (`open_menu_with_input`), value boxes or the action bar | unchanged: there is no mod screen to texture |
+| Everything else (at the time: schedule editor, clipboard, toolbox, linked controller, stock ticker, filters, schematic table and cannon, display link, sequenced gearshift, frogport, requester, ...) | no screen: commands, chest views (`open_menu_with_input`), value boxes or the action bar | unchanged: there is no mod screen to texture |
 
 What to look at in game: the sprite names (`create:gui/schedule_2` etc.) must be found in the GUI atlas as Ponder's `create:gui/ponder/widgets`
 is (if a window is still flat with the jar present, that is it); the window and button positions against Create's (buttons at 73/84/94, 65);
@@ -915,7 +915,7 @@ a screen from its `net_from_server` with `kit::open(host, Box::new(..))`. Pieces
 | `StockKeeperRequestScreen`, category screen | `machines/stock_screen.rs`, `stock_screen_client.rs`, `rules/stock_screen.rs`, `stock_categories.rs`, `stock_grid.rs` | done, see "Stock Ticker screens 2026-12-02" |
 | `RedstoneRequesterScreen` | `machines/requester_screen.rs`, `rules/requester_screen.rs` | done, see "Redstone Requester screen 2026-12-02" |
 | `RadialToolboxMenu`, `ToolboxHandlerClient`, `ToolboxEquipPacket`, `ToolboxDisposeAllPacket` | `machines/toolbox_radial.rs`, `rules/toolbox_radial.rs` | done, see "Toolbox radial menu 2026-12-02" |
-| `ToolboxScreen` | **not done** | needs real slots; the chest view stays |
+| `ToolboxScreen` | `machines/toolbox_screen.rs`, `rules/toolbox_screen.rs` | done, see "Toolbox screen and diving gear 2026-12-26" |
 
 What to check in game: the sheet names (`create:gui/clipboard`, `schematics`, `schematics_2`) are found in the GUI atlas (a flat window with
 the jar present means they are not); the clipboard's text lines against the paper's lines (Create's 150 px width, 9 px lines), the cursor, Enter
@@ -929,9 +929,8 @@ cannon's indicator lamps are not drawn and the placement settings are always sho
 
 Not done, and why:
 - **Stock Ticker request and category screens, Redstone Requester screen:** done since, see their own sections below.
-- **Toolbox screen:** not done, on purpose: the storage needs the compartments' real item slots (a container menu), and a mod screen can
-  only draw and take clicks (no slots), so the chest view of `open_menu_with_input` stays. The radial menu is done: see "Toolbox radial
-  menu 2026-12-02".
+- **Toolbox screen:** done since, on a menu type of its own: see "Toolbox screen and diving gear 2026-12-26". The radial menu: see
+  "Toolbox radial menu 2026-12-02".
 
 ## Item screens 2026-12-02: filters, Linked Controller, Sequenced Gearshift
 
@@ -1034,7 +1033,7 @@ box first, right click goes back); with a linked slot selected (centre button un
 with more than one box); walk away more than 10 blocks and hold Alt on a linked slot (detach choice: "Stop tracking and keep item"); the deposit slot on
 the right returns the whole inventory (the hotbar too) into the box(es) in reach; the digit keys 1 to 8 pick a compartment; a click closes it and Alt held
 does not reopen it until released; the markers (`TOOLBELT_*`) sit over the right hotbar slots in and out of range; the sheets `create:gui/widgets` and
-`icons` are in the atlas (flat grey squares otherwise); no `ToolboxScreen`.
+`icons` are in the atlas (flat grey squares otherwise).
 
 ## Stock Ticker screens 2026-12-02
 
@@ -1150,6 +1149,49 @@ Differences and what to check in game:
 - Check: a fuelled burner smokes and throws flames, a soul-flame ring when seething; clicking fuel on it bursts; a basin above raises the head smoothly over ~1 s,
   and the flame texture scrolls under the basin (faster when hotter); lit burners smoke, crackle and spit lava (soul ones souls); crackle every few seconds
   near a burner.
+
+## Toolbox screen and diving gear 2026-12-26
+
+And what was found missing beside them: worn armour, the Cardboard Armour, striated ores, the advancements, a train's blow, and data.
+
+- **Toolbox screen** (`machines/toolbox_screen.rs`, `rules/toolbox_screen.rs`): a menu type of the mod's own (`data/create/horizon/menu/toolbox.json`,
+  `Registrar::menu_part`) with a slot for each compartment. The server works every click out on the box's 32 slots (`rules/menu_input.rs`) and sends
+  everyone looking in what it shows. The chest view (`open_menu_with_input`) is left to the Frogport. Played.
+- **Diving gear** (`machines/diving.rs`): the air left above the hotbar, the boots' walk and jump under water, the netherite ones' walk through lava,
+  no flames on the wearer's own screen. In third person they flicker: nothing in the render state turns off an entity's flames. Played.
+- **Worn armour** (`tools/content/worn_gear.py`, `machines/worn_gear.rs`): equipment assets name Create's sheets, which `atlases/blocks.json` takes
+  from the player's jar; the tank and its cogs are a render layer. Trims take vanilla's look.
+- **Cardboard Armour** (`machines/cardboard_armor.rs`): only the client knows its own player's pose, so the server tells everyone who is a box.
+  The belt, the hop, the view from inside and the crawl through a one block gap were played; two players weren't.
+- **Striated ores** (`machines/layered_ore.rs`): the feature type `create:layered_ore`. `/place feature create:striated_ores_overworld` tests it at once.
+- **Advancements** (`machines/advancements.rs`, `rules/advancements.rs`, `tools/content/advancements.py`): all 102 load. Who placed a machine is kept
+  as `Owner` in its block entity. A machine calls `award(host, pos, ID)`, and the award is given at the end of the tick, because a block entity is out
+  of the world during its own; `award_now` is for a block about to go. A new award needs a line in `OWNED` if a machine gives it. Only "train portal"
+  can't be had: no train crosses dimensions. An item predicate on `minecraft:trim` is silently ignored, hence `player_item_smithed`.
+- **Run over** (`rules/run_over.rs`): a carriage faster than 0.35 blocks a tick hurts and throws what it hits, as `handleDamageFromTrain`. The client
+  finds its own player hit and says so (`create_rs:run_over`); the server believes it only near a carriage. Played: a cow, a zombie, a villager and an
+  iron golem hit at 21 blocks a second, a survival player at 14 (killed, with the death message), "Road Kill" for the driver; a slow train only pushes.
+- **Data:** everything in Create's jar under `data/` was compared with `content/` (recipes, tags, damage types, data maps). The missing recipes and tags are in
+  `tools/content/tags_and_recipes.py`; `minecraft:bypasses_armor` there is the one that changes play (crushing, drills, saws, fans). Copying a
+  Clipboard, filter or Schedule in the grid is a recipe kind of the mod's own (`machines/item_copying.rs`). Left out: entries for other mods, and
+  `contraption_type` and `mounted_item_storage_type` tags, whose registries don't exist here. Played: copying a package filter, three of the recipes,
+  the armour that crushing goes through, the diving boots on a belt.
+- **`python tools/check_tags.py`** looks every tag entry in `content/` up in the game's jar and our own content. Run it after touching tags: a block tag
+  that names a missing `#tag` stops ALL of the mod's content from loading.
+- **Crafting Blueprint** (`machines/blueprint.rs`, `blueprint_screen.rs` and their rules): plates of 1x1, 2x2 and 3x3 made of a thin block for each cell,
+  Create's models and Create's screen.
+- **Item strip** (`machines/item_strip.rs`, `rules/item_strip.rs`): what the Blueprint's cell or the shop under the crosshair needs and gives, over the
+  hotbar. The client sends the block it looks at; the server, which has the recipes and the stock, sends what to show. Another block gets one by adding a
+  function that returns a `Strip` and naming the block in `has_strip`. A shopkeeper looked at with a Shopping List in hand is sent as a place
+  no block can be at (`rules::keeper`).
+- **Chain Conveyors by hand** (`machines/chain_interaction.rs`, `rules/chain_interaction.rs`): a chain is no block, so the client finds the chain or
+  wheel the look meets (from the conveyors whose client tick it heard) and takes the use key before the game does. Wrench: hang from it
+  and ride, or sneaking take the chain off; a package in hand is hung on it; a Frogport's place is chosen; any other hand takes a package off.
+  The server does the clicks with its next level tick. A hanging player's movement reports get their ground flag (as on a structure), or a
+  server without flight would kick it. `chain_conveyor.rs` keeps the joining, with Create's preview of the chain and what it costs.
+  Played on `native-fe2aeab-e54a1502b068`: joining (short of chains and with enough), a ride round two level wheels, on at the third by looking
+  at it, down a steep chain to the floor (no fall damage), the pose from behind and in front, letting go, taking a chain off in survival, packages on and off a
+  chain and a wheel, a Frogport's place chosen near and too far, the shopkeeper's total. Two players weren't tried.
 
 ## Connected textures 2026-12-25: every other block
 

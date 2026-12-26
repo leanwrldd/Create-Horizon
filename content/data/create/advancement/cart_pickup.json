@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:chest_minecart_contraption"
+    },
+    "title": {
+      "translate": "advancement.create.cart_pickup"
+    },
+    "description": {
+      "translate": "advancement.create.cart_pickup.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:pulley_maxed"
+}

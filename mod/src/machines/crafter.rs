@@ -22,8 +22,7 @@
 //!   player's eye ray and the blocks' collision boxes for `hasBlockSolidSide`; there are no
 //!   outlines.
 //! - Breaking a crafter ejects its grid and parts its group, but a crafter destroyed by an
-//!   explosion or another mod loses what it held. No advancements (`CRAFTER`, `CRAFTER_LAZY`),
-//!   no crit particles, no item particles while crafting, and the "was powered" memory is
+//!   explosion or another mod loses what it held. No crit particles, no item particles while crafting, and the "was powered" memory is
 //!   saved (`Powered`), where Create's isn't.
 //! - Placing one against another copies its facing and pointing as Create does, but not
 //!   `getPreferredHorizontalFacing`; no `onRemove` for a crafter moved by a contraption, and
@@ -33,11 +32,13 @@
 //! - Saved: Create's `GroupedItems`, `Phase`, `CountDown`, `Cover` and `ConnectedInput`, and
 //!   `Powered`, `BeforeCraft`, `Anchor` and `Since` of this port (`crafter_world.rs`).
 
+use create_kinetics::rules::advancements::{CRAFTER, CRAFTER_LAZY};
 use create_kinetics::rules::crafter::{self as rules, Pointing, Use, UseCase};
 use create_kinetics::rules::crafter_grid::{Crafter, Phase};
 use create_kinetics::rules::ct_blocks::CRAFTER_SIDES;
 use create_kinetics::rules::redstone_link::view_vector;
 use create_kinetics::{Dir, Kind, Node, Pos};
+use super::advancements;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, ContainerAcceptsEvent,
@@ -98,10 +99,16 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         impact: rules::IMPACT,
         ..Node::passive(Kind::encased_cog(facing.axis(), false, false, false))
     };
-    let Some((_rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else {
+    let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else {
         return; // The network jammed and the block broke.
     };
     let mut sync = changed;
+    if changed && rpm != 0.0 {
+        advancements::award(host, pos, CRAFTER);
+        if rpm.abs() < 5.0 {
+            advancements::award(host, pos, CRAFTER_LAZY);
+        }
+    }
     let now = util::game_time(&*host);
 
     // `SmartInventory(1, be, 1, false)` holds one item: whatever a hopper stacked is thrown out.

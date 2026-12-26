@@ -236,6 +236,7 @@ pub fn catch(host: &mut dyn Host, pos: Pos, item: &ItemStack) -> bool {
     // `FrogportSounds.open` (0.5), then `catchPackage`, as `startAnimation` plays them.
     util::create_sound_at(host, "frogport_open", pos, 0.5, 1.0);
     util::create_sound_at(host, "frogport_catch", pos, 1.0, 1.0);
+    super::advancements::award(host, pos, create_kinetics::rules::advancements::FROGPORT);
     true
 }
 
@@ -576,7 +577,10 @@ impl Hooks for Frogports {
         let yaw = host
             .acting_player()
             .map(|p| rules::placed_yaw(f64::from(pos[0]) + 0.5 - p.position[0], f64::from(pos[2]) + 0.5 - p.position[2]));
-        let target = chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos));
+        let placer = host.acting_player().map(|player| player.uuid);
+        let chosen = placer.and_then(|uuid| super::chain_interaction::chosen_target(host, uuid, pos));
+        let by_choice = chosen.is_some();
+        let target = chosen.or_else(|| chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos)));
         host.change_mod_block_entity(pos, &mut |entity| {
             if let Some(yaw) = yaw {
                 crate::set_float(&mut entity.nbt, YAW, yaw);
@@ -586,7 +590,7 @@ impl Hooks for Frogports {
             }
         });
         host.block_entity_sync(pos);
-        if let Some(player) = host.acting_player() {
+        if !by_choice && let Some(player) = host.acting_player() {
             let line = if target.is_some() { "Frogport attached to a chain" } else { "No chain in range: use the Wrench near one" };
             host.action_bar(player.uuid, Text::literal(line.to_owned()));
         }

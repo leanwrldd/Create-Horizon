@@ -28,6 +28,7 @@ use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::contraption::{self as rules, State, Transform, add, relative};
 use create_kinetics::rules::piston as piston_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
@@ -208,6 +209,7 @@ fn assemble(
             -collected.initial,
         )
     });
+    advancements::assembled(host, pos, &moving);
     // `removeBlocksFromWorld(level, startPos)`: the blocks are at `local + anchor + k * facing`.
     let origin = relative(collected.anchor, facing, collected.initial);
     engine::remove_from_world(host, &moving, &|local| add(local, origin), &mut |host, at, _| {

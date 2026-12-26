@@ -1,0 +1,35 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:cardboard_chestplate",
+      "components": {
+        "minecraft:trim": {
+          "material": "minecraft:diamond",
+          "pattern": "minecraft:sentry"
+        }
+      }
+    },
+    "title": {
+      "translate": "advancement.create.cardboard_armor_trim"
+    },
+    "description": {
+      "translate": "advancement.create.cardboard_armor_trim.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": true
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:cardboard_armor"
+}

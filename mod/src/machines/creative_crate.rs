@@ -12,7 +12,7 @@
 //!   container (Create's crate gives no signal), a hopper takes from the top slot as one item
 //!   at a time like any other, and a crate broken by anything but a player (an explosion)
 //!   drops a stack of its item. A player breaking it empties it first.
-//! - No tooltip text, and no advancement.
+//! - No tooltip text.
 
 use create_kinetics::rules::chute::Amount;
 use create_kinetics::rules::creative_crate as rules;

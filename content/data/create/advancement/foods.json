@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:chocolate_glazed_berries"
+    },
+    "title": {
+      "translate": "advancement.create.foods"
+    },
+    "description": {
+      "translate": "advancement.create.foods.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:steam_engine_maxed"
+}

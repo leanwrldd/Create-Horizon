@@ -67,5 +67,8 @@ TAGS = {
     "c:item/chests/wooden": ["minecraft:chest", "minecraft:trapped_chest"],
 }
 
+# `AllMenuTypes.TOOLBOX`: a slot for each compartment (`mod/src/machines/toolbox_screen.rs`).
+FILES = {"data/create/horizon/menu/toolbox.json": {"slots": 8, "data_slots": 0}}
+
 # `DyedBlockList` order: the colours as `DyeColor` lists them.
 TAB = [f"{name}_toolbox" for name, _ in COLOURS]

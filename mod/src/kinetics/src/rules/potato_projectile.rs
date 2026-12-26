@@ -109,6 +109,11 @@ pub enum EntityHit {
 }
 
 
+/// Whether two shots that touch burst (`tickCount < 10` for both: they were fired together).
+pub fn shots_meet(age: u32, other: u32) -> bool {
+    age >= 10 || other >= 10
+}
+
 pub fn entity_hit(kind: &Type) -> Option<EntityHit> {
     Some(match kind.name {
         "chorus_fruit" => EntityHit::Teleport(20),
@@ -278,5 +283,11 @@ mod tests {
         let ops = pose(of("minecraft:carrot"), 1, 0.0, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
         assert_eq!(ops[0], Op::Rotate(Y, 90.0));
         assert_eq!(ops[1], Op::Rotate(X, 450.0));
+    }
+
+    #[test]
+    fn shots_fired_together_pass_each_other() {
+        assert!(!shots_meet(3, 9));
+        assert!(shots_meet(3, 10));
     }
 }

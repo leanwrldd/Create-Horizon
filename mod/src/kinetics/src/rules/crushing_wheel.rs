@@ -15,6 +15,8 @@ pub const CRUSHING_DAMAGE: f32 = 4.0;
 pub const LAZY_TICK: i64 = 20;
 /// `ProcessingInventory(32)`: slot 0 is the input, the rest the outputs.
 pub const SLOTS: usize = 32;
+/// A wheel faster than this (`maxRotationSpeed - 1`) awards `CRUSHER_MAXED`.
+pub const MAXED_ABOVE: f32 = 255.0;
 /// `itemInserted`: the time with no recipe.
 pub const NO_RECIPE_TIME: f32 = 100.0;
 /// `tick`: results are made once `remainingTime` falls under this.

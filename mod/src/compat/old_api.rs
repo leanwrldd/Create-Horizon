@@ -1407,6 +1407,38 @@ pub trait Host {
         gap("open_menu_with_input");
         None
     }
+    /// Opens the mod's own menu type `menu` (`data/create/horizon/menu/`) for a player, about the block at `pos`: the
+    /// window id. Its clicks reach `menu_clicked` and move nothing by themselves.
+    fn open_mod_menu(&mut self, uuid: u128, menu: &str, title: Text, pos: [i32; 3]) -> Option<i32> {
+        gap("open_mod_menu");
+        None
+    }
+    /// Closes a player's menu `window`, if that is the one open.
+    fn close_menu(&mut self, uuid: u128, window: i32) -> bool {
+        gap("close_menu");
+        false
+    }
+    /// Replaces what the first slots of a window `open_mod_menu` opened show, and sends the client the whole menu, the
+    /// player's slots and the cursor too.
+    fn menu_set_items(&mut self, uuid: u128, window: i32, items: Vec<Option<ItemStack>>) -> bool {
+        gap("menu_set_items");
+        false
+    }
+    /// The player's 36 slots (27 main, then the hotbar) in the open menu `window` with `size` slots of its own, and what
+    /// is on the cursor.
+    fn menu_hands(&self, uuid: u128, window: i32, size: usize) -> Option<MenuHands> {
+        gap("menu_hands");
+        None
+    }
+    /// Writes what changed between two readings of `menu_hands`, all of it or nothing.
+    fn set_menu_hands(&mut self, uuid: u128, window: i32, before: &MenuHands, after: &MenuHands) -> bool {
+        gap("set_menu_hands");
+        false
+    }
+    /// Throws a stack in front of the player, as the drop key does; what the game refuses goes to the inventory.
+    fn throw_stack(&mut self, uuid: u128, stack: ItemStack) {
+        gap("throw_stack");
+    }
     fn pick_block(
         &self,
         eye: [f64; 3],

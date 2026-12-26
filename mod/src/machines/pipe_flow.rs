@@ -341,6 +341,7 @@ impl Pipes {
 
 /// `FluidReactions.handlePipeFlowCollision`: a pipe two fluids came into breaks, and may turn into what they make.
 fn meet(host: &mut dyn Host, pos: Pos, a: &str, b: &str) {
+    super::advancements::award_now(host, pos, create_kinetics::rules::advancements::CROSS_STREAMS);
     host.destroy_block(pos, None, false);
     if let Some(state) = rules::meeting(a, b).and_then(|block| host.default_state(block)) {
         let dimension = host.dimension();
@@ -401,6 +402,11 @@ fn read(nbt: &Compound) -> Vec<Shown> {
             })
         })
         .collect()
+}
+
+/// Whether anything runs through the pipe (`PipeConnection.hasFlow`).
+pub(crate) fn has_flow(nbt: &Compound) -> bool {
+    !read(nbt).is_empty()
 }
 
 fn write(nbt: &mut Compound, flows: &[Shown]) {

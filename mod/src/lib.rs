@@ -31,6 +31,7 @@ pub(crate) mod util;
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use create_kinetics::rules::advancements::{HAND_CRANK, LAVA_WHEEL, WATER_WHEEL};
 use create_kinetics::generators::{
     CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed, preferred_shaft,
     wheel_score, wheel_speed,
@@ -372,6 +373,10 @@ impl Hooks for Core {
                     host.fluid_flow(dimension, at).unwrap_or([0.0; 3])
                 });
                 node.generated = wheel_speed(score);
+                if score != 0 {
+                    let lava = machines::large_water_wheel::lava_near(host, axis, pos, false);
+                    machines::advancements::award(host, pos, if lava { LAVA_WHEEL } else { WATER_WHEEL });
+                }
                 node.capacity = WHEEL_CAPACITY;
             }
             _ => {}
@@ -555,6 +560,9 @@ impl Hooks for Core {
         if player.game_mode != CREATIVE
             && let Some((level, saturation, exhaustion)) = host.player_food(player.uuid)
         {
+            if level == 0 {
+                machines::advancements::award_player(host, player.uuid, HAND_CRANK);
+            }
             let exhaustion = (exhaustion + CRANK_EXHAUSTION).min(40.0);
             host.set_player_status(
                 player.uuid,
@@ -674,6 +682,10 @@ impl mod_api::Hooks for Mod {
             r.register_raw_recipe_serializer(id, id);
         }
         compat::world::register_net(r);
+        let _ = r.menu_part(create_kinetics::rules::toolbox_screen::MENU, machines::toolbox_screen::Part);
+        let _ = r.menu_part(create_kinetics::rules::blueprint_screen::MENU, machines::blueprint_screen::Part);
+        machines::layered_ore::register(r);
+        machines::item_copying::register(r);
         // Particle keys are issued at registration only; the glue's `send_particles` needs them later.
         compat::register_particles(r);
         // Item slots and fluid tanks are declared per block entity below (`compat::containers::register_entity`),
@@ -706,6 +718,10 @@ impl mod_api::Hooks for Mod {
         }
     }
 
+    fn server_about_to_start(&self, host: &mut dyn mod_api::ServerHost, _: &mut mod_api::ServerAboutToStartEvent) {
+        machines::layered_ore::server_about_to_start(&*host);
+    }
+
     /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their
     /// `create:` blocks are still registered, so the world opens without asking about a missing mod.
     fn mod_mismatch(&self, _: mod_api::HostSide, event: &mut mod_api::ModMismatchEvent<'_>) {
@@ -728,6 +744,34 @@ impl mod_api::Hooks for Mod {
 
     fn register_entity_renderers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterEntityRenderersEvent<'_>) {
         machines::potato_projectile::register_entity_renderers(event)
+    }
+
+    fn register_entity_render_state_modifiers(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterEntityRenderStateModifiersEvent<'_>,
+    ) {
+        machines::worn_gear::register_entity_render_state_modifiers(event)
+    }
+
+    fn render_arm(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderArmEvent<'_>) -> mod_api::Flow {
+        machines::worn_gear::render_arm(host, event)
+    }
+
+    fn render_player_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderPlayerPreEvent<'_>) -> mod_api::Flow {
+        machines::cardboard_armor::render_player_pre(host, event)
+    }
+
+    fn entity_size(&self, host: &dyn mod_api::Host, event: &mut mod_api::EntitySizeEvent<'_>) {
+        machines::cardboard_armor::entity_size(host, event)
+    }
+
+    fn living_visibility(&self, host: &dyn mod_api::Host, event: &mut mod_api::LivingVisibilityEvent) {
+        machines::cardboard_armor::living_visibility(host, event)
+    }
+
+    fn player_item_smithed(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::PlayerItemSmithedEvent<'_>) {
+        machines::cardboard_armor::player_item_smithed(host, event);
     }
 
     fn register_special_model_renderer(
@@ -788,6 +832,7 @@ impl mod_api::Hooks for Mod {
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
         machines::coupling::client_tick(&*host);
+        machines::chain_interaction::client_tick(&mut *host);
         solid::registry::client_tick_over();
         machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
@@ -861,7 +906,8 @@ impl mod_api::Hooks for Mod {
         machines::track_preview::gui_layer_post(host, event)
     }
 
-    fn gui_layer_pre(&self, _: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPreEvent<'_>) -> mod_api::Flow {
+    fn gui_layer_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPreEvent<'_>) -> mod_api::Flow {
+        machines::cardboard_armor::gui_layer_pre(host, event);
         if machines::track_preview::hides_layer(event.layer) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
     }
 
@@ -892,7 +938,8 @@ impl mod_api::Hooks for Mod {
     }
 
     fn item_tooltip(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ItemTooltipEvent<'_>) {
-        machines::item_description::item_tooltip(host, event)
+        machines::item_description::item_tooltip(host, event);
+        machines::blueprint_screen::item_tooltip(host, event)
     }
 
     fn render_tooltip_pre(
@@ -915,8 +962,25 @@ impl mod_api::Hooks for Mod {
         compat::client::movement_input(host, event)
     }
 
+    fn extract_block_screen_effect(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::ExtractBlockScreenEffectEvent,
+    ) -> mod_api::Flow {
+        machines::diving::screen_effect(host, event)
+    }
+
+    fn render_fog(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderFogEvent<'_>) {
+        machines::diving::render_fog(host, event)
+    }
+
     fn screen_render_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
         compat::client::screen_render_post(host, event)
+    }
+
+    fn screen_render_foreground(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ScreenRenderForegroundEvent<'_>) {
+        machines::toolbox_screen::foreground(host, event);
+        machines::blueprint_screen::foreground(host, event)
     }
 
     fn screen_closing(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ScreenClosingEvent<'_>) {
@@ -986,8 +1050,16 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::structure_click::interaction_key(&mut *host, event) {
             return mod_api::Flow::Cancel;
         }
-        machines::linked_controller::interaction_key(host, event);
-        mod_api::Flow::Continue
+        machines::linked_controller::interaction_key(&mut *host, event);
+        machines::chain_interaction::interaction_key(host, event)
+    }
+
+    fn block_highlight(&self, _: &dyn mod_api::ClientHost, _: &mut mod_api::BlockHighlightEvent) -> mod_api::Flow {
+        if machines::chain_interaction::hides_block_outline() { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
+    }
+
+    fn set_player_pose(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SetPlayerPoseEvent<'_>) {
+        machines::chain_interaction::set_player_pose(host, event)
     }
 
     fn entity_interact(
@@ -1100,7 +1172,8 @@ impl mod_api::Hooks for Mod {
     }
 
     fn register_entity_layers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterEntityLayersEvent<'_>) {
-        machines::train_hat::register_entity_layers(event)
+        machines::train_hat::register_entity_layers(event);
+        machines::worn_gear::register_entity_layers(event)
     }
 
     fn render_level_stage(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLevelStageEvent<'_>) {

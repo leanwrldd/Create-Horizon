@@ -1,3 +1,10 @@
 {
-  "template": "minecraft:netherite_helmet"
+  "template": "minecraft:netherite_helmet",
+  "components": {
+    "minecraft:equippable": {
+      "slot": "head",
+      "asset_id": "create:netherite_diving",
+      "equip_sound": "minecraft:item.armor.equip_netherite"
+    }
+  }
 }

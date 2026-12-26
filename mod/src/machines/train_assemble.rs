@@ -19,10 +19,11 @@
 //! train's schedule is given back (`dropSchedule`).
 //!
 //! Differences from Create: the cargo (`TrainCargoManager`) and the seats' passengers aren't carried over, the
-//! bogeys' data (`bogeyData`, the style) is empty (only the standard style exists), no advancement.
+//! bogeys' data (`bogeyData`, the style) is empty (only the standard style exists).
 
 use std::collections::{BTreeMap, HashSet};
 
+use create_kinetics::rules::advancements::{LONG_TRAIN, TRAIN};
 use create_kinetics::rules::contraption::{self as rules, Config, State, Transform};
 use create_kinetics::rules::trains::assembly::{AssembledTrain, AssemblyInput, ContraptionResult, SecondBogeyFound, assemble_train};
 use create_kinetics::rules::trains::carriage_contraption as cc;
@@ -31,6 +32,7 @@ use create_kinetics::rules::trains::graph::{EdgePointType, Uuid};
 use create_kinetics::rules::trains::station::AssemblyError;
 use create_kinetics::rules::trains::travelling_point::TravellingPoint;
 use create_kinetics::{Axis, Dir, Pos};
+use super::advancements;
 use crate::compat::{Hooks, Host, Tag};
 
 use super::contraption as engine;
@@ -157,10 +159,15 @@ pub(super) fn finish(
         let anchor = f.start;
         let mut moving = engine::capture(host, anchor, &f.blocks, &[], &|p| cc::local(p, anchor));
         moving.anchor = anchor;
+        advancements::assembled(host, station_pos, &moving);
         engine::remove_from_world(host, &moving, &|local| [anchor[0] + local[0], anchor[1] + local[1], anchor[2] + local[2]], &mut |_, _, _| false);
         carriages.push((carriage.id, CarriageRt::new(moving, direction, &f.summary)));
     }
     let carriage_count = carriages.len();
+    advancements::award(host, station_pos, TRAIN);
+    if carriage_count >= 6 {
+        advancements::award(host, station_pos, LONG_TRAIN);
+    }
     trains::with_dim(dimension, |d| {
         for (id, rt) in carriages {
             d.add_carriage(train.id, id, rt);

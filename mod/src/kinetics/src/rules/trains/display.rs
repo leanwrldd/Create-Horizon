@@ -14,7 +14,6 @@
 //! - The tie break between trains of the same ticks is `String.compareTo`'s order of UTF-16 units.
 //! - A station summary's two column scroll inputs (`NameColumn` 0 to 73, `PlatformColumn` 0 to 16) are [`LAYOUTS`], a short
 //!   list of pairs the Wrench steps through (see `display_link.rs`'s header).
-//! - The DISPLAY_BOARD advancement isn't awarded.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -254,6 +253,11 @@ pub fn station_summary_rows(data: &GlobalTrainDisplayData, filter: &str, rows: u
         list.push(entry);
     }
     list
+}
+
+/// Whether the summary has a train to show (`list.size() > 0`).
+pub fn has_departures(data: &GlobalTrainDisplayData, filter: &str) -> bool {
+    !data.prepare(filter, 1).is_empty()
 }
 
 /// `loadFlapDisplayLayout` of the station summary: minutes, the arrival unit, the train, the destination (title) and the

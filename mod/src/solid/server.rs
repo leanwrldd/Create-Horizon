@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use create_kinetics::Pos;
 use create_kinetics::rules::collider::{StructurePose, ColliderFrame, Colliders, EntityBody, broad_phase_area, can_collide_with, collide_entities};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
+use create_kinetics::rules::run_over;
 use create_kinetics::rules::client_motion::{ClientMotion, REACH, Standing};
 use create_kinetics::rules::contraption::Transform;
 use create_kinetics::rules::solid::{
@@ -253,13 +254,19 @@ fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, e
     let own = crate::machines::minecart_contraption::own_entities(&*host, pos);
     let mounted = !own.is_empty();
     let found = found.into_iter().filter(|e| !own.contains(&e.id())).collect::<Vec<_>>();
+    let carriage = crate::machines::trains::is_carriage_key(pos);
+    let riding = colliding().get(&(dimension.to_owned(), pos)).map(|set| set.alive(now)).unwrap_or_default();
     let mut entities: Vec<EntityRef> = Vec::new();
     let mut bodies: Vec<EntityBody> = Vec::new();
     for entity in found {
         if bodies.len() >= MAX_ENTITIES {
             break;
         }
-        if let Some(body) = candidate(&*host, entity, mounted) {
+        if let Some(mut body) = candidate(&*host, entity, mounted) {
+            if carriage && !riding.contains(&entity) {
+                let monster = entity.classification(&*host) == Some(mod_api::MobCategory::Monster);
+                body.run_over = Some(run_over::Victim { monster, spared: false });
+            }
             entities.push(entity);
             bodies.push(body);
         }
@@ -288,6 +295,12 @@ fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, e
             // `contraptionEntity.registerColliding(entity)`.
             colliding().entry((dimension.to_owned(), pos)).or_default().register(*entity, now);
         }
+        if let Some(damage) = outcome.run_over {
+            hit(host, level, dimension, pos, *entity, damage);
+            if entity.is_alive(&*host) == Some(false) {
+                continue;
+            }
+        }
         // Create sets the position (`setPos`) and the motion; the host's teleport clears the
         // velocity, so it is set after.
         let moved = (0..3).any(|i| (now_body.position[i] - was.position[i]).abs() > 1.0E-6);
@@ -301,6 +314,28 @@ fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, e
             entity.reset_fall_distance(host);
         }
     }
+}
+
+/// `handleDamageFromTrain`: the carriage kept under `key` hits `entity`. Its driver is awarded a kill.
+fn hit(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, key: Pos, entity: EntityRef, damage: i32) {
+    let Some(at) = entity.position(&*host) else { return };
+    let _ = entity.hurt(host, run_over::DAMAGE, damage as f32, None, None);
+    let (sound, volume, pitch) = run_over::SOUND;
+    level.play_sound(host, sound, at, mod_api::SoundSource::Neutral, volume, pitch);
+    let dead = host.living(entity).and_then(|living| living.health(&*host)).is_none_or(|health| health <= 0.0);
+    if dead && let Some(driver) = crate::machines::trains::driver_of(dimension, key) {
+        crate::machines::advancements::give(host, driver, create_kinetics::rules::advancements::TRAIN_ROADKILL);
+    }
+}
+
+/// `TrainCollisionPacket.handle`: the client of `player` says a carriage hit it. Heard only near one.
+pub fn client_hit(host: &mut dyn ServerHost, player: PlayerRef, data: &[u8]) {
+    let Some(damage) = run_over::decode(data) else { return };
+    let near = near_structures(&*host, player);
+    let Some(key) = near.into_iter().find(|key| crate::machines::trains::is_carriage_key(*key)) else { return };
+    let dimension = host.dimension();
+    let Some(level) = host.level(dimension) else { return };
+    hit(host, level, dimension, key, player.entity(), damage);
 }
 
 // --- the players ------------------------------------------------------------------------------------
@@ -330,17 +365,22 @@ pub fn client_motion(host: &mut dyn ServerHost, player: PlayerRef, data: &[u8]) 
 
 /// The player's height and the game time, when it is within [`REACH`] of a structure of the server.
 fn near_structure(host: &dyn Host, player: PlayerRef) -> Option<(f64, i64)> {
-    let dimension = host.dimension();
-    let now = host.level(dimension)?.game_time(host)?;
+    let now = host.level(host.dimension())?.game_time(host)?;
     let position = player.entity().position(host)?;
-    registry::active(Side::Server, dimension, now)
-        .iter()
-        .any(|(_, entry)| {
-            let bounds = entry.solid.world_bounds(&entry.pose(now));
-            !entry.solid.is_empty()
-                && (0..3).all(|i| (bounds.min[i] - REACH..=bounds.max[i] + REACH).contains(&position[i]))
-        })
-        .then_some((position[1], now))
+    (!near_structures(host, player).is_empty()).then_some((position[1], now))
+}
+
+/// The structures of the server within [`REACH`] of the player.
+fn near_structures(host: &dyn Host, player: PlayerRef) -> Vec<Pos> {
+    let dimension = host.dimension();
+    let Some(now) = host.level(dimension).and_then(|level| level.game_time(host)) else { return Vec::new() };
+    let Some(position) = player.entity().position(host) else { return Vec::new() };
+    let near = |entry: &Entry| {
+        let bounds = entry.solid.world_bounds(&entry.pose(now));
+        !entry.solid.is_empty()
+            && (0..3).all(|i| (bounds.min[i] - REACH..=bounds.max[i] + REACH).contains(&position[i]))
+    };
+    registry::active(Side::Server, dimension, now).into_iter().filter(|(_, entry)| near(entry)).map(|(key, _)| key).collect()
 }
 
 /// `serverbound_packet_body`: a movement report of a player on a structure says it is on the ground, before the
@@ -350,8 +390,12 @@ pub fn movement_report(host: &dyn Host, event: &mut mod_api::ServerboundPacketBo
     if id.namespace() != "minecraft" || !id.path().starts_with("move_player_") {
         return;
     }
-    let Some(state) = standing().get(&event.player).copied() else { return };
     let now = host.level(host.dimension()).and_then(|level| level.game_time(host));
+    if let Some(state) = now.and_then(|now| crate::machines::chain_interaction::footing(event.player, now)) {
+        state.correct(id.path(), event.body);
+        return;
+    }
+    let Some(state) = standing().get(&event.player).copied() else { return };
     if now.is_some_and(|now| state.holds(now)) {
         state.correct(id.path(), event.body);
     } else {

@@ -17,7 +17,11 @@ Set-Location $root
 python tools\gen_modules.py | Out-Null
 python tools\gen_forward.py
 # Which blocks get a block entity is asked of the modules (a stale list left the carriage anchor and the bells without one).
-$gitBash = Join-Path (Split-Path (Split-Path (Get-Command git).Source -Parent) -Parent) "bin\bash.exe"   # not WSL's bash
+# Git's own bash, not WSL's: git.exe is in Git\cmd or, from a Git Bash window, in Git\mingw64\bin.
+$gitFolder = Split-Path (Get-Command git).Source -Parent
+while ($gitFolder -and -not (Test-Path (Join-Path $gitFolder "bin\bash.exe"))) { $gitFolder = Split-Path $gitFolder -Parent }
+if (-not $gitFolder) { Write-Host "Git Bash not found beside git.exe"; exit 1 }
+$gitBash = Join-Path $gitFolder "bin\bash.exe"
 & $gitBash tools/dump_block_entities.sh
 if ($LASTEXITCODE -ne 0) { Write-Host "block entity dump failed"; exit 1 }
 python tools\gen_parts.py

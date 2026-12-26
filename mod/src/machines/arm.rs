@@ -29,7 +29,7 @@
 //!   stopped belt. A funnel's flap doesn't swing for it. The Saw and the Crushing Wheels are
 //!   deposit points here (Create lets an arm take from a saw's slot).
 //! - The arm's saved `InteractionPoints` are not sent to clients (nothing client-side uses them),
-//!   no "no targets" hint, no advancements.
+//!   no "no targets" hint.
 //! - Campfire, jukebox and composter points work through Horizon's container and fake-player
 //!   calls (`arm_world.rs`) and are not yet tried in game; a campfire's recipes, the composter's
 //!   items and the records are baked from the game's data (`rules/arm_items.rs`).
@@ -37,9 +37,11 @@
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
+use create_kinetics::rules::advancements::{ARM_BLAZE_BURNER, ARM_MANY_TARGETS, MECHANICAL_ARM, MUSICAL_ARM};
 use create_kinetics::rules::arm::{self as rules, Angles, Arm, Motion, Phase, SelectionMode};
 use create_kinetics::rules::arm_points::{Mode, Point, PointType};
 use create_kinetics::{Axis, Kind, Node, Pos};
+use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent,
@@ -264,6 +266,12 @@ fn init_points(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) -> bo
         entity.nbt.insert(POINTS.into(), points_tag(&kept, pos));
         host.block_entity_sync(pos);
     }
+    if kept.iter().filter(|p| p.mode == Mode::Deposit).count() >= rules::MANY_TARGETS {
+        advancements::award(host, pos, ARM_MANY_TARGETS);
+    }
+    if kept.iter().any(|p| p.ty == PointType::BlazeBurner) {
+        advancements::award(host, pos, ARM_BLAZE_BURNER);
+    }
     started().insert((dimension, pos));
     true
 }
@@ -314,6 +322,8 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
         _ => world.outputs[i],
     });
     let left = left.map(|p| world.angles(&p));
+    let jukebox = matches!(saved.arm.phase, Phase::MoveToOutput)
+        && rules::targeted(&saved.arm, &world).is_some_and(|i| world.outputs[i].ty == PointType::Jukebox);
     let mut events = rules::redstone_update(&mut saved.arm, &mut world, powered);
     let ran = rules::tick(&mut saved.arm, &mut world, rules::rate(speed), lazy_due);
     events.changed |= ran.changed;
@@ -332,6 +342,13 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     }
     write_saved(&mut entity.nbt, &saved.arm, &saved.motion, now);
     host.block_entity_sync(pos);
+    if before.0 == Phase::MoveToOutput && saved.arm.phase != Phase::MoveToOutput {
+        // `depositItem`.
+        advancements::award(host, pos, MECHANICAL_ARM);
+        if jukebox && saved.arm.held.is_none() {
+            advancements::award(host, pos, MUSICAL_ARM);
+        }
+    }
     if events.picked_up {
         let pitch = 0.5 + (util::random() % 1000) as f32 / 4000.0;
         host.play_sound("minecraft:entity.item.pickup", util::centre(pos), BLOCKS, 0.125, pitch);

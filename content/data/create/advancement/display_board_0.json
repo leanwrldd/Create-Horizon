@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:display_board"
+    },
+    "title": {
+      "translate": "advancement.create.display_board_0"
+    },
+    "description": {
+      "translate": "advancement.create.display_board_0.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:track_signal"
+}

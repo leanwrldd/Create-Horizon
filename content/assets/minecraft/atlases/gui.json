@@ -1,0 +1,9 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:single",
+      "resource": "create:misc/package_blur",
+      "sprite": "create:misc/package_blur"
+    }
+  ]
+}

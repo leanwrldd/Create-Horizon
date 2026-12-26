@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:brass_hand"
+    },
+    "title": {
+      "translate": "advancement.create.root"
+    },
+    "description": {
+      "translate": "advancement.create.root.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": false,
+    "background": "create:gui/advancements"
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ]
+}

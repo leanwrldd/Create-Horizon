@@ -337,6 +337,8 @@ fn order(host: &mut dyn Host, uuid: u128, session: &Session, freq: Freq, program
         OrderRequest::Broadcast { order, address } => {
             if !ticker::send_order(host, session.ticker, freq, &order, &address) {
                 say(host, uuid, "The order was not sent (nothing in stock for it, or a Packager has too many boxes waiting)");
+            } else {
+                super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::STOCK_TICKER);
             }
         }
     }
@@ -484,7 +486,7 @@ fn valid(host: &mut dyn Host, uuid: u128, session: &Session) -> Option<Freq> {
 // --- the keeper -------------------------------------------------------------------------------------------------------------
 
 /// `StockTickerInteractionHandler.getStockTickerPosition` for the mob `entity` (a living one, sitting on a Seat).
-fn ticker_of_keeper(host: &mut dyn Host, entity: u32) -> Option<Pos> {
+pub(super) fn ticker_of_keeper(host: &mut dyn Host, entity: u32) -> Option<Pos> {
     let entity = host.entity(entity)?;
     host.living(entity)?;
     let at = host.entity_position(entity)?;

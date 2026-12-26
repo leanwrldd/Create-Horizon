@@ -429,6 +429,13 @@ fn activate(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
         };
         host.entity_teleport_to(body.entity, [x + 0.5, y + 1.0, z + 0.5], None);
         fan::set_velocity(host, &body, launcher.motion(facing));
+        if launcher.is_a_long_way() {
+            // `EjectorAwardPacket`: the player it throws.
+            let uuid = body.entity.uuid(host.new_server());
+            if let Some(uuid) = uuid.filter(|uuid| host.new_server().player(*uuid).is_some()) {
+                super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::EJECTOR_MAXED);
+            }
+        }
     }
 
     // Items (`launchItems`): the held stack leaves as one.

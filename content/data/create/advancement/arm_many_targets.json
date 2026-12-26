@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:mechanical_arm"
+    },
+    "title": {
+      "translate": "advancement.create.arm_many_targets"
+    },
+    "description": {
+      "translate": "advancement.create.arm_many_targets.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:crusher_maxed_0000"
+}

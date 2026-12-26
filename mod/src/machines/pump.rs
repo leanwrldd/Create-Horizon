@@ -121,6 +121,9 @@ impl Hooks for Pump {
             return;
         };
         if changed {
+            if rpm != 0.0 {
+                super::advancements::award(host, pos, create_kinetics::rules::advancements::PUMP);
+            }
             host.block_entity_sync(pos);
         }
         flow(host, pos, facing, rpm, &mut event.entity.nbt);

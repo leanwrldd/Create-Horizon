@@ -111,7 +111,7 @@ impl Hooks for Controller {
         // `CStress.setNoImpact`; the target is what the cogwheel above will be asked to turn at.
         let target = target_of(&event.entity.nbt);
         let node = Node::passive(Kind::speed_controller(axis, target));
-        let Some((_, mut changed)) = kinetic::tick(host, pos, event.entity, node) else {
+        let Some((rpm, mut changed)) = kinetic::tick(host, pos, event.entity, node) else {
             return;
         };
         let bracket = bracket_wanted(host, pos);
@@ -120,6 +120,9 @@ impl Hooks for Controller {
             changed = true;
         }
         if changed {
+            if bracket && rpm != 0.0 {
+                super::advancements::award(host, pos, create_kinetics::rules::advancements::SPEED_CONTROLLER);
+            }
             host.block_entity_sync(pos);
         }
     }

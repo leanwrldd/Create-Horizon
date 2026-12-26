@@ -1,9 +1,14 @@
 {
   "template": "minecraft:netherite_chestplate",
   "max_stack_size": 1,
-  "place_block": "create:netherite_backtank",
   "components": {
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "create:netherite_diving",
+      "equip_sound": "minecraft:item.armor.equip_netherite"
+    },
     "!minecraft:max_damage": {},
     "!minecraft:repairable": {}
-  }
+  },
+  "block": "create:netherite_backtank"
 }

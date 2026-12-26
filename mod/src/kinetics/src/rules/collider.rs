@@ -25,8 +25,7 @@
 //!   a vector against the blocks and entity shapes around it), which `ContraptionCollider.collide`
 //!   calls to keep a pushed or carried entity out of the world's blocks.
 //!
-//! Left out (see the doc of each): the train's run-over damage (`handleDamageFromTrain`, only for
-//! `CarriageContraptionEntity`), the remote player's clipping rescue, the packets and sounds (the
+//! Left out (see the doc of each): the remote player's clipping rescue, the packets and sounds (the
 //! outcome says which are due), `collideBlocks` / `isCollidingWithWorld` (the structure against
 //! the world, not the entity side).
 
@@ -413,6 +412,8 @@ pub struct EntityBody {
     pub suppresses_bounce: bool,
     /// Whether one of `getIndirectPassengers()` is the client's player.
     pub has_client_player_rider: bool,
+    /// The structure is a train's carriage that this entity isn't riding: it is hurt when hit.
+    pub run_over: Option<super::run_over::Victim>,
 }
 
 impl EntityBody {
@@ -435,6 +436,7 @@ impl EntityBody {
             is_item: false,
             suppresses_bounce: false,
             has_client_player_rider: false,
+            run_over: None,
         }
     }
 
@@ -527,6 +529,8 @@ pub struct EntityOutcome {
     pub fall_distance_reset: bool,
     /// `entity.setOnGround(true)`.
     pub set_on_ground: bool,
+    /// `handleDamageFromTrain`: the damage a carriage did (`create:run_over`).
+    pub run_over: Option<i32>,
     /// An item's horizontal motion was halved (`ItemEntity` standing on it).
     pub item_slowed: bool,
     /// The local player rides this entity: send `ClientMotionPacket(rider.getDeltaMovement(), true, 0)`
@@ -864,8 +868,14 @@ pub fn collide_entity(
     ]);
     entity_position = entity.position;
 
-    // `handleDamageFromTrain` is left out: it does nothing unless the structure is a
-    // `CarriageContraptionEntity`.
+    if let Some(victim) = entity.run_over
+        && entity.on_ground
+        && !entity.is_item
+        && let Some(hit) = super::run_over::hit(victim, contraption_motion, entity.motion, entity_motion)
+    {
+        entity_motion = hit.motion;
+        out.run_over = Some(hit.damage);
+    }
 
     entity.hurt_marked = true;
     let mut contact_point_motion = [0.0; 3];

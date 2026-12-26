@@ -1,5 +1,6 @@
 {
   "values": [
+    "#minecraft:wool",
     "create:white_sail",
     "create:orange_sail",
     "create:magenta_sail",

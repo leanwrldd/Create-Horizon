@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:green_seat"
+    },
+    "title": {
+      "translate": "advancement.create.long_travel"
+    },
+    "description": {
+      "translate": "advancement.create.long_travel.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:long_train"
+}

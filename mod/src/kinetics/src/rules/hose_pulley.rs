@@ -19,7 +19,7 @@
 //!   (`scheduleUpdatesInAffectedArea`) and none are cleared after a fill, as Horizon has no call
 //!   for it: drained and filled water reacts to its neighbours when the game next updates them.
 //! - A block above a drained cell that can't survive without the fluid isn't broken
-//!   (`canSurvive`), and the advancements aren't awarded.
+//!   (`canSurvive`).
 //! - Waterlogged blocks are drained and filled with water only, as Create's, but which blocks have a
 //!   fluid and no collision (kelp, seagrass, a bubble column) is by name.
 //! - A fill into a block that isn't air or fluid breaks it with drops where Create calls

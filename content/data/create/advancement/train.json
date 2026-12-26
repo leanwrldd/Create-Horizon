@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:track_station"
+    },
+    "title": {
+      "translate": "advancement.create.train"
+    },
+    "description": {
+      "translate": "advancement.create.train.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:train_casing_00"
+}

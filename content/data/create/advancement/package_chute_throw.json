@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:cardboard_package_12x12"
+    },
+    "title": {
+      "translate": "advancement.create.package_chute_throw"
+    },
+    "description": {
+      "translate": "advancement.create.package_chute_throw.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": true
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:cardboard_armor"
+}

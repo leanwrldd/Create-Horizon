@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:water_wheel"
+    },
+    "title": {
+      "translate": "advancement.create.lava_wheel_00000"
+    },
+    "description": {
+      "translate": "advancement.create.lava_wheel_00000.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": true
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:mechanical_mixer"
+}

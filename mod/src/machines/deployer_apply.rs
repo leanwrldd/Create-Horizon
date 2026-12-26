@@ -21,7 +21,6 @@
 //! - A player's manual application works for stackable plain items only (`take_items`): inside a
 //!   player's own hook the held stack can't be worn or replaced, so a damageable or component-
 //!   carrying item is not applied by hand (none of Create's `item_application` recipes holds one).
-//! - Advancements are not given (`AllAdvancements.ANDESITE_CASING` and the others).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -300,6 +299,9 @@ impl Hooks for Apply {
         }
         util::click_taken(host, player.uuid, event.pos);
         apply_manual(host, event.pos, &manual);
+        if let Some(casing) = manual.block.as_deref().and_then(create_kinetics::rules::advancements::casing) {
+            super::advancements::award_player(host, player.uuid, casing);
+        }
         Flow::Cancel
     }
 }

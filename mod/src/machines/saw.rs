@@ -37,6 +37,7 @@
 
 use std::collections::HashMap;
 
+use create_kinetics::rules::advancements::SAW_PROCESSING;
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::saw::{self as rules, Cut, SLOTS, Step, TOP_SCAN};
 use create_kinetics::rules::saw_tree::{self as tree, Class, World};
@@ -401,13 +402,13 @@ fn start(host: &dyn Host, input: &ItemStack, filter: &super::chute_inv::Filter, 
 
 /// `SawBlockEntity.applyRecipe`: the input is replaced by the recipe's results, one roll for each
 /// item of the stack.
-fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::chute_inv::Filter, index: &mut usize) {
+fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::chute_inv::Filter, index: &mut usize) -> bool {
     let Some(input) = slots[0].clone() else {
-        return;
+        return false;
     };
     let found = recipes_for(host, &input, filter);
     if found.is_empty() {
-        return;
+        return false;
     }
     *index = rules::recipe_index(*index, found.len());
     let recipe = &found[*index];
@@ -430,6 +431,7 @@ fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::c
             slots[i + 1] = Some(stack);
         }
     }
+    true
 }
 
 /// The end of `SawBlockEntity.tick`: the results go on to the next belt or depot, or, with none,
@@ -567,7 +569,9 @@ fn process(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32,
                 );
                 util::create_sound_at(host, name, pos, volume, pitch);
             }
-            apply(host, &mut slots, &filter, &mut index);
+            if apply(host, &mut slots, &filter, &mut index) {
+                super::advancements::award(host, pos, SAW_PROCESSING);
+            }
             sync = true;
         }
         Step::Leave => {

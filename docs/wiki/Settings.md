@@ -58,9 +58,9 @@ Still stand-ins:
   its lines under its name;
 - the **Package Filter** (and any package) takes its address from `/address <text>` with it in the main hand (no
   text clears it); a Packager reads the text of a sign touching it; a Frogport or Postbox takes the name of a renamed
-  Name Tag used on it; a Chain Conveyor takes iron chains (click one, then another; the Wrench the same way takes a
-  chain off);
-- the **Crafting Blueprint** is set by a sneaking click with the item to craft, and the **Creative Worldshaper**
+  Name Tag used on it; a Chain Conveyor takes iron chains (click one, then another; a sneaking click on a chain with the
+  Wrench takes it off);
+- the **Creative Worldshaper** is set
   by sneaking right-clicks (empty off hand: brush, Wrench: tool, stick: size, paper: placement) and a left-click
   on the block to use.
 

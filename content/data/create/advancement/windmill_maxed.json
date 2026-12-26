@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:white_sail"
+    },
+    "title": {
+      "translate": "advancement.create.windmill_maxed"
+    },
+    "description": {
+      "translate": "advancement.create.windmill_maxed.desc",
+      "color": "#DBA213"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:andesite_alloy"
+}

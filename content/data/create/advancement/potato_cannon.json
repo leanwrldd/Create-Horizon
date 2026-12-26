@@ -1,0 +1,29 @@
+{
+  "display": {
+    "icon": {
+      "id": "create:potato_cannon"
+    },
+    "title": {
+      "translate": "advancement.create.potato_cannon"
+    },
+    "description": {
+      "translate": "advancement.create.potato_cannon.desc",
+      "color": "#DBA213"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "parent": "create:display_link"
+}

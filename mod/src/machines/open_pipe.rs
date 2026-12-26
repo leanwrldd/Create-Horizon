@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use create_kinetics::rules::advancements::{HONEY_DRAIN, WATER_SUPPLY};
 use create_kinetics::Dir;
 use create_kinetics::rules::contraption::{State, replaceable};
 use create_kinetics::rules::hose_pulley::{Cell, Level};
@@ -15,6 +16,7 @@ use create_kinetics::rules::open_pipe::{self as rules, Effect, Exposure, Instant
 use create_kinetics::rules::pump::{Endpoint, Faces};
 use create_kinetics::rules::fluids as fluid_rules;
 
+use super::advancements;
 use super::hose_pulley::World;
 use crate::compat::{Compound, Hooks, Host, NativeEffect, Tag};
 use crate::util;
@@ -106,8 +108,13 @@ pub fn draw(host: &mut dyn Host, tanks: &mut Tanks, at: &Endpoint, amount: i32) 
     let pos = at.handler;
     let space = space(&*host, dimension, pos);
     let (fluid, taken, left) = tanks.entry((pos, at.face)).or_default().draw(&space, amount)?;
+    let pipe = util::add(pos, at.face.normal());
+    if fluid == "minecraft:water" && matches!(left, Some(Left::Unwaterlogged | Left::RunningOff)) {
+        advancements::award(host, pipe, WATER_SUPPLY);
+    }
     match left {
         Some(Left::EmptyHive) => {
+            advancements::award(host, pipe, HONEY_DRAIN);
             host.set_block_property(pos, "honey_level", "0");
         }
         Some(Left::EmptyCauldron) => place(host, pos, "minecraft:cauldron"),

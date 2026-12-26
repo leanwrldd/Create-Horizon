@@ -19,6 +19,7 @@ use create_kinetics::rules::collider::{
 use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall, kept_footing};
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::contraption::State;
+use create_kinetics::rules::run_over;
 use create_kinetics::rules::solid::{
     Colliding, SetDownNews, Snap, disassembly_pose, disassembly_snap, moved_by_snap, ray_boxes,
 };
@@ -243,6 +244,10 @@ struct LocalPlayer {
     standing: bool,
     /// `isPassenger()`: Create's rescue leaves a rider alone, and a rider isn't collided.
     passenger: bool,
+    /// Creative or spectator: a train doesn't hurt it.
+    spared: bool,
+    /// Set by the pass: the damage a carriage did.
+    hurt: Option<i32>,
 }
 
 /// `ContraptionCollider.safetyLock`: the structure the player stood on (dimension, controller) and
@@ -253,6 +258,9 @@ static COOLDOWN: Mutex<i32> = Mutex::new(0);
 
 /// The message the server reads in [`super::server::client_motion`].
 pub(crate) const MOTION_CHANNEL: &str = "create_rs:client_motion";
+
+/// The message the server reads in [`super::server::client_hit`].
+pub(crate) const RUN_OVER_CHANNEL: &str = "create_rs:run_over";
 
 /// The local player's ride as its ticks go by.
 #[derive(Default)]
@@ -358,6 +366,8 @@ fn collide(host: &mut dyn ClientHost, player: PlayerRef, before: Option<f64>) ->
         on_ground,
         standing: false,
         passenger: entity.vehicle(&*host).is_some(),
+        spared: player.is_creative(&*host).unwrap_or(false),
+        hurt: None,
     };
     let changed = {
         let reader: &dyn mod_api::Host = &*host;
@@ -365,6 +375,9 @@ fn collide(host: &mut dyn ClientHost, player: PlayerRef, before: Option<f64>) ->
         let time = level.game_time(reader)?;
         local_player_pass(&mut view, registry::client_now(), time, &mut |motion, bb| world_collide(reader, level, motion, bb))
     };
+    if let Some(damage) = view.hurt {
+        let _ = Adapter::ClientMut(&mut *host).net_to_server(RUN_OVER_CHANNEL, &run_over::encode(damage));
+    }
     let mut landed = on_ground;
     let mut dropped = before.map_or(0.0, |before| position[1] - before);
     if changed {
@@ -583,6 +596,8 @@ fn collide_local_player(player: &mut LocalPlayer, now: i64, world: &mut WorldCol
         if !broad_phase(&entry.solid.world_bounds(&pose), &body.bounding_box) {
             continue;
         }
+        body.run_over = (crate::machines::trains::is_carriage_key(*pos) && !stood)
+            .then_some(run_over::Victim { monster: false, spared: player.spared });
         let outcome = collide_entity(
             &frame,
             &Colliders::Simplified(&entry.solid.list),
@@ -591,6 +606,7 @@ fn collide_local_player(player: &mut LocalPlayer, now: i64, world: &mut WorldCol
             &mut body,
             world,
         );
+        player.hurt = player.hurt.max(outcome.run_over);
         if outcome.registered_colliding {
             player.standing = true;
             // `contraptionEntity.registerColliding(entity)`.
@@ -637,7 +653,7 @@ mod tests {
     }
 
     fn player(position: [f64; 3]) -> LocalPlayer {
-        LocalPlayer { position, velocity: [0.0; 3], width: 0.6, height: 1.8, max_up_step: 0.6, on_ground: true, standing: false, passenger: false }
+        LocalPlayer { position, velocity: [0.0; 3], width: 0.6, height: 1.8, max_up_step: 0.6, on_ground: true, standing: false, passenger: false, spared: false, hurt: None }
     }
 
     /// A tick of a player who stands still: gravity's pull, then the pass.

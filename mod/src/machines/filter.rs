@@ -128,6 +128,11 @@ fn read_list(stack: &ItemStack) -> ListFilter<ItemStack> {
     }
 }
 
+/// `FilterItem.getFilterItems`: what a List Filter that lets its items through lists; nothing for anything else.
+pub(super) fn listed(stack: &ItemStack) -> Vec<ItemStack> {
+    if &*stack.item != LIST || flag(stack, rules::FILTER_ITEMS_BLACKLIST) { Vec::new() } else { list_items(stack) }
+}
+
 /// The items of a List Filter, in slot order.
 fn list_items(stack: &ItemStack) -> Vec<ItemStack> {
     let Some(Tag::List(entries)) = component(stack, rules::FILTER_ITEMS) else {
@@ -617,21 +622,6 @@ impl Hooks for FilterItems {
             let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&held), Some(edited));
         }
     }
-}
-
-/// An Attribute Filter that passes the items in a tag (`BlueprintItem.convertIItemListToFilter`
-/// for a tag): any of one `in_tag` attribute.
-pub(crate) fn attribute_filter_for_tag(host: &dyn Host, tag: &str) -> ItemStack {
-    let mut stack = ItemStack { item: ATTRIBUTE.into(), count: 1, damage: 0, extra: None };
-    write_attributes(host, &mut stack, Mode::WhitelistDisj, &[(Attribute::InTag(tag.to_owned()), false)]);
-    stack
-}
-
-/// A List Filter holding `items` (`BlueprintItem.convertIngredientToFilter` for several).
-pub(crate) fn list_filter(host: &dyn Host, items: &[ItemStack]) -> ItemStack {
-    let mut stack = ItemStack { item: LIST.into(), count: 1, damage: 0, extra: None };
-    write_list(host, &mut stack, items, false, false);
-    stack
 }
 
 /// The names of a List Filter's items for its tooltip.

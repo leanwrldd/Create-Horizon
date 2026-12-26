@@ -53,6 +53,12 @@ def _armor(slot, amount):
             "operation": "add_value", "slot": {"head": "head", "chestplate": "chest", "boots": "feet"}[slot]}
 
 
+def _worn(slot, asset, metal):
+    """`BaseArmorItem`'s sheet (`worn_gear.py`) with the material's sound."""
+    sound = f"minecraft:item.armor.equip_{metal}"
+    return {"minecraft:equippable": {"slot": slot, "asset_id": f"create:{asset}", "equip_sound": sound}}
+
+
 _COPPER_ARMOUR = {"minecraft:enchantable": {"value": 7}}
 
 ITEMS = {
@@ -60,28 +66,31 @@ ITEMS = {
     "copper_backtank": {
         "template": "minecraft:iron_chestplate", "max_stack_size": 1,
         "place_block": "create:copper_backtank",
-        "components": {**_COPPER_ARMOUR, "!minecraft:max_damage": {}, "!minecraft:repairable": {},
+        "components": {**_COPPER_ARMOUR, **_worn("chest", "copper_diving", "iron"), "!minecraft:max_damage": {}, "!minecraft:repairable": {},
                        "minecraft:attribute_modifiers": [_armor("chestplate", 4)]},
     },
     "netherite_backtank": {
         "template": "minecraft:netherite_chestplate", "max_stack_size": 1,
         "place_block": "create:netherite_backtank",
-        "components": {"!minecraft:max_damage": {}, "!minecraft:repairable": {}},
+        "components": {**_worn("chest", "netherite_diving", "netherite"),
+                       "!minecraft:max_damage": {}, "!minecraft:repairable": {}},
     },
     "copper_diving_helmet": {
         "template": "minecraft:iron_helmet",
-        "components": {**_COPPER_ARMOUR, "minecraft:max_damage": 77,
+        "components": {**_COPPER_ARMOUR, **_worn("head", "copper_diving", "iron"), "minecraft:max_damage": 77,
                        "minecraft:repairable": {"items": "minecraft:copper_ingot"},
                        "minecraft:attribute_modifiers": [_armor("head", 2)]},
     },
-    "netherite_diving_helmet": {"template": "minecraft:netherite_helmet"},
+    "netherite_diving_helmet": {"template": "minecraft:netherite_helmet",
+                                "components": _worn("head", "netherite_diving", "netherite")},
     "copper_diving_boots": {
         "template": "minecraft:iron_boots",
-        "components": {**_COPPER_ARMOUR, "minecraft:max_damage": 91,
+        "components": {**_COPPER_ARMOUR, **_worn("feet", "copper_diving", "iron"), "minecraft:max_damage": 91,
                        "minecraft:repairable": {"items": "minecraft:copper_ingot"},
                        "minecraft:attribute_modifiers": [_armor("boots", 1)]},
     },
-    "netherite_diving_boots": {"template": "minecraft:netherite_boots"},
+    "netherite_diving_boots": {"template": "minecraft:netherite_boots",
+                               "components": _worn("feet", "netherite_diving", "netherite")},
 }
 
 NAMES = {
@@ -98,7 +107,7 @@ NAMES = {
 
 # The partial models the block entity draws (`AllPartialModels.COPPER_BACKTANK_COGS`, `..._SHAFT`).
 MODELS = [f"block/{name}/{part}" for name in ("copper_backtank", "netherite_backtank")
-          for part in ("block_cogs", "block_shaft_input")]
+          for part in ("block", "block_cogs", "block_shaft_input")]
 
 RECIPES = {
     # `crafting/appliances/copper_backtank`, `copper_diving_helmet`, `copper_diving_boots`.

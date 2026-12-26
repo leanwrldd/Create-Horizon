@@ -22,6 +22,7 @@
 //! - The goggles' icon is always the goggles (`IHaveCustomOverlayIcon` isn't used).
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::chute::item_motion;
 use create_kinetics::rules::deployer::Mode as DeployerMode;
@@ -35,7 +36,7 @@ use create_kinetics::rules::steam_engine::connected_direction;
 use create_kinetics::rules::{item_drain, spout};
 use create_kinetics::Dir;
 use crate::compat::{
-    Compound, EquipmentSlot, Hooks, Host, HudEvent, ModBlockEntity, NativeScreenKind, Tag,
+    Compound, EquipmentSlot, Hooks, Host, HudEvent, ModBlockEntity, NativeScreenKind, NetFromClientEvent, Tag,
 };
 
 use super::large_water_wheel;
@@ -314,8 +315,40 @@ fn draw_lines(host: &dyn Host, event: &mut HudEvent<'_>, layout: &Layout, lines:
     }
 }
 
+/// `StressGaugeBlockEntity.addToGoggleTooltip`: the client tells the server which Stressometer it reads, once for each.
+const OBSERVED: &str = "create:observer_stressometer";
+/// The one to tell the server of in the next frame.
+static UNTOLD: Mutex<Option<Pos>> = Mutex::new(None);
+static LAST_OBSERVED: Mutex<Option<(Pos, bool)>> = Mutex::new(None);
+
+fn observe(pos: Pos, stress: f32, capacity: f32) {
+    let now = Some((pos, capacity > 0.0 && stress >= capacity));
+    let mut last = LAST_OBSERVED.lock().unwrap_or_else(PoisonError::into_inner);
+    if *last != now {
+        *last = now;
+        *UNTOLD.lock().unwrap_or_else(PoisonError::into_inner) = Some(pos);
+    }
+}
+
 impl Hooks for Goggles {
+    /// `GaugeObservedPacket`: the gauge's owner is awarded.
+    fn net_from_client(&self, host: &mut dyn Host, event: &mut NetFromClientEvent<'_>) {
+        if event.channel != OBSERVED || event.data.len() != 12 {
+            return;
+        }
+        let mut pos = [0; 3];
+        for (part, bytes) in pos.iter_mut().zip(event.data.chunks_exact(4)) {
+            *part = i32::from_le_bytes(bytes.try_into().unwrap_or_default());
+        }
+        super::gauges::observed(host, pos);
+    }
+
     fn hud(&self, host: &mut dyn Host, event: &mut HudEvent<'_>) {
+        let untold = UNTOLD.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(pos) = untold {
+            let bytes: Vec<u8> = pos.iter().flat_map(|part| part.to_le_bytes()).collect();
+            let _ = host.net_send_to_server(OBSERVED, &bytes);
+        }
         let host: &dyn Host = &*host;
         let Some(client) = host.client_state() else {
             return;
@@ -341,6 +374,9 @@ impl Hooks for Goggles {
         let wearing = host
             .equipment(EquipmentSlot::Head)
             .is_some_and(|stack| &*stack.item == GOGGLES);
+        if wearing && let Special::Stressometer { stress, capacity } = subject.special {
+            observe(pos, stress, capacity);
+        }
         let lang = lang(host);
         let width = |text: &str| host.text_width(text);
         let lines = overlay(&lang, &subject, wearing, host.sneaking(), &width);

@@ -9,8 +9,10 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
+use create_kinetics::rules::advancements::{EXTENDO_GRIP as EXTENDO_GRIP_AWARD, EXTENDO_GRIP_DUAL};
 use create_kinetics::rules::backtank as tank;
 use create_kinetics::rules::extendo_grip as rules;
+use super::advancements;
 use crate::compat::{
     DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, ItemBarEvent, ItemStack, LivingIncomingDamageV3Event,
     LivingKnockbackEvent, PlayerTickEvent,
@@ -101,6 +103,11 @@ impl Hooks for Extendo {
             } else {
                 holding.remove(&(player.entity_id as u32));
             }
+        }
+        match grips {
+            0 => {}
+            1 => advancements::award_player(host, uuid, EXTENDO_GRIP_AWARD),
+            _ => advancements::award_player(host, uuid, EXTENDO_GRIP_DUAL),
         }
         set_reach(host, uuid, grips, player.game_mode == util::CREATIVE);
         let hits = {
