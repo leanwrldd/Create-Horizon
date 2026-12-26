@@ -1,6 +1,7 @@
 //! The Peculiar Bell and the Haunted Bell: `PeculiarBellBlock.tryConvert` (a peculiar bell over soul fire
-//! becomes a haunted one) and `HauntedBellPulser` / `SoulPulseEffect` (a player holding a haunted bell
-//! sees the spots where a mob could spawn), with no game types.
+//! becomes a haunted one), the ring, `HauntedBellPulser` (when a held haunted bell pulses) and where a
+//! soul may stand (`SoulPulseEffect.canSpawnSoulAt`), with no game types. The pulse itself is
+//! `rules/soul_pulse.rs`.
 
 pub const PECULIAR_BELL: &str = "create:peculiar_bell";
 pub const HAUNTED_BELL: &str = "create:haunted_bell";
@@ -92,41 +93,82 @@ pub fn haunts(below: &str) -> bool {
     below == "minecraft:soul_fire" || below == "minecraft:soul_campfire"
 }
 
-/// `SoulPulseEffect.genLayers`: every offset within `distance` of the middle, by `round(sqrt(d²))`
-/// (zero counts as 1, so the middle is in the first layer), the middle included.
-pub fn pulse_offsets(distance: i32) -> Vec<[i32; 3]> {
-    let mut out = Vec::new();
-    for x in -distance..=distance {
-        for y in -distance..=distance {
-            for z in -distance..=distance {
-                let dist = (f64::from(x * x + y * y + z * z)).sqrt().round() as i32;
-                if dist <= distance {
-                    out.push([x, y, z]);
-                }
-            }
-        }
-    }
-    out
+/// The states a bell keeps when it turns haunted.
+pub const STATES: [(&str, &str); 10] = [
+    ("facing", "north"),
+    ("facing", "south"),
+    ("facing", "west"),
+    ("facing", "east"),
+    ("attachment", "floor"),
+    ("attachment", "ceiling"),
+    ("attachment", "single_wall"),
+    ("attachment", "double_wall"),
+    ("powered", "true"),
+    ("powered", "false"),
+];
+
+/// `PeculiarBellBlock.spawnConversionParticles`: how many soul flames burst from a bell that turns, from a roll.
+pub fn conversion_flames(roll: f32) -> usize {
+    15 + ((roll * 10.0) as usize).min(9)
 }
 
-/// What the pulse says of a spot, `SoulPulseEffect.canSpawnSoulAt` and `isDark`: a mob (a zombie)
-/// could stand there when the spot and the one above are free and the one below is solid; it is
-/// dark when it has no block light.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Spot {
-    No,
-    Lit,
-    Dark,
+/// The way one of them goes (`Vec3.directionFromRotation`, mostly upwards), from three rolls.
+pub fn conversion_motion(rolls: [f32; 3]) -> [f64; 3] {
+    let pitch = f64::from(rolls[0] * 120.0 - 90.0).to_radians();
+    let yaw = f64::from(rolls[1] * 360.0).to_radians();
+    let speed = f64::from(rolls[2]) * 0.1 + 0.1;
+    [-yaw.sin() * pitch.cos() * speed, -pitch.sin() * speed, yaw.cos() * pitch.cos() * speed]
 }
 
-pub fn spot(free: bool, above_free: bool, below_solid: bool, block_light: u8) -> Spot {
-    if !(free && above_free && below_solid) {
-        Spot::No
-    } else if block_light < 1 {
-        Spot::Dark
-    } else {
-        Spot::Lit
+/// The box a mob's feet need free of anything to stand on (`SoulPulseEffect.canSpawnSoulAt`: a fifth of a block wide,
+/// three quarters high).
+const FEET: [f64; 6] = [0.4, 0.0, 0.4, 0.6, 0.75, 0.6];
+
+/// `NaturalSpawner.isValidEmptySpawnBlock` for a zombie: whether a mob may spawn with this block round it. `boxes` is its
+/// collision shape.
+fn empty(block: &str, boxes: &[[f64; 6]]) -> bool {
+    let path = block.rsplit_once(':').map_or(block, |(_, path)| path);
+    let full = boxes.iter().any(|b| b[..3].iter().all(|c| *c <= 0.0) && b[3..].iter().all(|c| *c >= 1.0));
+    let in_the_way = matches!(
+        path,
+        "water" | "lava" | "bubble_column" | "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass" | "fire" | "soul_fire"
+            | "campfire" | "soul_campfire" | "cactus" | "sweet_berry_bush" | "wither_rose" | "powder_snow"
+            | "redstone_wire" | "lever" | "redstone_torch" | "redstone_wall_torch" | "tripwire_hook"
+    ) || ["rail", "_button", "_pressure_plate"].iter().any(|kind| path.ends_with(kind));
+    !full && !in_the_way
+}
+
+/// `BlockState.isValidSpawn`: whether a mob may spawn on top of this block, `boxes` being its collision shape and `light`
+/// what it gives off.
+fn floor(block: &str, boxes: &[[f64; 6]], light: u8) -> bool {
+    let path = block.rsplit_once(':').map_or(block, |(_, path)| path);
+    let never = matches!(path, "bedrock" | "barrier" | "ice" | "frosted_ice" | "magma_block" | "scaffolding")
+        || ["glass", "leaves", "trapdoor", "copper_grate"].iter().any(|kind| path.ends_with(kind));
+    let level_top = boxes.iter().any(|b| b[0] <= 0.0 && b[2] <= 0.0 && b[3] >= 1.0 && b[5] >= 1.0 && b[4] == 1.0);
+    level_top && !never && light < 14
+}
+
+/// One block as a mob sees it: its name, its collision boxes and the light it gives off.
+pub struct Seen {
+    pub block: String,
+    pub boxes: Vec<[f64; 6]>,
+    pub light: u8,
+}
+
+/// `SoulPulseEffect.canSpawnSoulAt` with the light left out: a zombie could spawn at a spot. `look(0)` is the spot, `look(1)`
+/// the block above and `look(-1)` the one below.
+pub fn stands(mut look: impl FnMut(i32) -> Seen) -> bool {
+    let at = look(0);
+    let meets = |b: &[f64; 6]| (0..3).all(|i| b[i] < FEET[i + 3] && b[i + 3] > FEET[i]);
+    if !empty(&at.block, &at.boxes) || at.boxes.iter().any(meets) {
+        return false;
     }
+    let below = look(-1);
+    if !floor(&below.block, &below.boxes, below.light) {
+        return false;
+    }
+    let above = look(1);
+    empty(&above.block, &above.boxes)
 }
 
 /// `HauntedBellPulser.hauntedBellCreatesPulse`: the warm-up before the first pulse, then (as the source
@@ -251,23 +293,32 @@ mod tests {
     }
 
     #[test]
-    fn the_pulse_reaches_a_ball_of_radius_three() {
-        let offsets = pulse_offsets(DISTANCE);
-        assert!(offsets.contains(&[0, 0, 0]));
-        assert!(offsets.contains(&[3, 0, 0]) && offsets.contains(&[0, -3, 0]));
-        // 2, 2, 2 is 3.46 away: round to 3, in; 3, 3, 0 is 4.2: out.
-        assert!(offsets.contains(&[2, 2, 2]));
-        assert!(!offsets.contains(&[3, 3, 0]));
-        assert!(offsets.iter().all(|o| o.iter().all(|c| c.abs() <= 3)));
+    fn a_soul_stands_where_a_zombie_could_spawn() {
+        const FULL: [f64; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let spot = |below: (&str, &[[f64; 6]]), at: (&str, &[[f64; 6]]), above: (&str, &[[f64; 6]])| {
+            stands(|dy| {
+                let (block, boxes) = [below, at, above][(dy + 1) as usize];
+                Seen { block: format!("minecraft:{block}"), boxes: boxes.to_vec(), light: 0 }
+            })
+        };
+        let (stone, air) = (("stone", &[FULL][..]), ("air", &[][..]));
+        assert!(spot(stone, air, air));
+        assert!(spot(stone, ("short_grass", &[]), air));
+        assert!(!spot(air, air, air) && !spot(stone, stone, air) && !spot(stone, air, stone));
+        assert!(!spot(stone, ("white_carpet", &[[0.0, 0.0, 0.0, 1.0, 0.0625, 1.0]]), air));
+        assert!(!spot(stone, ("water", &[]), air) && !spot(stone, ("powered_rail", &[]), air));
+        assert!(!spot(("glass", &[FULL]), air, air));
+        assert!(!spot(("oak_slab", &[[0.0, 0.0, 0.0, 1.0, 0.5, 1.0]]), air, air));
+        assert!(spot(("oak_slab", &[[0.0, 0.5, 0.0, 1.0, 1.0, 1.0]]), air, air));
+        let lamp = |dy| Seen { block: "minecraft:sea_lantern".into(), boxes: if dy < 0 { vec![FULL] } else { vec![] }, light: 15 };
+        assert!(!stands(lamp));
     }
 
     #[test]
-    fn a_spot_needs_room_above_and_floor_below() {
-        assert_eq!(spot(true, true, true, 0), Spot::Dark);
-        assert_eq!(spot(true, true, true, 7), Spot::Lit);
-        assert_eq!(spot(false, true, true, 0), Spot::No);
-        assert_eq!(spot(true, false, true, 0), Spot::No);
-        assert_eq!(spot(true, true, false, 0), Spot::No);
+    fn a_bell_that_turns_throws_up_soul_flames() {
+        assert_eq!((conversion_flames(0.0), conversion_flames(0.999)), (15, 24));
+        let up = conversion_motion([0.0, 0.3, 1.0]);
+        assert!((up[1] - 0.2).abs() < 1.0e-9 && up[0].abs() < 1.0e-9);
     }
 
     #[test]

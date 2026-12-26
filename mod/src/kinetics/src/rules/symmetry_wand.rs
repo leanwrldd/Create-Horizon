@@ -1,19 +1,23 @@
 //! The Wand of Symmetry (`SymmetryWandItem`, `SymmetryHandler`, `SymmetryMirror`, `PlaneMirror`,
 //! `CrossPlaneMirror`, `TriplePlaneMirror`, `EmptyMirror`): where a placement or a break is copied to, how a
-//! click sets the mirror, what a copy costs in survival and what the mirror looks like.
+//! click sets the mirror, what a copy costs in survival, what the mirror looks like and the wand's screen
+//! (`SymmetryWandScreen`).
 //!
 //! The turns of a block state are in `symmetry_wand_state`.
 //!
-//! Known differences from Create, for the README:
-//! - no screen: a sneaking click steps the mirror type, a sneaking click with a Wrench in the other hand steps
-//!   its orientation (`SymmetryWandScreen`);
-//! - the mirror is drawn as outlines of its planes, not Create's models (`symmetry_effect/*`), and without the
-//!   end rod particles;
-//! - no `isUnobstructed` check (entities in the way don't stop a copy) and no `updateShape` pass over a copy;
-//! - Create takes one more item from the inventory first when the player holds the block in survival; here only
-//!   the copies cost, one item each;
-//! - a copy a survival player breaks doesn't wear the held tool.
+//! Create takes one item more than the copies when the player holds the block: the held stack is a new one after that, so
+//! the game's own cost of the placement goes to the old one and is lost. The placement and each copy cost one item in the
+//! end, and that is what is charged here.
+//!
+//! Known difference from Create, for the README: the big wand Create draws beside its screen is left out, as its place
+//! (448 pixels down) is off the window on any screen Create's own runs at.
 
+use super::gui_textures::Gui;
+use super::gui_textures_screens::WAND_OF_SYMMETRY;
+use super::held_item;
+use super::sandpaper_hand::Op;
+use super::schematic_facts::ITEM_OF;
+use super::trains::station_screen::Rect;
 use super::symmetry_wand_state::{self as state, Turn};
 
 /// `CEquipment.maxSymmetryWandRange` (default 50): the farthest a block may be from the mirror.
@@ -60,25 +64,21 @@ impl Kind {
         }
     }
 
-    /// The screen's wording (`create.symmetry.mirror.plane`, `doublePlane`, `triplePlane`).
+    /// The screen's words, under `create.`.
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Empty => "No mirror",
-            Kind::Plane => "Mirror Once",
-            Kind::CrossPlane => "Rectangular",
-            Kind::TriplePlane => "Octagonal",
+            Kind::Empty | Kind::Plane => "symmetry.mirror.plane",
+            Kind::CrossPlane => "symmetry.mirror.doublePlane",
+            Kind::TriplePlane => "symmetry.mirror.triplePlane",
         }
     }
 
-    /// `getAlignToolTips`, by orientation index (`orientation.alongZ`, ...).
-    pub fn orientation_label(self, index: i32) -> &'static str {
-        match (self, index) {
-            (Kind::Plane, 0) => "Along Z",
-            (Kind::Plane, _) => "Along X",
-            (Kind::CrossPlane, 0) => "Orthogonal",
-            (Kind::CrossPlane, _) => "Diagonal",
-            (Kind::TriplePlane, _) => "Horizontal",
-            (Kind::Empty, _) => "",
+    /// `getAlignToolTips`, by orientation index, under `create.`.
+    pub fn orientation_labels(self) -> &'static [&'static str] {
+        match self {
+            Kind::Empty | Kind::Plane => &["orientation.alongZ", "orientation.alongX"],
+            Kind::CrossPlane => &["orientation.orthogonal", "orientation.diagonal"],
+            Kind::TriplePlane => &["orientation.horizontal"],
         }
     }
 }
@@ -115,19 +115,18 @@ impl Mirror {
         Mirror { kind, orientation: 0, position, enable: true }
     }
 
-    /// `getAlignToolTips().get(orientation)`'s wording.
-    pub fn describe(&self) -> String {
-        match self.kind {
-            Kind::Empty => "No mirror set".to_owned(),
-            kind => format!(
-                "{} ({}) at {} {} {}",
-                kind.label(),
-                kind.orientation_label(self.orientation),
-                self.position[0],
-                self.position[1],
-                self.position[2]
-            ),
-        }
+    /// The mirror as the screen and the messages carry it: `kind orientation x y z`.
+    pub fn encode(&self) -> String {
+        let [x, y, z] = self.position;
+        format!("{} {} {x} {y} {z}", self.kind.name(), self.orientation)
+    }
+
+    pub fn decode(text: &str) -> Option<Mirror> {
+        let mut parts = text.split(' ');
+        let kind = parts.next()?;
+        let mut number = || parts.next()?.parse::<i32>().ok();
+        let (orientation, position) = (number()?, [number()?, number()?, number()?]);
+        Some(Mirror::from_fields(orientation, position.map(f64::from), kind, true))
     }
 }
 
@@ -165,23 +164,58 @@ pub fn click(previous: Mirror, clicked: [i32; 3], face: [i32; 3], facing: &str, 
     mirror
 }
 
-/// The screen's type selector, stood in by a sneaking click: the next of plane, cross plane and triple plane, at the
-/// same position (`SymmetryWandScreen`: an empty mirror shows as a plane at the origin).
-pub fn next_kind(mirror: Mirror) -> Mirror {
-    let kind = match mirror.kind {
-        Kind::Empty => Kind::Plane,
-        Kind::Plane => Kind::CrossPlane,
-        Kind::CrossPlane => Kind::TriplePlane,
-        Kind::TriplePlane => Kind::Plane,
-    };
-    Mirror::new(kind, mirror.position)
+// ---- The screen ---------------------------------------------------------------------------------------------------
+
+/// `AllGuiTextures.WAND_OF_SYMMETRY`.
+pub const WINDOW: Gui = WAND_OF_SYMMETRY;
+/// `SymmetryMirror.getMirrors`: what the first selector goes through.
+pub const KINDS: [Kind; 3] = [Kind::Plane, Kind::CrossPlane, Kind::TriplePlane];
+pub const TYPE: Rect = Rect { x: 45, y: 21, w: 109, h: 18 };
+pub const TYPE_LABEL: (i32, i32) = (51, 28);
+pub const ALIGN: Rect = Rect { x: 45, y: 43, w: 109, h: 18 };
+pub const ALIGN_LABEL: (i32, i32) = (51, 50);
+pub const CONFIRM: Rect = Rect { x: WINDOW.w - 33, y: WINDOW.h - 24, w: 18, h: 18 };
+/// The corner of the square the mirror is drawn in: `renderBlock` puts the model's lower left corner at (26, 39).
+pub const MODEL_AT: (i32, i32) = (26, 23);
+pub const TITLE_COLOUR: u32 = 0x59_2424;
+
+/// `guiLeft`, `guiTop`, moved by `setWindowOffset(-20, 0)`.
+pub fn corner(size: [i32; 2]) -> (i32, i32) {
+    ((size[0] - WINDOW.w) / 2 - 20, (size[1] - WINDOW.h) / 2)
 }
 
-/// The screen's orientation selector, stood in by a sneaking click with a Wrench in the other hand
-/// (`SymmetryMirror.rotate`, wrapping).
-pub fn next_orientation(mirror: Mirror) -> Mirror {
-    let count = mirror.kind.orientations();
-    Mirror { orientation: (mirror.orientation + 1).rem_euclid(count), ..mirror }
+/// What the screen starts with: an empty mirror shows as a plane.
+pub fn shown(mirror: Mirror) -> Mirror {
+    if mirror.kind == Kind::Empty { Mirror::new(Kind::Plane, mirror.position) } else { mirror }
+}
+
+/// The type selector's wheel (`up`: towards the top of the list): another type is a fresh mirror at the same place.
+pub fn scroll_kind(mirror: Mirror, up: bool) -> Mirror {
+    let at = KINDS.iter().position(|kind| *kind == mirror.kind).unwrap_or(0);
+    let next = KINDS[if up { at.saturating_sub(1) } else { (at + 1).min(KINDS.len() - 1) }];
+    if next == mirror.kind { mirror } else { Mirror::new(next, mirror.position) }
+}
+
+/// The orientation selector's wheel.
+pub fn scroll_orientation(mirror: Mirror, up: bool) -> Mirror {
+    let step = if up { -1 } else { 1 };
+    Mirror { orientation: (mirror.orientation + step).clamp(0, mirror.kind.orientations() - 1), ..mirror }
+}
+
+/// `ConfigureSymmetryWandPacket`: the wand's mirror takes the type and the orientation the screen chose. Its place stays.
+pub fn configured(held: Mirror, chosen: Mirror) -> Mirror {
+    Mirror { position: held.position, ..shown(chosen) }
+}
+
+/// The item model (`tools/content/symmetry_wand.py`) that shows the mirror in the screen, turned as Create draws it there.
+pub fn icon(mirror: &Mirror) -> &'static str {
+    match (mirror.kind, mirror.orientation) {
+        (Kind::Empty | Kind::Plane, 0) => "create:symmetry_mirror/plane_0",
+        (Kind::Empty | Kind::Plane, _) => "create:symmetry_mirror/plane_1",
+        (Kind::CrossPlane, 0) => "create:symmetry_mirror/crossplane_0",
+        (Kind::CrossPlane, _) => "create:symmetry_mirror/crossplane_1",
+        (Kind::TriplePlane, _) => "create:symmetry_mirror/tripleplane_0",
+    }
 }
 
 // ---- Copies ---------------------------------------------------------------------------------------------------------
@@ -279,6 +313,14 @@ pub fn item_cost(state_text: &str) -> u32 {
     amount
 }
 
+/// `BlockItem.BY_BLOCK`: the item that places `block`; none for a block no item does (such a block isn't copied).
+pub fn item_for(block: &str) -> Option<&str> {
+    match ITEM_OF.binary_search_by(|(name, _)| (*name).cmp(block)) {
+        Ok(at) => Some(ITEM_OF[at].1).filter(|item| !item.is_empty()),
+        Err(_) => Some(block),
+    }
+}
+
 /// Which slots to take `need` items from, `slots` being (slot, count) of every stack of the item in the order to try
 /// them (the held slot first, as `findAndRemoveInInventory` does). `None` when they don't add up to `need`.
 pub fn take_plan(slots: &[(usize, u32)], need: u32) -> Option<Vec<(usize, u32)>> {
@@ -297,64 +339,86 @@ pub fn take_plan(slots: &[(usize, u32)], need: u32) -> Option<Vec<(usize, u32)>>
     (left == 0).then_some(plan)
 }
 
+/// `ItemStack.mineBlock` of the tool a survival player breaks a copy with: how much it wears. Swords, tridents and maces
+/// lose two, the tools one, anything else and a block that breaks at once nothing.
+pub fn mining_wear(item: &str, hardness: f32) -> i32 {
+    if hardness == 0.0 {
+        return 0;
+    }
+    let path = item.rsplit_once(':').map_or(item, |(_, path)| path);
+    let is = |kinds: &[&str]| kinds.iter().any(|kind| path == *kind || path.ends_with(&format!("_{kind}")));
+    if is(&["sword", "trident", "mace"]) {
+        2
+    } else {
+        i32::from(is(&["pickaxe", "axe", "shovel", "hoe", "shears"]))
+    }
+}
+
 // ---- Effects and drawing ------------------------------------------------------------------------------------
 
-/// `SymmetryHandler.drawEffect`: the dust along the line from the mirror to a copy (every 0.8 blocks, from the third
-/// step to the second last), as points.
-pub fn effect_points(from: [i32; 3], to: [i32; 3]) -> Vec<[f64; 3]> {
-    let start: [f64; 3] = std::array::from_fn(|i| f64::from(from[i]) + 0.5);
-    let end: [f64; 3] = std::array::from_fn(|i| f64::from(to[i]) + 0.5);
-    let diff: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
-    let length = (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]).sqrt();
+/// How far off a copy's sparks are sent (vanilla draws a particle 32 blocks off at most; Create tells whoever tracks the
+/// player).
+pub const SEEN_FROM: f64 = 100.0;
+/// `SymmetryHandler.onClientTick`: a spark rises from the mirror every ten ticks.
+pub const SPARK_TICKS: i64 = 10;
+
+/// `SymmetryHandler.drawEffect`: the line from the mirror to a changed block.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Effect {
+    /// White dust every 0.8 blocks, from the third step to the second last.
+    pub dust: Vec<[f64; 3]>,
+    /// An end rod's spark near the mirror and one at the block. None when the block is at the mirror itself.
+    pub sparks: Vec<[f64; 3]>,
+}
+
+pub fn effect(from: [i32; 3], to: [i32; 3]) -> Effect {
+    let diff: [f64; 3] = std::array::from_fn(|i| f64::from(to[i]) - f64::from(from[i]));
+    let length = diff.iter().map(|d| d * d).sum::<f64>().sqrt();
     if length == 0.0 {
-        return vec![];
+        return Effect::default();
     }
     let density = 0.8;
     let steps = (length / density) as i32;
-    (3..steps - 1)
-        .map(|i| std::array::from_fn(|k| start[k] + diff[k] / length * density * f64::from(i)))
-        .collect()
+    let at = |i: i32| std::array::from_fn(|k| f64::from(from[k]) + 0.5 + diff[k] / length * density * f64::from(i));
+    Effect { dust: (3..steps - 1).map(at).collect(), sparks: vec![at(2), at(steps)] }
 }
 
-/// `SymmetryHandler.onRenderWorld`'s bob: `sin(time / 16) / 5`.
-pub fn bob(render_time: f64) -> f64 {
-    (render_time / 16.0).sin() / 5.0
+/// The spark's place and motion, from three rolls.
+pub fn spark(mirror: [i32; 3], rolls: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let [x, y, z] = mirror.map(f64::from);
+    (
+        [x + 0.5 + (rolls[0] - 0.5) * 0.3, y + 0.25, z + 0.5 + (rolls[1] - 0.5) * 0.3],
+        [0.0, rolls[2] / 8.0, 0.0],
+    )
 }
 
-/// A line to draw, in world coordinates.
-pub type Segment = ([f64; 3], [f64; 3]);
+/// `SymmetryMirror.getModel` (`AllPartialModels.SYMMETRY_PLANE`, `SYMMETRY_CROSSPLANE`, `SYMMETRY_TRIPLEPLANE`).
+pub const MODELS: [&str; 3] =
+    ["create:block/symmetry_effect/plane", "create:block/symmetry_effect/crossplane", "create:block/symmetry_effect/tripleplane"];
 
-/// The unit directions (x, z) the mirror's vertical planes run along: a plane that flips z runs along x, one that
-/// flips x along z, and the diagonal flips run along (1, 1) and (1, -1).
-pub fn plane_directions(mirror: &Mirror) -> Vec<[f64; 2]> {
-    let d = std::f64::consts::FRAC_1_SQRT_2;
+pub fn model(kind: Kind) -> Option<&'static str> {
+    Some(match kind {
+        Kind::Empty => return None,
+        Kind::Plane => MODELS[0],
+        Kind::CrossPlane => MODELS[1],
+        Kind::TriplePlane => MODELS[2],
+    })
+}
+
+/// `applyModelTransform`: how far the model is turned about the block's middle, in degrees.
+pub fn turn(mirror: &Mirror) -> f32 {
     match (mirror.kind, mirror.orientation) {
-        (Kind::Empty, _) => vec![],
-        (Kind::Plane, 0) => vec![[1.0, 0.0]],
-        (Kind::Plane, _) => vec![[0.0, 1.0]],
-        (Kind::CrossPlane, 0) => vec![[1.0, 0.0], [0.0, 1.0]],
-        (Kind::CrossPlane, _) => vec![[d, d], [d, -d]],
-        (Kind::TriplePlane, _) => vec![[1.0, 0.0], [0.0, 1.0], [d, d], [d, -d]],
+        (_, 0) | (Kind::TriplePlane | Kind::Empty, _) => 0.0,
+        (Kind::Plane, _) => 90.0,
+        (Kind::CrossPlane, _) => 45.0,
     }
 }
 
-/// The mirror as lines: each plane is a square a block wide (the models are 1 block, `symmetry_effect/plane`),
-/// 14 pixels across, standing 0.2 above the block's floor and bobbing by `bob`.
-pub fn outline(mirror: &Mirror, bob: f64) -> Vec<Segment> {
-    let centre = [f64::from(mirror.position[0]) + 0.5, f64::from(mirror.position[1]) + 0.2 + bob, f64::from(mirror.position[2]) + 0.5];
-    let (half, low, high) = (7.0 / 16.0, 1.0 / 16.0, 15.0 / 16.0);
-    let mut lines = Vec::new();
-    for [dx, dz] in plane_directions(mirror) {
-        let at = |across: f64, up: f64| [centre[0] + dx * across, centre[1] + up, centre[2] + dz * across];
-        let corners = [at(-half, low), at(half, low), at(half, high), at(-half, high)];
-        for i in 0..4 {
-            lines.push((corners[i], corners[(i + 1) % 4]));
-        }
-        // The cross inside the square.
-        lines.push((at(-half, 0.5), at(half, 0.5)));
-        lines.push((at(0.0, low), at(0.0, high)));
-    }
-    lines
+/// `SymmetryHandler.onRenderWorld`: the model's place in its block, `time` being the render time in ticks: a fifth of a
+/// block up, swaying by `sin(time / 16) / 5`.
+pub fn pose(mirror: &Mirror, time: f64) -> [f32; 12] {
+    let sway = (time / 16.0).sin() / 5.0;
+    held_item::matrix(&[Op::Translate([0.0, sway as f32 + 0.2, 0.0]), Op::Rotate([0.0, 1.0, 0.0], turn(mirror))])
 }
 
 #[cfg(test)]
@@ -471,15 +535,49 @@ mod tests {
     }
 
     #[test]
-    fn the_stand_ins_step_the_type_and_the_orientation() {
-        let m = next_kind(at(Kind::Plane, 1));
-        assert_eq!((m.kind, m.orientation, m.position), (Kind::CrossPlane, 0, [10, 64, 10]));
-        assert_eq!(next_kind(m).kind, Kind::TriplePlane);
-        assert_eq!(next_kind(next_kind(m)).kind, Kind::Plane);
-        assert_eq!(next_kind(Mirror::EMPTY).kind, Kind::Plane);
-        assert_eq!(next_orientation(at(Kind::Plane, 0)).orientation, 1);
-        assert_eq!(next_orientation(at(Kind::Plane, 1)).orientation, 0);
-        assert_eq!(next_orientation(at(Kind::TriplePlane, 0)).orientation, 0);
+    fn the_screen_steps_the_type_and_the_orientation_and_stops_at_the_ends() {
+        let plane = at(Kind::Plane, 1);
+        assert_eq!(scroll_kind(plane, true), plane, "the top of the list keeps the orientation");
+        let cross = scroll_kind(plane, false);
+        assert_eq!((cross.kind, cross.orientation, cross.position), (Kind::CrossPlane, 0, [10, 64, 10]));
+        let triple = scroll_kind(cross, false);
+        assert_eq!(triple.kind, Kind::TriplePlane);
+        assert_eq!(scroll_kind(triple, false), triple);
+        assert_eq!(scroll_orientation(cross, false).orientation, 1);
+        assert_eq!(scroll_orientation(scroll_orientation(cross, false), false).orientation, 1);
+        assert_eq!(scroll_orientation(cross, true).orientation, 0);
+        assert_eq!(scroll_orientation(triple, false).orientation, 0);
+        for kind in KINDS {
+            assert_eq!(kind.orientation_labels().len() as i32, kind.orientations());
+        }
+    }
+
+    #[test]
+    fn the_screen_starts_with_a_plane_and_leaves_the_mirror_where_it_is() {
+        assert_eq!(shown(Mirror::EMPTY).kind, Kind::Plane);
+        let chosen = Mirror { kind: Kind::CrossPlane, orientation: 1, position: [0; 3], enable: true };
+        let set = configured(at(Kind::Plane, 0), chosen);
+        assert_eq!((set.kind, set.orientation, set.position), (Kind::CrossPlane, 1, [10, 64, 10]));
+        assert_eq!(Mirror::decode(&set.encode()), Some(set));
+        assert_eq!(Mirror::decode("plane 0 1 2"), None);
+        assert_eq!(corner([640, 360]), (206, 129));
+    }
+
+    #[test]
+    fn a_wall_torch_is_a_torch_and_water_has_no_item() {
+        assert_eq!(item_for("minecraft:wall_torch"), Some("minecraft:torch"));
+        assert_eq!(item_for("minecraft:water"), None);
+        assert_eq!(item_for("create:cogwheel"), Some("create:cogwheel"));
+    }
+
+    #[test]
+    fn a_copy_wears_the_tool_it_is_broken_with() {
+        assert_eq!(mining_wear("minecraft:iron_pickaxe", 1.5), 1);
+        assert_eq!(mining_wear("minecraft:shears", 0.2), 1);
+        assert_eq!(mining_wear("minecraft:iron_sword", 1.5), 2);
+        assert_eq!(mining_wear("minecraft:iron_pickaxe", 0.0), 0);
+        assert_eq!(mining_wear("create:extendo_grip", 1.5), 0);
+        assert_eq!(mining_wear("minecraft:stick", 1.5), 0);
     }
 
     #[test]
@@ -509,29 +607,31 @@ mod tests {
     }
 
     #[test]
-    fn the_effect_line_leaves_the_ends_free() {
-        let pts = effect_points([0, 0, 0], [10, 0, 0]);
+    fn the_effect_is_dust_along_the_line_and_a_spark_at_each_end() {
+        let line = effect([0, 0, 0], [10, 0, 0]);
         // 10 / 0.8 = 12 steps: i = 3..=10.
-        assert_eq!(pts.len(), 8);
-        assert!((pts[0][0] - (0.5 + 0.8 * 3.0)).abs() < 1e-9);
-        assert!(effect_points([1, 1, 1], [1, 1, 1]).is_empty());
-        assert!(effect_points([0, 0, 0], [1, 0, 0]).is_empty());
+        assert_eq!(line.dust.len(), 8);
+        assert!((line.dust[0][0] - (0.5 + 0.8 * 3.0)).abs() < 1e-9);
+        assert!((line.sparks[0][0] - (0.5 + 1.6)).abs() < 1e-9);
+        assert!((line.sparks[1][0] - (0.5 + 9.6)).abs() < 1e-9);
+        assert_eq!(effect([1, 1, 1], [1, 1, 1]), Effect::default());
+        assert!(effect([0, 0, 0], [1, 0, 0]).dust.is_empty());
+        let (place, motion) = spark([10, 64, 10], [0.5, 1.0, 1.0]);
+        assert_eq!((place, motion), ([10.5, 64.25, 10.65], [0.0, 0.125, 0.0]));
     }
 
     #[test]
-    fn the_outline_has_six_lines_a_plane() {
-        assert_eq!(outline(&at(Kind::Plane, 0), 0.0).len(), 6);
-        assert_eq!(outline(&at(Kind::TriplePlane, 0), 0.0).len(), 24);
-        assert!(outline(&Mirror::EMPTY, 0.0).is_empty());
-        // A plane that flips z runs along x: its corners differ in x, not z.
-        let lines = outline(&at(Kind::Plane, 0), 0.0);
-        assert!((lines[0].0[2] - lines[0].1[2]).abs() < 1e-9);
-        assert!((lines[0].0[0] - lines[0].1[0]).abs() > 0.5);
-    }
-
-    #[test]
-    fn it_describes_itself() {
-        assert_eq!(Mirror::EMPTY.describe(), "No mirror set");
-        assert_eq!(at(Kind::Plane, 0).describe(), "Mirror Once (Along Z) at 10 64 10");
+    fn the_model_sways_a_fifth_of_a_block_up_and_turns_about_the_middle() {
+        let place = |m: &[f32; 12], p: [f32; 3]| -> [f32; 3] {
+            std::array::from_fn(|r| (0..3).map(|c| m[r * 4 + c] * p[c]).sum::<f32>() + m[r * 4 + 3])
+        };
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.0e-5);
+        assert!(near(place(&pose(&at(Kind::Plane, 0), 0.0), [0.25, 0.0, 0.5]), [0.25, 0.2, 0.5]));
+        // A quarter turn puts the plane along z.
+        assert!(near(place(&pose(&at(Kind::Plane, 1), 0.0), [0.25, 0.0, 0.5]), [0.5, 0.2, 0.75]));
+        let top = place(&pose(&at(Kind::TriplePlane, 0), std::f64::consts::FRAC_PI_2 * 16.0), [0.5, 0.0, 0.5]);
+        assert!(near(top, [0.5, 0.4, 0.5]));
+        assert_eq!(turn(&at(Kind::CrossPlane, 1)), 45.0);
+        assert_eq!(model(Kind::Empty), None);
     }
 }

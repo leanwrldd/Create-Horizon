@@ -779,6 +779,8 @@ impl mod_api::Hooks for Mod {
         machines::cog_placement::client_tick(&*host);
         machines::held_tools::client_tick(&*host);
         machines::potato_projectile::client_tick(&mut *host);
+        machines::soul_pulse::client_tick(&*host);
+        machines::symmetry_wand::client_tick(&mut *host);
         machines::train_overlay::client_tick(&mut *host);
         machines::track_preview::client_tick(&*host);
         machines::soundscape::client_tick(&*host);

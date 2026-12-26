@@ -57,6 +57,13 @@ impl Ctx<'_> {
         self.host.item(self.batch, id, [x as f32, y as f32], 16.0)
     }
 
+    /// The item `id` drawn as another item model (`assets/<namespace>/items/<path>.json`).
+    pub fn item_model(&mut self, id: &str, model: &str, x: i32, y: i32, size: i32) -> bool {
+        let host = self.host.new_host();
+        let Some(key) = mod_api::Identifier::parse(id).ok().and_then(|id| host.item_key(&id)) else { return false };
+        self.batch.draw().is_some_and(|draw| draw.item_model(key, model, [x as f32, y as f32], size as f32))
+    }
+
     pub fn blit(&mut self, b: &Blit) -> bool {
         blit(self.host, self.batch, b)
     }

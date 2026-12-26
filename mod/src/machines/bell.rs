@@ -1,8 +1,7 @@
 //! The Peculiar Bell and the Haunted Bell (`PeculiarBellBlock`, `HauntedBellBlock`, `AbstractBellBlock`,
-//! `HauntedBellPulser`, `SoulPulseEffect`): bells made from vanilla's bell block (it rings when hit
-//! or powered) with Create's models. A peculiar bell placed over soul fire or a soul campfire becomes
-//! a haunted one, and a player holding a haunted bell sees where a mob could spawn nearby. The rules
-//! are `create_kinetics::rules::bell`; this is the glue.
+//! `HauntedBellPulser`): bells made from vanilla's bell block (it rings when hit or powered) with Create's models. A
+//! peculiar bell over soul fire or a soul campfire becomes a haunted one, and a player holding a haunted bell shows where
+//! a mob could spawn nearby (`soul_pulse.rs`). The rules are `create_kinetics::rules::bell`; this is the glue.
 //!
 //! Known differences from Create, for the README:
 //! - The blocks are declared on vanilla's `minecraft:bell` template with Create's stand (`bell_base`) in
@@ -17,22 +16,14 @@
 //!   `haunted_bell_use` (4, 1). A ring whose bell isn't found at the position in the dimension that ticks first is
 //!   dropped after a few ticks; two bells at one position in two dimensions could be confused.
 //! - **The Haunted Bell's block entity** (`HauntedBellBlockEntity`): it refuses a ring for 65 ticks after the last, sends
-//!   a pulse within 10 blocks when it rings (`HauntedBellPulser.sendPulse`: dust at each dark spot to everyone near, once,
-//!   where Create draws soul particles and an outline in layers) and for the next 20 ticks throws a soul particle up from
-//!   a quarter of the ticks, with a quiet `soul_escape` now and then (`effectTicks`). The ringing state isn't saved: a
+//!   a pulse within 10 blocks when it rings (`HauntedBellPulser.sendPulse`) and for the next 20 ticks throws a soul particle
+//!   up from a quarter of the ticks, with a quiet `soul_escape` now and then (`effectTicks`). The ringing state isn't saved: a
 //!   reload lets it ring at once.
-//! - The pulse of a held bell (`SoulPulseEffect`) is sent to the holder only, as dust at each dark spot (a free
-//!   spot with a solid floor and no block light) every 8 ticks within 3 blocks; Create draws
-//!   soul particles and a perimeter outline in layers outward.
-//! - A bell becomes haunted when it is placed over soul fire or a soul campfire: not when soul
-//!   fire is lit under one later (`updateShape`), and the Haunted Bell has no `HauntedBellMovementBehaviour`
-//!   on contraptions.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use create_kinetics::rules::bell::{self as rules, Pulser, Spot};
-use create_kinetics::rules::drill::is_air;
+use create_kinetics::rules::bell::{self as rules, Pulser};
 use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Hooks, Host,
@@ -40,6 +31,7 @@ use crate::compat::{
     StandaloneModelsEvent, Tag,
 };
 
+use super::soul_pulse;
 use crate::util;
 
 struct Bells;
@@ -79,6 +71,9 @@ static RINGS: Mutex<Vec<Ring>> = Mutex::new(Vec::new());
 static LAST: Mutex<Option<HashMap<(String, [i32; 3]), i64>>> = Mutex::new(None);
 /// The ticks of soul effects each haunted bell has left.
 static EFFECTS: Mutex<Option<HashMap<(String, [i32; 3]), i32>>> = Mutex::new(None);
+
+/// Bells `update_shape` turned haunted, and how many level ticks each has waited for its dimension.
+static TURNED: Mutex<Vec<([i32; 3], u8)>> = Mutex::new(Vec::new());
 
 /// How many level ticks a ring waits for the dimension that holds its bell before it is let go.
 const RING_WAIT: u8 = 12;
@@ -138,9 +133,7 @@ fn do_ring(host: &mut dyn Host, dimension: &str, ring: &Ring, now: i64) -> bool 
     util::create_sound_at(host, sound, ring.pos, volume, pitch);
     if bell == rules::Bell::Haunted {
         // `HauntedBellPulser.sendPulse(.., DISTANCE, false)` and `effectTicks = EFFECT_TICKS`.
-        for at in dark_spots(host, ring.pos, rules::RING_PULSE_DISTANCE) {
-            host.send_particles(&ParticleOptions::dust([0.3, 0.9, 1.0], 0.6), None, at, [0.0; 3], 0.0, 1);
-        }
+        soul_pulse::send(host, ring.pos, rules::RING_PULSE_DISTANCE);
         lock(&EFFECTS).get_or_insert_with(HashMap::new).insert(key, rules::EFFECT_TICKS);
     }
     true
@@ -184,25 +177,39 @@ fn effects(host: &mut dyn Host, dimension: &str) {
     }
 }
 
-/// `SoulPulseEffect`'s spots: where a mob could spawn in the dark within `distance` of `centre` (a free spot with free air
-/// above, a solid floor and no block light), as the points to show.
-fn dark_spots(host: &mut dyn Host, centre: [i32; 3], distance: i32) -> Vec<[f64; 3]> {
-    let mut out = Vec::new();
-    for offset in rules::pulse_offsets(distance) {
-        let pos = [centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2]];
-        let free = is_air(&host.block(pos));
-        let above_free = free && is_air(&host.block([pos[0], pos[1] + 1, pos[2]]));
-        let below_solid = free && solid(&host.block([pos[0], pos[1] - 1, pos[2]]));
-        let light = if free && above_free && below_solid { host.light(pos).0 } else { 0 };
-        if rules::spot(free, above_free, below_solid, light) == Spot::Dark {
-            out.push([f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.1, f64::from(pos[2]) + 0.5]);
+/// `PeculiarBellBlock.updateShape`: soul fire or a soul campfire that comes to be under a peculiar bell turns it haunted.
+pub(crate) fn update_shape(level: &dyn mod_api::LevelHost, event: &mod_api::UpdateShapeEvent) -> Option<mod_api::BlockState> {
+    if !matches!(event.direction, mod_api::Direction::Down)
+        || level.state_block(event.state) != Some(rules::PECULIAR_BELL)
+        || !level.state_block(event.neighbour).is_some_and(rules::haunts)
+    {
+        return None;
+    }
+    let mut state = level.block_state_default(level.block_state_id(rules::HAUNTED_BELL)?.block())?;
+    for (key, value) in rules::STATES {
+        if level.state_with_property(event.state, key, value) == Some(event.state) {
+            state = level.state_with_property(state, key, value)?;
         }
     }
-    out
+    lock(&TURNED).push(([event.pos.x, event.pos.y, event.pos.z], 0));
+    Some(state)
 }
 
-fn solid(block: &str) -> bool {
-    !is_air(block) && !block.ends_with("water") && !block.ends_with("lava")
+/// `spawnConversionParticles` and the sound, for a bell that has just turned haunted.
+fn turned(host: &mut dyn Host, dimension: &str, pos: [i32; 3]) {
+    util::create_sound_at(host, "haunted_bell_convert", pos, 1.0, 1.0);
+    let flame = ParticleOptions::simple(ParticleType::SoulFireFlame);
+    for _ in 0..rules::conversion_flames(util::random_unit()) {
+        let motion = rules::conversion_motion(std::array::from_fn(|_| util::random_unit()));
+        // A `count` of 0 sends the spread as the velocity and the speed as its scale.
+        host.send_particles(&flame, None, util::centre(pos), motion, 1.0, 0);
+    }
+    haunt(dimension, pos);
+}
+
+/// `HauntedBellBlock.onPlace`: `startEffect`, the souls of a bell that is new.
+fn haunt(dimension: &str, pos: [i32; 3]) {
+    lock(&EFFECTS).get_or_insert_with(HashMap::new).insert((dimension.to_owned(), pos), rules::EFFECT_TICKS);
 }
 
 impl Hooks for Bells {
@@ -264,10 +271,18 @@ impl Hooks for Bells {
     fn level_tick_post(&self, host: &mut dyn Host, event: &mut LevelTickPostEvent<'_>) {
         let waiting = !lock(&RINGS).is_empty();
         let effects_left = lock(&EFFECTS).as_ref().is_some_and(|e| !e.is_empty());
-        if !waiting && !effects_left {
+        let fresh = std::mem::take(&mut *lock(&TURNED));
+        if !waiting && !effects_left && fresh.is_empty() {
             return;
         }
         let dimension = event.dimension;
+        for (pos, waited) in fresh {
+            if host.block(pos) == rules::HAUNTED_BELL {
+                turned(host, dimension, pos);
+            } else if waited < RING_WAIT {
+                lock(&TURNED).push((pos, waited + 1));
+            }
+        }
         let now = util::game_time(&*host);
         if waiting {
             let rings: Vec<Ring> = std::mem::take(&mut *lock(&RINGS));
@@ -289,10 +304,15 @@ impl Hooks for Bells {
 
     /// `PeculiarBellBlock.getStateForPlacement` and `tryConvert`.
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
+        let pos = event.pos;
+        if &*event.stack.item == rules::HAUNTED_BELL {
+            let dimension = host.dimension();
+            haunt(dimension, pos);
+            return;
+        }
         if &*event.stack.item != rules::PECULIAR_BELL {
             return;
         }
-        let pos = event.pos;
         let below = [pos[0], pos[1] - 1, pos[2]];
         if !rules::haunts(&host.block(below)) {
             return;
@@ -314,14 +334,10 @@ impl Hooks for Bells {
         host.set_block_property(pos, "facing", &facing);
         host.set_block_property(pos, "attachment", &attachment);
         host.set_block_property(pos, "powered", &powered);
-        let at = util::centre(pos);
-        util::create_sound(host, "haunted_bell_convert", at, 1.0, 1.0);
-        for _ in 0..16 {
-            host.send_particles(&ParticleOptions::dust([0.3, 0.9, 1.0], 0.8), None, at, [0.3; 3], 0.05, 1);
-        }
+        turned(host, dimension, pos);
     }
 
-    /// `HauntedBellPulser.hauntedBellCreatesPulse`, seen only by the one holding it.
+    /// `HauntedBellPulser.hauntedBellCreatesPulse`.
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
         let Some(player) = host.acting_player() else {
             return;
@@ -350,8 +366,6 @@ impl Hooks for Bells {
             player.position[1].floor() as i32,
             player.position[2].floor() as i32,
         ];
-        for at in dark_spots(host, base, rules::DISTANCE) {
-            host.send_particles_to(uuid, &ParticleOptions::dust([0.3, 0.9, 1.0], 0.6), None, at, [0.0; 3], 0.0, 1, false);
-        }
+        soul_pulse::send(host, base, rules::DISTANCE);
     }
 }

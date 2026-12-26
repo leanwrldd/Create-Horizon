@@ -262,6 +262,14 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
 - A gantry carriage goes on when its redstone is let go or the line grows (`gantry::queues_carriages`).
 - Rig traps: a bearing's centre is its value box, click off it. A piston blocked on its first step says nothing, as in Create.
 
+**Wand of Symmetry and the bells** (2026-12-26, played on `native-fe2aeab-800e52abba04`).
+- The wand has Create's screen (`machines/symmetry_screen.rs`), mirror models, sparks, obstruction check, tool wear and drops. The mirror
+  in the screen is an item model (`assets/create/items/symmetry_mirror/*`) with a `transformation`, drawn with `DrawContext::item_model`.
+- The Haunted Bell's pulse is Create's (`machines/soul_pulse.rs`, rules `soul_pulse.rs`): the server sends a place and a distance, each client
+  finds the spots. The souls are one-quad models (`models/block/soul/*`, from `tools/content/bell.py`) that name Create's particle
+  pictures, because a mod's particle always faces the camera. Not seen: a haunted bell on a moving structure.
+- A peculiar bell turns haunted when soul fire comes under it later (`bell::update_shape`, asked from `parts.rs`).
+
 **Held tools, the Potato Cannon and two enchantments** (2026-12-26, played on `native-fe2aeab-f96bd9393eef` and `-77905d4c6a14`).
 - The Extendo Grip, Potato Cannon, Wand of Symmetry, Worldshaper and Linked Controller are drawn with Create's moving parts
   (`rules/held_item.rs`, `machines/held_tools.rs`, item models of type `minecraft:special`). Seen in the first person, right hand

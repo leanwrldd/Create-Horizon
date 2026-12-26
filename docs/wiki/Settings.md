@@ -58,12 +58,7 @@ Still stand-ins (no value box ported yet), written the same way for each:
   chain off);
 - the **Crafting Blueprint** is set by a sneaking click with the item to craft, and the **Creative Worldshaper**
   by sneaking right-clicks (empty off hand: brush, Wrench: tool, stick: size, paper: placement) and a left-click
-  on the block to use;
-- the **Wand of Symmetry** (its screen, `SymmetryWandScreen`): sneaking with it in the main hand and clicking a block
-  or the air steps the mirror type (mirror once, rectangular, octagonal, at the same place); with a Wrench in the
-  other hand it steps the orientation (along Z/X for the plane, orthogonal/diagonal for the cross). The action bar
-  shows the mirror: `Mirror Once (Along Z) at 10 64 10`. A plain right-click on a block puts the mirror beside it;
-  one in the air switches it off;
+  on the block to use.
 
 Where Create's screen or a value box not yet ported had more to set than one click can:
 

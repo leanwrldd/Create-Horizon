@@ -977,6 +977,8 @@ pub enum ParticleType {
     Poof,
     Spit,
     Lava,
+    /// The Wand of Symmetry's sparks.
+    EndRod,
 }
 
 /// The old particle options: only what the glue builds (`simple`, `dust`).
@@ -1041,11 +1043,15 @@ impl WorldPrimitives {
     }
     /// A full-bright copy of the standalone model `name`, moved by the row-major 3x4 `transform` and then to `origin`.
     pub fn model(&mut self, name: String, origin: [f64; 3], transform: [f32; 12], argb: u32) {
+        self.model_lit(name, origin, transform, argb, (15, 15));
+    }
+    /// [`WorldPrimitives::model`] in the light (block, sky) given.
+    pub fn model_lit(&mut self, name: String, origin: [f64; 3], transform: [f32; 12], argb: u32, light: (u8, u8)) {
         let copy = mod_api::ModelInstance::new(
             origin,
             transform,
             0xFFFF_FFFF,
-            mod_api::LightCoords::FULL_BRIGHT,
+            mod_api::LightCoords::new(light.0, light.1).unwrap_or(mod_api::LightCoords::FULL_BRIGHT),
             mod_api::Overlay::NONE,
         );
         self.models.push((name, copy.with_color(argb)));

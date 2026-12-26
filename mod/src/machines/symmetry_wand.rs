@@ -1,32 +1,31 @@
 //! The Wand of Symmetry (`SymmetryWandItem`, `SymmetryHandler`, `SymmetryMirror` and its types): with the wand in
 //! any hotbar slot, blocks its player places or breaks near the mirror are copied across it. The positions, the
 //! turned block states, the click rules and the costs are `create_kinetics::rules::symmetry_wand` (and
-//! `symmetry_wand_state`); its header lists the known differences from Create (no screen, the mirror drawn as
-//! outlines, no obstruction check).
+//! `symmetry_wand_state`); its header lists the known differences from Create.
 //!
-//! Using it (stand-in for Create's screen; the settings show on the action bar):
+//! Using it:
 //! - right-click a block: put the mirror there (the type stays, a new wand makes a plane);
 //! - right-click in the air: take the mirror away (the wand keeps it, switched off);
-//! - sneak + right-click: next mirror type (plane, cross plane, triple plane); with a Wrench in the other hand,
-//!   next orientation.
+//! - sneak + right-click: the screen with the mirror's type and orientation (`symmetry_screen.rs`).
 //!
 //! The mirror is saved in the item as Create's components (`create:symmetry_wand` with `orientation_index`,
 //! `position`, `type` and `enable`, and `create:symmetry_wand_enable`), changed on the next tick (a player's own
 //! hook can't change the stack). A placement or a break is only heard in the player's own hook, where the hotbar's
 //! other stacks can't be read: `inventory_tick` keeps each player's hotbar mirrors, the hooks queue the copies and
 //! `level_tick_post` makes them (so the copies don't hear themselves) and takes the items of a survival player. The
-//! player's client is sent the mirrors so it can draw them.
+//! player's client is sent the mirrors so it can draw them, and every client near what was changed, for the sparks.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use create_kinetics::rules::drill::hardness;
 use create_kinetics::rules::symmetry_wand::{self as rules, Kind, Mirror};
 use create_kinetics::rules::worldshaper::UNBREAKABLE;
 use crate::compat::{
-    ComponentTypesEvent, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent,
-    ItemStack, LevelTickPostEvent, NativeInventoryKind, NetFromServerEvent, ParticleOptions, PlaceBlockEvent,
-    PlayerTickEvent, Tag, Text, UseItemEvent, UseItemOnEvent, WorldPrimitivesEvent,
+    self, ComponentTypesEvent, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent, ItemStack,
+    LevelTickPostEvent, NativeInventoryKind, NetFromServerEvent, ParticleOptions, ParticleType, PlaceBlockEvent,
+    PlayerTickEvent, StandaloneModelsEvent, Tag, UseItemEvent, UseItemOnEvent, WorldPrimitivesEvent,
 };
 
 use super::diodes_signal as signal;
@@ -35,6 +34,10 @@ use crate::util;
 pub const ID: &str = "create:wand_of_symmetry";
 /// The channel the server tells a player's client its hotbar mirrors on.
 const CHANNEL: &str = "create:symmetry_mirrors";
+/// `SymmetryEffectPacket`: the mirror and the blocks changed, for the clients near.
+const EFFECT_CHANNEL: &str = "create:symmetry_effect";
+/// The off hand's slot of the player's inventory.
+const OFF_HAND: usize = 40;
 
 struct SymmetryWand;
 
@@ -115,6 +118,10 @@ static HOTBAR: LazyLock<Mutex<HashMap<u128, (i64, Vec<Mirror>)>>> = LazyLock::ne
 static SENT: LazyLock<Mutex<HashMap<u128, (Vec<Mirror>, i64)>>> = LazyLock::new(Default::default);
 /// The mirrors the client was sent, for drawing.
 static CLIENT: LazyLock<Mutex<Vec<Mirror>>> = LazyLock::new(Default::default);
+/// The lines of sparks the client was told of since its last tick: the mirror and a changed block.
+static LINES: LazyLock<Mutex<Vec<([i32; 3], [i32; 3])>>> = LazyLock::new(Default::default);
+/// The client's ticks, for the mirrors' own sparks.
+static TICKS: AtomicI64 = AtomicI64::new(0);
 /// Edits of the held wand waiting for the next tick.
 static EDITS: LazyLock<Mutex<Vec<(u128, usize, ItemStack)>>> = LazyLock::new(Default::default);
 /// Copies waiting for the next tick.
@@ -147,6 +154,8 @@ enum Job {
         uuid: u128,
         dimension: &'static str,
         centre: [i32; 3],
+        /// The block the player broke.
+        from: [i32; 3],
         original: String,
         creative: bool,
         tool: Option<ItemStack>,
@@ -191,8 +200,10 @@ fn queue_copies(host: &mut dyn Host, pos: [i32; 3], item: &str, text: &str) {
 /// written, so its state comes with the event. Create's own items arrive through `place_block`.
 pub(crate) fn placed_other(host: &mut dyn Host, pos: [i32; 3], text: &str) {
     // `BlockItem`: the block's own item pays for a survival copy.
-    let item = text.split('[').next().unwrap_or(text);
-    queue_copies(host, pos, item, text);
+    let block = text.split('[').next().unwrap_or(text);
+    if let Some(item) = rules::item_for(block) {
+        queue_copies(host, pos, item, text);
+    }
 }
 
 fn queue_edit(uuid: u128, slot: usize, stack: ItemStack) {
@@ -201,10 +212,21 @@ fn queue_edit(uuid: u128, slot: usize, stack: ItemStack) {
     edits.push((uuid, slot, stack));
 }
 
-fn tell(host: &mut dyn Host, line: String) {
-    if let Some(player) = host.acting_player() {
-        host.action_bar(player.uuid, Text::literal(line));
-    }
+/// The wand in the main or the off hand of the player.
+fn wand_in(host: &dyn Host, uuid: u128, off: bool) -> Option<ItemStack> {
+    let stack = if off { host.player_equipment(uuid, EquipmentSlot::OffHand) } else { host.held_stack(uuid) };
+    stack.filter(|stack| &*stack.item == ID)
+}
+
+/// `ConfigureSymmetryWandPacket.handle`: what the screen chose for the wand in that hand.
+pub(super) fn configure(host: &mut dyn Host, uuid: u128, off: bool, chosen: Mirror) {
+    let Some(held) = wand_in(&*host, uuid, off) else { return };
+    let (mirror, enabled) = read(&held);
+    let mut edited = held.clone();
+    write(&*host, &mut edited, &rules::configured(mirror, chosen), enabled);
+    let selected = host.new_host().player(uuid).and_then(|player| player.selected_slot(host.new_host()));
+    let Some(slot) = (if off { Some(OFF_HAND) } else { selected }) else { return };
+    let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&held), Some(edited));
 }
 
 // ---- Clicks -------------------------------------------------------------------------------------------------------
@@ -214,43 +236,48 @@ fn click(host: &mut dyn Host, stack: &ItemStack, target: Option<([i32; 3], [i32;
     let Some(player) = host.acting_player() else {
         return Flow::Continue;
     };
-    if player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).as_ref() != Some(stack) {
+    if player.game_mode == util::SPECTATOR {
         return Flow::Continue;
     }
-    let (mirror, enabled) = read(stack);
-    let (mirror, enabled, line) = if player.sneaking {
-        // The screen: a type selector and an orientation selector.
-        let off = host.player_equipment(player.uuid, EquipmentSlot::OffHand);
-        let next = if off.as_ref().is_some_and(|s| &*s.item == util::WRENCH) {
-            rules::next_orientation(mirror)
-        } else {
-            rules::next_kind(mirror)
-        };
-        (next, enabled, next.describe())
-    } else if let Some((pos, face)) = target {
-        // `useOn`: make or move the mirror and switch the wand on.
-        let facing = rules::direction_of_yaw(player.yaw);
-        let made = rules::click(mirror, pos, face, facing, player.yaw);
-        (made, true, made.describe())
+    let off = if host.held_stack(player.uuid).as_ref() == Some(stack) {
+        false
+    } else if host.player_equipment(player.uuid, EquipmentSlot::OffHand).as_ref() == Some(stack) {
+        true
     } else {
+        return Flow::Continue;
+    };
+    let (mirror, _) = read(stack);
+    if player.sneaking {
+        let name = stack.data().and_then(|data| data.custom_name_plain());
+        super::symmetry_screen::open(host, player.uuid, off, &mirror, name);
+        return Flow::Cancel;
+    }
+    let (mirror, enabled) = match target {
+        // `useOn`: only the main hand makes or moves the mirror, and switches the wand on.
+        Some(_) if off => return Flow::Cancel,
+        Some((pos, face)) => {
+            let facing = rules::direction_of_yaw(player.yaw);
+            (rules::click(mirror, pos, face, facing, player.yaw), true)
+        }
         // `use`: switch the mirror off.
-        (mirror, false, "Mirror removed".to_owned())
+        None => (mirror, false),
     };
     let mut edited = stack.clone();
     write(&*host, &mut edited, &mirror, enabled);
-    queue_edit(player.uuid, usize::from(player.selected_slot), edited);
-    tell(host, line);
+    queue_edit(player.uuid, if off { OFF_HAND } else { usize::from(player.selected_slot) }, edited);
     Flow::Cancel
 }
 
 // ---- Making the copies --------------------------------------------------------------------------------------
 
-/// The dust along the lines from the mirror to what was changed (`SymmetryEffectPacket`).
-fn effects(host: &mut dyn Host, uuid: u128, centre: [i32; 3], targets: &[[i32; 3]]) {
-    let dust = ParticleOptions::dust([1.0, 1.0, 1.0], 1.0);
-    for target in targets {
-        for at in rules::effect_points(centre, *target) {
-            host.send_particles_to(uuid, &dust, None, at, [0.0; 3], 0.0, 1, false);
+/// `SymmetryEffectPacket`: tells the clients near which blocks changed, the player's own first.
+fn effects(host: &mut dyn Host, centre: [i32; 3], targets: &[[i32; 3]]) {
+    let data: Vec<u8> = std::iter::once(&centre).chain(targets).flatten().flat_map(|c| c.to_le_bytes()).collect();
+    let dimension = host.dimension();
+    for player in host.server_players() {
+        let away = (0..3).map(|i| (player.position[i] - f64::from(centre[i])).powi(2)).sum::<f64>().sqrt();
+        if player.dimension == dimension && away <= rules::SEEN_FROM {
+            let _ = host.net_send_to_player(player.uuid, EFFECT_CHANNEL, &data);
         }
     }
 }
@@ -290,10 +317,16 @@ fn place(
 ) {
     let mut stacks = if creative { None } else { host.player_stacks(uuid) };
     let mut targets = vec![at];
+    // `world.isUnobstructed(block, position, ..)`: whoever stands where the placed block would be keeps the copy away.
+    let level = host.level(dimension);
+    let original = level.and_then(|level| level.block_state(host.new_host(), at));
     for (pos, text) in copies {
-        if creative {
-            // `world.setBlockAndUpdate(position, blockState)`.
-        } else {
+        if let (Some(level), Some(original)) = (level, original)
+            && level.is_unobstructed(host.new_host(), *pos, original) == Ok(false)
+        {
+            continue;
+        }
+        if !creative {
             // A survival copy needs a place to go and an item to pay with.
             let there = host.block(*pos);
             if !signal::replaceable(&there) || UNBREAKABLE.contains(&there.as_str()) {
@@ -311,32 +344,28 @@ fn place(
             targets.push(*pos);
         }
     }
-    effects(host, uuid, centre, &targets[1..]);
+    effects(host, centre, &targets);
 }
 
 fn remove(
     host: &mut dyn Host,
-    (uuid, centre): (u128, [i32; 3]),
+    (uuid, centre, from): (u128, [i32; 3], [i32; 3]),
     original: &str,
     creative: bool,
     tool: Option<&ItemStack>,
     positions: &[[i32; 3]],
 ) {
     let dimension = host.dimension();
-    let mut targets = Vec::new();
+    let mut targets = vec![from];
     for pos in positions {
         let there = host.block(*pos);
-        if there == "minecraft:air" || (!creative && there != original) {
+        if matches!(there.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air") || (!creative && there != original) {
             continue;
         }
         BUSY.store(true, Ordering::Relaxed);
-        let broke = if creative {
-            host.destroy_block(*pos, None, true).is_some()
-        } else {
-            host.destroy_block(*pos, tool, false).is_some()
-        };
+        let broke = host.destroy_block(*pos, tool.filter(|_| !creative), true);
         BUSY.store(false, Ordering::Relaxed);
-        if !broke {
+        if broke.is_none() {
             let Some(air) = host.default_state("minecraft:air") else {
                 continue;
             };
@@ -345,11 +374,67 @@ fn remove(
             }
         }
         targets.push(*pos);
+        if creative {
+            continue;
+        }
+        // `Block.dropResources(.., pos, ..)`: what a copy leaves falls where the player broke the block.
+        for stack in broke.into_iter().flatten() {
+            util::spawn_item(host, util::centre(from), &stack, [0.0; 3], 10);
+        }
+        if let Some(tool) = tool {
+            wear(host, uuid, tool, rules::mining_wear(&tool.item, hardness(&there)));
+        }
     }
-    effects(host, uuid, centre, &targets);
+    effects(host, centre, &targets);
+}
+
+/// `ItemStack.mineBlock` of the tool still in the player's hand.
+fn wear(host: &mut dyn Host, uuid: u128, tool: &ItemStack, by: i32) {
+    if by == 0 || !host.held_stack(uuid).is_some_and(|held| held.item == tool.item) {
+        return;
+    }
+    let server = host.new_server();
+    if let Some(living) = server.player(uuid).and_then(|player| server.living(player.entity())) {
+        living.hurt_and_break(server, EquipmentSlot::MainHand, by);
+    }
+}
+
+/// `SymmetryHandler.onClientTick` and `drawEffect`: a spark over each of the player's mirrors every ten ticks, and the lines
+/// to what was changed.
+pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
+    if !compat::Adapter::Client(&*host).playing() {
+        lock(&CLIENT).clear();
+        lock(&LINES).clear();
+        return;
+    }
+    if host.is_paused() {
+        return;
+    }
+    let roll = || f64::from(util::random_unit());
+    if TICKS.fetch_add(1, Ordering::Relaxed) % rules::SPARK_TICKS == 0 {
+        let mirrors = lock(&CLIENT).clone();
+        for mirror in mirrors {
+            let (at, motion) = rules::spark(mirror.position, [roll(), roll(), roll()]);
+            compat::add_client_particle(host, ParticleType::EndRod, at, motion);
+        }
+    }
+    let dust = ParticleOptions::dust([1.0; 3], 1.0);
+    for (from, to) in std::mem::take(&mut *lock(&LINES)) {
+        let line = rules::effect(from, to);
+        for at in line.dust {
+            compat::add_client_options(host, &dust, at, [0.0, roll() * -40.0, 0.0]);
+        }
+        for at in line.sparks {
+            compat::add_client_particle(host, ParticleType::EndRod, at, [0.0, roll() / 32.0, 0.0]);
+        }
+    }
 }
 
 impl Hooks for SymmetryWand {
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        event.models.extend(rules::MODELS.map(str::to_owned));
+    }
+
     fn component_types(&self, event: &mut ComponentTypesEvent<'_>) {
         for id in [rules::COMPONENT, rules::ENABLE_COMPONENT] {
             if !event.types.iter().any(|t| t == id) {
@@ -421,6 +506,7 @@ impl Hooks for SymmetryWand {
                 uuid: player.uuid,
                 dimension,
                 centre: mirror.position,
+                from: event.pos,
                 original: original.clone(),
                 creative: player.game_mode == util::CREATIVE,
                 tool: tool.clone(),
@@ -482,8 +568,17 @@ impl Hooks for SymmetryWand {
         let _ = host.net_send_to_player(player.uuid, CHANNEL, &data);
     }
 
-    /// The client half: the mirrors to draw.
+    /// The client half: the mirrors to draw and what was changed across them.
     fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
+        if event.channel == EFFECT_CHANNEL {
+            let mut points = event.data.chunks_exact(12).map(|chunk| -> [i32; 3] {
+                std::array::from_fn(|i| i32::from_le_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]))
+            });
+            if let Some(centre) = points.next() {
+                lock(&LINES).extend(points.map(|to| (centre, to)));
+            }
+            return;
+        }
         if event.channel != CHANNEL || event.data.is_empty() {
             return;
         }
@@ -507,27 +602,20 @@ impl Hooks for SymmetryWand {
         *lock(&CLIENT) = mirrors;
     }
 
-    /// `SymmetryHandler.onRenderWorld`: the mirrors, as outlines.
-    fn world_primitives(&self, _: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
-        let mirrors = lock(&CLIENT).clone();
-        if mirrors.is_empty() {
-            return;
-        }
-        let seconds = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0.0, |d| d.as_secs_f64());
-        let bob = rules::bob(seconds * 20.0);
-        for mirror in mirrors {
-            for (from, to) in rules::outline(&mirror, bob) {
-                event.primitives.line(from, to, 0xFFB8_E6FF, 2.0);
-            }
+    /// `SymmetryHandler.onRenderWorld`: the mirrors.
+    fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
+        let time = TICKS.load(Ordering::Relaxed) as f64 + f64::from(event.partial);
+        for mirror in lock(&CLIENT).iter() {
+            let Some(model) = rules::model(mirror.kind) else { continue };
+            let light = host.light(mirror.position);
+            event.primitives.model_lit(model.to_owned(), mirror.position.map(f64::from), rules::pose(mirror, time), 0xFFFF_FFFF, light);
         }
     }
 
     fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
         let edits = std::mem::take(&mut *lock(&EDITS));
         for (uuid, slot, edited) in edits {
-            let Some(held) = host.held_stack(uuid).filter(|held| &*held.item == ID) else {
+            let Some(held) = wand_in(&*host, uuid, slot == OFF_HAND) else {
                 continue;
             };
             let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&held), Some(edited));
@@ -544,8 +632,8 @@ impl Hooks for SymmetryWand {
                 Job::Place { uuid, dimension, centre, at, item, creative, selected, copies } => {
                     place(host, (uuid, dimension, centre, at), &item, creative, selected, &copies);
                 }
-                Job::Remove { uuid, centre, original, creative, tool, positions, .. } => {
-                    remove(host, (uuid, centre), &original, creative, tool.as_ref(), &positions);
+                Job::Remove { uuid, centre, from, original, creative, tool, positions, .. } => {
+                    remove(host, (uuid, centre, from), &original, creative, tool.as_ref(), &positions);
                 }
             }
         }
