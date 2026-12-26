@@ -8,7 +8,7 @@
 //! flow reaches along a pipe) and `FluidPropagator` (`getPumpRange`, which sides a pipe opens).
 //!
 //! Known differences from Create:
-//! - A pipe network holds no pressure or flow state between ticks: the glue solves the graph
+//! - Fluid moves without the flows in the pipes (`rules/pipe_flow.rs`, which only shows them): the glue solves the graph
 //!   now and then and moves fluid each tick from the sources behind the pump to the targets in
 //!   front, after a start-up delay worked out from the same flow speeds.
 //! - Other pumps joined into the network (their throughputs adding) and fluids meeting inside the
@@ -18,6 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::rules::pipe_flow::Reach;
 use crate::{Axis, Dir};
 
 pub type Pos = [i32; 3];
@@ -110,6 +111,8 @@ pub struct Side {
     pub endpoints: Vec<Endpoint>,
     /// The pressure at each distance from the pump, for [`warmup_ticks`].
     pub pressures: Vec<(i32, f32)>,
+    /// The faces its pressure is on, the pump's own among them (`FluidTransportBehaviour.addPressure`).
+    pub reaches: Vec<Reach>,
 }
 
 /// `FluidNetwork`'s `transferSpeed`: `(int) Math.max(1, pressure / 2f)` mB each tick.
@@ -234,6 +237,7 @@ pub fn solve_side(
                 open,
             });
             result.pressures.push((0, pressure));
+            result.reaches.push(Reach { pos: pump, face: side, inbound: pull, pressure });
         }
         return result;
     }
@@ -290,6 +294,9 @@ pub fn solve_side(
         let share = pressure / parallel;
         result.pressures.push((*distance, share));
         for (pos, face) in set {
+            if let Some(&inbound) = graph.get(pos).and_then(|(_, faces)| faces.get(face)) {
+                result.reaches.push(Reach { pos: *pos, face: *face, inbound, pressure: share });
+            }
             if *pos == pump || !targets.contains(&(*pos, *face)) {
                 continue;
             }
@@ -423,6 +430,23 @@ mod tests {
     }
 
     #[test]
+    fn the_pressure_goes_in_at_one_face_of_a_pipe_and_out_at_the_other() {
+        let (mut world, pump) = line(1, 1);
+        let mut cells = |p| world.cell(p);
+        let mut on = |side, pull| {
+            let mut faces: Vec<_> = solve_side(&mut cells, pump, side, pull, 64.0, RANGE)
+                .reaches
+                .into_iter()
+                .map(|r| (r.pos[0] - pump[0], r.face, r.inbound))
+                .collect();
+            faces.sort();
+            faces
+        };
+        assert_eq!(on(Dir::West, true), [(-1, Dir::West, true), (-1, Dir::East, false), (0, Dir::West, true)]);
+        assert_eq!(on(Dir::East, false), [(0, Dir::East, false), (1, Dir::West, true), (1, Dir::East, false)]);
+    }
+
+    #[test]
     fn a_still_pump_reaches_nothing() {
         let (mut world, pump) = line(1, 1);
         let mut cells = |p| world.cell(p);
@@ -498,8 +522,8 @@ mod tests {
 
     #[test]
     fn a_faster_pump_starts_the_flow_sooner() {
-        let slow = Side { endpoints: vec![], pressures: vec![(1, 8.0), (2, 8.0)] };
-        let fast = Side { endpoints: vec![], pressures: vec![(1, 256.0), (2, 256.0)] };
+        let slow = Side { endpoints: vec![], pressures: vec![(1, 8.0), (2, 8.0)], ..Side::default() };
+        let fast = Side { endpoints: vec![], pressures: vec![(1, 256.0), (2, 256.0)], ..Side::default() };
         assert!(warmup_ticks(&[&slow]) > warmup_ticks(&[&fast]));
         assert!((flow_speed(256.0) - 1.0).abs() < 1e-6);
         assert!((flow_speed(0.0) - 1.0 / 32.0).abs() < 1e-6);

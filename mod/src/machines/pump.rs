@@ -31,6 +31,7 @@ use crate::compat::{
 
 use super::fluids::{self, MECHANICAL_PUMP, direction};
 use super::open_pipe;
+use super::pipe_flow::Pipes;
 use crate::{kinetic, util};
 
 type Pos = [i32; 3];
@@ -63,6 +64,8 @@ struct State {
     by_fluid: HashMap<String, (Side, Side)>,
     /// What its open pipe ends hold; saved in the pump (`open_pipe::save`).
     open: open_pipe::Tanks,
+    /// The fluid seen in its pipes.
+    pipes: Pipes,
 }
 
 static STATES: Mutex<Option<HashMap<(String, Pos), State>>> = Mutex::new(None);
@@ -70,6 +73,11 @@ static STATES: Mutex<Option<HashMap<(String, Pos), State>>> = Mutex::new(None);
 fn with_states<R>(f: impl FnOnce(&mut HashMap<(String, Pos), State>) -> R) -> R {
     let mut guard = STATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(HashMap::new))
+}
+
+/// Whether the pump at `pump` has the glass pipe at `pipe` in its network; `None` while it hasn't worked that out.
+pub(crate) fn feeds(dimension: &str, pump: Pos, pipe: Pos) -> Option<bool> {
+    with_states(|states| Some(states.get(&(dimension.to_owned(), pump))?.pipes.feeds(pipe)))
 }
 
 fn node(facing: Dir) -> Node {
@@ -136,7 +144,6 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
             .iter()
             .map(|t| {
                 if t.open {
-                    open_pipe::drip(host, t, &fluid, false);
                     open_pipe::room(host, &state.open, t, &fluid)
                 } else {
                     fluids::room(host, t.handler, direction(t.face), &fluid)
@@ -149,7 +156,6 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
             continue;
         }
         let extracted = if source.open {
-            open_pipe::drip(host, source, &fluid, true);
             open_pipe::draw(host, &mut state.open, source, total)
         } else {
             let dimension = host.dimension();
@@ -188,7 +194,10 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32, nbt: &mut Compound
     let speed = rpm.abs();
     // `PumpFluidTransferBehaviour`: no pressure, no flow, at rest.
     if speed == 0.0 {
-        with_states(|states| states.remove(&key));
+        if let Some(state) = with_states(|states| states.remove(&key)) {
+            state.pipes.stop(host, pos);
+        }
+        super::pipe_flow::drip(host, pos, nbt, Vec::new());
         return;
     }
     let mut state = with_states(|states| states.remove(&key));
@@ -208,12 +217,15 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32, nbt: &mut Compound
         } else {
             warmup_ticks(&[&pull, &push])
         };
-        let mut open = state.map_or_else(|| open_pipe::load(nbt), |s| s.open);
+        let (mut open, mut pipes) =
+            state.map_or_else(|| (open_pipe::load(nbt), Pipes::default()), |s| (s.open, s.pipes));
+        pipes.look(host, pos, now, warmup == 0, (&pull, &push));
         open.retain(|(at, face), _| {
             pull.endpoints.iter().chain(&push.endpoints).any(|e| e.open && e.handler == *at && e.face == *face)
         });
         state = Some(State {
             open,
+            pipes,
             facing,
             speed,
             solved: now,
@@ -227,6 +239,7 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32, nbt: &mut Compound
     }
     let Some(mut state) = state else { return };
     state.seen = now;
+    state.pipes.tick(host, pos, now, state.warmup == 0, &state.open, (&state.pull, &state.push), nbt);
     if state.warmup > 0 {
         state.warmup -= 1;
     } else {
@@ -296,6 +309,7 @@ impl Hooks for Pump {
             let mut tag = kinetic::update_tag(event.entity);
             // `PipeAttachmentModel`: the drain (`fluid_pipe_attachments.rs`).
             super::fluid_pipe_attachments::copy_rims(&mut tag, &event.entity.nbt);
+            super::pipe_flow::copy_drips(&mut tag, &event.entity.nbt);
             tag
         })
     }

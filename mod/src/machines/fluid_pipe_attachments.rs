@@ -203,18 +203,23 @@ fn scene_capability(block: &str, face: Dir) -> bool {
 
 /// Draws a block's `Rims`, if its NBT holds them: the partial models, kept.
 fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
-    let Some(Tag::ByteArray(bytes)) = util::get(&event.entity.nbt, KEY) else {
-        return;
+    let rims = match util::get(&event.entity.nbt, KEY) {
+        Some(Tag::ByteArray(bytes)) => rules::decode(bytes),
+        _ => None,
     };
-    let Some(rims) = rules::decode(bytes) else {
+    let glass = event.block == GLASS_FLUID_PIPE;
+    if rims.is_none() && !glass {
         return;
-    };
+    }
     event.draw.still();
-    for model in rules::models(&rims) {
+    for model in rims.iter().flat_map(rules::models) {
         host.draw_model(&mut *event.draw, &model, 0xFF_FFFF);
     }
-    // The partials change only with the entity's data, and a new `Rims` bumps its revision.
-    event.draw.keep();
+    // The partials change only with the entity's data, and a new `Rims` bumps its revision. A stream in a glass pipe
+    // moves until it has come all the way.
+    if !glass || super::pipe_flow::draw(host, event) {
+        event.draw.keep();
+    }
 }
 
 impl Hooks for Attachments {
@@ -267,6 +272,7 @@ impl Hooks for Attachments {
         }
         let mut tag = Compound::new();
         copy_rims(&mut tag, &event.entity.nbt);
+        super::pipe_flow::copy_flow(&mut tag, &event.entity.nbt);
         Some(tag)
     }
 

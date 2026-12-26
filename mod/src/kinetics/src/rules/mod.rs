@@ -123,6 +123,7 @@ pub mod open_pipe;
 pub mod package;
 pub mod package_dangle;
 pub mod packager;
+pub mod pipe_flow;
 pub mod piston;
 pub mod placard;
 pub mod plough;

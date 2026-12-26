@@ -13,10 +13,10 @@ use create_kinetics::rules::contraption::{State, replaceable};
 use create_kinetics::rules::hose_pulley::{Cell, Level};
 use create_kinetics::rules::open_pipe::{self as rules, Effect, Exposure, Instant, Left, Pour, Space, Tank, Target};
 use create_kinetics::rules::pump::{Endpoint, Faces};
-use create_kinetics::rules::{fluids as fluid_rules, potion_fluid};
+use create_kinetics::rules::fluids as fluid_rules;
 
 use super::hose_pulley::World;
-use crate::compat::{Compound, Hooks, Host, NativeEffect, ParticleOptions, ParticleType, Tag};
+use crate::compat::{Compound, Hooks, Host, NativeEffect, Tag};
 use crate::util;
 
 type Pos = [i32; 3];
@@ -282,26 +282,6 @@ fn douse(host: &mut dyn Host, pos: Pos) {
     };
     host.set_block_property(pos, "lit", "false");
     host.play_sound(sound.0, util::centre(pos), BLOCKS, sound.1, sound.2);
-}
-
-// --- the drops ---------------------------------------------------------------------------------------------
-
-/// `PipeConnection.spawnParticles` of an open end: a drop each tick, out of the end or into it.
-pub fn drip(host: &mut dyn Host, at: &Endpoint, fluid: &str, inbound: bool) {
-    let points = at.face.opposite();
-    let pipe = util::add(at.handler, at.face.normal());
-    let (from, motion) = rules::drop(pipe, points, inbound, [(); 4].map(|()| util::random_unit()));
-    match host.default_state(fluid) {
-        Some(state) => host.send_particles(&ParticleOptions::simple(ParticleType::Block), Some(state), from, motion, 1.0, 0),
-        None => {
-            let colour = match potion_fluid::parse(fluid) {
-                Some(potion) => rules::potion_colour(potion.potion.as_deref()),
-                None => fluid_rules::tint(fluid),
-            };
-            let rgb = [16, 8, 0].map(|shift| (colour >> shift & 255) as f32 / 255.0);
-            host.send_particles(&ParticleOptions::dust(rgb, 0.8), None, from, motion, 1.0, 0)
-        }
-    };
 }
 
 // --- the saved state ---------------------------------------------------------------------------------------

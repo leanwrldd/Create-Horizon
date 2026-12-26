@@ -191,6 +191,23 @@ carriage's seat; `allow-flight` off on trains and carts; a server far away (all 
 **Known, not ours:** Horizon eases a cart's way unevenly: a plain minecart steps 0.40 0.40 0.53 0.53 0.53 0.00 blocks in six ticks,
 and so does the deck with the player on it. It shows as a slight stutter; to be reported to Horizon.
 
+**Open pipe ends and what flows in the pipes** (2026-12-26, played on `native-fe2aeab-edabfd29e1c8` and `native-fe2aeab-bfacebbd1bdf`,
+single player, spectator, lanes of tank, glass pipe, pump, glass pipe, sink):
+- `rules/open_pipe.rs` and `machines/open_pipe.rs` are Create's `OpenEndedPipe`. Seen: one source gives exactly 1000 mB, three in a row
+  never run out, a waterlogged slab, full cauldrons (1000) and a full beehive (250) are emptied; a source is poured, a slab waterlogged;
+  obsidian, stone and limestone where fluids meet; burning pig, campfire and candle put out, a pig set alight; swiftness, healing,
+  harming, tea and milk on mobs. What an end holds is in the pump's `OpenEnds`. Not seen: the Nether, chocolate, spills on flowing fluid, players hit by it.
+- Horizon's `FLUIDS` capability needs a registered fluid. Potions, tea and milk have none, so no pump moved them, even tank to tank.
+  `compat/containers.rs` now asks the mod's own tanks directly, and writes the saved list of declared ones (basin, spout, drain). Another
+  mod's tank still can't take them.
+- `rules/pipe_flow.rs` and `machines/pipe_flow.rs` step Create's `PipeConnection` flows for each pump whose network has a glass pipe or an
+  open end. A glass pipe gets `Flow` when a flow starts, stops or turns; the client works out the rest from `Since` and `Speed`. The pump's
+  `Drips` make the drops on the client. Seen: water, lava, honey, tea, a potion and milk stream and drip in their colours; the glass empties
+  when the tank does, when the pump stops or is broken; a reload keeps the stream; a pipe turned to glass is full at once. The start-up delay
+  before fluid moves is still `warmup_ticks`. Left out: fluids meeting inside pipes, joined pumps, the drops on a pipe's rim, flows in Ponder scenes.
+- Test traps: `mcp__horizon__play` needs `version` named, or it starts the stock nightly without the mod. A Creative Motor whose
+  `GeneratedSpeed` is 0 runs at its dial's 16 RPM: take the motor away to stop a pump.
+
 **`/station` (2026-12-25, played, `native-fe2aeab-760312722ac5`):** `/station disassemble` did nothing, because it went through the rule
 for the screen's packet, which only acts in assembly mode. It sets the train down now, and every command says what it did or why not.
 

@@ -104,8 +104,8 @@ Each of these compiles and follows the docs, but nothing ran:
   keep their direct path for those. If so, `container_accepts` (Depot, Basin, Crafter, ...) is enforced for funnels,
   arms and anything that looks the `ITEMS` capability up, but not for a hopper. Check a hopper into a Depot.
 * **Fluids and transactions:** `CustomFluids` and the old fluid hooks write at once, not into the transaction's journal:
-  an aborted transaction does not undo them. Fluid components (potions) are dropped (the new `Components` cannot be
-  built from a compound).
+  an aborted transaction does not undo them. Fluid components are dropped (the new `Components` cannot be
+  built from a compound); a potion is told by its id, and moved past the capability (`containers::move_unnamed`).
 * **Damage hooks and uuids:** the damage hooks name entities by id; the players' uuids come from a table
   `player_tick_pre` fills, so a hit before a player's first tick has no uuid (Diving fire immunity, Cardboard Sword).
 * **Commands:** the old usages are registered as typed commands; the raw line is rebuilt from the usage. Try
