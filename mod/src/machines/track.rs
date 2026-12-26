@@ -429,6 +429,8 @@ struct DimState {
     known: HashMap<Pos, Vec<DiscoveredLocation>>,
     /// The curve partners each block had when last added (to cut them if the block goes without the break hook).
     partners: HashMap<Pos, Vec<Pos>>,
+    /// A block that is gone and a partner it had: its curve is cut once the graphs have been seen to.
+    orphans: Vec<(Pos, Pos)>,
     added: VecDeque<Pos>,
     /// What `added` holds, so a block entity that reports its block every tick doesn't search the queue.
     queued: HashSet<Pos>,
@@ -574,6 +576,9 @@ fn tick(host: &mut dyn Host) {
     st.removed.extend(removed);
     st.retrack.extend(retrack);
     run(&*host, &mut st, id, now);
+    for (gone, partner) in std::mem::take(&mut st.orphans) {
+        cut_orphan(host, &mut st, gone, partner);
+    }
     let mut states = lock(&STATE);
     // Anything queued meanwhile (by a hook the work called) joins what is there.
     if let Some(late) = states.remove(&dimension) {
@@ -595,7 +600,7 @@ fn run(host: &dyn Host, st: &mut DimState, id: u32, now: i64) {
             continue;
         }
         let ends = st.known.remove(&pos).unwrap_or_default();
-        st.partners.remove(&pos);
+        st.orphans.extend(st.partners.remove(&pos).unwrap_or_default().into_iter().map(|partner| (pos, partner)));
         if st.tracks.remove(&pos) {
             st.dirty = true;
         }
@@ -699,6 +704,21 @@ fn cut_curves(host: &mut dyn Host, pos: Pos, broken: Option<bool>) {
         }
         burst_curve(host, &bc);
     }
+}
+
+/// The rest of `TrackBlock.onRemove`, for a block that went without the break hook (an explosion, a piston, `/setblock`): the curve
+/// its partner still holds is cut there, with its items and particles.
+fn cut_orphan(host: &mut dyn Host, st: &mut DimState, gone: Pos, partner: Pos) {
+    if host.block(partner) != TRACK {
+        return;
+    }
+    let Some(bc) = connections_at(&*host, partner).into_iter().find(|bc| bc.key() == gone) else { return };
+    remove_connection(host, partner, gone);
+    if !st.retrack.contains(&partner) {
+        st.retrack.push_back(partner);
+    }
+    drop_curve(host, &bc);
+    burst_curve(host, &bc);
 }
 
 /// `BezierConnection.spawnItems`.

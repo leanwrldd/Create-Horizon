@@ -446,7 +446,7 @@ fn send_hover(host: &mut Adapter<'_>, view: &View, hover: Option<Hovered>, now: 
     }
 }
 
-// --- clicks on a curve (the new API's hooks call these) ----------------------------------------------------------------------------------
+// --- clicks on a curve (`interaction_key`) ----------------------------------------------------------------------------------
 
 /// What a click on the picked curve is for with this item in the main hand, as `CurvedTrackInteraction.onClickInput` and
 /// `TrainRelocator.onClicked` decide it.
@@ -487,7 +487,7 @@ fn curve_clicked(host: &mut dyn mod_api::ClientHost, main_hand: bool) -> bool {
     let Some(pick) = pick else { return false };
     let item = held(&adapter).map(|s| s.item.to_string()).unwrap_or_default();
     let Some(purpose) = curve_use(&item, relocating, Host::sneaking(&adapter)) else { return false };
-    // The block hook, the item hook and the off hand's turn of one click: the first sends, the rest only take it.
+    // The off hand's turn of a click the main hand's sent.
     if sent_at == Some(now) || !main_hand {
         return sent_at == Some(now);
     }
@@ -506,33 +506,15 @@ fn curve_clicked(host: &mut dyn mod_api::ClientHost, main_hand: bool) -> bool {
     true
 }
 
-fn take_curve_click(host: &mut mod_api::HostSide<'_>, hand: mod_api::Hand, result: &mut mod_api::InteractionResult) -> mod_api::Flow {
-    let mod_api::HostSide::Client(host) = host else { return mod_api::Flow::Continue };
-    if curve_clicked(&mut **host, hand == mod_api::Hand::Main) {
-        *result = mod_api::InteractionResult::Consume;
-        mod_api::Flow::Cancel
-    } else {
-        mod_api::Flow::Continue
-    }
-}
-
-/// `CurvedTrackInteraction.onClickInput`: an attack on a picked curve isn't one on the block behind it.
-pub(crate) fn interaction_key(event: &mod_api::InteractionKeyMappingTriggeredEvent) -> mod_api::Flow {
-    if event.key == mod_api::InteractionKey::Attack && lock(&CLIENT).pick.is_some() {
-        mod_api::Flow::Cancel
-    } else {
-        mod_api::Flow::Continue
-    }
-}
-
-/// `right_click_block` on the client: the curve under the cursor takes the click (Create clears `hitResult` so the block behind doesn't).
-pub(crate) fn right_click_block(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
-    take_curve_click(host, event.click.hand, event.cancellation_result)
-}
-
-/// `right_click_item` on the client: the same, for a click that aims at the air.
-pub(crate) fn right_click_item(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::RightClickItemEvent<'_>) -> mod_api::Flow {
-    take_curve_click(host, event.click.hand, event.cancellation_result)
+/// `CurvedTrackInteraction.onClickInput`: an attack on a picked curve isn't one on the block behind it, and a click the curve takes
+/// never leaves for the server as one on that block (a `right_click_block` cancelled on the client still does).
+pub(crate) fn interaction_key(host: &mut dyn mod_api::ClientHost, event: &mod_api::InteractionKeyMappingTriggeredEvent) -> mod_api::Flow {
+    let taken = match event.key {
+        mod_api::InteractionKey::Attack => lock(&CLIENT).pick.is_some(),
+        mod_api::InteractionKey::Use => curve_clicked(host, event.hand == mod_api::Hand::Main),
+        _ => false,
+    };
+    if taken { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
 }
 
 // --- drawing ----------------------------------------------------------------------------------------------------------------------------
