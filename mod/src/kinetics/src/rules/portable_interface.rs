@@ -621,10 +621,15 @@ pub struct StorageTank {
     pub capacity: i32,
     pub fluid: Option<String>,
     pub amount: i32,
+    /// A Creative Fluid Tank (`CreativeSmartFluidTank`): it never runs out and voids what is put in.
+    pub endless: bool,
 }
 
 impl StorageTank {
     fn fill(&mut self, fluid: &str, amount: i32, simulate: bool) -> i32 {
+        if self.endless {
+            return amount.max(0);
+        }
         if amount <= 0 || self.fluid.as_deref().is_some_and(|f| f != fluid) && self.amount > 0 {
             return 0;
         }
@@ -646,7 +651,7 @@ impl StorageTank {
         if taken <= 0 {
             return None;
         }
-        if !simulate {
+        if !simulate && !self.endless {
             self.amount -= taken;
             if self.amount <= 0 {
                 self.fluid = None;
@@ -1114,7 +1119,18 @@ mod tests {
     }
 
     fn tank(block: Pos, capacity: i32, fluid: Option<&str>, amount: i32) -> StorageTank {
-        StorageTank { block, capacity, fluid: fluid.map(str::to_owned), amount }
+        StorageTank { block, capacity, fluid: fluid.map(str::to_owned), amount, endless: false }
+    }
+
+    #[test]
+    fn a_creative_tank_gives_without_end_and_takes_anything() {
+        let water = StorageTank { endless: true, ..tank([0, 0, 0], 8000, Some("minecraft:water"), 8000) };
+        let mut tanks = Tanks { tanks: vec![water.clone()] };
+        for _ in 0..3 {
+            assert_eq!(tanks.drain(None, 8000, false), Some(("minecraft:water".to_owned(), 8000)));
+        }
+        assert_eq!(tanks.fill("minecraft:lava", 5000, false), 5000);
+        assert_eq!(tanks.tanks, [water]);
     }
 
     #[test]

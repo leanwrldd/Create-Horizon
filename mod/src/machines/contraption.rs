@@ -85,11 +85,10 @@
 //!   structures of pistons, bearings, windmills, gantries, rope pulleys and elevators through one
 //!   hook, `actor.rs` (`actor::tick` each tick the structure runs, `actor::stop` first thing in the
 //!   controller's `set_down`); every one of them can be held still by its actors. Seats carry riders (`seat.rs`) and doors,
-//!   levers, chests and the like are clicked through `structure_click.rs`. Belts, fluid tanks and the other blocks whose block entity holds the position of
-//!   another block can't be moved (`rules::contraption::movement_allowed`).
+//!   levers, chests and the like are clicked through `structure_click.rs`.
 //! - A structure whose controller disappears without the `destroy_block` hook (an explosion, a
 //!   command) is lost, and one in a chunk that unloads stops until it loads.
-//! - Redstone contacts, buttons and plates are not reset when captured; sliding doors, sculk
+//! - Redstone contacts, buttons and plates are not reset when captured; sculk
 //!   sensors and the other special cases of `Contraption.capture` and `addBlocksToWorld` aren't.
 //! - Drops and break particles of blocks the structure lands in use `destroy_block`; a structure
 //!   block that lands on an unbreakable block is dropped as an item.
@@ -105,6 +104,8 @@ use create_kinetics::rules::contraption::{
     self as rules, Fail, State, Transform, World, pack, unpack,
 };
 use create_kinetics::rules::carried_block;
+use create_kinetics::rules::fluid_tank::CAPACITY;
+use create_kinetics::rules::moved_multiblock as multiblock;
 use create_kinetics::rules::trains::train_doors::is_sliding_door;
 use create_kinetics::rules::ct_faces::Drawn;
 use create_kinetics::rules::super_glue::GlueBox;
@@ -473,6 +474,8 @@ pub fn capture(
     }
     for (pos, state) in found {
         let data = match host.block_entity_tag(dimension, *pos) {
+            // It leaves as a plain shaft, and is powered again where an engine finds it.
+            _ if state.is("create:powered_shaft") => None,
             Some(Tag::Compound(mut data)) if !data.is_empty() => {
                 localise_controller(&mut data, local_of, &|p| in_structure.contains(&p));
                 Some(data)
@@ -515,14 +518,84 @@ pub fn localise_controller(data: &mut Compound, local_of: &dyn Fn(Pos) -> Pos, i
     }
 }
 
-/// The other way: a `Controller` relative to the structure goes where the structure lands
-/// (`Contraption.addBlocksToWorld`'s `translateMultiblockControllers`).
-pub fn globalise_controller(data: &mut Compound, transform: &Transform) {
-    let local: Pos = match util::get(data, "Controller") {
-        Some(Tag::IntArray(c)) if c.len() == 3 => [c[0], c[1], c[2]],
-        _ => return,
-    };
-    data.insert("Controller".into(), Tag::IntArray(transform.apply(local).to_vec()));
+/// The `Controller` of a carried multi-block's block, by its position in the structure.
+fn local_controller(data: &Compound) -> Option<Pos> {
+    match util::get(data, "Controller") {
+        Some(Tag::IntArray(c)) if c.len() == 3 => Some([c[0], c[1], c[2]]),
+        _ => None,
+    }
+}
+
+/// The blocks' data as it is where the structure lands, by position in the structure: tanks and vaults have the
+/// controller they get there (`Contraption.translateMultiblockControllers`, `rules::moved_multiblock`), and belts find
+/// their place in the chain again.
+fn settle_data(moving: &Moving, transform: &Transform) -> HashMap<Pos, Compound> {
+    let mut out: HashMap<Pos, Compound> =
+        moving.blocks.iter().filter_map(|b| Some((b.local, b.data.clone()?))).collect();
+    for belt in moving.blocks.iter().filter(|b| b.state.is(crate::belt::ID)) {
+        if let Some(data) = out.get_mut(&belt.local) {
+            data.insert("Length".into(), Tag::Int(0));
+        }
+    }
+    let parts = moving.blocks.iter().filter(|b| multiblock::is_multiblock(&b.state.name)).filter_map(|b| {
+        let data = b.data.as_ref()?;
+        Some((b.local, local_controller(data).unwrap_or(b.local)))
+    });
+    for group in multiblock::group(parts) {
+        if multiblock::turned_over(transform) {
+            stand_alone(&mut out, &group);
+            continue;
+        }
+        let controller = multiblock::new_controller(&group, transform);
+        if controller != group.controller
+            && let (Some(old), Some(new)) = (out.remove(&group.controller), out.remove(&controller))
+        {
+            out.insert(controller, old);
+            out.insert(group.controller, new);
+        }
+        let at = Tag::IntArray(transform.apply(controller).to_vec());
+        for member in &group.members {
+            let Some(data) = out.get_mut(member) else { continue };
+            if *member == controller {
+                util::remove(data, "Controller");
+            } else {
+                data.insert("Controller".into(), at.clone());
+            }
+        }
+    }
+    out
+}
+
+/// A tank or vault that was turned over: each block is one of its own that looks for its neighbours on its next tick
+/// (`removeController`), with its share of the fluid.
+fn stand_alone(data: &mut HashMap<Pos, Compound>, group: &multiblock::Moved) {
+    const CONTENT: &str = "TankContent";
+    if group.members.len() == 1 {
+        return;
+    }
+    let content = data.get(&group.controller).and_then(|d| match util::get(d, CONTENT) {
+        Some(Tag::Compound(content)) => Some((content.clone(), util::int(content, "amount"))),
+        _ => None,
+    });
+    let shares = multiblock::share(content.as_ref().map_or(0, |(_, amount)| *amount), group.members.len(), CAPACITY);
+    for (member, share) in group.members.iter().zip(shares) {
+        let Some(data) = data.get_mut(member) else { continue };
+        util::remove(data, "Controller");
+        for key in ["Size", "Height", "Length"] {
+            if util::has(data, key) {
+                data.insert(key.into(), Tag::Int(1));
+            }
+        }
+        data.insert("Uninitialized".into(), Tag::Byte(1));
+        if let Some((content, _)) = &content {
+            let mut content = content.clone();
+            if share == 0 {
+                content.insert("id".into(), string("minecraft:empty"));
+            }
+            content.insert("amount".into(), Tag::Int(share));
+            data.insert(CONTENT.into(), Tag::Compound(content));
+        }
+    }
 }
 
 /// What a client is told of a carried block entity (`Contraption.addBlock`'s `be.getUpdateTag`), with a kinetic one's
@@ -555,9 +628,12 @@ fn carried_tag(block: &MovedBlock) -> Option<Compound> {
 }
 
 /// What `Contraption.capture` changes in a state as it is taken: a button or pressure plate is
-/// released.
+/// released, and a Powered Shaft is a shaft without its engine.
 fn capture_state(state: &State) -> State {
     let mut state = state.clone();
+    if state.is("create:powered_shaft") {
+        state.name = "create:shaft".to_owned();
+    }
     let path = state.path();
     if state.name.starts_with("minecraft:")
         && (path.ends_with("_button") || path.ends_with("pressure_plate"))
@@ -655,6 +731,7 @@ pub fn place_in_world(
     skip: &mut dyn FnMut(&mut dyn Host, Pos, &State) -> bool,
 ) -> usize {
     let dimension = host.dimension();
+    let mut settled = settle_data(moving, transform);
     let mut placed = 0;
     for non_brittle_pass in [true, false] {
         for block in &moving.blocks {
@@ -686,9 +763,7 @@ pub fn place_in_world(
                 continue;
             }
             placed += 1;
-            if let Some(data) = &block.data {
-                let mut data = data.clone();
-                globalise_controller(&mut data, transform);
+            if let Some(data) = settled.remove(&block.local) {
                 host.set_block_tag(dimension, target, Tag::Compound(data));
                 host.block_entity_sync(target);
             }
@@ -1269,10 +1344,6 @@ mod tests {
         localise_controller(&mut data, &local_of, &|p| p == [10, 65, 11]);
         assert_eq!(util::get(&data, "Controller"), Some(&Tag::IntArray(vec![0, 1, 1])));
         assert_eq!(util::int(&data, "Size"), 2);
-        // Landing three blocks east and a quarter turn about Y.
-        let transform = Transform { offset: [13, 64, 10], axis: create_kinetics::Axis::Y, quarters: 0 };
-        globalise_controller(&mut data, &transform);
-        assert_eq!(util::get(&data, "Controller"), Some(&Tag::IntArray(vec![13, 65, 11])));
         // A controller outside the structure is dropped and the block stands alone.
         let mut outside = Compound::new();
         outside.insert("Controller".into(), Tag::IntArray(vec![0, 0, 0]));
@@ -1285,6 +1356,58 @@ mod tests {
         let mut plain = Compound::new();
         localise_controller(&mut plain, &local_of, &|_| true);
         assert!(plain.is_empty());
+    }
+
+    /// A Fluid Tank two blocks wide with a bucket more than three blocks hold, its controller at the anchor.
+    fn wide_tank() -> Moving {
+        let blocks = [[0, 0, 0], [0, 0, 1], [1, 0, 0], [1, 0, 1]].map(|local| {
+            let mut data = Compound::new();
+            let held = if local == [0, 0, 0] {
+                data.insert("Size".into(), Tag::Int(2));
+                25_000
+            } else {
+                data.insert("Controller".into(), Tag::IntArray(vec![0, 0, 0]));
+                0
+            };
+            let mut content = Compound::new();
+            content.insert("id".into(), string(if held > 0 { "minecraft:water" } else { "minecraft:empty" }));
+            content.insert("amount".into(), Tag::Int(held));
+            data.insert("TankContent".into(), Tag::Compound(content));
+            MovedBlock { local, state: State::parse("create:fluid_tank"), data: Some(data) }
+        });
+        Moving { anchor: [0; 3], blocks: blocks.to_vec(), glue: Vec::new(), sails: 0, disabled: None }
+    }
+
+    fn held(data: &Compound) -> i32 {
+        match util::get(data, "TankContent") {
+            Some(Tag::Compound(content)) => util::int(content, "amount"),
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn a_turned_tank_has_its_controller_in_the_new_corner() {
+        let transform = Transform { offset: [10, 64, 10], axis: create_kinetics::Axis::Y, quarters: 2 };
+        let settled = settle_data(&wide_tank(), &transform);
+        // Turned by half, the far corner is the smallest.
+        assert_eq!((held(&settled[&[1, 0, 1]]), util::int(&settled[&[1, 0, 1]], "Size")), (25_000, 2));
+        assert!(!util::has(&settled[&[1, 0, 1]], "Controller"));
+        for other in [[0, 0, 0], [0, 0, 1], [1, 0, 0]] {
+            assert_eq!(util::get(&settled[&other], "Controller"), Some(&Tag::IntArray(vec![9, 64, 9])));
+            assert_eq!(held(&settled[&other]), 0);
+        }
+        // Not turned, it only moves.
+        let settled = settle_data(&wide_tank(), &Transform::translation([5, 0, 0]));
+        assert_eq!(held(&settled[&[0, 0, 0]]), 25_000);
+        assert_eq!(util::get(&settled[&[1, 0, 1]], "Controller"), Some(&Tag::IntArray(vec![5, 0, 0])));
+    }
+
+    #[test]
+    fn a_tank_turned_over_comes_apart_and_keeps_its_fluid() {
+        let transform = Transform { offset: [0; 3], axis: create_kinetics::Axis::X, quarters: 1 };
+        let settled = settle_data(&wide_tank(), &transform);
+        assert_eq!(settled.values().map(held).sum::<i32>(), 25_000);
+        assert!(settled.values().all(|d| held(d) <= CAPACITY && !util::has(d, "Controller") && util::has(d, "Uninitialized")));
     }
 
     #[test]

@@ -12,6 +12,7 @@
 //! An item's position counts blocks along the chain, as in [`crate::belt`].
 
 use crate::belt::{Part, Slope};
+use crate::rules::contraption::{axis_positive, rotate_dir, rotate_pos};
 use crate::{Axis, Dir, Pos};
 
 fn add(a: Pos, b: Pos) -> Pos {
@@ -48,6 +49,38 @@ pub fn next_segment(pos: Pos, facing: Dir, slope: Slope, part: Part, forward: bo
         return None;
     }
     Some(add(pos, scale(step(facing, slope), if forward { 1 } else { -1 })))
+}
+
+/// The axis of the shafts in a belt's pulleys (`BeltBlock.getRotationAxis`).
+fn shafts(facing: Dir, slope: Slope) -> Axis {
+    match (slope, facing.axis()) {
+        (Slope::Sideways, _) => Axis::Y,
+        (_, Axis::X) => Axis::Z,
+        _ => Axis::X,
+    }
+}
+
+/// `BeltBlock.transform`: the facing and slope of a belt in a structure that was turned `quarters` quarter turns about
+/// `axis`. Worked out from the way the chain runs and the axis of its shafts, both turned, so that its start stays its
+/// start (Create swaps the parts of some instead). `None` for a slope laid on its side, which no belt can be.
+pub fn turned(facing: Dir, slope: Slope, axis: Axis, quarters: i32) -> Option<(Dir, Slope)> {
+    let [x, y, z] = rotate_pos(step(facing, slope), axis, quarters);
+    if slope.is_diagonal() {
+        let slope = match y {
+            0 => return None,
+            1.. => Slope::Upward,
+            _ => Slope::Downward,
+        };
+        return Some((Dir::from_normal([x, 0, z])?, slope));
+    }
+    let shafts = rotate_dir(axis_positive(shafts(facing, slope)), axis, quarters).axis();
+    if y == 0 {
+        let slope = if shafts == Axis::Y { Slope::Sideways } else { Slope::Horizontal };
+        return Some((Dir::from_normal([x, 0, z])?, slope));
+    }
+    // A vertical belt runs up when it faces south or east.
+    let normal = if shafts == Axis::X { [0, 0, y] } else { [y, 0, 0] };
+    Some((Dir::from_normal(normal)?, Slope::Vertical))
 }
 
 /// Where the blocks of one belt are (`BeltHelper.getPositionForOffset`): its controller, the way
@@ -318,6 +351,32 @@ pub fn item_pose(facing: Dir, slope: Slope, length: i32, offset: f32) -> ItemPos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turned_belt_still_runs_from_its_start_to_its_end() {
+        for facing in [Dir::North, Dir::South, Dir::West, Dir::East] {
+            for slope in Slope::ALL {
+                for axis in [Axis::X, Axis::Y, Axis::Z] {
+                    for quarters in 0..4 {
+                        let run = rotate_pos(step(facing, slope), axis, quarters);
+                        let Some((f, s)) = turned(facing, slope, axis, quarters) else {
+                            // Only a slope laid on its side.
+                            assert!(slope.is_diagonal() && run[1] == 0);
+                            continue;
+                        };
+                        assert_eq!(step(f, s), run, "{facing:?} {slope:?} {axis:?} {quarters}");
+                        assert_eq!(s.is_diagonal(), slope.is_diagonal());
+                        if !slope.is_diagonal() {
+                            let shaft = rotate_dir(axis_positive(shafts(facing, slope)), axis, quarters).axis();
+                            assert_eq!(shafts(f, s), shaft, "{facing:?} {slope:?} {axis:?} {quarters}");
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(turned(Dir::East, Slope::Horizontal, Axis::Y, 0), Some((Dir::East, Slope::Horizontal)));
+        assert_eq!(turned(Dir::East, Slope::Horizontal, Axis::X, 1), Some((Dir::East, Slope::Sideways)));
+    }
 
     fn ok(first: Pos, second: Pos, axis: Axis) -> Connection {
         connect(first, second, axis, axis).unwrap()

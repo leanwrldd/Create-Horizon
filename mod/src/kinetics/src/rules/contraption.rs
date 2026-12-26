@@ -16,12 +16,13 @@
 //!   `axis_along_first`, `horizontal_axis`); another mod's block with a property of its own that
 //!   needs turning isn't.
 //! - No stabilised sub-contraptions (`canBeStabilized` is `stabiliseStableContraptions`, off by
-//!   default, and the Mechanical Bearing's own check is not ported), seats, belts, bogeys, hose
-//!   pulleys or cart assemblers: those blocks are not moved here. A gantry carriage and its shafts
+//!   default, and the Mechanical Bearing's own check is not ported). A gantry carriage and its shafts
 //!   are (`rules::gantry::targets`); a running controller is not (`World::running`).
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
+use crate::belt::{Part as BeltPart, Slope};
+use crate::rules::belt_slope;
 use crate::rules::contraption_facts::{BLOCKS_PUSH, PUSH_ONLY, REPLACEABLE};
 use crate::rules::drill::{hardness, is_air};
 use crate::{Axis, Dir, Pos};
@@ -415,20 +416,15 @@ pub fn movable_empty(state: &State) -> bool {
             || path.ends_with("_banner"))
 }
 
-/// This mod's blocks whose block entity holds positions of other blocks (an engine's boiler, a
-/// belt's controller): moving them would leave their data pointing at the old place, so they stay
-/// (`create:non_movable` here). A Fluid Tank's `Controller` is kept relative to the structure
-/// (`localise_controller` and `globalise_controller` in the glue), so a tank moves; the Creative
-/// Fluid Tank still doesn't.
-fn keeps_position_data(path: &str) -> bool {
-    matches!(
-        path,
-        "belt"
-            | "creative_fluid_tank"
-            | "steam_engine"
-            | "crushing_wheel_controller"
-            | "powered_shaft"
-    )
+/// `Contraption.moveBelt`: the blocks before and after the belt block at `pos`.
+fn belt_neighbours(state: &State, pos: Pos) -> Vec<Pos> {
+    let Some((facing, slope)) = belt_shape(state) else { return Vec::new() };
+    let Some(part) = state.get("part").and_then(BeltPart::from_name) else { return Vec::new() };
+    [true, false].into_iter().filter_map(|forward| belt_slope::next_segment(pos, facing, slope, part, forward)).collect()
+}
+
+fn belt_shape(state: &State) -> Option<(Dir, Slope)> {
+    Some((state.dir("facing")?, Slope::from_name(state.get("slope")?)?))
 }
 
 /// `BlockMovementChecksImpl.isMovementAllowedFallback`.
@@ -445,9 +441,6 @@ pub fn movement_allowed(world: &dyn World, state: &State, pos: Pos) -> bool {
     if world.in_tag(&state.name, "minecraft:relocation_not_supported")
         || world.in_tag(&state.name, "create:non_movable")
     {
-        return false;
-    }
-    if create && keeps_position_data(path) {
         return false;
     }
     // Controllers move only when they aren't moving.
@@ -708,6 +701,12 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
                     add(relative(pos, clockwise(f).opposite(), 1), &mut frontier, &mut queued)
                 }
                 _ => {}
+            }
+        }
+        // A belt comes along whole (`moveBelt`).
+        if state.is("create:belt") {
+            for target in belt_neighbours(&state, pos) {
+                add(target, &mut frontier, &mut queued);
             }
         }
         // Bogeys tend to have sticky sides (`AbstractBogeyBlock.getStickySurfaces`: along the track's axis).
@@ -1011,7 +1010,7 @@ pub fn chassis_targets(
     found
 }
 
-fn axis_positive(axis: Axis) -> Dir {
+pub(crate) fn axis_positive(axis: Axis) -> Dir {
     match axis {
         Axis::X => Dir::East,
         Axis::Y => Dir::Up,
@@ -1147,6 +1146,17 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
         return crate::rules::chassis::rotate(state, axis, quarters);
     }
     let mut out = state.clone();
+    if state.is("create:belt") {
+        if let Some((facing, slope)) = belt_shape(state).and_then(|(f, s)| belt_slope::turned(f, s, axis, quarters)) {
+            out.set("facing", facing.name());
+            out.set("slope", slope.name());
+        }
+        return out;
+    }
+    // A vault lies flat however it is turned: its axis isn't the `axis` of a log (`BlockStateProperties.AXIS`).
+    if axis != Axis::Y && state.is("create:item_vault") {
+        return out;
+    }
     // Create's own `TransformableBlock`s: the directional axis blocks flip `axis_along_first` on
     // a quarter turn (`DirectionalAxisKineticBlock.rotate`).
     if axis == Axis::Y {
@@ -1595,11 +1605,31 @@ mod tests {
     }
 
     #[test]
-    fn a_fluid_tank_may_move_but_a_creative_one_and_a_belt_may_not() {
+    fn tanks_belts_engines_and_crushers_may_move() {
         let grid = Grid::new();
-        assert!(movement_allowed(&grid, &State::parse("create:fluid_tank"), [0, 0, 0]));
-        assert!(!movement_allowed(&grid, &State::parse("create:creative_fluid_tank"), [0, 0, 0]));
-        assert!(!movement_allowed(&grid, &State::parse("create:belt"), [0, 0, 0]));
+        for name in ["fluid_tank", "creative_fluid_tank", "belt", "steam_engine", "powered_shaft", "crushing_wheel_controller"] {
+            assert!(movement_allowed(&grid, &State::parse(&format!("create:{name}")), [0, 0, 0]), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_belt_comes_along_whole() {
+        let mut grid = Grid::new();
+        for (x, part) in ["start", "middle", "pulley", "end"].into_iter().enumerate() {
+            let x = x as i32;
+            grid.set([x, x, 0], &format!("create:belt[facing=east,part={part},slope=upward]"));
+        }
+        // Another belt end to end with it stays.
+        grid.set([4, 4, 0], "create:belt[facing=east,part=start,slope=upward]");
+        let found = search(&grid, &config(None, [2, 2, 0])).expect("found");
+        assert_eq!(found.blocks.len(), 4);
+    }
+
+    #[test]
+    fn a_vault_turned_over_keeps_lying_flat() {
+        let vault = State::parse("create:item_vault[axis=x,large=false]");
+        assert_eq!(rotate_state(&vault, Axis::Z, 1), vault);
+        assert_eq!(rotate_state(&vault, Axis::Y, 1).get("axis"), Some("z"));
     }
 
     #[test]
