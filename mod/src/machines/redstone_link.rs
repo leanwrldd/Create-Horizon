@@ -100,6 +100,11 @@ fn slot_stack(nbt: &Compound, key: &str) -> Option<ItemStack> {
     util::get(nbt, key).and_then(util::stack_of)
 }
 
+/// The two items of the link with this saved data.
+pub(super) fn frequencies(nbt: &Compound) -> [Option<ItemStack>; 2] {
+    [FREQUENCY_FIRST, FREQUENCY_LAST].map(|key| slot_stack(nbt, key))
+}
+
 fn slot_frequency(nbt: &Compound, key: &str) -> Frequency {
     slot_stack(nbt, key)
         .map(|stack| frequency_of(&stack))
@@ -541,7 +546,7 @@ fn toggle_mode(host: &mut dyn Host, pos: Pos) {
 
 /// `LinkBehaviour.setFrequency`: puts `stack` (one of it) in a slot, or empties it; the link joins
 /// the network of its new pair of items on its next tick.
-fn set_frequency(host: &mut dyn Host, pos: Pos, first: bool, stack: Option<ItemStack>) {
+pub(super) fn set_frequency(host: &mut dyn Host, pos: Pos, first: bool, stack: Option<ItemStack>) {
     let key = if first { FREQUENCY_FIRST } else { FREQUENCY_LAST };
     let mut changed = false;
     let wanted = slot_tag(stack.as_ref());

@@ -322,7 +322,28 @@ pub(crate) fn heat_level(host: &dyn Host, basin: Pos) -> HeatLevel {
 /// A hash of the contents and the heat below, to tell an operator the basin changed.
 pub(crate) fn signature(host: &dyn Host, pos: Pos) -> Option<u64> {
     let contents = contents(host, pos)?;
-    Some(signature_of(&contents, heat_level(host, pos)))
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    signature_of(&contents, heat_level(host, pos)).hash(&mut hasher);
+    // `filtering.withCallback(newFilter -> contentsChanged = true)`.
+    if let Some(filter) = filter_at(host, pos).item {
+        (&*filter.item, format!("{:?}", filter.data())).hash(&mut hasher);
+    }
+    Some(hasher.finish())
+}
+
+/// The recipe filter in its slot (`BasinBlockEntity.getFilter`, a value box).
+fn filter_at(host: &dyn Host, pos: Pos) -> super::chute_inv::Filter {
+    host.mod_block_entity(pos).map(|entity| super::chute_inv::filter_of(&entity.nbt)).unwrap_or_default()
+}
+
+/// The filter's part of `BasinRecipe.match`: it takes what the recipe makes, its fluid where it makes no item.
+fn wanted(host: &dyn Host, filter: &super::chute_inv::Filter, recipe: &Recipe) -> bool {
+    match (recipe.results.first(), recipe.fluid_results.first(), &filter.item) {
+        (_, _, None) => true,
+        (Some(output), _, Some(_)) => filter.test(host, &output.stack),
+        (None, Some((fluid, _)), Some(item)) => super::filter::matches_fluid(item, fluid),
+        (None, None, Some(_)) => false,
+    }
 }
 
 /// Tells the mixer or press two blocks above that the basin was emptied or removed
@@ -860,15 +881,14 @@ fn spout_of(host: &dyn Host, basin: Pos) -> (Dir, bool) {
     (facing, has_tank)
 }
 
-/// `BasinRecipe.match` without the filter: the recipe's heat, ingredients and room for results,
-/// as the basin at `basin` is now.
+/// `BasinRecipe.match`: the filter, and the recipe's heat, ingredients and room for results, as the basin at `basin` is now.
 pub(crate) fn matches(host: &dyn Host, basin: Pos, recipe: &Recipe) -> bool {
     let Some(contents) = contents(host, basin) else {
         return false;
     };
     let (facing, has_tank) = spout_of(host, basin);
     let heat = heat_level(host, basin);
-    plan(host, &contents, recipe, heat, facing, has_tank, None).is_some()
+    wanted(host, &filter_at(host, basin), recipe) && plan(host, &contents, recipe, heat, facing, has_tank, None).is_some()
 }
 
 /// `BasinOperatingBlockEntity.getMatchingRecipes` for a type: the recipes that match the basin
@@ -882,8 +902,10 @@ pub(crate) fn matching(host: &dyn Host, basin: Pos, kind: Kind) -> Vec<Recipe> {
     }
     let (facing, has_tank) = spout_of(host, basin);
     let heat = heat_level(host, basin);
+    let filter = filter_at(host, basin);
     let mut list: Vec<Recipe> = recipes(host, kind)
         .into_iter()
+        .filter(|recipe| wanted(host, &filter, recipe))
         .filter(|recipe| plan(host, &contents, recipe, heat, facing, has_tank, None).is_some())
         .collect();
     list.sort_by_key(|recipe| std::cmp::Reverse(recipe.ingredients.len()));

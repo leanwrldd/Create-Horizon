@@ -1750,6 +1750,10 @@ pub trait Host {
     fn use_key_name(&self) -> Option<String> {
         None
     }
+    /// The same of any key mapping (`key.attack`).
+    fn key_label(&self, _mapping: &str) -> Option<String> {
+        None
+    }
     /// Whether the player holds the use button (`mc.options.keyUse.isDown()`), on a client.
     fn use_held(&self) -> bool {
         gap("use_held");

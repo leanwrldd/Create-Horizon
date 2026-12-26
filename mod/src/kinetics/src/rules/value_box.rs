@@ -202,6 +202,10 @@ pub enum Slot {
     ValveHandle,
     /// `HatchFilterSlot`: under the Item Hatch's lid, tilted up. Not sided.
     Hatch,
+    /// `BasinBlockEntity.BasinValueBox`: the four sides, a hair out of the face.
+    Basin,
+    /// `ContraptionControlsBlockEntity.ControlsSlot`: on the slope under the button. Not sided (Create draws it once a side).
+    Controls,
     /// `FactoryPanelSlotPositioning`: a panel of a Factory Gauge, by its place in `factory_gauge::Slot::ALL`. Not sided.
     Panel(u8),
 }
@@ -272,6 +276,7 @@ impl Slot {
                 | Slot::CreativeCrate
                 | Slot::BrassDiode
                 | Slot::Hatch
+                | Slot::Controls
                 | Slot::Panel(_)
         )
     }
@@ -283,6 +288,8 @@ impl Slot {
             Slot::SmartPipe => SCALE * 1.02,
             // `HatchFilterSlot.getScale`: `super.getScale() * 0.965f`.
             Slot::Hatch => SCALE * 0.965,
+            // `ControlsSlot.getScale`.
+            Slot::Controls => 0.508,
             _ => SCALE,
         }
     }
@@ -337,6 +344,7 @@ impl Slot {
             | Slot::Panel(_)
             | Slot::CreativeCrate
             | Slot::Hatch
+            | Slot::Controls
             | Slot::BrassDiode => true,
             Slot::Extender { shaft } => {
                 let Some(facing) = p.dir("facing") else {
@@ -389,7 +397,7 @@ impl Slot {
                 // `SpeedControllerBlock.HORIZONTAL_AXIS` is the block state's `axis`.
                 p.axis("axis") != Some(side.axis())
             }
-            Slot::Arm => is_horizontal(side),
+            Slot::Arm | Slot::Basin => is_horizontal(side),
             Slot::FilteredDetector { bottom } => {
                 let Some(facing) = p.dir("facing") else {
                     return false;
@@ -454,6 +462,8 @@ impl Slot {
                 Some([at[0] - n[0] / 16.0, at[1] - n[1] / 16.0, at[2] - n[2] / 16.0])
             }
             Slot::SpeedController => Some(sided_offset(voxel_space(8.0, 11.0, 15.5), side)),
+            Slot::Basin => Some(sided_offset(voxel_space(8.0, 12.0, 16.05), side)),
+            Slot::Controls => Some(rotate_centered(voxel_space(8.0, 14.0, 5.5), horizontal_angle(p.dir("facing")?), Axis::Y)),
             Slot::Extender { .. } => {
                 let at = sided_offset(voxel_space(8.0, 8.0, 15.5), side);
                 let n = normal(p.dir("facing")?);
@@ -547,6 +557,9 @@ impl Slot {
             Slot::BrassDiode => {
                 let y = horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0;
                 vec![(Axis::Y, y), (Axis::X, 90.0)]
+            }
+            Slot::Controls => {
+                vec![(Axis::Y, horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0), (Axis::X, 67.5)]
             }
             Slot::Hatch => vec![(Axis::Y, horizontal_angle(p.dir("facing").unwrap_or(Dir::North))), (Axis::X, -45.0)],
             Slot::Panel(_) => match panel_face(p) {

@@ -176,15 +176,22 @@ impl Hooks for Draw {
         let Some(looked) = looked_at(host) else {
             return;
         };
-        let origin = [f64::from(looked.pos[0]), f64::from(looked.pos[1]), f64::from(looked.pos[2])];
         let advance = |c: char| f64::from(host.text_width(c.encode_utf8(&mut [0; 4])));
-        // Only the first box the crosshair is on is highlighted.
-        let mut found = false;
-        for item in shown(host, &looked) {
+        // `BulkScrollValueBehaviour` with Ctrl: the boxes of the whole group, all lit with the one looked at.
+        let grouped = create_kinetics::rules::chassis::is_chassis(&looked.block) && host.has_control_down();
+        let group = if grouped { super::chassis::group(host, looked.pos) } else { vec![looked.pos] };
+        // Only the first box the crosshair is on is highlighted, in each block.
+        let mut found = None;
+        let items = group.into_iter().flat_map(|pos| {
+            let looked = Looked { pos, block: looked.block.clone(), hit: looked.hit };
+            shown(host, &looked).into_iter().map(move |item| (pos, item))
+        });
+        for (pos, item) in items {
+            let origin = pos.map(f64::from);
             let tint = item.def.slot.override_color();
             let mut copies = Vec::new();
-            if item.hovered && !found {
-                found = true;
+            if item.hovered && found != Some(pos) {
+                found = Some(pos);
                 // `wideOutline`: every scroll value, and a filter slot that holds something.
                 copies.push(face::outline(&item.pose, !item.def.is_filter() || item.filter.is_some()));
             }
@@ -214,6 +221,13 @@ impl Hooks for Draw {
 
     /// `ValueSettingsClient.render`: the label of the box looked at and what to do with it.
     fn hud(&self, host: &mut dyn Host, event: &mut HudEvent<'_>) {
+        if host.window()
+            && let Some(lines) = super::clipboard_values::tip(&*host)
+        {
+            let lines: Vec<(String, Option<u32>)> = lines.into_iter().map(|line| (line, None)).collect();
+            hover_lines(host, event, &lines);
+            return;
+        }
         if !host.window() || host.sneaking() {
             return;
         }

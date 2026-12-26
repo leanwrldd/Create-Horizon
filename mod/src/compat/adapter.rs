@@ -1017,7 +1017,10 @@ impl Host for Adapter<'_> {
         }
     }
     fn use_key_name(&self) -> Option<String> {
-        match self.client_host()?.mapping("key.use").ok()??.label.content {
+        self.key_label("key.use")
+    }
+    fn key_label(&self, mapping: &str) -> Option<String> {
+        match self.client_host()?.mapping(mapping).ok()??.label.content {
             mod_api::text::TextContent::Translatable { key, .. } => Some(key),
             mod_api::text::TextContent::Literal(name) => Some(name),
             _ => None,

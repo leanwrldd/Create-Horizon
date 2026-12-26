@@ -43,6 +43,7 @@ pub mod click;
 pub mod client_motion;
 pub mod clipboard;
 pub mod clipboard_screen;
+pub mod clipboard_values;
 pub mod clockwork;
 pub mod cog_placement;
 pub mod collider;

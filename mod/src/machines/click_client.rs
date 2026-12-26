@@ -26,6 +26,10 @@ pub(crate) fn right_click_block(
 ) -> mod_api::Flow {
     let mod_api::HostSide::Client(host) = host else { return mod_api::Flow::Continue };
     let host: &dyn mod_api::ClientHost = &**host;
+    if super::clipboard_values::right_click_client(&Adapter::Client(host)) {
+        *event.cancellation_result = mod_api::InteractionResult::Success;
+        return mod_api::Flow::Cancel;
+    }
     // A box with a board waits for the button to be held (`ValueSettingsInputHandler`: `startInteractionWith`).
     if super::value_box_screen::click(&Adapter::Client(host)) {
         *event.cancellation_result = mod_api::InteractionResult::Success;

@@ -9,7 +9,7 @@
 //! `display_link_select.rs` and `large_water_wheel.rs` show their own.
 //!
 //! Known differences from Create, for the README:
-//! - Ctrl doesn't show the range of a whole group of chassis.
+//! - A chassis' outline shows the range it has, not the one picked on the open board (`newSettingHovered`).
 //! - A crafter's edge is a frame on the face, not Create's icon, and its hint is a line over the hotbar.
 
 use std::collections::BTreeMap;
@@ -97,7 +97,9 @@ fn wrench(host: &mut dyn Host, player: &NativeServerPlayer, look: &Looked, group
         }
         block if chassis::is_chassis(block) => {
             let dimension = host.dimension().to_owned();
-            ranges().insert(player.uuid, Range { dimension, chassis: pos, ticks: RANGE_TICKS });
+            // A group stays shown while Ctrl is let go off it, until a chassis alone is looked at.
+            let group = ctrl().contains(&player.uuid);
+            ranges().insert(player.uuid, Range { dimension, chassis: pos, group, ticks: RANGE_TICKS });
         }
         block => {
             let target = if block == frogport::ID { frogport::target_point(&*host, pos) } else { train_mail::target_point(&*host, pos) };
@@ -222,7 +224,24 @@ const RANGE_TICKS_AWAY: i32 = 20;
 struct Range {
     dimension: String,
     chassis: Pos,
+    /// `GroupEntry`: the whole group's.
+    group: bool,
     ticks: i32,
+}
+
+/// The players holding Ctrl with a Wrench in hand.
+static CTRL: Mutex<std::collections::BTreeSet<u128>> = Mutex::new(std::collections::BTreeSet::new());
+
+fn ctrl() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<u128>> {
+    CTRL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn set_ctrl(player: u128, down: bool) {
+    if down {
+        ctrl().insert(player);
+    } else {
+        ctrl().remove(&player);
+    }
 }
 
 /// The chassis whose range each player sees.
@@ -242,9 +261,9 @@ fn chassis_range(host: &mut dyn Host, uuid: u128, wrench: bool) {
         if !wrench {
             range.ticks = range.ticks.min(RANGE_TICKS_AWAY);
         }
-        (range.ticks > 0 && range.dimension == host.dimension()).then_some((range.chassis, range.ticks))
+        (range.ticks > 0 && range.dimension == host.dimension()).then_some((range.chassis, range.group, range.ticks))
     };
-    let Some((pos, ticks)) = found else {
+    let Some((pos, group, ticks)) = found else {
         ranges().remove(&uuid);
         show(host, uuid, "chassis", Vec::new());
         return;
@@ -252,7 +271,14 @@ fn chassis_range(host: &mut dyn Host, uuid: u128, wrench: bool) {
     if ticks % 10 != 9 {
         return;
     }
-    let Some(blocks) = taken_along(&*host, pos) else {
+    let blocks = if group {
+        let all: Vec<Pos> = chassis_block::group(&*host, pos).into_iter().filter_map(|at| taken_along(&*host, at)).flatten().collect();
+        let all: std::collections::BTreeSet<Pos> = all.into_iter().collect();
+        Some(all.into_iter().collect())
+    } else {
+        taken_along(&*host, pos)
+    };
+    let Some(blocks) = blocks else {
         ranges().remove(&uuid);
         show(host, uuid, "chassis", Vec::new());
         return;

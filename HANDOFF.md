@@ -379,6 +379,16 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Copying settings, two filter slots, chassis groups** (2026-12-26, played on `native-fe2aeab-4292f74564bd`; the groups and mud on `native-fe2aeab-340211193e44`).
+- `rules/clipboard_values.rs` and `machines/clipboard_values.rs`: a Clipboard copies every box, option, filter, diode and link of a block
+  (right click) and pastes what the other block has too (left click), under Create's own keys in `copied_values`. The boxes leave a
+  Clipboard's click alone. A List, Attribute or Package Filter is paid for in Survival. A placed Clipboard gives its entries.
+  A new box needs a line in `clipboard_values::key`.
+- The Basin's recipe filter and the Contraption Controls' slot are value boxes now (`Slot::Basin`, `Slot::Controls`).
+- Ctrl sets the range of all joined chassis, shows their boxes and outlines what they take (`rules/chassis.rs` `group`); the server is told of
+  Ctrl by `Message::Ctrl`.
+- Mud never mixed: Minecraft renamed `convertable_to_mud`. `tools/check_tags.py` now checks the tags of Minecraft's that recipes name.
+
 **Standing, turning and what drops** (2026-12-26, played on `native-fe2aeab-3e9e0d387181`).
 - `rules/standing.rs` answers `canSurvive`, `updateShape` and `getStateForPlacement` for the attached blocks, funnels, harvesters and ploughs, cogs,
   crushing wheels, basins, nozzles and gantry carriages; `machines/standing.rs` only reads the level for it, on both sides, so the client

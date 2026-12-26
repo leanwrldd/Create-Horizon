@@ -8,9 +8,8 @@
 //! - Entries are text and a checkbox: the item icon of an entry (`ClipboardEntry.icon`) is kept when
 //!   present but there is no way to set it; the text is saved as a plain string (a valid text
 //!   component). A line of text starting with `[x]` is added ticked.
-//! - No copying of block settings between clipboards and blocks (`ClipboardCloneable`,
-//!   `ClipboardValueSettingsHandler`): the port has no common settings storage for it. No
-//!   address-box completion, no waterlogging.
+//! - No address-box completion, no waterlogging.
+//! - Copying settings from block to block (`ClipboardValueSettingsHandler`) is `clipboard_values.rs`.
 //! - The recipe that clears a clipboard (`clipboard_clear`) is Create's: one clipboard in a crafting
 //!   grid makes a fresh one.
 //! - Taking a placed clipboard: a left click or a sneaking right click gives it back with its pages;
@@ -23,6 +22,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use create_kinetics::rules::clipboard::{self as rules, Content, Entry};
+use create_kinetics::rules::clipboard_values::COPIED;
 use crate::compat::{
     BlockEntityEvent, Compound, ComponentTypesEvent, Flow, Hooks, Host,
     InventoryTickEvent, ItemStack, LeftClickBlockEvent, LootDropsEvent, NativeCommand,
@@ -95,6 +95,39 @@ pub(super) fn tag_of(content: &Content) -> Compound {
     tag
 }
 
+/// `ClipboardContent.copiedValues` of the clipboard: the settings copied from a block.
+pub(super) fn copied(stack: &ItemStack) -> Option<Compound> {
+    copied_in(stack.data()?.other(rules::COMPONENT)?)
+}
+
+fn copied_in(content: &Tag) -> Option<Compound> {
+    match content.get(COPIED) {
+        Some(Tag::Compound(copied)) => Some(copied.clone()),
+        _ => None,
+    }
+}
+
+/// [`tag_of`] with the settings copied from a block; a clipboard with any is a written one.
+pub(super) fn tag_with(content: &Content, copied: Option<Compound>) -> Compound {
+    let mut tag = tag_of(content);
+    if let Some(copied) = copied {
+        tag.insert("type".into(), Tag::String(rules::WRITTEN_TYPE.into()));
+        tag.insert(COPIED.into(), Tag::Compound(copied));
+    }
+    tag
+}
+
+/// Puts new pages on a placed clipboard, which keeps its copied settings.
+fn write_block(host: &mut dyn Host, pos: [i32; 3], content: &Content) {
+    let old = host.mod_block_entity(pos).and_then(|entity| util::get(&entity.nbt, CONTENT).and_then(copied_in));
+    let written = !content.is_empty() || old.is_some();
+    let tag = tag_with(content, old);
+    host.change_mod_block_entity(pos, &mut |e| {
+        e.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
+    });
+    host.set_block_property(pos, "written", if written { "true" } else { "false" });
+}
+
 fn content_of(tag: &Tag) -> Content {
     let mut content = Content::default();
     if let Some(Tag::List(pages)) = tag.get("pages") {
@@ -156,11 +189,7 @@ pub(super) fn store_held(uuid: u128, content: &Content) {
 
 /// A screen's edit of a placed clipboard.
 pub(super) fn store_block(host: &mut dyn Host, pos: [i32; 3], content: &Content) {
-    let tag = tag_of(content);
-    host.change_mod_block_entity(pos, &mut |e| {
-        e.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
-    });
-    host.set_block_property(pos, "written", if content.is_empty() { "false" } else { "true" });
+    write_block(host, pos, content);
 }
 
 pub(super) fn is_clipboard_item(stack: &ItemStack) -> bool {
@@ -212,11 +241,11 @@ impl Hooks for Clipboards {
         if &*event.stack.item != ID {
             return;
         }
-        let Some(content) = carried(event.stack) else {
+        let Some(content) = event.stack.data().and_then(|data| data.other(rules::COMPONENT)) else {
             return;
         };
         let pos = event.pos;
-        let tag = tag_of(&content);
+        let tag = tag_with(&content_of(content), copied_in(content));
         host.change_mod_block_entity(pos, &mut |entity| {
             entity.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
         });
@@ -375,11 +404,7 @@ impl Hooks for Clipboards {
         } else {
             tick_sound(host, uuid, was, rules::checked_of(&content, &edit));
             if reply.changed {
-                let tag = tag_of(&content);
-                host.change_mod_block_entity(pos, &mut |e| {
-                    e.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
-                });
-                host.set_block_property(pos, "written", if content.is_empty() { "false" } else { "true" });
+                write_block(host, pos, &content);
             }
             say(host, uuid, &rules::render(&content));
         }
@@ -404,6 +429,7 @@ impl Hooks for Clipboards {
         if &*stack.item != ID {
             return;
         }
+        let tag = tag_with(&content_of(&Tag::Compound(tag)), copied(&stack));
         let _ = host.set_component(&mut stack, rules::COMPONENT, Tag::Compound(tag));
         if let Some(slot) = host.carried_stack(event.slot) {
             *slot = stack;
@@ -411,6 +437,22 @@ impl Hooks for Clipboards {
         let mut pending = lock(&PENDING);
         pending.remove(&player.uuid);
         PENDING_COUNT.store(pending.len(), Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod copied_tests {
+    use super::*;
+
+    #[test]
+    fn new_pages_leave_the_copied_settings_and_a_clipboard_with_any_is_written() {
+        let settings = Compound::from([("Speed".into(), Tag::Compound(Compound::from([("Value".into(), Tag::Int(64))])))]);
+        let tag = tag_with(&Content::default(), Some(settings.clone()));
+        assert_eq!(tag.get(&"type".into()), Some(&Tag::String(rules::WRITTEN_TYPE.into())));
+        assert_eq!(copied_in(&Tag::Compound(tag)), Some(settings));
+        let empty = tag_with(&Content::default(), None);
+        assert_eq!(empty.get(&"type".into()), Some(&Tag::String(rules::EMPTY_TYPE.into())));
+        assert_eq!(copied_in(&Tag::Compound(empty)), None);
     }
 }
 

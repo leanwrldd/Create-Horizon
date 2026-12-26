@@ -9,11 +9,10 @@
 //! No game types: the glue is `native/api/src/machines/chassis.rs`.
 //!
 //! Known differences from Create:
-//! - Each chassis keeps its own range: the group's isn't set at once (`BulkScrollValueBehaviour`).
 //! - Waterlogging is left out, as elsewhere.
 
 use crate::rules::contraption::{MAX_CHASSIS_RANGE, State, rotate_dir};
-use crate::{Axis, Dir};
+use crate::{Axis, Dir, Pos};
 
 pub const LINEAR: &str = "create:linear_chassis";
 pub const SECONDARY: &str = "create:secondary_linear_chassis";
@@ -30,6 +29,32 @@ pub const DEFAULT_RANGE: i32 = MAX_CHASSIS_RANGE / 2;
 
 pub fn is_chassis(name: &str) -> bool {
     matches!(name, LINEAR | SECONDARY | RADIAL)
+}
+
+/// `ChassisBlockEntity.collectChassisGroup`: the chassis joined to the one at `start` and it, whose ranges are set
+/// together with Ctrl: linear ones of its kind and axis touching each other, radial ones in a line along their axis.
+pub fn group(start: Pos, state: &dyn Fn(Pos) -> Option<State>) -> Vec<Pos> {
+    let Some(first) = state(start).filter(|state| is_chassis(&state.name)) else {
+        return Vec::new();
+    };
+    let axis = axis_of(&first);
+    let mut found = vec![start];
+    let mut seen = std::collections::BTreeSet::from([start]);
+    let mut next = 0;
+    while let Some(&at) = found.get(next) {
+        next += 1;
+        for side in Dir::ALL {
+            if first.name == RADIAL && side.axis() != axis {
+                continue;
+            }
+            let n = side.normal();
+            let to = [at[0] + n[0], at[1] + n[1], at[2] + n[2]];
+            if seen.insert(to) && state(to).is_some_and(|other| other.name == first.name && axis_of(&other) == axis) {
+                found.push(to);
+            }
+        }
+    }
+    found
 }
 
 pub fn is_linear(name: &str) -> bool {
@@ -189,6 +214,30 @@ pub fn moved(state: &State, to: &dyn Fn(Dir) -> Dir) -> State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_group_is_the_joined_chassis_of_one_kind_and_axis() {
+        let at = |pos: Pos| -> Option<State> {
+            let name = match pos {
+                [0..=2, 0, 0] | [2, 1, 0] | [5, 0, 0] => LINEAR,
+                [0, 1, 0] => SECONDARY,
+                [0, 0, 1] => return Some(State::new(LINEAR).with("axis", "z")),
+                _ => return None,
+            };
+            Some(State::new(name).with("axis", "x"))
+        };
+        let mut found = group([1, 0, 0], &at);
+        found.sort_unstable();
+        assert_eq!(found, [[0, 0, 0], [1, 0, 0], [2, 0, 0], [2, 1, 0]]);
+        assert_eq!(group([0, 1, 0], &at), [[0, 1, 0]]);
+        assert!(group([9, 9, 9], &at).is_empty());
+    }
+
+    #[test]
+    fn radial_chassis_join_only_along_their_axis() {
+        let at = |pos: Pos| matches!(pos, [0..=1, 0..=2, 0]).then(|| State::new(RADIAL).with("axis", "y"));
+        assert_eq!(group([0, 0, 0], &at), [[0, 0, 0], [0, 1, 0], [0, 2, 0]]);
+    }
 
     fn linear(axis: &str, top: bool, bottom: bool) -> State {
         State::new(LINEAR)
