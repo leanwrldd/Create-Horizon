@@ -325,6 +325,28 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   hand doesn't stop it) and says what it did. The Wrench picks it up with its Filter.
 - List, Attribute and Package Filters stack to 64.
 
+**Sliding doors and the Wrench** (2026-12-26, played on `native-fe2aeab-a7695fc27df3`, `-90b07acacce9` and `-e891d1769709`).
+- The five doors slide, or fold (Andesite and Copper), open: `rules/sliding_door.rs` and `machines/sliding_door.rs`, each with a block entity. The
+  standing model is the `*_door_hidden` one while a door moves or stands open (`visible=false`), and the leaves are drawn by the block entity.
+  A pair opens together, by hand and by redstone. Seen: all five, their collision, placing and breaking, and a pair opened and shut on a turning bearing.
+- A block with a block entity that is also seen on a structure needs an arm in `carried_block::draws_entity`, or it isn't drawn there.
+- The Wrench picks up plain blocks of Create's when sneaking, and gives back what only a pickaxe would (`rules/wrench.rs`
+  `drops_without_the_tool`): an Observer, a Hopper, rails, levers, redstone. Vanilla doors and trapdoors aren't on Create's list.
+- "Release ... to Confirm" names the player's own use key (`Host::use_key_name`).
+
+**Toolbox, and hoppers at a Portable Storage Interface** (2026-12-26, played on `native-fe2aeab-e891d1769709`, `-2d55cabfb7d8` and `-c2233677c05e` (`-36915e0e8e9f` for the links after a restart)).
+- `machines/toolbox_access.rs`: hoppers, chutes, funnels and Packagers fill and empty a Toolbox by its compartments, a comparator reads it, an
+  open screen follows, and its name and contents survive picking it up, pick-block and an explosion.
+- The links of the hotbar are saved with the player (`create:toolbox_links`). A player's data belongs to `Holder::Player(uuid)`: what is set
+  on `Holder::Entity` of the same player is accepted and never saved.
+- A sneak click links once however long the button is held, and the client no longer shows a block placed.
+- On a structure a Toolbox, a Depot and a Creative Crate are storage too (`portable_interface::slots_of_block`, now one list for trains and all
+  other structures). A crate supplies what its filter says without end and voids what it is given.
+- A hopper or another mod reaches the structure through the interface's `ITEMS` capability (`machines/portable_interface_items.rs`), and a
+  comparator beside either interface reads 15 while it is linked. Hoppers try a move and undo it: whatever writes a structure inside a
+  transaction uses `portable_interface_storage::save_in_doubt`, which keeps the cached copy out of use until the tick ends.
+- Not seen: two players in one Toolbox, a Packager on one, a Creative Crate being filled, an interface on a gantry, rope pulley or elevator.
+
 **Factory Gauge** (2026-12-26, played on `native-fe2aeab-2e6eba8d5e67` and `-a8b7339bf0f2`).
 - It has Create's screens: choosing the item (`FactoryPanelSetItemScreen`), the recipe and restocker settings, and the value board for the
   amount. `rules/gauge_screen.rs`, `gauge_box.rs` and `factory_gauge_geometry.rs` decide; `machines/gauge_screen.rs`, `gauge_connect.rs`
@@ -333,8 +355,7 @@ Not seen: a reload, honey and chocolate, the wrench, filling an infinite body.
   crafting pattern, and that package unpacked by a Packager into nine Mechanical Crafters, which made the piston. Also a restocker, moving
   a panel, a Redstone Link, the Wrench on an arrow and sneaking on a panel.
 - The clicked panel is found by the eye ray against the panels' boxes, then what the gauge hangs on; the events carry no hit point.
-- Not seen: a Display Link on a gauge, the outline of a network from a tuned item, two players on one panel. Create asks for the
-  player's own use key in "Release … to Confirm"; the mod API has no way to read a binding, so it names the right button.
+- Not seen: a Display Link on a gauge, the outline of a network from a tuned item, two players on one panel.
 
 **Creative Worldshaper** (2026-12-26, played on `native-fe2aeab-27732ff7aa2e`; the block's place in the screen was moved after it).
 - It has Create's screen, sizes per dimension, patterns, the Flatten tool, block states and block entity data (`create:safe_nbt` only), and
@@ -1066,8 +1087,8 @@ agent; test it by hand. The key is fixed to Left Alt (not rebindable), the 1 to 
 Differences from Create: the server builds the list (nearest first; Create's client sorts by a random id); the wheel works near the middle (Create's
 `mouseScrolled` uses the pointer's Y for X, so it only worked on a near-square window); names are made from ids ("Iron Pickaxe"), so renamed or enchanted
 stacks show the plain name; items are flat, not Create's 3D elements, and the icons' half-pixel nudges are left out; the ring fades on wall-clock time
-(no partial ticks); Escape closes and still does what the hovered slot says (as Create's `removed()` does); no `cleanItemNBT`; links are not saved
-(`toolbox.rs`). The deposit and unequip now do move items (the `unequip` deposit into the compartment, `Dispose all` into the box), which the sneak
+(no partial ticks); Escape closes and still does what the hovered slot says (as Create's `removed()` does); no `cleanItemNBT`. The links are saved
+with the player since 2026-12-26. The deposit and unequip now do move items (the `unequip` deposit into the compartment, `Dispose all` into the box), which the sneak
 click's stand-in did not.
 
 Check in game: hold Left Alt near one toolbox (the 8 compartments appear, empty ones as the plain slot, filled ones with the item; hover highlights and

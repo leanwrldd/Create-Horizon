@@ -480,7 +480,7 @@ impl Hooks for Bearing {
         draw.still();
         draw.pop();
 
-        let mut reaches = false;
+        let (mut reaches, mut doors) = (false, false);
         if let Some(parsed) = parsed {
             let n = facing.normal();
             let pivot = [0, 1, 2].map(|i| n[i] as f32 + 0.5);
@@ -498,13 +498,14 @@ impl Hooks for Bearing {
             } else {
                 actor_draw::Motion::Turn { axis: facing.axis(), radians: (rate as f32).to_radians() }
             });
-            engine::draw_blocks(host, draw, &parsed, base);
+            doors = parsed.has_sliding_door();
+            engine::draw_blocks(host, draw, &parsed, base, Some(event.pos));
             draw.still();
             draw.pop();
         }
         // Geometry that turns by itself through `spin` is kept: a new speed arrives as a new
-        // update tag. (A scene's scripted angle changes every frame.)
-        if scripted.is_none() && !(by_frame && rate != 0.0) && !reaches {
+        // update tag. (A scene's scripted angle changes every frame, and so does a door on its way.)
+        if scripted.is_none() && !(by_frame && rate != 0.0) && !reaches && !doors {
             draw.keep();
         }
     }

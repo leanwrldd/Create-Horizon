@@ -78,7 +78,10 @@ pub(super) fn is_open_for(uuid: u128, pos: [i32; 3], dimension: &str) -> bool {
 pub(super) fn open(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
     let block = host.block(pos);
     let Some(colour) = boxes::colour_of(&block) else { return };
-    let title = Text::translate_with_fallback(&format!("block.create.{colour}_toolbox"), "Toolbox", vec![]);
+    let title = match machine::name_at(&*host, pos) {
+        Some(name) => Text::literal(name),
+        None => Text::translate_with_fallback(&format!("block.create.{colour}_toolbox"), "Toolbox", vec![]),
+    };
     // Whatever was open closes first, which ends an older view here too.
     let Some(window) = host.open_mod_menu(uuid, rules::MENU, title, pos) else { return };
     let dimension = host.dimension();
@@ -111,7 +114,8 @@ pub(super) fn refresh(host: &mut dyn Host, pos: [i32; 3]) {
     }
     let Some((toolbox, palette)) = machine::read_box(&*host, pos) else { return };
     let block = host.block(pos);
-    let view = View::of(boxes::colour_of(&block).unwrap_or("brown"), &toolbox).encode();
+    let name = machine::name_at(&*host, pos).unwrap_or_default();
+    let view = View::of(boxes::colour_of(&block).unwrap_or("brown"), &name, &toolbox).encode();
     let shown: Vec<_> = rules::shown(&toolbox).iter().map(|slot| slot.as_ref().and_then(|stack| to_real(&palette, stack))).collect();
     for (uuid, window) in viewers {
         host.menu_set_items(uuid, window, shown.clone());
@@ -336,7 +340,11 @@ impl mod_api::MenuPart for Part {
                     c.fill(left + x, top + y, 16, 16, 0xFF_5A4A38);
                 }
             }
-            let title = super::goggles::lang(host).item_name(&format!("create:{}_toolbox", view.colour));
+            let title = if view.name.is_empty() {
+                super::goggles::lang(host).item_name(&format!("create:{}_toolbox", view.colour))
+            } else {
+                view.name.clone()
+            };
             c.text(&title, left + rules::TITLE.0, top + rules::TITLE.1, rules::TITLE_COLOUR, false);
             let (x, y) = (left + rules::INVENTORY.0, top + rules::INVENTORY.1);
             if !c.gui(&PLAYER_INVENTORY, x, y) {

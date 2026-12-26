@@ -239,14 +239,15 @@ pub fn is_signal_source(level: &dyn mod_api::LevelHost, event: &mut mod_api::IsS
     event.source = old.source;
 }
 
-pub fn has_analog_output(level: &dyn mod_api::LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
-    let mut old = HasAnalogOutputEvent { state: event.state.into(), output: event.output };
+pub fn has_analog_output(block: &'static str, level: &dyn mod_api::LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+    let mut old = HasAnalogOutputEvent { block, state: event.state.into(), output: event.output };
     create().has_analog_output(&Level { inner: level }, &mut old);
     event.output = old.output;
 }
 
-pub fn analog_output(level: &dyn mod_api::LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+pub fn analog_output(block: &'static str, level: &dyn mod_api::LevelHost, event: &mut mod_api::AnalogOutputEvent) {
     let mut old = AnalogOutputEvent {
+        block,
         dimension: event.dimension,
         pos: event.pos,
         state: event.state.into(),

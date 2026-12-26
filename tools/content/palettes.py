@@ -7,9 +7,8 @@ PalettesVariantEntry.java, foundation/block/CopperBlockSet.java, foundation/data
 MetalBarsGen.java, WindowGen.java, SharedProperties.java, and the recipes of src/generated/resources.
 
 Known differences from Create (for the README):
-- Sliding doors swing. Andesite, brass, copper, train and framed glass doors sit on vanilla's waxed
-  copper door (a `DoorBlock` that opens by hand and by redstone), so they hinge like a vanilla door.
-  The door and trapdoor open and close sounds are the copper ones, not Create's iron/stone ones.
+- The trapdoors' open and close sounds are the copper ones, not Create's iron/stone ones. The sliding doors are
+  vanilla's iron door with Create's `visible` state (`machines/sliding_door.rs` opens and draws them).
 - Copper shingles and tiles never weather and cannot be waxed with honeycomb or scraped with an
   axe: Horizon's weathering and waxing read vanilla block names. The four stages and the waxed
   forms exist as blocks and recipes. The stage blocks sit on the unwaxed vanilla copper templates
@@ -38,6 +37,7 @@ S_DEEPSLATE, S_STONE = "minecraft:deepslate", "minecraft:stone"
 
 BLOCKS, ITEMS, NAMES, RECIPES, LOOT, TAGS = {}, {}, {}, {}, {}, {}
 MINEABLE, BLOCKSTATES = {}, {}
+MODELS, FILES = [], {}
 PICKAXE_ONLY = set()
 PALETTES_TAB = []
 
@@ -187,7 +187,7 @@ for metal, ingredient, color in METALS:
 # BuilderTransformers.slidingDoor: initialProperties(Blocks.IRON_DOOR), requiresCorrectToolForDrops,
 # strength(3.0F, 6.0F), noOcclusion, pickaxeOnly, tags doors + wooden_doors (villager AI), createDoorTable.
 # `SlidingDoorBlock` extends DoorBlock and opens by hand (`BlockSetType` create:stone/train/glass all
-# `canOpenByHand`); vanilla's waxed copper door is the DoorBlock template that opens by hand too.
+# `canOpenByHand`, with the iron door's sounds): vanilla's iron door, and the click is `machines/sliding_door.rs`.
 DOOR_COLORS = [("andesite", STONE, "create:andesite_casing"),                # SlidingDoorBlock.stone
                ("brass", TERRACOTTA_YELLOW, "create:brass_casing"),
                ("copper", COLOR_ORANGE, "create:copper_casing"),
@@ -195,16 +195,51 @@ DOOR_COLORS = [("andesite", STONE, "create:andesite_casing"),                # S
                ("framed_glass", NONE, "create:framed_glass")]              # SlidingDoorBlock.glass
 
 
-def door_blockstate(state):
-    """Create's door has a `visible` state (shown by its block entity); vanilla's door has none."""
-    return {"variants": {key.removesuffix(",visible=true"): value
-                         for key, value in state["variants"].items() if not key.endswith("visible=false")}}
+# What a door's hidden model breaks into: the particle texture of Create's own models.
+DOOR_PARTICLE = {"train": "train_trapdoor", "framed_glass": "palettes/framed_glass"}
+# `DoorBlock`'s boxes of a shut door by `facing`, and `SlidingDoorShapes` of an open one by (`facing`, hinge right), in sixteenths.
+DOOR_SHUT = {"east": [0, 0, 0, 3, 16, 16], "south": [0, 0, 0, 16, 16, 3], "west": [13, 0, 0, 16, 16, 16], "north": [0, 0, 13, 16, 16, 16]}
+DOOR_OPEN = {("south", True): [-13, 0, 0, 3, 16, 3], ("south", False): [13, 0, 0, 29, 16, 3],
+             ("west", True): [13, 0, -13, 16, 16, 3], ("west", False): [13, 0, 13, 16, 16, 29],
+             ("north", True): [13, 0, 13, 29, 16, 16], ("north", False): [-13, 0, 13, 3, 16, 16],
+             ("east", True): [0, 0, 13, 3, 16, 29], ("east", False): [0, 0, -13, 3, 16, 3]}
+DOOR_FOLDED = {("south", True): [-3, 0, 0, 3, 16, 9], ("south", False): [13, 0, 0, 19, 16, 9],
+               ("west", True): [7, 0, -3, 16, 16, 3], ("west", False): [7, 0, 13, 16, 16, 19],
+               ("north", True): [13, 0, 7, 19, 16, 16], ("north", False): [-3, 0, 7, 3, 16, 16],
+               ("east", True): [0, 0, 13, 9, 16, 19], ("east", False): [0, 0, -3, 9, 16, 3]}
+
+
+def door_blockstate(door):
+    """Only a shut door that is `visible` is a model of its chunk: the block entity draws the others."""
+    def of(state):
+        hidden = {"model": f"create:block/{door}_hidden"}
+        return {"variants": {key: value if key.endswith("open=false,visible=true") else hidden
+                             for key, value in state["variants"].items()}}
+    return of
+
+
+def door_shapes(kind):
+    """`SlidingDoorBlock.getShape`."""
+    open_shapes = DOOR_FOLDED if kind in ("andesite", "copper") else DOOR_OPEN
+    values = {}
+    for facing, shut in DOOR_SHUT.items():
+        for hinge in ("left", "right"):
+            for is_open in ("true", "false"):
+                for visible in ("true", "false"):
+                    box = shut if (is_open, visible) == ("false", "true") else open_shapes[facing, hinge == "right"]
+                    values[f"{facing},{hinge},{is_open},{visible}"] = [[v / 16 for v in box]]
+    return {"properties": ["facing", "hinge", "open", "visible"], "values": values}
 
 
 for kind, color, casing in DOOR_COLORS:
     door = f"{kind}_door"
-    add(door, "minecraft:waxed_copper_door", tool_props(3.0, 6.0, True, S_IRON, color))
-    BLOCKSTATES[door] = door_blockstate
+    add(door, "minecraft:iron_door", tool_props(3.0, 6.0, True, S_IRON, color),
+        state_properties={"visible": {"type": "boolean"}}, default_state={"visible": "true"}, shapes=door_shapes(kind))
+    BLOCKSTATES[door] = door_blockstate(door)
+    FILES[f"assets/create/models/block/{door}_hidden.json"] = {
+        "textures": {"particle": f"create:block/{DOOR_PARTICLE.get(kind, kind + '_casing')}"}}
+    if kind in ("andesite", "copper"):
+        MODELS.extend(f"create:block/{door}/{fold}" for fold in ("fold_left", "fold_right"))
     LOOT[door] = door_loot(door)
     tag("minecraft:block/doors", f"create:{door}")
     tag("minecraft:block/wooden_doors", f"create:{door}")

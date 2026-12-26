@@ -8,7 +8,8 @@
 //!
 //! No Create counterpart: Create's click is consumed on the first hand.
 
-use super::{copycat, encased, wheel_material};
+use super::trains::train_doors;
+use super::{copycat, encased, toolbox, wheel_material};
 use crate::{Dir, Pos};
 
 /// Ticks after a taken click in which the same click, heard again, is its repeat. The two calls
@@ -80,6 +81,10 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         "create:depot" | "create:weighted_ejector" => face == Some(Dir::Up) && item != "create:mechanical_arm",
         // `PlacardBlock.useItemOn` and `PackagerBlock.useItemOn` let nothing through but what goes on a packager.
         "create:placard" => true,
+        // `ToolboxBlock.useItemOn`: it opens, whatever is held.
+        box_ if toolbox::is_toolbox(box_) => item != "create:wrench",
+        // `SlidingDoorBlock.useWithoutItem`.
+        door if train_doors::is_sliding_door(door) => true,
         // `FactoryPanelBlock.useItemOn`: a click beside the panels' boxes is taken too.
         "create:factory_gauge" | "create:item_hatch" => true,
         "create:packager" | "create:repackager" => {
@@ -94,9 +99,9 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
 }
 
 /// Whether the block takes a sneaking player's click with `item` too: the Item Hatch
-/// (`ItemHatchHandler.useOnItemHatchIgnoresSneak`).
+/// (`ItemHatchHandler.useOnItemHatchIgnoresSneak`), and a Toolbox, which links the hotbar slot.
 pub fn takes_sneaking(block: &str, item: &str) -> bool {
-    block == "create:item_hatch" && item != "create:wrench"
+    (block == "create:item_hatch" || toolbox::is_toolbox(block)) && item != "create:wrench"
 }
 
 /// `BracketBlockItem.useOn`: a Bracket goes on a shaft, a cogwheel or a pipe and is never placed as a block, sneaking or
@@ -132,6 +137,11 @@ mod tests {
     #[test]
     fn the_item_hatch_takes_a_sneaking_click() {
         assert!(takes_sneaking("create:item_hatch", "minecraft:stone") && !takes_sneaking("create:item_hatch", "create:wrench"));
+        // A Toolbox links the slot sneaking and opens otherwise, whatever is held; the Wrench picks it up.
+        for (item, takes) in [("minecraft:cobblestone", true), ("create:wrench", false)] {
+            assert_eq!(takes_sneaking("create:red_toolbox", item), takes);
+            assert_eq!(block_takes("create:red_toolbox", item, None), takes);
+        }
         assert!(!takes_sneaking("create:depot", "minecraft:stone") && block_takes("create:item_hatch", "minecraft:stone", None));
     }
 

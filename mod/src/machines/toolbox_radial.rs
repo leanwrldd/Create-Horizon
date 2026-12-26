@@ -15,7 +15,6 @@
 //!   it) and it is not rebindable here. The 1 to 8 keys are the digit keys.
 //! - The toolbox list and contents come from the server; see the rules' header for the order, the wheel and the names.
 //! - Items are drawn flat (`Host::item`), not as Create's 3D model elements; the half-pixel nudges of the icons are left out.
-//! - Nothing is saved in the player's data: a world reload unlinks every slot (see `toolbox.rs`).
 //! - Create's `cleanItemNBT` on a returned stack is not applied.
 
 use std::collections::BTreeMap;

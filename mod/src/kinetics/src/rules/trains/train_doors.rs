@@ -6,9 +6,8 @@
 //! `framed_glass_door`): they all register the same movement behaviour and interaction in `BuilderTransformers.slidingDoor`.
 //!
 //! Differences from Create:
-//! - `SlidingDoorBlockEntity` (the sliding animation, `VISIBLE`) isn't here: the port's doors are vanilla-style doors that
-//!   swing, so the door's state is just `open`; the close sound that Create plays when the client-side animation has settled
-//!   is played when the door closes.
+//! - `SlidingDoorBlockEntity` (the sliding animation, `VISIBLE`) is `rules::sliding_door`; the close sound that Create plays
+//!   when the client-side animation has settled is played when the door closes.
 //! - The elevator contact's `DoorControlBehaviour` (an elevator cabin's doors) is [`should_open_in_elevator`] and
 //!   [`elevator_door_contact`]; the glue (`machines/train_doors.rs`) runs it for a cabin. Its screen is `/elevator doors`.
 //! - Catnip's `NBTHelper.writeEnum` / `readEnum` are not in the Java tree: the enum is saved as its constant's name

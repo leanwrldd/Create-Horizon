@@ -39,37 +39,13 @@ pub fn can_use_for_fuel(block: &str) -> bool {
     !is_internal(block) && block != "create:item_vault"
 }
 
-/// `DepotMountedStorageType`: a Depot is one slot, the item it holds (`DepotMountedStorage.fromDepot`).
-pub const DEPOT_SLOTS: usize = 1;
-
-/// The slots a block contributes to a carriage's storage (`MountedStorageManager`): the vault, chest and simple storages
-/// of `portable_interface::slots_of_block`, and the Depot, the Toolbox and the Creative Crate the Portable Storage
-/// Interface here doesn't reach. The Creative Crate's two slots are `BottomlessItemHandler`'s.
-pub fn cargo_slots(block: &str) -> Option<usize> {
-    if let Some(n) = crate::rules::portable_interface::slots_of_block(block) {
-        return Some(n);
-    }
-    if block == "create:depot" {
-        Some(DEPOT_SLOTS)
-    } else if crate::rules::toolbox::is_toolbox(block) {
-        Some(crate::rules::toolbox::SLOTS)
-    } else if block == "create:creative_crate" {
-        Some(crate::rules::creative_crate::SLOTS)
-    } else {
-        None
-    }
-}
+/// The slots a block contributes to a carriage's storage (`MountedStorageManager`), as on any other structure.
+pub use crate::rules::portable_interface::{is_bottomless, slots_of_block as cargo_slots};
 
 /// Where a block's saved slots are: the `Items` list of its data, or `Inventory.Items` for a Toolbox (its
 /// `ToolboxInventory` is saved as a compound of its own).
 pub fn items_path(block: &str) -> &'static [&'static str] {
     if crate::rules::toolbox::is_toolbox(block) { &["Inventory", "Items"] } else { &["Items"] }
-}
-
-/// The Creative Crate's handler never runs out and voids what is put in (`BottomlessItemHandler`): what a burn takes
-/// from it, and what the fuel's container is put into it, leave it as it was.
-pub fn is_bottomless(block: &str) -> bool {
-    block == "create:creative_crate"
 }
 
 /// What the glue knows of one stack in a slot.
@@ -198,7 +174,7 @@ fn consume_fuel_in(inventory: &mut Inventory, fuel_block: &dyn Fn(Pos) -> bool, 
     }
     if let Some(container) = remainder {
         // `insertItemStacked(fuelItems, ..)`: into the fuel slots only.
-        let mut fuel = Inventory { slots: positions.iter().map(|&i| inventory.slots[i].clone()).collect() };
+        let mut fuel = Inventory { slots: positions.iter().map(|&i| inventory.slots[i].clone()).collect(), boxes: Vec::new(), crates: Vec::new() };
         fuel.insert_stacked(container, false);
         for (slot, &i) in fuel.slots.into_iter().zip(&positions) {
             inventory.slots[i] = slot;
@@ -300,11 +276,11 @@ mod tests {
 
     #[test]
     fn burning_takes_one_item() {
-        let mut inv = Inventory { slots: vec![empty([0, 0, 0], 0), slot([0, 0, 0], 1, "coal", 3)] };
+        let mut inv = Inventory { slots: vec![empty([0, 0, 0], 0), slot([0, 0, 0], 1, "coal", 3)], boxes: Vec::new(), crates: Vec::new() };
         assert!(consume_fuel(&mut inv, &|_| true, &|_| false, 1, None));
         assert_eq!(inv.slots[1].stack.as_ref().map(|s| s.count), Some(2));
         // The last one empties the slot.
-        let mut inv = Inventory { slots: vec![slot([0, 0, 0], 0, "coal", 1)] };
+        let mut inv = Inventory { slots: vec![slot([0, 0, 0], 0, "coal", 1)], boxes: Vec::new(), crates: Vec::new() };
         assert!(consume_fuel(&mut inv, &|_| true, &|_| false, 0, None));
         assert!(inv.slots[0].stack.is_none());
         // Nothing to take from an empty slot or a slot that isn't there.
@@ -316,7 +292,7 @@ mod tests {
     fn a_lava_bucket_leaves_its_bucket_in_the_fuel_storage_not_the_vault() {
         let vault = [9, 9, 9];
         let chest_pos = [0, 0, 0];
-        let mut inv = Inventory { slots: vec![empty(vault, 0), slot(chest_pos, 0, "lava_bucket", 1), empty(chest_pos, 1)] };
+        let mut inv = Inventory { slots: vec![empty(vault, 0), slot(chest_pos, 0, "lava_bucket", 1), empty(chest_pos, 1)], boxes: Vec::new(), crates: Vec::new() };
         let bucket = Stack { key: "bucket".into(), count: 1, max: 1 };
         assert!(consume_fuel(&mut inv, &|p| p == chest_pos, &|_| false, 0, Some(&bucket)));
         // The lava bucket's own slot is the first empty slot of the fuel storage now.
@@ -344,7 +320,7 @@ mod tests {
     fn a_creative_crate_gives_fuel_without_running_out_and_voids_the_bucket() {
         let crate_pos = [0, 0, 0];
         let chest_pos = [1, 0, 0];
-        let mut inv = Inventory { slots: vec![slot(crate_pos, 0, "lava_bucket", 64), empty(crate_pos, 1), empty(chest_pos, 0)] };
+        let mut inv = Inventory { slots: vec![slot(crate_pos, 0, "lava_bucket", 64), empty(crate_pos, 1), empty(chest_pos, 0)], boxes: Vec::new(), crates: Vec::new() };
         let bucket = Stack { key: "bucket".into(), count: 1, max: 1 };
         assert!(consume_fuel(&mut inv, &|_| true, &|p| p == crate_pos, 0, Some(&bucket)));
         // The supply is whole, the void slot is empty, and the bucket went into the void (the first empty slot).
@@ -358,7 +334,7 @@ mod tests {
         // Slot 0 of the fuel walk is the chest's first slot, whatever sits before it in the inventory.
         let vault = [9, 9, 9];
         let chest_pos = [0, 0, 0];
-        let mut inv = Inventory { slots: vec![slot(vault, 0, "coal", 5), slot(chest_pos, 0, "coal", 2)] };
+        let mut inv = Inventory { slots: vec![slot(vault, 0, "coal", 5), slot(chest_pos, 0, "coal", 2)], boxes: Vec::new(), crates: Vec::new() };
         assert!(consume_fuel(&mut inv, &|p| p == chest_pos, &|_| false, 0, None));
         assert_eq!(inv.slots[0].stack.as_ref().map(|s| s.count), Some(5));
         assert_eq!(inv.slots[1].stack.as_ref().map(|s| s.count), Some(1));

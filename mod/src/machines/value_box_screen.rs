@@ -313,8 +313,8 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     let b = &layout.board;
     let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
     let icon = b.icon_mode;
-    // Create names the player's own use key; a mod can't ask which one it is.
-    let button = say(host, "key.mouse.right");
+    // `keyUse.getTranslatedKeyMessage()`.
+    let button = say(host, host.use_key_name().as_deref().unwrap_or("key.mouse.right"));
     let tip = super::goggles::lang(host).translate("create.gui.value_settings.release_to_confirm", &[button]);
     let additional = if icon { 46.0 } else { 33.0 };
     let mut fattest = host.text_width(&tip).max(host.text_width(&open.title));

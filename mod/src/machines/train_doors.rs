@@ -9,11 +9,10 @@
 //! (`Interaction::SlidingDoor`).
 //!
 //! Differences from Create, for the README:
-//! - The doors swing (they are vanilla-style doors here), so there is no `SlidingDoorBlockEntity` animation: the open sound is
-//!   played when the door opens, and the close sound when it closes, not when an animation settles.
+//! - The close sound is played as the door starts to shut, not once it has (`sliding_door.rs` draws it on its way).
 //! - The door of the platform that the carriage's door opens onto (`db.setOpen(null, ..)`) is any vanilla-style door whose
-//!   state has `open` and a `facing` along the same axis; both halves are set, and its own sound isn't played. Create's
-//!   own sliding doors there also open their double-door neighbour (`SlidingDoorBlock.setOpen`): not done.
+//!   state has `open` and a `facing` along the same axis; both halves are set, and only Create's own doors make their sound
+//!   and take the other leaf of a double door along (`SlidingDoorBlock.setOpen`).
 //! - An Elevator cabin's doors (`getElevatorDoorControl`) are [`tick_elevator`]: they open when the cabin has arrived, by the
 //!   door control of the contact at the column's target floor (`/elevator doors <mode>` on the last Elevator Contact clicked).
 //! - `context.disabled` is read from the structure's saved disabled filters (the Contraption Controls' clicks); the start
@@ -69,7 +68,7 @@ fn open_world_door(host: &mut dyn Host, centre: [f64; 3], facing: create_kinetic
             state.set(key, &value);
         }
     }
-    if !world_door_matches(&state, facing) || state.flag("open") == open {
+    if !world_door_matches(&state, facing) || state.flag("open") == open || super::sliding_door::set_open(host, cell, open) {
         return;
     }
     let value = if open { "true" } else { "false" };

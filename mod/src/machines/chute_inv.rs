@@ -17,6 +17,7 @@
 //! - The filter is Create's filter slot (a value box, `value_box.rs`); this file keeps what it saves.
 
 use create_kinetics::rules::chute::{self as rules, Amount, Mode, Plan, Slot};
+use create_kinetics::rules::toolbox::is_toolbox;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Compound, Hooks, Host, ItemStack, Tag, Text};
 
@@ -170,14 +171,20 @@ pub(crate) fn items_of(host: &mut dyn Host, pos: Pos) -> Option<Vec<(usize, Item
     if host.block(pos) == super::portable_interface::ITEMS {
         return super::portable_interface::items_view(&*host, pos);
     }
+    let toolbox = is_toolbox(&host.block(pos));
     let dimension = host.dimension();
     let mut out = Vec::new();
-    let mut found = false;
+    let mut found = toolbox;
     for (part, offset) in parts(host, pos) {
         let Some(Tag::Compound(data)) = host.block_entity_tag(dimension, part) else {
             continue;
         };
-        let Some(Tag::List(list)) = util::get(&data, "Items") else {
+        // A Toolbox saves its inventory as a compound of its own.
+        let inner = match util::get(&data, "Inventory") {
+            Some(Tag::Compound(inner)) if toolbox => inner,
+            _ => &data,
+        };
+        let Some(Tag::List(list)) = util::get(inner, "Items") else {
             continue;
         };
         found = true;
@@ -313,7 +320,12 @@ pub fn take(host: &mut dyn Host, pos: Pos, face: Dir, plan: &Plan<ItemStack>) ->
     let dimension = host.dimension();
     let mut taken: Option<ItemStack> = None;
     let interface = host.block(pos) == super::portable_interface::ITEMS;
-    for (slot, count) in &plan.takes {
+    let mut takes = plan.takes.clone();
+    // A Toolbox (a structure's too) closes the gaps in a compartment: the last slot first, so none planned for moves.
+    if interface || is_toolbox(&host.block(pos)) {
+        takes.reverse();
+    }
+    for (slot, count) in &takes {
         if interface {
             let Some(got) = super::portable_interface::extract_slot(host, pos, *slot, *count) else {
                 break;
@@ -399,6 +411,10 @@ pub fn insert(
     // The Item Drain's item handler (`ItemDrainItemHandler`), which answers a simulation too.
     if host.block(pos) == super::item_drain::ID {
         return Some(super::item_drain::handler_insert(host, pos, face, stack, simulate));
+    }
+    // A Toolbox answers a simulation too.
+    if is_toolbox(&host.block(pos)) {
+        return Some(super::toolbox_access::insert(host, pos, stack, simulate));
     }
     if !is_inventory(host, pos) {
         return None;

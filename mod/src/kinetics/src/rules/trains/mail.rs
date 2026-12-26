@@ -64,7 +64,7 @@ impl Port {
     }
 
     fn inventory(&self, at: Pos) -> Inventory {
-        Inventory { slots: self.slots.iter().enumerate().map(|(index, stack)| Slot { block: at, index, stack: stack.clone() }).collect() }
+        Inventory { slots: self.slots.iter().enumerate().map(|(index, stack)| Slot { block: at, index, stack: stack.clone() }).collect(), boxes: Vec::new(), crates: Vec::new() }
     }
 }
 
@@ -231,7 +231,7 @@ mod tests {
     }
 
     fn inventory(slots: &[Option<&str>]) -> Inventory {
-        Inventory { slots: slots.iter().enumerate().map(|(i, s)| Slot { block: CAR, index: i, stack: s.map(package) }).collect() }
+        Inventory { slots: slots.iter().enumerate().map(|(i, s)| Slot { block: CAR, index: i, stack: s.map(package) }).collect(), boxes: Vec::new(), crates: Vec::new() }
     }
 
     fn port(address: &str, slots: &[Option<&str>], loaded: bool) -> Port {
@@ -365,6 +365,7 @@ mod tests {
                 Slot { block: CRATE, index: 1, stack: None },
                 Slot { block: CAR, index: 0, stack: None },
             ],
+            boxes: Vec::new(), crates: Vec::new(),
         }];
         let mut ports = BTreeMap::from([([1, 0, 0], port("Home", &[Some("box@Farm")], true))]);
         run_mail_transfer(&mut train, &mut ports, &packages(), &|_, p| p == CRATE);

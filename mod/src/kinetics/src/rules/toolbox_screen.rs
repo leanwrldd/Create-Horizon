@@ -149,14 +149,17 @@ pub struct View {
     pub colour: String,
     pub counts: [u32; COMPARTMENTS],
     pub filters: [Option<String>; COMPARTMENTS],
+    /// `ToolboxBlockEntity.customName`, empty for a box without one.
+    pub name: String,
 }
 
 impl View {
-    pub fn of(colour: &str, toolbox: &Toolbox) -> View {
+    pub fn of(colour: &str, name: &str, toolbox: &Toolbox) -> View {
         View {
             colour: colour.to_owned(),
             counts: std::array::from_fn(|c| toolbox.total_in_compartment(c)),
             filters: std::array::from_fn(|c| toolbox.filters[c].as_ref().map(|item| item.id.clone())),
+            name: name.to_owned(),
         }
     }
 
@@ -165,17 +168,21 @@ impl View {
         for (count, filter) in self.counts.iter().zip(&self.filters) {
             text.push_str(&format!("|{count} {}", filter.as_deref().unwrap_or("")));
         }
+        text.push('|');
+        text.push_str(&self.name);
         text
     }
 
     pub fn decode(text: &str) -> Option<View> {
-        let mut parts = text.split('|');
+        // The name comes last, whatever is in it.
+        let mut parts = text.splitn(COMPARTMENTS + 2, '|');
         let mut view = View { colour: parts.next()?.to_owned(), ..View::default() };
         for compartment in 0..COMPARTMENTS {
             let (count, filter) = parts.next()?.split_once(' ')?;
             view.counts[compartment] = count.parse().ok()?;
             view.filters[compartment] = (!filter.is_empty()).then(|| filter.to_owned());
         }
+        view.name = parts.next()?.to_owned();
         Some(view)
     }
 }
@@ -355,7 +362,7 @@ mod tests {
     fn the_view_reads_back() {
         let mut toolbox = filled(4, "minecraft:iron_ingot", [64, 64, 3, 0]);
         toolbox.filters[7] = Some(item("create:wrench", 1));
-        let view = View::of("light_blue", &toolbox);
+        let view = View::of("light_blue", "Nuts | bolts", &toolbox);
         assert_eq!((view.counts[4], view.filters[7].as_deref()), (131, Some("create:wrench")));
         assert_eq!(View::decode(&view.encode()), Some(view));
         assert_eq!(View::decode("brown|3 a"), None);
