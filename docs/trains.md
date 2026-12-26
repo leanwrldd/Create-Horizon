@@ -437,7 +437,7 @@ To check in game: sit a leashed villager on a carriage seat (and a second one on
 a Blaze Burner in front of Train Controls with a schedule on the train (hat on, off when the schedule goes); a burner on a bearing (head shown);
 a conductor cow, pig, wolf, horse, cat, bee, ghast (hat on the head, sized by the head); a baby of each.
 
-## Glue part 6: tilt, girder, the straight outline, breaking a curve (not played)
+## Glue part 6: tilt, girder, the straight outline, breaking a curve (played on 2026-12-26, see HANDOFF.md)
 
 Rules in `track_tilt.rs`, `track_render.rs` (`baked_girders`), `track_outline.rs`, `curve_interaction.rs` (and `bezier.rs`' `y_offset_at`,
 `track_block.rs`' `TrackView::y_offset`, `graph_helper.rs`' smoothing read); glue in `machines/track.rs`, `track_item.rs`, `track_draw.rs`,
@@ -452,7 +452,9 @@ Rules in `track_tilt.rs`, `track_render.rs` (`baked_girders`), `track_outline.rs
   a changed block's nodes are taken out and made again (`queue_retrack`). A tilted block refuses to start or end a curve (`track.turn_start`).
 - **Girder**: `GirderAngles` gives each piece two beams and four caps; `track_draw.rs` draws a curve saved with `Girder` (the three
   `metal_girder/segment_*` models are imported by `track.py`). A curve is placed with one when a Metal Girder is in the off hand (2026-12-02:
-  `track_item.rs`, `track_paver.rs`: the cost, the girders beside straight runs, `not_enough_pavement`; HANDOFF.md has what to check).
+  `track_item.rs`, `track_paver.rs`: the cost, the girders beside straight runs, `not_enough_pavement`).
+- **Pavement** (`TrackPaver`, 2026-12-26): any block with a collision and no block entity in the off hand is laid under the track. Slabs go down
+  doubled, and in halves where a curve climbs; walls only beside the straight runs. A full block under a curve costs two items, as in Create.
 - **Straight track's selection box** (`TrackBlockOutline.walkShapes`): the shapes of `TrackVoxelShapes` and `AllShapes.TRACK_*` as boxes, their
   edges as `VoxelShape.forAllEdges` finds them, the transforms as `walkShapes` makes them; drawn as world lines under the cursor, coloured as
   `renderShape` does while holding track.
@@ -464,10 +466,8 @@ Rules in `track_tilt.rs`, `track_render.rs` (`baked_girders`), `track_outline.rs
 Differences and what is left out:
 - **The track's model is not tilted**: `TrackModel` turns a chunk model's quads, which a mod can't do. `tilt_point` is the ported transform, unused.
   A tilted block's graph and curves are right, the block itself draws flat. The overlay shift of a tilted track (`TrackBlock.prepareTrackOverlay`) is not there.
-- The vanilla selection outline can't be cancelled, so the straight outline draws over it; the vanilla attack on the block behind a picked
-  curve isn't cancelled (`onClickInput`), and a track item clicked on a curve is cancelled without Create's message.
-- Break progress: no hit sound, particle or swing on the client, creative speed isn't known to the client (survival rate; the server still gives
-  creative no drops), the destroy particles are left out, `RULE_DOBLOCKDROPS` is not read.
+- The vanilla selection outline can't be cancelled, so the straight outline draws over it.
+- Break progress: Efficiency, Haste and the like don't speed it up.
 - The `Smoothing` entry's key `V` (`NBTHelper.intToCompound`) is from memory of catnip, which isn't in the source tree.
 - Portal tracks (`boundLocation`) never smooth; the light of each girder piece isn't kept.
 - To check in game: a curve out of a flat block into a climbing curve on one side and a falling one on the other (the block's `Smoothing` in

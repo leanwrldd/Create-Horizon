@@ -16,6 +16,29 @@ use crate::Pos;
 /// The ticks the attack may be let go of before the progress is lost (`breakTimeout = 2`).
 pub const TIMEOUT: u32 = 2;
 
+/// The track's `SoundType.METAL`: its volume and pitch.
+const METAL: (f32, f32) = (1.0, 1.5);
+pub const HIT_SOUND: &str = "minecraft:block.metal.hit";
+pub const BREAK_SOUND: &str = "minecraft:block.metal.break";
+
+/// The volume and pitch `clientTick` plays the hit sound at.
+pub fn hit_sound() -> (f32, f32) {
+    ((METAL.0 + 1.0) / 8.0, METAL.1 * 0.5)
+}
+
+/// The volume and pitch `CurvedTrackDestroyPacket` plays the break sound at.
+pub fn break_sound() -> (f32, f32) {
+    ((METAL.0 + 1.0) / 2.0, METAL.1 * 0.8)
+}
+
+/// The texture of the track block's break particles (its models' `particle`).
+pub const PARTICLE_SPRITE: &str = "create:block/palettes/stone_types/polished/andesite_cut_polished";
+
+/// `VecHelper.offsetRandomly(at, random, 0.25)`, from three rolls of 0 to 1.
+pub fn particle_at(at: [f64; 3], rolls: [f32; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| at[i] + (f64::from(rolls[i]) - 0.5) * 2.0 * 0.25)
+}
+
 /// What the client does in a tick of `CurvedTrackInteraction.clientTick`, in order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effect {
@@ -266,6 +289,14 @@ mod tests {
         assert!(matches!(destroyed_at, Some(198..=200)), "{destroyed_at:?}");
         assert_eq!(crack_stages[0], -1, "the first crack is stage (int)(0.05) - 1");
         assert!(crack_stages.iter().any(|s| *s == 8));
+    }
+
+    #[test]
+    fn the_sounds_and_particles_are_the_track_blocks() {
+        assert_eq!(hit_sound(), (0.25, 0.75));
+        let (volume, pitch) = break_sound();
+        assert!(volume == 1.0 && (pitch - 1.2).abs() < 1e-6);
+        assert_eq!(particle_at([1.0, 2.0, 3.0], [0.0, 0.5, 1.0]), [0.75, 2.0, 3.25]);
     }
 
     #[test]

@@ -377,13 +377,23 @@ pub fn drops_block_entity(connections_left: usize, shape: TrackShape) -> bool {
 }
 
 /// `BezierConnection.spawnItems`: where the items of a broken curve appear, one for every other sleeper (the last one
-/// left out), at the curve's local position (add the first block entity's corner); with a girder two more each.
+/// left out), in the world; with a girder two more each.
 pub fn drop_points(bc: &BezierConnection) -> Vec<(Vec3, usize)> {
     let count = bc.segment_count();
-    bc.segments_with_offset([0.0; 3])
+    let origin = bc.be_positions[0].map(f64::from);
+    bc.segments()
         .into_iter()
         .filter(|s| s.index % 2 == 0 && s.index != count)
-        .map(|s| (s.position, if bc.has_girder { 2 } else { 0 }))
+        .map(|s| (add(s.position, origin), if bc.has_girder { 2 } else { 0 }))
+        .collect()
+}
+
+/// `BezierConnection.spawnDestroyParticles`: a particle over each rail at every sleeper, in the world.
+pub fn burst_points(bc: &BezierConnection) -> Vec<Vec3> {
+    let origin = bc.be_positions[0].map(f64::from);
+    bc.segments()
+        .into_iter()
+        .flat_map(|s| [14.0 / 16.0, -14.0 / 16.0].map(|side| add(add(s.position, scale(s.normal, side)), origin)))
         .collect()
 }
 
@@ -592,5 +602,18 @@ mod tests {
         let points = drop_points(&bc);
         assert_eq!(points.len(), bc.segment_count().div_ceil(2), "even indexes below the count");
         assert!(points.iter().all(|(_, girders)| *girders == 0));
+        // On the curve, from (0, 64, 0) to (9, 64, 9), not at twice its place.
+        for at in points.iter().map(|(at, _)| *at) {
+            assert!((0.0..=10.0).contains(&at[0]) && (0.0..=10.0).contains(&at[2]), "{at:?}");
+            assert!((64.0..64.5).contains(&at[1]), "{at:?}");
+        }
+    }
+
+    #[test]
+    fn a_broken_curve_bursts_over_both_rails() {
+        let (bc, _) = curve();
+        let points = burst_points(&bc);
+        assert_eq!(points.len(), 2 * (bc.segment_count() + 1));
+        assert!(points.iter().all(|at| (-1.0..=11.0).contains(&at[0]) && (64.0..64.5).contains(&at[1])));
     }
 }

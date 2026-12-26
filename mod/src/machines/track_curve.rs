@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use create_kinetics::rules::trains::curve_interaction::{self as rules, CurveBreakStage, CurveDestroy};
-use create_kinetics::rules::trains::track_block::{self, TRACK};
+use create_kinetics::rules::trains::track_block::TRACK;
 use crate::compat::{Hooks, Host, ItemStack, NativeServerPlayer, NetFromClientEvent, PlayerTickEvent};
 
 use super::track as world;
@@ -79,16 +79,11 @@ fn destroy(host: &mut dyn Host, player: &NativeServerPlayer, msg: CurveDestroy) 
             }
         }
     } else if !creative {
-        let origin = bc.be_positions[0].map(f64::from);
-        for (at, girders) in track_block::drop_points(&bc) {
-            let at = [at[0] + origin[0], at[1] + origin[1], at[2] + origin[2]];
-            util::spawn_item(host, at, &stack(TRACK, 1), [0.0; 3], 10);
-            for _ in 0..girders {
-                util::spawn_item(host, at, &stack(GIRDER, 1), [0.0; 3], 10);
-            }
-        }
+        world::drop_curve(host, &bc);
     }
-    host.play_sound("minecraft:block.metal.break", util::centre(msg.sound_source), BLOCKS, 1.0, 0.8);
+    world::burst_curve(host, &bc);
+    let (volume, pitch) = rules::break_sound();
+    host.play_sound(rules::BREAK_SOUND, util::centre(msg.sound_source), BLOCKS, volume, pitch);
     // The crack that led here is over.
     host.set_break_progress(player.entity_id, msg.block, -1);
 }

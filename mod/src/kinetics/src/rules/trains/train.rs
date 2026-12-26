@@ -969,6 +969,12 @@ impl Train {
         }
     }
 
+    /// How far the train really goes in a tick. A train off the graph doesn't tick, so it keeps the speed `crash` left it with
+    /// while it stands still.
+    pub fn moving_speed(&self) -> f64 {
+        if self.graph.is_some() { self.speed } else { 0.0 }
+    }
+
     /// `crash()`: cancels the navigation, flips the speed, derails; the train leaves the graph.
     pub fn crash(&mut self, nets: &mut RailNetworks, events: &mut Vec<TrainEvent>) {
         self.cancel_navigation(nets);
@@ -2333,6 +2339,10 @@ mod tests {
         assert!(rw.events.iter().any(|e| matches!(e, TrainEvent::Explosion { .. })));
         assert_eq!(rw.events.iter().filter(|e| matches!(e, TrainEvent::Crashed { .. })).count(), 2);
         assert!(rw.trains[&1].speed <= 0.0);
+        // It keeps that speed but stands still, so the Wrench can put it back.
+        manual_ticks(&mut rw, 1, 5);
+        assert!(rw.trains[&1].speed != 0.0);
+        assert_eq!(rw.trains[&1].moving_speed(), 0.0);
         assert!(rw.trains[&1].status.queued.iter().any(|m| matches!(m, StatusMessage::Crash { .. })));
     }
 
