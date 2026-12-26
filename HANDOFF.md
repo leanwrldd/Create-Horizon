@@ -375,6 +375,17 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   printing, a belt carried an item off, an arm moved items to its turned target, and breaking the curve cut the other end and dropped its 15 tracks.
 - **Not seen:** a train on a printed curve, stations and signals, Factory Gauges, sideways and vertical belts, a tilted track.
 
+**Material List** (2026-12-26, played on `native-fe2aeab-d1334b31d7a5` and `39e2b79a4ef9`).
+- A Book, Written Book or Clipboard in the Schematicannon's third slot becomes a Material List in the fourth, one a second. `rules/material_checklist.rs`
+  writes the pages, `schematic_cannon::tick_paper` times them, the glue counts what the containers beside the cannon hold. Its control screen
+  (sneak-click) shows the progress and what lies in the slots.
+- A printed clipboard is saved with English names made from the ids, and shown in the reader's language (`material_checklist::localised`).
+- **Stock Ticker:** opened with a clipboard that has items on it, the screen orders those items (Create's schematic list mode, `Open::wanted`), more than
+  nine kinds too, and closes once sent.
+- **Settings on the item:** a broken cannon keeps its replace mode and switches (`create:schematicannon_options`). A newly placed one skips
+  missing blocks, as Create's does.
+- **Not seen:** the warning for unloaded ground, and a seated mob as the keeper with a clipboard (a Blaze Burner was used).
+
 **Factory Gauge** (2026-12-26, played on `native-fe2aeab-2e6eba8d5e67` and `-a8b7339bf0f2`).
 - It has Create's screens: choosing the item (`FactoryPanelSetItemScreen`), the recipe and restocker settings, and the value board for the
   amount. `rules/gauge_screen.rs`, `gauge_box.rs` and `factory_gauge_geometry.rs` decide; `machines/gauge_screen.rs`, `gauge_connect.rs`
@@ -1017,7 +1028,7 @@ held clipboard reaching the stack (next inventory tick), a placed clipboard upda
 
 Known differences: a mod screen cannot hold item slots (they belong to a container menu), so the table's and the cannon's slots stay on their hopper
 menus and the screens carry the controls; the clipboard has no selection, copy, paste or Shift+Enter line break; page buttons are flat arrows; the
-cannon's indicator lamps are not drawn and the placement settings are always shown; no checklist printer progress; the table's folder button is inert.
+cannon's indicator lamps are not drawn and the placement settings are always shown; the table's folder button is inert.
 
 Not done, and why:
 - **Stock Ticker request and category screens, Redstone Requester screen:** done since, see their own sections below.
@@ -1155,7 +1166,7 @@ Cloth in the hand, the address remembered, the category editor (taking a filter 
 the window closes when the player walks away, the ticker is broken or the keeper leaves.
 
 Known differences from Create:
-- No JEI sync button, no craftable-recipes strip, no clipboard "schematic list" mode, no address suggestions, no keeper or Blaze Burner drawn beside the window,
+- No JEI sync button, no craftable-recipes strip, no address suggestions, no keeper or Blaze Burner drawn beside the window,
   no custom cursor while dragging the scroll bar, no click-to-place cursor in the text boxes, no item tooltips beyond the name.
 - A mod screen holds no item slots: items on the wire are numbered per session (`kid`) and the server looks the stack up, so an order cannot name what the stock
   does not hold. The category editor takes a filter from a picture of the inventory, and only when the screen closes (replaced or deleted filters go back then).

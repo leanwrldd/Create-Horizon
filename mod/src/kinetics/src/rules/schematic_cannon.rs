@@ -5,8 +5,6 @@
 //! skips and where its shot flies. No game types: the glue holds the block entity and answers [`Io`].
 //!
 //! Known differences from Create, for the README:
-//! - The Material List printer (a Book or a Clipboard in the input slot, `tickPaperPrinter`) is not
-//!   ported: the checklist is told in chat instead.
 //! - Entities are not launched.
 //! - A flying block is a function of the game time since its launch (`Launched`), not a counter
 //!   the block entity ticks down on both sides, so a client draws it with no update per tick.
@@ -277,7 +275,22 @@ pub struct Cannon {
     pub block_skipped: bool,
     pub previous_target: Option<Pos>,
     pub checklist: Checklist,
+    /// `bookPrintingProgress`: how far the Material List in the paper slot is, 0 to 1.
+    pub paper_progress: f32,
+    /// `dontUpdateChecklist`: the paper going through now came after another, and gets the same list.
+    pub list_printed: bool,
 }
+
+/// What the paper printer does in a tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paper {
+    Wait,
+    /// A sheet is done: a new count is taken with `recount`, else it repeats the last list.
+    Print { recount: bool },
+}
+
+/// `bookPrintingProgress` gained a tick: a list takes a second.
+const PAPER_STEP: f32 = 0.05;
 
 impl Cannon {
     /// `SchematicannonBlockEntity`'s constructor.
@@ -302,7 +315,30 @@ impl Cannon {
             block_skipped: false,
             previous_target: None,
             checklist: Checklist::default(),
+            paper_progress: 0.0,
+            list_printed: false,
         }
+    }
+
+    /// `tickPaperPrinter`, once the Schematic is `loaded` ([`Cannon::tick_loader`]): `paper` lies in the slot, and the slot for
+    /// the lists is `full`.
+    pub fn tick_paper(&mut self, loaded: bool, paper: bool, full: bool) -> Paper {
+        if !loaded {
+            return Paper::Wait;
+        }
+        if !paper || full {
+            self.paper_progress = 0.0;
+            self.list_printed = false;
+            return Paper::Wait;
+        }
+        if self.paper_progress >= 1.0 {
+            self.paper_progress = 0.0;
+            let recount = !self.list_printed;
+            self.list_printed = true;
+            return Paper::Print { recount };
+        }
+        self.paper_progress += PAPER_STEP;
+        Paper::Wait
     }
 
     /// `getShotsPerGunpowder`.
@@ -838,6 +874,33 @@ mod tests {
         // One gunpowder was burned.
         assert_eq!(io.fuel, 0);
         assert_eq!(cannon.remaining_fuel, SHOTS_PER_GUNPOWDER - 2);
+    }
+
+    #[test]
+    fn a_list_takes_a_second_and_a_stack_of_paper_one_count() {
+        let mut cannon = Cannon::new([0, 0, 0]);
+        // Nothing happens before the schematic is read.
+        assert_eq!(cannon.tick_paper(false, true, false), Paper::Wait);
+        assert_eq!(cannon.paper_progress, 0.0);
+        let mut print = |cannon: &mut Cannon| {
+            for tick in 0..40 {
+                if let Paper::Print { recount } = cannon.tick_paper(true, true, false) {
+                    return (tick, recount);
+                }
+            }
+            panic!("no list");
+        };
+        let (ticks, recount) = print(&mut cannon);
+        assert!((20..=21).contains(&ticks), "{ticks}");
+        assert!(recount);
+        assert!(!print(&mut cannon).1);
+        // With the slot empty for a moment the next list is counted anew.
+        assert_eq!(cannon.tick_paper(true, false, false), Paper::Wait);
+        assert!(print(&mut cannon).1);
+        // A full output stops it where it is and throws the progress away.
+        cannon.tick_paper(true, true, false);
+        cannon.tick_paper(true, true, true);
+        assert_eq!(cannon.paper_progress, 0.0);
     }
 
     #[test]

@@ -8,7 +8,7 @@ connector and pipe drawn by `SchematicannonRenderer`) and `SCHEMATIC_TABLE` (`Bl
 properties, `MapColor.PODZOL`, `axeOrPickaxe`, `HorizontalDirectionalBlock`, `AllShapes.SCHEMATICS_TABLE`
 (`forDirectional(SOUTH)`) and `TABLE_POLE_SHAPE` as its collision), the recipes
 `crafting/schematics/*`. The schematicannon's Create loot table also copies its settings
-(`SCHEMATICANNON_OPTIONS`) onto the dropped item; here it drops plain. The behaviour is
+(`SCHEMATICANNON_OPTIONS`) onto the dropped item; here the cannon's own code does. The behaviour is
 `native/api/src/machines/schematic*.rs`.
 """
 from gen_content import FACINGS, GRAY, PODZOL, block

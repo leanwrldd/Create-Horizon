@@ -133,6 +133,7 @@ pub mod linked_controller;
 pub mod logistics_item;
 pub mod logistics_network;
 pub mod map_color;
+pub mod material_checklist;
 pub mod menu_input;
 pub mod metal_scaffolding;
 pub mod millstone;

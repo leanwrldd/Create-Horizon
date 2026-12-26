@@ -32,7 +32,7 @@ use crate::compat::{
 
 use crate::util;
 
-const ID: &str = "create:clipboard";
+pub(super) const ID: &str = "create:clipboard";
 const CONTENT: &str = "Content";
 
 struct Clipboards;
@@ -62,7 +62,7 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 // ---- saved form (`ClipboardContent.CODEC`) ----------------------------------------------------
 
-fn tag_of(content: &Content) -> Compound {
+pub(super) fn tag_of(content: &Content) -> Compound {
     let pages = content
         .pages
         .iter()
@@ -259,7 +259,8 @@ impl Hooks for Clipboards {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.sneaking {
+        // A shopkeeper's Blaze Burner takes the click before the item does: the list is ordered from its ticker.
+        if player.sneaking || super::stock_screen::ticker_of_burner(&*host, event.pos).is_some() {
             return Flow::Continue;
         }
         if util::first_click(&*host, player.uuid, event.pos) {
