@@ -2,34 +2,30 @@
 //! link in hand, right-click the block to write to (its first click only selects it), then
 //! right-click where the link should go; the link is placed with that block as its target if it
 //! is within 64 blocks. Sneak-right-click forgets the selection. Like the Mechanical Arm's
-//! (`arm_select.rs`), the selection is kept per player, not on the item, and shown by dust at
-//! the block's corners (Create outlines it).
+//! (`arm_select.rs`), the selection is kept per player, not on the item, and outlined.
 //!
 //! Known differences from Create, for the README:
 //! - The selection belongs to the player, not the item stack, and ends when the link leaves the
-//!   main hand. It isn't saved. A multi-block target (a board, a row of nixie tubes) is marked at
-//!   the block clicked, not over the whole of it.
+//!   main hand. It isn't saved.
 //! - The distance is measured from where the link is placed to the block selected, as Create's
 //!   `closerThan` does; a click too far away is refused with a red message and places nothing.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicI64, Ordering};
 
 use create_kinetics::Pos;
 use create_kinetics::rules::display_link::within_range;
+use create_kinetics::rules::outliner::Outline;
 use crate::compat::TextExt;
 use crate::compat::{
-    EquipmentSlot, Flow, Hooks, Host, ParticleOptions, PlaceBlockEvent, RightClickBlockEvent, ServerTickEvent,
-    ServerTickPhase, Text,
+    EquipmentSlot, Flow, Hooks, Host, PlaceBlockEvent, PlayerTickEvent, RightClickBlockEvent, Text,
 };
 
 use super::diodes_signal as signal;
 use super::display_link::{self, ID};
+use super::{flap_display, nixie_tube, outliner};
 use crate::util;
 
-/// Ticks between the dust that marks the selected block.
-const MARK_RATE: i64 = 10;
 /// The outline's colour in Create (`0xffcb74`).
 const MARK_COLOUR: u32 = 0xFF_CB74;
 const GREEN: u32 = 0x55FF55;
@@ -41,8 +37,6 @@ struct Select;
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Select)
 }
-
-static TICKS: AtomicI64 = AtomicI64::new(0);
 
 /// Each player's `CLICK_TO_LINK_DATA`: the dimension and position they selected.
 static SELECTIONS: Mutex<BTreeMap<u128, (String, Pos)>> = Mutex::new(BTreeMap::new());
@@ -136,29 +130,28 @@ impl Hooks for Select {
         say(host, uuid, "Successfully bound to targeted position", GREEN);
     }
 
-    /// The selection ends when the link leaves the hand; until then the block is marked.
-    fn server_tick(&self, host: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        let ServerTickPhase::ServerTickStart { world_running: true } = event.phase else {
-            return;
-        };
-        let now = TICKS.fetch_add(1, Ordering::Relaxed);
-        if now.rem_euclid(MARK_RATE) != 0 {
-            return;
-        }
-        let players: Vec<(u128, Pos)> = selections().iter().map(|(who, (_, pos))| (*who, *pos)).collect();
-        for (uuid, point) in players {
+    /// The selection ends when the link leaves the hand; until then the target is outlined (`ClickToLinkBlockItem.clientTick`).
+    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
+        let Some(uuid) = host.acting_player().map(|player| player.uuid) else { return };
+        let mut outlines = Vec::new();
+        let selected = selections().get(&uuid).cloned();
+        if let Some((dimension, pos)) = selected {
             if !holds_link(&*host, uuid) {
                 selections().remove(&uuid);
-                continue;
-            }
-            let [r, g, b] = [16, 8, 0].map(|shift| ((MARK_COLOUR >> shift) & 0xFF) as f32 / 255.0);
-            let options = ParticleOptions::dust([r, g, b], 0.6);
-            for corner in 0..8 {
-                let at = [0, 1, 2].map(|axis| {
-                    f64::from(point[axis]) + if corner >> axis & 1 == 0 { 0.02 } else { 0.98 }
-                });
-                host.send_particles_to(uuid, &options, None, at, [0.0; 3], 0.0, 1, false);
+            } else if dimension == host.dimension() {
+                let bounds = outliner::bounds_of(&*host, &blocks_of(&*host, pos));
+                outlines.extend(bounds.map(|(low, high)| Outline::around(0, low, high, MARK_COLOUR, 1.0 / 16.0)));
             }
         }
+        outliner::show(host, uuid, "display_link", outlines);
     }
+}
+
+/// `DisplayTarget.getMultiblockBounds`: all of a board or a row of tubes.
+fn blocks_of(host: &dyn Host, pos: Pos) -> Vec<Pos> {
+    let whole = match flap_display::corners_of(host, pos) {
+        Some(corners) => corners.to_vec(),
+        None => nixie_tube::row_of(host, pos),
+    };
+    if whole.is_empty() { vec![pos] } else { whole }
 }

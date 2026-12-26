@@ -25,6 +25,7 @@ SHEETS = (
     "requester",
     "schedule",
     "display_link",
+    "threshold_switch",
 )
 # The item screens (filters, Linked Controller), the Sequenced Gearshift and the schedule editor's inventory: `rules/gui_textures_screens.rs`.
 SCREEN_SHEETS = ("filters", "filters_2", "player_inventory", "curiosities", "curiosities_2", "sequencer")

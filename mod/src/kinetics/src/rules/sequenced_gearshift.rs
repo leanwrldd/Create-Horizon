@@ -5,31 +5,24 @@
 //!
 //! A sequence is up to five instructions. A rising redstone edge starts it from the first;
 //! each instruction turns the output (by an angle, or "a distance" that a piston, pulley or
-//! gantry would move), waits (a delay in ticks), waits for another redstone pulse, or ends it.
+//! gantry would move; they stop at exactly that, see [`super::sequence_context`]), waits (a delay in ticks), waits for another redstone pulse, or ends it.
 //! While a turning instruction runs the output side turns at the input speed times the
 //! instruction's modifier (forward 2x, forward, back, back 2x); otherwise it stands still.
 //!
 //! Known differences from Create, for the README:
-//! - Create passes the instruction's target on down the network (`SequenceContext`) so a bearing,
-//!   piston, pulley or gantry stops at exactly the angle or distance. Here nothing downstream
-//!   hears it, so the instruction instead runs for exactly the ticks the turn needs, rounded up
-//!   ([`TRIMMED_OVERSHOOT`] where Create adds [`OVERSHOOT`] ticks it later cuts off): the output turns
-//!   up to one tick's worth too far.
 //! - Create counts the progress of an interrupted instruction at the input's speed whatever the
 //!   modifier; here it is counted at the output's, which is what the instruction measures.
 //! - A turn at zero speed can't finish: Create's duration overflows to a negative number and the
 //!   instruction hangs; here it is simply as long as can be counted.
-//! - The screen is replaced by clicks (see [`Cursor`]) and the instruction fields move in
-//!   steps rather than by any number.
+//! - Besides Create's screen (`sequencer_screen`), clicks edit the program (see [`Cursor`]), in steps rather than by any number.
 
+use super::sequence_context::Target;
 use crate::{Axis, Dir};
 
 /// The most instructions a sequence holds (`Vector<>(5)`).
 pub const MAX_INSTRUCTIONS: usize = 5;
 /// Ticks Create adds to a turning instruction because "target will stop early" downstream.
 pub const OVERSHOOT: i32 = 2;
-/// What this port adds: nothing hears the target, so no extra ticks.
-pub const TRIMMED_OVERSHOOT: i32 = 0;
 
 /// `KineticBlockEntity.convertToAngular`: degrees a tick at `speed` RPM.
 pub fn to_angular(speed: f32) -> f32 {
@@ -320,7 +313,9 @@ pub struct Sequence {
     pub timer: i32,
     /// `poweredPreviously`.
     pub powered_previously: bool,
-    /// Extra ticks on a turning instruction (not saved): [`TRIMMED_OVERSHOOT`] unless a test says otherwise.
+    /// Counts the instructions run, so that two alike in a row are told apart downstream.
+    pub serial: i32,
+    /// Extra ticks on a turning instruction (not saved): [`OVERSHOOT`] unless a test says otherwise.
     pub overshoot: i32,
 }
 
@@ -333,7 +328,8 @@ impl Default for Sequence {
             progress: 0.0,
             timer: 0,
             powered_previously: false,
-            overshoot: TRIMMED_OVERSHOOT,
+            serial: 0,
+            overshoot: OVERSHOOT,
         }
     }
 }
@@ -365,6 +361,7 @@ impl Sequence {
             Some(instruction) if instruction.op != Op::End => {
                 self.duration = instruction.duration(0.0, theoretical, self.overshoot);
                 self.current = index;
+                self.serial = self.serial.wrapping_add(1);
                 self.progress = 0.0;
                 self.timer = 0;
                 Some((index + 1) as u8)
@@ -378,6 +375,17 @@ impl Sequence {
                 (!signal).then_some(0)
             }
         }
+    }
+
+    /// `SequenceContext.fromGearshift`: what the running instruction tells the blocks it drives.
+    pub fn target(&self) -> Option<Target> {
+        let instruction = self.instruction(self.current)?;
+        matches!(instruction.op, Op::TurnAngle | Op::TurnDistance).then(|| Target {
+            op: instruction.op,
+            value: instruction.value as f32,
+            modifier: instruction.modifier.value() as f32,
+            serial: self.serial,
+        })
     }
 
     /// `tick` of the block entity: `speed` is the block's own (0 if overstressed).
@@ -635,7 +643,7 @@ mod tests {
         // Create: ceil(90 / 4.8) + 2 = 21 at 16 RPM.
         let turn = Instruction::with(Op::TurnAngle, 90);
         assert_eq!(turn.duration(0.0, 16.0, OVERSHOOT), 21);
-        assert_eq!(turn.duration(0.0, 16.0, TRIMMED_OVERSHOOT), 19);
+        assert_eq!(turn.duration(0.0, 16.0, 0), 19);
         // Double speed halves it, back turns at the same rate, a half done turn is half as long.
         let fast = Instruction { modifier: Modifier::ForwardFast, ..turn };
         assert_eq!(fast.duration(0.0, 16.0, 0), 10);

@@ -6,9 +6,9 @@
 //! `lib.rs`'s `right_click_block` calls it. The packet still goes to the server, which decides.
 
 use create_kinetics::Dir;
-use create_kinetics::rules::click::{block_takes, never_placed};
+use create_kinetics::rules::click::{block_takes, never_placed, skips_block as skips};
 
-use crate::compat::Hooks;
+use crate::compat::{Flow, Hooks};
 use crate::compat::adapter::Adapter;
 
 /// The module list wants a `Hooks` of every file; this one is called from `lib.rs`.
@@ -36,6 +36,33 @@ pub(crate) fn right_click_block(
         return mod_api::Flow::Cancel;
     }
     mod_api::Flow::Continue
+}
+
+/// On both sides, the click of an item that never uses the block (`rules::click::skips_block`): the block isn't used, and on the
+/// server only a value box and the item's own module hear it. None for any other item.
+pub(crate) fn skips_block(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> Option<mod_api::Flow> {
+    let base: &dyn mod_api::Host = match host {
+        mod_api::HostSide::Server(host) => &**host,
+        mod_api::HostSide::Client(host) => &**host,
+    };
+    let item = event.click.stack?.item().id(base).to_string();
+    let block = base.level(base.dimension())?.block_state(base, event.click.pos)?.block().id(base).to_string();
+    if !skips(&item, &block) {
+        return None;
+    }
+    *event.use_block = mod_api::TriState::False;
+    let mod_api::HostSide::Server(host) = host else { return Some(mod_api::Flow::Continue) };
+    let mut click = crate::compat::RightClickBlockEvent { pos: event.click.pos, face: event.click.hit.face };
+    let mut host = Adapter::Server(&mut **host);
+    if let Flow::Cancel = super::value_box::right_click(&mut host, &mut click) {
+        return Some(mod_api::Flow::Cancel);
+    }
+    let module = match item.as_str() {
+        super::display_link::ID => super::display_link_select::hooks(),
+        create_kinetics::rules::super_glue::ITEM => super::super_glue::hooks(),
+        _ => return Some(mod_api::Flow::Continue),
+    };
+    Some(module.right_click_block(&mut host, &mut click))
 }
 
 fn taken(host: &dyn mod_api::ClientHost, click: &mod_api::BlockClick<'_>) -> Option<bool> {

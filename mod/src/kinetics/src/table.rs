@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::rules::sequence_context::{Aim, Target};
 use crate::{Dir, Kind, Network, Node, Pos, solve_with_links};
 
 /// `Direction.getNearest` of a player's look (`getNearestLookingDirection`).
@@ -46,6 +47,10 @@ pub struct Networks {
     /// The network each block was in at the last solve, and what each added up to
     /// (`Solution::network_of`, `Solution::networks`).
     stress: HashMap<&'static str, (BTreeMap<Pos, usize>, Vec<Network>)>,
+    /// What each Sequenced Gearshift and Valve Handle at work tells the blocks it drives.
+    targets: HashMap<&'static str, BTreeMap<Pos, Target>>,
+    /// What that came to for each driven block at the last solve.
+    aims: HashMap<&'static str, BTreeMap<Pos, Aim>>,
     /// A block appeared, changed or went away since the last solve.
     dirty: bool,
 }
@@ -80,6 +85,21 @@ impl Networks {
             self.dirty = true;
         }
         self.report(dimension, pos, node)
+    }
+
+    /// The instruction the source at `pos` runs (`sequenceContext`), reported with its [`Networks::report`].
+    pub fn report_target(&mut self, dimension: &'static str, pos: Pos, target: Option<Target>) {
+        let targets = self.targets.entry(dimension).or_default();
+        let before = match target {
+            Some(target) => targets.insert(pos, target),
+            None => targets.remove(&pos),
+        };
+        self.dirty |= before != target;
+    }
+
+    /// What the source of the block at `pos` wants it to turn or move, as of the speeds of the last solve.
+    pub fn aim_at(&self, dimension: &str, pos: Pos) -> Option<Aim> {
+        self.aims.get(dimension)?.get(&pos).copied()
     }
 
     /// What the block at `pos` last reported to be, if it ticked lately: a placing block
@@ -124,10 +144,15 @@ impl Networks {
         if !std::mem::take(&mut self.dirty) {
             return;
         }
+        for (dimension, targets) in &mut self.targets {
+            let nodes = self.nodes.get(dimension);
+            targets.retain(|pos, _| nodes.is_some_and(|nodes| nodes.contains_key(pos)));
+        }
         self.speeds.clear();
         self.theoretical.clear();
         self.breaks.clear();
         self.stress.clear();
+        self.aims.clear();
         for (&dimension, nodes) in &self.nodes {
             let nodes = nodes.iter().map(|(pos, (node, _))| (*pos, *node)).collect();
             let links: BTreeMap<Pos, Vec<Pos>> = self
@@ -136,6 +161,16 @@ impl Networks {
                 .map(|known| known.iter().map(|(pos, (to, _))| (*pos, to.clone())).collect())
                 .unwrap_or_default();
             let solution = solve_with_links(&nodes, &links);
+            if let Some(targets) = self.targets.get(dimension).filter(|targets| !targets.is_empty()) {
+                let speed = |pos: &Pos| solution.theoretical.get(pos).copied().unwrap_or(0.0);
+                let aims = solution
+                    .driver_of
+                    .iter()
+                    .filter(|(pos, driver)| pos != driver)
+                    .filter_map(|(pos, driver)| Some((*pos, targets.get(driver)?.aim(speed(driver), speed(pos))?)))
+                    .collect();
+                self.aims.insert(dimension, aims);
+            }
             self.breaks
                 .insert(dimension, solution.breaks.into_iter().collect());
             self.speeds.insert(dimension, solution.speeds);

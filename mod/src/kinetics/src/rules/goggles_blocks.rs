@@ -70,14 +70,14 @@ pub fn contained_fluid(lang: &Lang, tanks: &[FluidTank], tooltip: &mut Vec<Line>
 // --- the boiler ---------------------------------------------------------------------------------
 
 /// The levels `BoilerData.calcMinMaxForSize` works out for the bars.
-struct Levels {
-    for_size: i32,
-    for_water: i32,
-    min: i32,
-    max: i32,
+pub(super) struct Levels {
+    pub(super) for_size: i32,
+    pub(super) for_water: i32,
+    pub(super) min: i32,
+    pub(super) max: i32,
 }
 
-fn levels(boiler: &Boiler, size: i32) -> Levels {
+pub(super) fn levels(boiler: &Boiler, size: i32) -> Levels {
     let for_size = Boiler::max_level_for_size(size);
     let for_water = boiler.max_level_for_water();
     let heat = if boiler.passive_heat { 1 } else { boiler.active_heat };

@@ -118,13 +118,24 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
     Some(rules::unpack_fits(&targets, &big, &max))
 }
 
+/// `unwrapBox(box, true)`: whether `items` would all go into the inventory at `target`.
+pub fn can_unpack(host: &mut dyn Host, target: Pos, items: &[ItemStack]) -> bool {
+    !is_packager(&host.block(target)) && inv::is_inventory(host, target) && fits(host, target, items) != Some(false)
+}
+
+/// `RepackagerBlockEntity.unwrapBox(box, true)`: whether the inventory at `target` has a slot for a whole package.
+pub fn can_take_whole(host: &mut dyn Host, target: Pos) -> bool {
+    if is_packager(&host.block(target)) || !inv::is_inventory(host, target) {
+        return false;
+    }
+    // A package stacks to one, so it needs a free slot; a container of unknown size is asked by inserting.
+    capacity(host, target).is_none_or(|slots| inv::items_of(host, target).unwrap_or_default().len() < slots)
+}
+
 /// `PackagerBlockEntity.unwrapBox` into the inventory at `target` (reached through its side
 /// `face`): puts the items in if they all fit. `at` is where what doesn't fit drops.
 pub fn unpack(host: &mut dyn Host, target: Pos, face: Dir, items: &[ItemStack], at: Pos) -> Unpack {
-    if is_packager(&host.block(target)) || !inv::is_inventory(host, target) {
-        return Unpack::Refused;
-    }
-    if fits(host, target, items) == Some(false) {
+    if !can_unpack(host, target, items) {
         return Unpack::Refused;
     }
     for stack in items {
@@ -141,16 +152,8 @@ pub fn unpack(host: &mut dyn Host, target: Pos, face: Dir, items: &[ItemStack], 
 /// A package into the inventory at `target` whole (`RepackagerBlockEntity.unwrapBox`): it goes
 /// in if some slot takes it.
 pub fn insert_whole(host: &mut dyn Host, target: Pos, face: Dir, stack: &ItemStack) -> bool {
-    if is_packager(&host.block(target)) || !inv::is_inventory(host, target) {
+    if !can_take_whole(host, target) {
         return false;
-    }
-    // A container with a known number of slots says first whether there is a free one or room
-    // beside the same package (a package stacks to one).
-    if let Some(slots) = capacity(host, target) {
-        let held = inv::items_of(host, target).unwrap_or_default();
-        if held.len() >= slots {
-            return false;
-        }
     }
     inv::insert(host, target, face, stack, false).is_some_and(|rest| rest.count == 0)
 }

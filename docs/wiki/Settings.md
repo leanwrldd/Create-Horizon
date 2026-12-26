@@ -34,24 +34,28 @@ Differences from Create (a real in-game check of the boxes is still to do):
   from the player's eye ray and the block's collision boxes.
 - No clipboard copy of settings and no Ctrl bulk edit (`BulkScrollValueBehaviour`).
 - The Brass Funnel has a filter slot only (Create 6.0.10 has no "mode" box on it), the Mechanical Arm one option box
-  (the selection mode; no range), and a Stockpile Switch's thresholds, the Sequenced Gearshift's program and the
-  Display Link's configuration are screens in Create, not value boxes: they keep the stand-ins below.
+  (the selection mode; no range). A Threshold Switch's thresholds, the Sequenced Gearshift's program and the Display Link's
+  configuration are screens, as in Create (below).
 - The Creative Motor's speed is saved as `ScrollValue` as Create's; its sign doesn't follow the motor's facing
   (`convertToDirection` is not ported), so the arrows say which way the value turns, not which way the shaft does. An
   older `GeneratedSpeed` is still read.
 
-Still stand-ins (no value box ported yet), written the same way for each:
+Create's own screens, ported with its textures: the List, Attribute and Package Filters and the Linked Controller (a right
+click with the item, sneaking for the controller), the Sequenced Gearshift and the Display Link (an empty hand), the
+Elevator Contact, the Threshold Switch (any item but the Wrench), the Clipboard, the Schedule, the Station, the Stock Ticker and Redstone Requester, the Schematic Table and
+Schematicannon (a sneaking empty hand; a plain click opens their item slots), and the Wand of Symmetry. The clicks and
+commands below that did the same before still work.
+
+Still stand-ins:
 
 - the **Wrench** on the block steps the number (the chassis' range, 1 to 16 and round) or toggles the option
   (the windmill's direction), and the new value is shown on the action bar;
 - sneaking with the Wrench picks the block up, as everywhere else;
 - an **item** in hand sets what it names (a filter), and an empty hand clears it;
-- **Filter items** (`create:filter`, `create:attribute_filter`) have no screen. With the filter in the main hand,
-  on a block that takes no filter or in the air: with a reference item in the other hand, a List Filter adds that
-  item (or removes it if it is in the list; 18 at most) and an Attribute Filter adds the first attribute of that
-  item it doesn't have yet (sneaking adds the opposite, "is not ..."); with the other hand empty, a click cycles
-  the mode (List: allow, allow with data, deny, deny with data; Attribute: any, all, deny) and sneaking clears it.
-  The filter is shown on the action bar and its lines under its name;
+- **Filter items** can also be edited by clicks: with the filter in the main hand and a reference item in the other, a List
+  Filter adds that item (or removes it if it is in the list; 18 at most) and an Attribute Filter adds the first attribute
+  of that item it doesn't have yet (sneaking adds the opposite, "is not ..."). The filter is shown on the action bar and
+  its lines under its name;
 - the **Package Filter** (and any package) takes its address from `/address <text>` with it in the main hand (no
   text clears it); a Packager reads the text of a sign touching it; a Frogport or Postbox takes the name of a renamed
   Name Tag used on it; a Chain Conveyor takes iron chains (click one, then another; the Wrench the same way takes a
@@ -60,10 +64,10 @@ Still stand-ins (no value box ported yet), written the same way for each:
   by sneaking right-clicks (empty off hand: brush, Wrench: tool, stick: size, paper: placement) and a left-click
   on the block to use.
 
-Where Create's screen or a value box not yet ported had more to set than one click can:
+Clicks that do what a screen also does, or stand in for one:
 
-- **Sequenced Gearshift** (its screen, `SequencedGearshiftScreen`): an empty hand clicked on the block moves a
-  cursor over the program's fields (a sneaking one moves it back) and shows the program on the action bar with the
+- **Sequenced Gearshift** (its screen opens on an empty hand): a sneaking empty hand moves a
+  cursor over the program's fields and shows the program on the action bar with the
   field in brackets: `1: Turn by angle [90°] ->  2: End`. A slot has a type (turn by angle, turn to move a piston or
   pulley or gantry, delay, await a pulse, end), a value (angle in steps of 45, up to 360; distance 1 to 128 in steps;
   delay 10 to 600 ticks in steps) and a speed (`>>` double forwards, `->`, `<-`, `<<`). The Wrench steps the field under

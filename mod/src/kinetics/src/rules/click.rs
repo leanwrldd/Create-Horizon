@@ -88,9 +88,29 @@ pub fn never_placed(item: &str) -> bool {
     matches!(item, "create:wooden_bracket" | "create:metal_bracket")
 }
 
+/// The items whose click never uses the block (`event.setUseBlock(FALSE)`): a Funnel goes onto a chest without opening it
+/// (`FunnelItem.funnelItemAlwaysPlacesWhenUsed`), Super Glue sticks to it (`SuperGlueItem.glueItemAlwaysPlacesWhenUsed`; a
+/// chassis takes the glue itself) and a Display Link picks it (`ClickToLinkBlockItem.linkableItemAlwaysPlacesWhenUsed`).
+pub fn skips_block(item: &str, block: &str) -> bool {
+    match item {
+        "create:andesite_funnel" | "create:brass_funnel" => true,
+        "create:super_glue" => !crate::rules::chassis::is_chassis(block),
+        "create:display_link" => block != item,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_funnel_glue_and_a_display_link_never_use_the_block() {
+        assert!(skips_block("create:andesite_funnel", "minecraft:chest"));
+        assert!(skips_block("create:display_link", "create:depot") && !skips_block("create:display_link", "create:display_link"));
+        assert!(skips_block("create:super_glue", "minecraft:barrel") && !skips_block("create:super_glue", "create:linear_chassis"));
+        assert!(!skips_block("create:wrench", "minecraft:chest"));
+    }
 
     const AT: Pos = [4, 70, -3];
 

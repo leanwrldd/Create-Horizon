@@ -1456,6 +1456,16 @@ pub trait Host {
         gap("profile_by_uuid");
         None
     }
+    /// The custom statistic `key` (`minecraft:deaths`) of an online player.
+    fn player_stat(&self, uuid: u128, key: &str) -> Option<i32> {
+        gap("player_stat");
+        None
+    }
+    /// The score of `holder` (a player's name) on the scoreboard's `objective`; none without one.
+    fn scoreboard_score(&self, holder: &str, objective: &str) -> Option<i32> {
+        gap("scoreboard_score");
+        None
+    }
     fn push_player(&mut self, kick: [f32; 3]) {
         gap("push_player");
     }

@@ -23,6 +23,8 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use create_kinetics::rules::sequence_context::{self as sequence, Limit};
+use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::contraption::{self as rules, Transform, add, relative};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::gantry::{self as gantry, Part, ShaftState};
@@ -86,7 +88,7 @@ pub(crate) fn solid_sample(
     }
     let facing = util::facing(host, pos, "facing")?;
     let speed = gantry::pinion_speed(psi_motion::moving_rpm(entity, kinetic::speed(entity)));
-    let at = |t: f64| piston_rules::position(anchor, facing, gantry::offset_at(state.offset, state.time, speed, t));
+    let at = |t: f64| piston_rules::position(anchor, facing, offset_at(&state, speed, t));
     Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
 }
 
@@ -194,6 +196,8 @@ struct Saved {
     running: bool,
     offset: f32,
     time: i64,
+    /// `sequencedOffsetLimit`, from the snapshot on.
+    limit: Option<Limit>,
     assemble: i32,
     carriage: Dir,
 }
@@ -203,9 +207,15 @@ fn saved(entity: &ModBlockEntity) -> Saved {
         running: util::boolean(&entity.nbt, RUNNING),
         offset: util::float(&entity.nbt, OFFSET).unwrap_or(0.0),
         time: util::long(&entity.nbt, SYNC_TIME),
+        limit: kinetic::limit_of(&entity.nbt, kinetic::OFFSET_LIMIT),
         assemble: util::int(&entity.nbt, ASSEMBLE),
         carriage: dir_of_index(util::int(&entity.nbt, FACING)),
     }
+}
+
+/// Where the structure is at `now`, moving `speed` a tick from its snapshot until a sequenced move is done.
+fn offset_at(state: &Saved, speed: f32, now: f64) -> f32 {
+    gantry::offset_at(state.offset, state.time, speed, sequence::reached(state.limit, state.time, speed, now))
 }
 
 fn new_shaft_entity() -> Compound {
@@ -342,7 +352,7 @@ fn check_shaft(
     let dimension = host.dimension().to_owned();
     let live = engine::live(&dimension, pos, &entity.nbt)?;
     let speed = gantry::pinion_speed(rpm);
-    let offset = gantry::offset_at(state.offset, state.time, held, now as f64);
+    let offset = offset_at(&state, held, now as f64);
     let cell = gantry::grid_offset(offset);
     let anchor = live.moving.anchor;
     // The shaft under the carriage is gone, powered, or nothing turns it.
@@ -350,8 +360,10 @@ fn check_shaft(
         Some((_, _, false)) if speed != 0.0 => {}
         _ => return Some(cell),
     }
-    // The crossing test: the shaft at the cell it is about to leave must let it on.
-    if let Some(k) = gantry::shaft_to_check(offset, speed) {
+    // The crossing test: the shaft at the cell it is about to leave must let it on. A structure that has gone as far as
+    // its instruction wants isn't leaving.
+    if !sequence::arrived(state.limit, state.time, held, now)
+        && let Some(k) = gantry::shaft_to_check(offset, speed) {
         match shaft_at(&*host, shaft_cell(anchor, facing, k, state.carriage)) {
             Some((_, part, powered)) if gantry::can_assemble_on(powered, part, speed) => {}
             _ => return Some(k),
@@ -375,22 +387,24 @@ fn check_collision(
         return None;
     }
     let state = saved(entity);
+    if sequence::arrived(state.limit, state.time, held, now) {
+        return None;
+    }
     let dimension = host.dimension().to_owned();
     let live = engine::live(&dimension, pos, &entity.nbt)?;
-    let offset = gantry::offset_at(state.offset, state.time, held, now as f64);
+    let offset = offset_at(&state, held, now as f64);
     let cell = gantry::grid_offset(offset);
     let anchor = live.moving.anchor;
     let movement = if held > 0.0 { facing } else { facing.opposite() };
-    let next = gantry::offset_at(state.offset, state.time, held, (now + 1) as f64);
+    let next = offset_at(&state, held, (now + 1) as f64);
     let at = piston_rules::collision_anchor(piston_rules::position(anchor, facing, next), movement);
     live.blocked(&*host, movement, at).then_some(cell)
 }
 
 /// `GantryContraptionEntity.tickContraption` after `checkPinionShaft`: the actors (`tickActors`)
 /// and the Portable Interfaces on the structure, which may hold it still (`Contraption.stalled`:
-/// `!isStalled()` is what lets it `move`), then the collision. `from` and `at` are the snapshot the
+/// `!isStalled()` is what lets it `move`), then the collision. `state` has the snapshot the
 /// structure follows. Returns the cell to set it down in when something is in its way.
-#[allow(clippy::too_many_arguments)]
 fn tick_structure(
     host: &mut dyn Host,
     pos: Pos,
@@ -398,21 +412,22 @@ fn tick_structure(
     facing: Dir,
     rpm: f32,
     now: i64,
-    from: f32,
-    at: i64,
+    state: &Saved,
 ) -> Option<i32> {
     let dimension = host.dimension().to_owned();
     let live = engine::live(&dimension, pos, &entity.nbt)?;
     let held = psi_motion::is_stalled(&entity.nbt);
     let speed = gantry::pinion_speed(psi_motion::moving_rpm(entity, rpm));
     let anchor = live.moving.anchor;
-    let origin = |t: f64| piston_rules::position(anchor, facing, gantry::offset_at(from, at, speed, t));
+    let origin = |t: f64| piston_rules::position(anchor, facing, offset_at(state, speed, t));
     let pose = psi_motion::Pose::Translating { origin: &origin };
     let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Other);
     let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
     if want != held {
         // The snapshot moves to now, then the structure follows no speed (or its own again).
-        let offset = gantry::offset_at(from, at, speed, now as f64);
+        let offset = offset_at(state, speed, now as f64);
+        let limit = sequence::rest(state.limit, state.time, speed, now);
+        kinetic::set_limit(&mut entity.nbt, kinetic::OFFSET_LIMIT, limit);
         util::set_float(&mut entity.nbt, OFFSET, offset);
         entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
         psi_motion::set_stalled(&*host, pos, entity, want, now);
@@ -459,6 +474,7 @@ impl Hooks for Gantries {
                 tag.insert(RUNNING.into(), flag(state.running));
                 util::set_float(&mut tag, OFFSET, state.offset);
                 tag.insert(SYNC_TIME.into(), Tag::Long(state.time));
+                kinetic::copy_limit(&entity.nbt, &mut tag, kinetic::OFFSET_LIMIT);
                 tag.insert(FACING.into(), Tag::Int(Dir::ALL.iter().position(|d| *d == state.carriage).unwrap_or(0) as i32));
                 let line = match util::get(&entity.nbt, LAST_EXCEPTION) {
                     Some(Tag::String(s)) => s.to_string_lossy(),
@@ -515,7 +531,7 @@ impl Hooks for Gantries {
         let now = draw.game_time as f64 + f64::from(draw.partial);
         // A held structure (an actor or an interface stalls it) follows no speed.
         let speed = gantry::pinion_speed(psi_motion::moving_rpm(event.entity, rpm));
-        let offset = gantry::offset_at(state.offset, state.time, speed, now);
+        let offset = offset_at(&state, speed, now);
         let n = facing.normal();
         let anchor = parsed.moving.anchor;
         let base = [0, 1, 2].map(|i| (anchor[i] - event.pos[i]) as f32 + n[i] as f32 * offset);
@@ -524,7 +540,8 @@ impl Hooks for Gantries {
         actor_draw::set_motion(if psi_motion::is_stalled(&event.entity.nbt) {
             actor_draw::Motion::Stalled
         } else {
-            actor_draw::Motion::Slide(speed.abs())
+            let arrived = sequence::arrived(state.limit, state.time, speed, draw.game_time);
+            actor_draw::Motion::Slide(if arrived { 0.0 } else { speed.abs() })
         });
         engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
     }
@@ -680,7 +697,7 @@ impl Hooks for Gantries {
         };
         let now = util::game_time(&*host);
         let speed = gantry::pinion_speed(psi_motion::moving_rpm(&entity, kinetic::speed(&entity)));
-        let cell = gantry::grid_offset(gantry::offset_at(state.offset, state.time, speed, now as f64));
+        let cell = gantry::grid_offset(offset_at(&state, speed, now as f64));
         set_down(host, pos, &entity.nbt, facing, cell);
         Flow::Continue
     }
@@ -730,6 +747,9 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let entity = &mut *event.entity;
     let mut state = saved(entity);
     let manual = state.assemble == i32::from(engine::ASKED);
+    // `GantryCarriageBlockEntity.assemble`: `movedContraption.limitMovement`, from the shaft's context.
+    let (limit, armed) = kinetic::follow(&*host, pos, Op::TurnDistance, state.limit, rpm);
+    let changed = changed || armed;
 
     if changed {
         if state.running {
@@ -740,9 +760,10 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             }
             // `onSpeedChanged`: the structure follows the old speed up to now.
             let moved = gantry::pinion_speed(psi_motion::moving_rpm(entity, previous));
-            let offset = gantry::offset_at(state.offset, state.time, moved, now as f64);
+            let offset = offset_at(&state, moved, now as f64);
             util::set_float(&mut entity.nbt, OFFSET, offset);
             entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
+            state.limit = sequence::rest(state.limit, state.time, moved, now);
             state.offset = offset;
             state.time = now;
         } else if state.assemble == 0 {
@@ -750,6 +771,10 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             entity.nbt.insert(ASSEMBLE.into(), flag(true));
             state.assemble = 1;
         }
+        if armed {
+            state.limit = limit;
+        }
+        kinetic::set_limit(&mut entity.nbt, kinetic::OFFSET_LIMIT, state.limit);
         host.block_entity_sync(pos);
     }
     let before = {
@@ -773,7 +798,7 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
     // A click of the Wrench, or the structure's end.
     let held = gantry::pinion_speed(psi_motion::moving_rpm(entity, rpm));
-    let cell_now = gantry::grid_offset(gantry::offset_at(state.offset, state.time, held, now as f64));
+    let cell_now = gantry::grid_offset(offset_at(&state, held, now as f64));
     let asked_to_stop = util::boolean(&entity.nbt, DISASSEMBLE);
     let mut stop_at = if asked_to_stop {
         Some(cell_now)
@@ -781,7 +806,7 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         check_shaft(host, pos, entity, facing, rpm, held, now)
     };
     if stop_at.is_none() {
-        stop_at = tick_structure(host, pos, entity, facing, rpm, now, state.offset, state.time);
+        stop_at = tick_structure(host, pos, entity, facing, rpm, now, &state);
     }
     if let Some(cell) = stop_at {
         set_down(host, pos, &entity.nbt.clone(), facing, cell);

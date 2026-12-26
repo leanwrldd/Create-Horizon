@@ -10,7 +10,7 @@ The engine that lifts a group of blocks out of the world, moves or turns it and 
 | Piston Extension Pole, Mechanical Piston Head | The poles set the range; the head only exists on an extended piston |
 | Mechanical Bearing | Takes the block in front of it and what holds to it, turns it about its axis at the speed of the shaft out of its back, and sets it down at the nearest right angle when the rotation stops, an empty hand clicks it, a wrench turns it or it is broken |
 | Linear Chassis, Secondary Linear Chassis, Radial Chassis | Hold on to the blocks in a line (up to their range, on each sticky end) or in a ball (the radius around a radial one, through its sticky sides) when a structure gathers them. A slime ball or Super Glue on a side makes it sticky, a sneaking empty hand takes the glue off, the Wrench steps the range ([Settings](Settings.md)); the sticky sides turn with a rotating structure. Played |
-| Super Glue | Right-click a block, then another: the box between them is glued when the blocks in it hold together (one use of the glue's 99, free in Creative); sneak-click forgets the first corner; a left click takes off the glue you look at. Blocks in a glued box move together when a structure gathers one of them, and the structure takes the glue along and puts it back where it lands. The glue is saved in a level attachment (see the module's header) and shown with dust to whoever holds the glue. Played |
+| Super Glue | Right-click a block, then another: the box between them is glued when the blocks in it hold together (one use of the glue's 99, free in Creative); sneak-click forgets the first corner; a left click takes off the glue you look at. Blocks in a glued box move together when a structure gathers one of them, and the structure takes the glue along and puts it back where it lands. The glue is saved in a level attachment (see the module's header) and outlined, with Create's texture, for whoever holds the glue. Played |
 | Windmill Bearing, Windmill Sail Frame, Windmill Sails (white and 15 dyes) | The Windmill Bearing is the Mechanical Bearing that makes the rotation: 1 RPM for each 8 sail blocks (wool and sails) in its structure, up to 16, 512 su per RPM, clockwise or the other way (the Wrench on a side of the bearing toggles it); it assembles by hand with nothing turning it and refuses fewer than 8 sails. A sail faces the way you look; a dye recolours it (again: the sail beside the click, then the whole plane), shears take the canvas off, a sail or frame used on a sail lays the next of a row. Played with 49 white sails (dye, shears and colours not) |
 | Gantry Shaft, Gantry Carriage | A carriage on a turning, unpowered gantry shaft takes what it holds and runs along the rail at RPM / 512 blocks a tick (0.49 at most) until the shaft's end, something in the way, the shaft gone or powered; redstone powers the whole line of shafts, and a powered shaft turns with the carriage instead. The shafts join into start, middle, end and single parts. An empty hand on the carriage asks it to start. Played, with a drill on it: both ways, stopped and sent on by redstone, sent on when the line is made longer |
 | Rope Pulley, Rope, Pulley Magnet | Takes what hangs from the magnet (or lowers the rope alone and picks up what it meets) and pays the rope out or in at RPM / 512 blocks a tick, drawn as it goes; sets the structure down and the rope back as blocks where it stops, reaches its length (384, or the world's floor) or meets something. Breaking a rope takes the rest of it. Played |
@@ -30,11 +30,10 @@ were played on 2026-12-26: each module's header lists its own
 differences. The ones worth knowing:
 
 - **Chassis**: the range is the Wrench's stand-in for the scroll value, each chassis keeping its own (Create sets
-  the whole group); the Wrench doesn't turn a chassis; no range outline.
+  the whole group); the Wrench doesn't turn a chassis.
 - **Super Glue**: a glue is a box in a level attachment, not an entity, so nothing else can push or kill it; the
-  corners come from the block clicked and the selection is shown with dust, not an outline; no glue in the off
-  hand placing with a block; only the glue in the main hand is charged; the Depot and other blocks that take any
-  click can take the glue's click before it does.
+  corners come from the block clicked; no glue in the off
+  hand placing with a block; only the glue in the main hand is charged.
 - **Windmill**: the structure turns at the network's speed, which is its own output unless a faster source drives
   the network; a Copycat Panel doesn't count as a sail.
 - **Gantry**: the structure is kept by the gantry shaft the carriage started on (Create keeps an entity), so

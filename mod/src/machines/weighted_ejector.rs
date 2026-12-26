@@ -13,8 +13,6 @@
 //! bar too). The Wrench doesn't change a target afterwards (Create's doesn't either).
 //!
 //! Known differences from Create, for the README:
-//! - No arc preview (particles and outlines) while choosing, no left-click to deselect, and the
-//!   selection is remembered per player until they place an ejector (or the game closes).
 //! - The stack size setting (`ScrollValueBehaviour`, 0 to 64, "*" for any) has no value box: it is
 //!   saved as `ScrollValue` (default 0, as Create's) and can be edited with `/data`.
 //! - What stands on it is found by polling each tick rather than on landing
@@ -48,7 +46,7 @@ use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
     BlockStateId, Compound, ContainerAcceptsEvent, DestroyBlockEvent, DisplayContext, EquipmentSlot,
-    Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer, NativeInventoryKind,
+    Flow, Hooks, Host, ItemStack, LeftClickBlockEvent, LevelHost, ModBlockEntity, ModContainer, NativeInventoryKind,
     NativeServerPlayer, PlaceBlockEvent, RightClickBlockEvent,
     StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
@@ -111,6 +109,22 @@ static SELECTED: LazyLock<Mutex<HashMap<u128, Pos>>> = LazyLock::new(|| Mutex::n
 
 fn selected() -> std::sync::MutexGuard<'static, HashMap<u128, Pos>> {
     SELECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The target `player` picked, while they hold an ejector.
+pub(super) fn selection(player: u128) -> Option<Pos> {
+    selected().get(&player).copied()
+}
+
+/// The target ends when the ejector leaves the hand (`currentItem`).
+pub(super) fn forget_selection(player: u128) {
+    selected().remove(&player);
+}
+
+/// Where the ejector at `pos` throws to (`getTargetPosition`).
+pub(super) fn target_of(host: &dyn Host, pos: Pos) -> Option<Pos> {
+    let data = read(&host.mod_block_entity(pos)?.nbt);
+    Some(rules::target_position(pos, util::facing(host, pos, "facing")?, data.horizontal, data.vertical))
 }
 
 /// What is not saved: when the last obstacle scan of a launch was, and which launched item (by its start tick) is
@@ -1128,6 +1142,17 @@ impl Hooks for Ejector {
         }
         selected().insert(player.uuid, event.pos);
         say(host, &player, "Target selected");
+        Flow::Cancel
+    }
+
+    /// `EjectorTargetHandler.leftClickingBlocksDeselectsThem`: sneaking with the item on the target forgets it.
+    fn left_click_block(&self, host: &mut dyn Host, event: &mut LeftClickBlockEvent) -> Flow {
+        let Some(player) = host.acting_player().filter(|player| player.sneaking) else { return Flow::Continue };
+        let holding = host.held_stack(player.uuid).is_some_and(|stack| &*stack.item == ID);
+        if !holding || selection(player.uuid) != Some(event.pos) {
+            return Flow::Continue;
+        }
+        forget_selection(player.uuid);
         Flow::Cancel
     }
 

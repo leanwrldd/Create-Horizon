@@ -23,6 +23,8 @@
 //! - The piston's own shape while extended or moving is Create's (`AllShapes.MECHANICAL_PISTON*`);
 //!   waterlogging is left out, as elsewhere.
 
+use create_kinetics::rules::sequence_context::{self as sequence, Limit};
+use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::contraption::{self as rules, State, Transform, add, relative};
 use create_kinetics::rules::piston as piston_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
@@ -70,6 +72,8 @@ struct Saved {
     running: bool,
     offset: f32,
     time: i64,
+    /// `sequencedOffsetLimit`, from the snapshot on.
+    limit: Option<Limit>,
     range: i32,
     assemble: bool,
 }
@@ -79,9 +83,16 @@ fn saved(entity: &ModBlockEntity) -> Saved {
         running: util::boolean(&entity.nbt, RUNNING),
         offset: util::float(&entity.nbt, OFFSET).unwrap_or(0.0),
         time: util::long(&entity.nbt, SYNC_TIME),
+        limit: kinetic::limit_of(&entity.nbt, kinetic::OFFSET_LIMIT),
         range: util::int(&entity.nbt, EXTENSION_LENGTH),
         assemble: util::boolean(&entity.nbt, ASSEMBLE),
     }
+}
+
+/// Where the structure is at `now`, moving `velocity` a tick from its snapshot until a sequenced move is done.
+fn offset_at(state: &Saved, velocity: f32, now: f64) -> f32 {
+    let now = sequence::reached(state.limit, state.time, velocity, now);
+    piston_rules::offset_at(state.offset, state.time, velocity, now, state.range)
 }
 
 /// Writes `value` under `key` when it differs: a write counts as a change whatever it holds.
@@ -116,7 +127,7 @@ pub(crate) fn solid_sample(
     let (facing, _) = state_of(host, pos)?;
     let speed = piston_rules::velocity(psi_motion::moving_rpm(entity, kinetic::speed(entity)), facing);
     let at = |t: f64| {
-        piston_rules::position(anchor, facing, piston_rules::offset_at(state.offset, state.time, speed, t, state.range))
+        piston_rules::position(anchor, facing, offset_at(&state, speed, t))
     };
     Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
 }
@@ -270,6 +281,13 @@ fn stop(entity: &mut ModBlockEntity, settled: i32, now: i64) {
 fn try_set_down(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: Dir, offset: f32, range: i32, now: i64) {
     let mode = piston_rules::MovementMode::from_value(util::int(&entity.nbt, super::value_box::SCROLL_VALUE));
     if !mode.sets_down(offset, util::int(&entity.nbt, INITIAL_LENGTH)) {
+        let state = saved(entity);
+        let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, kinetic::speed(entity)), facing);
+        kinetic::set_limit(
+            &mut entity.nbt,
+            kinetic::OFFSET_LIMIT,
+            sequence::rest(state.limit, state.time, velocity, now),
+        );
         util::set_float(&mut entity.nbt, OFFSET, offset);
         entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
         entity.nbt.insert(psi_motion::WAITING.into(), flag(true));
@@ -330,6 +348,8 @@ impl Hooks for Piston {
         let entity = &mut *event.entity;
         let mut state = saved(entity);
         let quiet = engine::quiet_ticks(&dimension, pos, rpm);
+        let (limit, armed) = kinetic::follow(&*host, pos, Op::TurnDistance, state.limit, rpm);
+        let changed = changed || armed;
         let manual = util::int(&entity.nbt, ASSEMBLE) == i32::from(engine::ASKED);
 
         // `onSpeedChanged`: the structure follows the old speed up to now, then the new one.
@@ -341,13 +361,18 @@ impl Hooks for Piston {
                     actor::restart(host, pos, &entity.nbt);
                 }
                 let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, previous), facing);
-                let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
+                let offset = offset_at(&state, velocity, now as f64);
                 util::set_float(&mut entity.nbt, OFFSET, offset);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
+                state.limit = sequence::rest(state.limit, state.time, velocity, now);
                 state.offset = offset;
                 state.time = now;
                 put(entity, psi_motion::WAITING, flag(false));
             }
+            if armed {
+                state.limit = limit;
+            }
+            kinetic::set_limit(&mut entity.nbt, kinetic::OFFSET_LIMIT, state.limit);
             if !state.assemble {
                 entity.nbt.insert(ASSEMBLE.into(), flag(true));
             }
@@ -365,7 +390,7 @@ impl Hooks for Piston {
                 } else if quiet >= engine::QUIET_TICKS {
                     // The rotation is gone: set the structure down where it is, if the mode wants that.
                     let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, previous), facing);
-                    let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
+                    let offset = offset_at(&state, velocity, now as f64);
                     try_set_down(host, pos, entity, facing, offset, state.range, now);
                     return;
                 }
@@ -401,7 +426,7 @@ impl Hooks for Piston {
             let speed = piston_rules::velocity(psi_motion::moving_rpm(entity, rpm), facing);
             let anchor = live.moving.anchor;
             let origin = |t: f64| {
-                let offset = piston_rules::offset_at(state.offset, state.time, speed, t, state.range);
+                let offset = offset_at(&state, speed, t);
                 piston_rules::position(anchor, facing, offset)
             };
             let pose = psi_motion::Pose::Translating { origin: &origin };
@@ -409,7 +434,9 @@ impl Hooks for Piston {
             let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Other);
             let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
             if want != held {
-                let offset = piston_rules::offset_at(state.offset, state.time, speed, now as f64, state.range);
+                let offset = offset_at(&state, speed, now as f64);
+                state.limit = sequence::rest(state.limit, state.time, speed, now);
+                kinetic::set_limit(&mut entity.nbt, kinetic::OFFSET_LIMIT, state.limit);
                 util::set_float(&mut entity.nbt, OFFSET, offset);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 psi_motion::set_stalled(&*host, pos, entity, want, now);
@@ -418,11 +445,16 @@ impl Hooks for Piston {
                 host.block_entity_sync(pos);
             }
         }
-        let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, rpm), facing);
-        let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
-        let next = piston_rules::offset_at(state.offset, state.time, velocity, (now + 1) as f64, state.range);
+        let mut velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, rpm), facing);
+        let offset = offset_at(&state, velocity, now as f64);
+        let next = offset_at(&state, velocity, (now + 1) as f64);
+        // As far as its instruction goes: it runs into nothing, and is set down if that is at an end.
+        let arrived = sequence::arrived(state.limit, state.time, velocity, now);
+        if arrived {
+            velocity = 0.0;
+        }
         // At rest it is at an end only when its mode was changed there.
-        let rests = rpm == 0.0 && !waiting && !psi_motion::is_stalled(&entity.nbt);
+        let rests = (arrived || rpm == 0.0) && !waiting && !psi_motion::is_stalled(&entity.nbt);
         let at_end = ((velocity > 0.0 || rests) && next >= state.range as f32)
             || ((velocity < 0.0 || rests) && next <= 0.0);
         let mut settle_at = None;
@@ -453,6 +485,7 @@ impl Hooks for Piston {
         tag.insert(RUNNING.into(), flag(state.running));
         util::set_float(&mut tag, OFFSET, state.offset);
         tag.insert(SYNC_TIME.into(), Tag::Long(state.time));
+        kinetic::copy_limit(&entity.nbt, &mut tag, kinetic::OFFSET_LIMIT);
         tag.insert(EXTENSION_LENGTH.into(), Tag::Int(state.range));
         // Present even when empty: a client keeps what a missing key had.
         let line = match util::get(&entity.nbt, LAST_EXCEPTION) {
@@ -489,13 +522,7 @@ impl Hooks for Piston {
         };
         let now = draw.game_time as f64 + f64::from(draw.partial);
         let offset =
-            piston_rules::offset_at(
-                state.offset,
-                state.time,
-                piston_rules::velocity(psi_motion::moving_rpm(event.entity, rpm), facing),
-                now,
-                state.range,
-            );
+            offset_at(&state, piston_rules::velocity(psi_motion::moving_rpm(event.entity, rpm), facing), now);
         // The anchor is the cell in front of the piston; the structure's blocks are at
         // `local + anchor + offset * facing`.
         let n = facing.normal();
@@ -507,7 +534,8 @@ impl Hooks for Piston {
         actor_draw::set_motion(if psi_motion::is_stalled(&event.entity.nbt) {
             actor_draw::Motion::Stalled
         } else {
-            actor_draw::Motion::Slide(speed.abs())
+            let arrived = sequence::arrived(state.limit, state.time, speed, draw.game_time);
+            actor_draw::Motion::Slide(if arrived { 0.0 } else { speed.abs() })
         });
         engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
     }
@@ -663,7 +691,7 @@ impl Hooks for Piston {
         let rpm = kinetic::speed(&entity);
         let now = util::game_time(host);
         let velocity = piston_rules::velocity(psi_motion::moving_rpm(&entity, rpm), facing);
-        let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
+        let offset = offset_at(&state, velocity, now as f64);
         set_down(host, pos, &entity.nbt, facing, offset, state.range);
         Flow::Continue
     }

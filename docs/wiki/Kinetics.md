@@ -60,19 +60,19 @@ of these).
 Flywheel, Sequenced Gearshift, Rotation Speed Controller and Contraption Controls' known differences from Create
 (`native/api/src/machines/flywheel.rs`, `sequenced_gearshift.rs`, `speed_controller.rs`, `contraption_controls.rs`; the
 rules are `native/kinetics/src/rules/` of the same names, and `Joint::Sequenced` and `Joint::SpeedController` in the
-solver): none has a stress impact (`CStress.setNoImpact`), so the goggles' table needed nothing. Unplayed: type-checked
-and unit-tested only.
+solver): none has a stress impact (`CStress.setNoImpact`), so the goggles' table needed nothing. All four were
+played on 2026-12-26 (the Sequenced Gearshift: a 90 degree turn on a pulse).
 
 - **Flywheel**: the wheel's chase and turn are worked out from the game time and where it stood when the speed last
   changed, so a client that arrives sees it where it really is (Create's client starts from standing still).
-- **Sequenced Gearshift**: Create sends each instruction's target down the network (`SequenceContext`) so a bearing,
-  piston, pulley or gantry stops at exactly that angle or distance; here nothing downstream hears it, so a turning
-  instruction lasts the ticks it needs, rounded up (Create adds 2 ticks it later trims), and the output may turn up to
-  a tick too far. Create counts an interrupted instruction's progress at the input's speed whatever the modifier; here
-  it is at the output's. The input is the end the network reaches first (a generator's side); an idle or waiting
-  gearshift passes nothing on the other end. Redstone is read each tick but acts only when the signal changes. The
-  Wrench doesn't turn it (see [Settings](Settings.md)): sneak-place it, or place it again, for another axis. No `TransformableBlock`
-  (it isn't rotated by a moving structure) and no ComputerCraft peripheral.
+- **Sequenced Gearshift**: a turning instruction's target goes down the network (Create's `SequenceContext`), so a Mechanical
+  Bearing stops at exactly the angle, and a piston, pulley or gantry at exactly the distance, geared up or down as the
+  network is; a Valve Handle's turn does the same. If the speed changes in the middle, what is left to turn stays as it is
+  (Create hands the machine the whole target again). Create counts an interrupted instruction's progress at the input's
+  speed whatever the modifier; here it is at the output's. The input is the end the network reaches first (a generator's
+  side); an idle or waiting gearshift passes nothing on the other end. Redstone is read each tick but acts only when the
+  signal changes. The Wrench doesn't turn it (see [Settings](Settings.md)): sneak-place it, or place it again, for another
+  axis. No `TransformableBlock` (it isn't rotated by a moving structure) and no ComputerCraft peripheral.
 - **Rotation Speed Controller**: the output only goes from the controller to the cogwheel (Create's `getConveyedSpeed`
   also lets a driven cogwheel power the controller's shaft); the cogwheel is one more generator in its network, so a
   faster motor on the output side wins and two against each other jam. The output side's stress comes out of the

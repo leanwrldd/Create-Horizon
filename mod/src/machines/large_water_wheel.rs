@@ -14,9 +14,9 @@
 //!   (`applyMaterialIfValid`), for vanilla's woods only; `Material` is saved as the plank block's id,
 //!   not as a block state. No waterlogging. No advancement.
 //! - Placing it needs all eight blocks round it free (`canBeReplaced`, from the baked table of
-//!   `contraption_facts`); the click that fails says so on the action bar and places nothing.
-//!   Create's second try one block further out along the clicked face
-//!   (`LargeWaterWheelBlockItem.place`) is not made, and the outline of the space is not shown.
+//!   `contraption_facts`), at the clicked place or one block further out along the clicked face
+//!   (`LargeWaterWheelBlockItem.place`); the click that fails says so on the action bar and outlines
+//!   the space. The second try looks only at the player who places it for something in the way.
 //! - The wheel takes the axis the player looks along; it doesn't line up with a shaft beside it
 //!   (`getPreferredAxis`).
 //! - Breaking a structure block as a player breaks the wheel (`playerWillDestroy`); one removed
@@ -25,21 +25,25 @@
 
 use create_kinetics::rules::contraption_facts::REPLACEABLE;
 use create_kinetics::rules::large_water_wheel as rules;
+use create_kinetics::rules::outliner::Outline;
 use create_kinetics::rules::wheel_material;
 use create_kinetics::{Axis, Dir, Kind, Node, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
     Hooks, Host, LevelHost, ParticleOptions, ParticleType, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
-    UseItemOnEvent,
+    TextExt, UseItemOnEvent,
 };
 
+use super::outliner;
 use crate::{kinetic, util};
 
 pub const WHEEL: &str = "create:large_water_wheel";
 pub const STRUCTURE: &str = "create:water_wheel_structure";
 /// The small wheel, whose block entity is `Core`'s.
 const SMALL: &str = "create:water_wheel";
+/// `showBounds`' red.
+const NO_ROOM: u32 = 0xFF_5D6C;
 const FLOW_SCORE: &str = "FlowScore";
 /// `WaterWheelBlockEntity.material`: the plank block the wheel is made of (the wheel is spruce without it).
 pub const MATERIAL: &str = "Material";
@@ -156,6 +160,20 @@ fn update_extension(host: &mut dyn Host, pos: Pos, axis: Axis) {
     if extension != now {
         host.set_block_property(pos, "extension", if extension { "true" } else { "false" });
     }
+}
+
+/// Puts a wheel on `axis` at `pos` with its structure, and the wood's placing sound.
+fn place(host: &mut dyn Host, pos: Pos, axis: Axis) -> bool {
+    let Some(state) = host.default_state(WHEEL) else {
+        return false;
+    };
+    let dimension = host.dimension();
+    host.set_block(dimension, pos, state, util::UPDATE_ALL);
+    host.set_block_property(pos, "axis", axis.name());
+    update_extension(host, pos, axis);
+    fill_structure(host, pos, axis);
+    host.play_sound("minecraft:block.wood.place", util::centre(pos), 4, 1.0, 0.8);
+    true
 }
 
 impl Hooks for Wheel {
@@ -333,12 +351,32 @@ impl Hooks for Wheel {
         // Where the block would go: the clicked block if it can be replaced, else beside it.
         let target = if replaceable(&host.block(pos)) { pos } else { add(pos, clicked.normal()) };
         let axis = looking(player.yaw, player.pitch).axis();
-        let free = rules::footprint(axis).iter().all(|offset| {
-            let at = add(target, *offset);
-            replaceable(&host.block(at))
-        });
-        if !free {
-            host.action_bar(player.uuid, Text::literal("Clear Blocks for Placement".to_owned()));
+        let free = |host: &dyn Host, target: Pos| {
+            rules::footprint(axis).iter().all(|offset| replaceable(&host.block(add(target, *offset))))
+        };
+        if !free(&*host, target) {
+            // Create's second try, unless the click was along the axle.
+            let further = add(target, clicked.normal());
+            let further =
+                if replaceable(&host.block(further)) { further } else { add(further, clicked.normal()) };
+            if clicked.axis() != axis
+                && replaceable(&host.block(further))
+                && free(&*host, further)
+                && !rules::stands_in(further, player.position)
+                && place(host, further, axis)
+            {
+                if player.game_mode != util::CREATIVE {
+                    host.take_items(WHEEL, 1);
+                }
+                return Flow::Cancel;
+            }
+            // `LargeWaterWheelBlockItem.showBounds`.
+            let (low, high) = rules::bounds(axis);
+            let at = |offset: Pos| add(target, offset).map(f64::from);
+            let outline = Outline::around(0, at(low), at(high), NO_ROOM, 1.0 / 32.0);
+            outliner::flash(host, player.uuid, "water_wheel", vec![outline], 4);
+            let line = Text::translate_with_fallback("create.large_water_wheel.not_enough_space", "Not enough room here", vec![]);
+            host.action_bar(player.uuid, line.with_color(NO_ROOM));
             return Flow::Cancel;
         }
         Flow::Continue

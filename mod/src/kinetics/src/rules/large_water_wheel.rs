@@ -126,6 +126,13 @@ pub fn footprint(axis: Axis) -> Vec<Pos> {
     out
 }
 
+/// The box [`footprint`] fills, from a wheel at the origin (`LargeWaterWheelBlockItem.showBounds`).
+pub fn bounds(axis: Axis) -> (Pos, Pos) {
+    let (mut low, mut high) = ([-1; 3], [2; 3]);
+    (low[axis.index()], high[axis.index()]) = (0, 1);
+    (low, high)
+}
+
 /// `WaterWheelStructuralBlock.getMaster`, one step: the block a structure block faces.
 pub fn master_step(pos: Pos, facing: Dir) -> Pos {
     let n = facing.normal();
@@ -139,9 +146,30 @@ pub fn faces_wheel(facing: Dir, target_axis: Axis) -> bool {
     target_axis != facing.axis()
 }
 
+/// Whether a player with their feet at `feet` stands in the block `at` (`isUnobstructed`).
+pub fn stands_in(at: Pos, feet: [f64; 3]) -> bool {
+    let near = |i: usize| (feet[i] - f64::from(at[i]) - 0.5).abs() < 0.8;
+    near(0) && near(2) && feet[1] < f64::from(at[1]) + 1.0 && feet[1] + 1.8 > f64::from(at[1])
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_player_is_in_the_way_of_the_axle_only() {
+        assert!(super::stands_in([0, 64, 0], [0.5, 63.0, 0.5]) && super::stands_in([0, 64, 0], [1.2, 64.0, 0.5]));
+        assert!(!super::stands_in([0, 64, 0], [1.4, 64.0, 0.5]) && !super::stands_in([0, 64, 0], [0.5, 65.0, 0.5]));
+    }
+
     use super::*;
+
+    #[test]
+    fn the_bounds_hold_the_footprint() {
+        for axis in Axis::ALL {
+            let (low, high) = bounds(axis);
+            assert_eq!((0..3).map(|i| high[i] - low[i]).product::<i32>(), 9);
+            assert!(footprint(axis).iter().all(|p| (0..3).all(|i| low[i] <= p[i] && p[i] < high[i])));
+        }
+    }
 
     #[test]
     fn it_makes_half_the_small_wheels_speed() {

@@ -17,6 +17,8 @@
 //! stops its actors (`onSpeedChanged`), and setting the structure down stops them first. The
 //! Roller sleeps on a pulley (`PulleyContraption`). The drills' heads turn with the rope's speed.
 
+use create_kinetics::rules::sequence_context::{self as sequence, Limit};
+use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::contraption::{self as rules, Transform, add};
 use create_kinetics::rules::drill::hardness;
 use create_kinetics::rules::pulley as pulley_rules;
@@ -74,6 +76,8 @@ struct Saved {
     running: bool,
     offset: f32,
     time: i64,
+    /// `sequencedOffsetLimit`, from the snapshot on.
+    limit: Option<Limit>,
     initial: i32,
     assemble: bool,
     needs: bool,
@@ -84,10 +88,22 @@ fn saved(entity: &ModBlockEntity) -> Saved {
         running: util::boolean(&entity.nbt, RUNNING),
         offset: util::float(&entity.nbt, OFFSET).unwrap_or(0.0),
         time: util::long(&entity.nbt, SYNC_TIME),
+        limit: kinetic::limit_of(&entity.nbt, kinetic::OFFSET_LIMIT),
         initial: util::int(&entity.nbt, INITIAL_OFFSET),
         assemble: util::boolean(&entity.nbt, ASSEMBLE),
         needs: util::boolean(&entity.nbt, NEEDS_CONTRAPTION),
     }
+}
+
+/// How far the rope is out at `now`, turning at `rpm` from its snapshot until a sequenced move is done.
+fn offset_at(state: &Saved, rpm: f32, now: f64, range: i32) -> f32 {
+    let now = sequence::reached(state.limit, state.time, pulley_rules::speed(rpm), now);
+    pulley_rules::offset_at(state.offset, state.time, rpm, now, range)
+}
+
+/// The limit that goes with a snapshot taken at `now`.
+fn limit_at(state: &Saved, rpm: f32, now: i64) -> Option<Limit> {
+    sequence::rest(state.limit, state.time, pulley_rules::speed(rpm), now)
 }
 
 fn new_entity() -> Compound {
@@ -129,10 +145,21 @@ pub(crate) fn solid_sample(
     let spin = psi_motion::moving_rpm(entity, kinetic::speed(entity));
     let range = range_at(host, pos);
     let at = |t: f64| {
-        let offset = pulley_rules::offset_at(state.offset, state.time, spin, t, range);
+        let offset = offset_at(&state, spin, t, range);
         [f64::from(anchor[0]), f64::from(anchor[1]) + f64::from(pulley_rules::rise(state.initial, offset)), f64::from(anchor[2])]
     };
     Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
+}
+
+/// `getInterpolatedOffset`: how far the rope of the Rope Pulley at `pos` is out, for a Threshold Switch.
+pub(super) fn offset_now(host: &dyn Host, pos: Pos) -> Option<f32> {
+    let entity = host.mod_block_entity(pos).filter(|entity| entity.id == PULLEY)?;
+    let state = saved(&entity);
+    if !state.running {
+        return Some(state.offset);
+    }
+    let spin = psi_motion::moving_rpm(&entity, kinetic::speed(&entity));
+    Some(offset_at(&state, spin, util::game_time(host) as f64, range_at(host, pos)))
 }
 
 fn below(pos: Pos, i: i32) -> Pos {
@@ -335,6 +362,8 @@ impl Hooks for Pulley {
         let entity = &mut *event.entity;
         let mut state = saved(entity);
         let quiet = engine::quiet_ticks(&dimension, pos, rpm);
+        let (limit, armed) = kinetic::follow(&*host, pos, Op::TurnDistance, state.limit, rpm);
+        let changed = changed || armed;
         let manual = util::int(&entity.nbt, ASSEMBLE) == i32::from(engine::ASKED);
 
         // `onSpeedChanged`: the rope follows the old speed up to now, then the new one.
@@ -346,13 +375,18 @@ impl Hooks for Pulley {
                     actor::restart(host, pos, &entity.nbt);
                 }
                 let moved = psi_motion::moving_rpm(entity, previous);
-                let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
+                let offset = offset_at(&state, moved, now as f64, range);
                 util::set_float(&mut entity.nbt, OFFSET, offset);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
+                state.limit = limit_at(&state, moved, now);
                 state.offset = offset;
                 state.time = now;
                 put(entity, psi_motion::WAITING, flag(false));
             }
+            if armed {
+                state.limit = limit;
+            }
+            kinetic::set_limit(&mut entity.nbt, kinetic::OFFSET_LIMIT, state.limit);
             if !state.assemble {
                 entity.nbt.insert(ASSEMBLE.into(), flag(true));
             }
@@ -363,7 +397,7 @@ impl Hooks for Pulley {
         // A click of the Wrench on a running pulley.
         if state.running && util::boolean(&entity.nbt, DISASSEMBLE) {
             let moved = psi_motion::moving_rpm(entity, rpm);
-            let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
+            let offset = offset_at(&state, moved, now as f64, range);
             let grid = set_down(host, pos, &entity.nbt.clone(), offset, state.initial);
             stop(entity, grid, now);
             host.block_entity_sync(pos);
@@ -379,7 +413,7 @@ impl Hooks for Pulley {
                     state.assemble = false;
                 } else if quiet >= engine::QUIET_TICKS {
                     let moved = psi_motion::moving_rpm(entity, previous);
-                    let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
+                    let offset = offset_at(&state, moved, now as f64, range);
                     try_set_down(host, pos, entity, offset, state.initial, now);
                     return;
                 }
@@ -408,11 +442,11 @@ impl Hooks for Pulley {
         if let Some(live) = &live {
             let held = psi_motion::is_stalled(&entity.nbt);
             let spin = psi_motion::moving_rpm(entity, rpm);
-            let (from, at, initial) = (state.offset, state.time, state.initial);
+            let initial = state.initial;
             let anchor = live.moving.anchor;
             // `toPosition`: the anchor, `initialOffset - offset` up.
             let origin = |t: f64| {
-                let out = pulley_rules::offset_at(from, at, spin, t, range);
+                let out = offset_at(&state, spin, t, range);
                 [
                     f64::from(anchor[0]),
                     f64::from(anchor[1]) + f64::from(pulley_rules::rise(initial, out)),
@@ -423,7 +457,9 @@ impl Hooks for Pulley {
             let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Pulley);
             let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
             if want != held {
-                let at_now = pulley_rules::offset_at(from, at, spin, now as f64, range);
+                let at_now = offset_at(&state, spin, now as f64, range);
+                state.limit = limit_at(&state, spin, now);
+                kinetic::set_limit(&mut entity.nbt, kinetic::OFFSET_LIMIT, state.limit);
                 util::set_float(&mut entity.nbt, OFFSET, at_now);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 psi_motion::set_stalled(&*host, pos, entity, want, now);
@@ -433,9 +469,11 @@ impl Hooks for Pulley {
             }
         }
         let moved = psi_motion::moving_rpm(entity, rpm);
-        let speed = pulley_rules::speed(moved);
-        let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
-        let next = pulley_rules::offset_at(state.offset, state.time, moved, (now + 1) as f64, range);
+        // As far as its instruction goes: it runs into nothing, and is set down if that is at an end.
+        let arrived = sequence::arrived(state.limit, state.time, pulley_rules::speed(moved), now);
+        let speed = if arrived { 0.0 } else { pulley_rules::speed(moved) };
+        let offset = offset_at(&state, moved, now as f64, range);
+        let next = offset_at(&state, moved, (now + 1) as f64, range);
         let mut settle_at = None;
         if let Some(live) = &live {
             if speed != 0.0 {
@@ -467,7 +505,7 @@ impl Hooks for Pulley {
             }
         }
         // At rest it is at an end only when its mode was changed there.
-        let rests = rpm == 0.0 && !waiting && !psi_motion::is_stalled(&entity.nbt);
+        let rests = (arrived || rpm == 0.0) && !waiting && !psi_motion::is_stalled(&entity.nbt);
         if settle_at.is_none()
             && (((speed > 0.0 || rests) && next >= range as f32) || ((speed < 0.0 || rests) && next <= 0.0))
         {
@@ -488,6 +526,7 @@ impl Hooks for Pulley {
         tag.insert(RUNNING.into(), flag(state.running));
         util::set_float(&mut tag, OFFSET, state.offset);
         tag.insert(SYNC_TIME.into(), Tag::Long(state.time));
+        kinetic::copy_limit(&entity.nbt, &mut tag, kinetic::OFFSET_LIMIT);
         tag.insert(INITIAL_OFFSET.into(), Tag::Int(state.initial));
         let line = match util::get(&entity.nbt, LAST_EXCEPTION) {
             Some(Tag::String(s)) => s.to_string_lossy(),
@@ -522,7 +561,7 @@ impl Hooks for Pulley {
         let offset = if let Some(offset) = scripted {
             offset
         } else if state.running {
-            pulley_rules::offset_at(state.offset, state.time, moved, now, range)
+            offset_at(&state, moved, now, range)
         } else {
             // Rope that is out hangs there as blocks.
             state.offset
@@ -573,7 +612,9 @@ impl Hooks for Pulley {
         actor_draw::set_motion(if psi_motion::is_stalled(&event.entity.nbt) {
             actor_draw::Motion::Stalled
         } else {
-            actor_draw::Motion::Slide(pulley_rules::speed(moved).abs())
+            let speed = pulley_rules::speed(moved);
+            let arrived = sequence::arrived(state.limit, state.time, speed, draw.game_time);
+            actor_draw::Motion::Slide(if arrived { 0.0 } else { speed.abs() })
         });
         engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
     }

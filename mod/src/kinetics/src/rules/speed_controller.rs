@@ -177,6 +177,14 @@ pub fn resolve_with(nodes: &BTreeMap<Pos, Node>, plain: Solution, solve_once: &d
         }
     }
     let mut solution = solve_once(&driven);
+    // What a controller's cogwheel drives is driven by what drives the controller (`setSource` copies the
+    // `SequenceContext` through it like through any other block).
+    for _ in 0..outputs.len() {
+        for (pos, cog, _) in &outputs {
+            let Some(&driver) = solution.driver_of.get(pos).filter(|driver| *driver != cog) else { continue };
+            solution.driver_of.values_mut().filter(|to| *to == cog).for_each(|to| *to = driver);
+        }
+    }
 
     // The networks a controller joins: its input's and its cogwheel's.
     let mut parent: Vec<usize> = (0..solution.networks.len()).collect();

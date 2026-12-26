@@ -189,6 +189,8 @@ impl Hooks for Handles {
             capacity: rules::CAPACITY,
             ..Node::passive(Kind::Crank(facing))
         };
+        let target = handle.target(util::long(&event.entity.nbt, SINCE));
+        kinetic::networks().report_target(host.dimension(), pos, target);
         let Some((_, mut changed)) = kinetic::tick(host, pos, event.entity, node) else {
             with_cooldowns(|all| all.remove(&key));
             return;

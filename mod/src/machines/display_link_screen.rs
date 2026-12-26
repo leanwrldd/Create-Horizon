@@ -258,7 +258,7 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
                     host.fill(event.batch, [(x + 5) as f32 + host.text_width(&before), (y + 4) as f32, 1.0, 10.0], 0xFF_FFFFFF);
                 }
                 if r.contains(left, top, mouse) && !s.text.focused {
-                    let what = if s.source() == Some(Source::StationSummary) { "Station filter" } else { "Label" };
+                    let what = s.source().map_or("Label", Source::text_name);
                     tip = Some(vec![what.to_owned(), "Click to edit".to_owned()]);
                 }
             }

@@ -10,6 +10,7 @@
 
 use std::sync::MutexGuard;
 
+use create_kinetics::rules::{self, sequence_context::Limit, sequenced_gearshift::Op};
 use create_kinetics::{Axis, Dir, Networks, Node, Pos};
 use crate::compat::{BlockEntityDraw, Compound, Host, ModBlockEntity, Tag};
 
@@ -101,6 +102,47 @@ pub fn tick_linked(
     let (over, theory) = stress_at(host, pos);
     changed |= note_stress(&mut entity.nbt, over, theory);
     Some((speed, changed))
+}
+
+/// `sequencedAngleLimit` and `sequencedOffsetLimit` as Create saves them, beside the snapshot they count from; and which
+/// instruction they are of (not Create's).
+pub(crate) const ANGLE_LIMIT: &str = "SequencedAngleLimit";
+pub(crate) const OFFSET_LIMIT: &str = "SequencedOffsetLimit";
+const LIMIT_SERIAL: &str = "SequencedSerial";
+
+/// The limit a machine's block entity keeps under `key`. A client gets -1 for none.
+pub(crate) fn limit_of(nbt: &Compound, key: &str) -> Option<Limit> {
+    let left = float(nbt, key).filter(|left| *left >= 0.0)?;
+    Some(Limit { serial: util::int(nbt, LIMIT_SERIAL), left })
+}
+
+pub(crate) fn set_limit(nbt: &mut Compound, key: &str, limit: Option<Limit>) {
+    if limit_of(nbt, key) == limit {
+        return;
+    }
+    match limit {
+        Some(limit) => {
+            set_float(nbt, key, limit.left);
+            nbt.insert(LIMIT_SERIAL.into(), Tag::Int(limit.serial));
+        }
+        None => {
+            util::remove(nbt, key);
+            util::remove(nbt, LIMIT_SERIAL);
+        }
+    }
+}
+
+/// The limit in an update tag: always there, since a client keeps what a missing key had.
+pub(crate) fn copy_limit(from: &Compound, to: &mut Compound, key: &str) {
+    set_float(to, key, limit_of(from, key).map_or(-1.0, |limit| limit.left));
+}
+
+/// The limit the machine at `pos` follows from this tick on, and whether that is a new instruction's (or the end of one):
+/// `onSpeedChanged` with the `sequenceContext` its source handed on.
+pub(crate) fn follow(host: &dyn Host, pos: Pos, op: Op, had: Option<Limit>, rpm: f32) -> (Option<Limit>, bool) {
+    let aim = networks().aim_at(host.dimension(), pos).filter(|aim| aim.op == op);
+    let limit = rules::sequence_context::follow(had, aim, rpm);
+    (limit, limit.map(|limit| limit.serial) != had.map(|had| had.serial))
 }
 
 /// The speed last stored by [`tick`], in RPM.

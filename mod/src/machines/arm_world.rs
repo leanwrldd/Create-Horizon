@@ -25,6 +25,7 @@ use crate::compat::{Direction, Hooks, Host, ItemStack, NativeUseTarget, Tag};
 use super::burner;
 use super::chute_inv as inv;
 use super::crafter_world;
+use super::packager;
 use super::saw;
 use crate::{belt, depot, recipes, util};
 
@@ -251,7 +252,7 @@ fn slots(host: &dyn Host, point: &Point) -> std::ops::Range<usize> {
         }
         // `getSlotCount`: one slot to each crafter of the grid.
         PointType::Crafter => 0..crafter_world::handler_slots(host, point.pos),
-        PointType::Chute | PointType::Belt => 0..1,
+        PointType::Chute | PointType::Belt | PointType::Packager => 0..1,
         _ => 0..0,
     }
 }
@@ -269,6 +270,7 @@ fn extract(
         // `CrafterPoint.extract`: the arm may take what a crafter holds (Create allows extraction
         // for the arm only).
         PointType::Crafter => crafter_world::handler_extract(host, pos, slot, simulate),
+        PointType::Packager => packager::handler_extract(host, pos, simulate),
         PointType::Composter => {
             let level = digit(host, pos, "level")?;
             let item = points::composter_output(level)?;
@@ -433,6 +435,7 @@ fn insert(host: &mut dyn Host, point: &Point, stack: ItemStack, simulate: bool) 
         PointType::Belt => belt::handler_insert(host, pos, &stack, simulate).unwrap_or(stack),
         // The grid's combined inventory: one item to each crafter in turn.
         PointType::Crafter => crafter_world::handler_insert(host, pos, &stack, simulate),
+        PointType::Packager => packager::handler_insert(host, pos, &stack, simulate),
         PointType::Chute => hand_over(host, pos, stack, simulate, false),
         PointType::Saw => saw::insert_from_side(host, pos, &stack, simulate),
         PointType::BlazeBurner => blaze_burner(host, pos, stack, simulate),

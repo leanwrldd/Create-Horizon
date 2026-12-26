@@ -80,20 +80,7 @@ pub fn hooks() -> Box<dyn Hooks> {
     crate::belt::register_input(crate::belt::BeltInput {
         claims: |block| block == PACKAGER || block == REPACKAGER,
         can_insert: |host, pos, _| accepts_now(host, pos),
-        insert: |host, pos, _, item, simulate| {
-            let mut rest = item.stack.clone();
-            if !items::is_package(&rest) || !accepts_now(host, pos) {
-                return rest;
-            }
-            if simulate {
-                rest.count -= 1;
-                return rest;
-            }
-            if receive_at(host, pos, &rest) {
-                rest.count -= 1;
-            }
-            rest
-        },
+        insert: |host, pos, _, item, simulate| handler_insert(host, pos, &item.stack, simulate),
     });
     Box::new(Packagers)
 }
@@ -412,6 +399,46 @@ fn unwrap(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, boxed: &I
 fn accepts_now(host: &dyn Host, pos: Pos) -> bool {
     let now = util::game_time(host);
     host.mod_block_entity(pos).is_some_and(|entity| read(&entity.nbt).accepts(now))
+}
+
+/// `PackagerItemHandler.insertItem`: one box off `stack` is unpacked into the inventory behind, if its contents fit there.
+/// What is left of the stack.
+pub(super) fn handler_insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool) -> ItemStack {
+    let mut rest = stack.clone();
+    if rest.count == 0 || !items::is_package(stack) || !accepts_now(host, pos) {
+        return rest;
+    }
+    let taken = if simulate { would_unwrap(host, pos, stack) } else { receive_at(host, pos, stack) };
+    if taken {
+        rest.count -= 1;
+    }
+    rest
+}
+
+/// `unwrapBox(box, true)`.
+fn would_unwrap(host: &mut dyn Host, pos: Pos, boxed: &ItemStack) -> bool {
+    let Some((target, _)) = target_of(&*host, pos) else {
+        return false;
+    };
+    if host.block(pos) == REPACKAGER {
+        return target_inv::can_take_whole(host, target);
+    }
+    let contents = items::contents_of(boxed);
+    contents.is_empty() || target_inv::can_unpack(host, target, &contents)
+}
+
+/// `PackagerItemHandler.extractItem`: the held box, once it has come out.
+pub(super) fn handler_extract(host: &mut dyn Host, pos: Pos, simulate: bool) -> Option<ItemStack> {
+    let now = util::game_time(&*host);
+    let mut state = read(&host.mod_block_entity(pos)?.nbt);
+    let boxed = state.extract(now)?;
+    if !simulate {
+        host.change_mod_block_entity(pos, &mut |e| {
+            store(e, &state, None);
+        });
+        host.block_entity_sync(pos);
+    }
+    Some(boxed)
 }
 
 /// A box handed in from outside (a belt, a click): unpacks it, or leaves it held when it can't
@@ -805,18 +832,9 @@ impl Hooks for Packagers {
 
 /// The held box goes to the player (`placeItemBackInInventory`).
 fn take_held(host: &mut dyn Host, pos: Pos, uuid: u128) {
-    let now = util::game_time(&*host);
-    let Some(entity) = host.mod_block_entity(pos) else {
+    let Some(boxed) = handler_extract(host, pos, false) else {
         return;
     };
-    let mut state = read(&entity.nbt);
-    let Some(boxed) = state.extract(now) else {
-        return;
-    };
-    host.change_mod_block_entity(pos, &mut |e| {
-        store(e, &state, None);
-    });
-    host.block_entity_sync(pos);
     if let Some(rest) = host.give_stack(uuid, boxed) {
         util::spawn_item(host, util::centre(pos), &rest, [0.0; 3], 10);
     }

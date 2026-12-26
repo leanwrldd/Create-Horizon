@@ -224,6 +224,16 @@ pub fn controller_of(host: &dyn Host, pos: Pos) -> Option<Pos> {
     None
 }
 
+/// The top left and bottom right blocks of the board the block at `pos` is part of (`DisplayBoardTarget.getMultiblockBounds`).
+pub(super) fn corners_of(host: &dyn Host, pos: Pos) -> Option<[Pos; 2]> {
+    let controller = controller_of(host, pos)?;
+    let board = read_board(&host.mod_block_entity(controller)?.nbt)?;
+    // The controller is the one furthest clockwise: the board runs the other way.
+    let along = clockwise(facing_of(host, controller)?).opposite();
+    let end = step(step(controller, along, board.x_size as i32 - 1), Dir::Down, board.y_size as i32 - 1);
+    Some([controller, end])
+}
+
 /// `DisplayBoardTarget.provideStats`.
 pub fn stats(host: &dyn Host, target: Pos) -> Stats {
     let board = controller_of(host, target)
@@ -273,7 +283,7 @@ pub fn deliver(
         link,
         &exists,
         now,
-        &|layout, _| link_rules::load_flap_layout(source, &cfg, reading, layout, x_size, &|gaps| max_char_count(x_size, gaps)),
+        &|layout, index| link_rules::load_flap_layout(source, &cfg, reading, layout, index, &stats, x_size, &|gaps| max_char_count(x_size, gaps)),
     );
     host.change_mod_block_entity(controller, &mut |e| write_board(&mut e.nbt, &board));
     host.block_entity_sync(controller);
