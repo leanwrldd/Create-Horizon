@@ -40,7 +40,7 @@ use crate::compat::{
 };
 
 use super::chute_inv::{self as inv, Filter};
-use super::content_observer;
+use super::{content_observer, package_entity};
 use crate::belt::{self, BeltInput};
 use crate::{float, int, util};
 
@@ -254,7 +254,7 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     match mode {
         Activity::PushingToBelt if attempt => push_to_belt(host, pos, entity, &v, now),
         Activity::Extract if attempt => extract(host, pos, entity, &v, now),
-        Activity::Collect if phase % rules::COLLECT_SCAN == 0 => collect(host, pos, entity, &v, now),
+        Activity::Collect if phase % rules::COLLECT_SCAN == 0 || package_entity::waits_at(host.dimension(), pos) => collect(host, pos, entity, &v, now),
         _ => {}
     }
 }
@@ -365,14 +365,8 @@ fn extract(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View,
     let (low, high) = rules::overflow_area(v.facing);
     let [x, y, z] = pos.map(f64::from);
     let dimension = host.dimension();
-    if !host
-        .item_entities(
-            dimension,
-            [x + low[0], y + low[1], z + low[2]],
-            [x + high[0], y + high[1], z + high[2]],
-        )
-        .is_empty()
-    {
+    let front = [[x + low[0], y + low[1], z + low[2]], [x + high[0], y + high[1], z + high[2]]];
+    if !package_entity::goods(&*host, dimension, front[0], front[1]).is_empty() {
         return;
     }
     let Some(plan) = inv::plan(host, source, mode, amount, &mut |host, stack| filter.test(host, stack)) else {
@@ -434,7 +428,7 @@ fn push_to_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &
     host.block_entity_sync(pos);
 }
 
-/// `FunnelBlock.entityInside`: an item entity in the funnel's block, on its open side, goes in.
+/// `FunnelBlock.entityInside`: an item entity or package in the funnel's block, on its open side, goes in.
 fn collect(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View, now: i64) {
     if v.belt || !rules::can_insert_into(v.powered, v.extracting) {
         return;
@@ -442,20 +436,27 @@ fn collect(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View,
     let [x, y, z] = pos.map(f64::from);
     let dimension = host.dimension();
     let centre = util::centre(pos);
-    for found in host.item_entities(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
+    for found in package_entity::goods(&*host, dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
         let at = [
             found.position[0] - centre[0],
             found.position[1] - centre[1],
             found.position[2] - centre[2],
         ];
-        if !rules::on_open_side(v.facing, at, true) {
+        let item = !package_entity::is_live(found.id);
+        if !rules::on_open_side(v.facing, at, item) {
+            continue;
+        }
+        if !item
+            && filter_of(v, &entity.nbt).test(host, &found.stack)
+            && !package_entity::settle(host, found.id, rules::package_target(v.facing, centre))
+        {
             continue;
         }
         let rest = try_insert(host, pos, entity, v, &found.stack, now);
         if rest.count == found.stack.count {
             continue;
         }
-        host.set_item_entity(dimension, found.id, rest);
+        package_entity::taken(host, dimension, found.id, rest);
         host.block_entity_sync(pos);
         return;
     }

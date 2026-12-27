@@ -83,9 +83,9 @@ impl Hooks for BeltCarry {
         }
     }
 
-    /// A mob, minecart or boat that ticked: if it stands on a moving belt, push it.
+    /// A mob, minecart or boat that ticked: if it stands on a moving belt, push it (a package goes onto it as an item).
     fn entity_tick_post(&self, host: &mut dyn Host, event: &mut EntityTickPostEvent<'_>) {
-        if !belt::recently_moving() || event.kind == "minecraft:item" || event.kind == "minecraft:player" {
+        if !belt::recently_moving() || matches!(event.kind, "minecraft:item" | create_kinetics::rules::package_entity::ENTITY) || event.kind == "minecraft:player" {
             return;
         }
         let Some(entity) = host.entity(event.entity) else {

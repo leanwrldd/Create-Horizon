@@ -81,6 +81,7 @@ pub fn custom_offset(kind: &str) -> f64 {
         "minecraft:skeleton" | "minecraft:spider" | "minecraft:cave_spider" => 1.0 / 8.0,
         "minecraft:wolf" => 1.0 / 16.0,
         "minecraft:frog" => 1.5 / 16.0,
+        crate::rules::package_entity::ENTITY => 3.0 / 32.0,
         _ => 0.0,
     }
 }
@@ -284,6 +285,7 @@ mod tests {
         assert_eq!(custom_offset("minecraft:cave_spider"), 0.125);
         assert_eq!(custom_offset("minecraft:villager"), 0.0);
         assert_eq!(custom_offset("minecraft:slime"), 0.0);
+        assert_eq!(custom_offset("create:package"), 0.09375);
     }
 
     #[test]

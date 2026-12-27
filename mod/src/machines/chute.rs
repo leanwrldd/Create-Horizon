@@ -32,7 +32,7 @@
 //! - Smart Chute filter: Create's filter slot (a value box, `machines/value_box.rs`): right-click it with an
 //!   item or an empty hand; hold for the amount while the chute pulls from an inventory.
 //!   Goggles show the chute's fans, direction and item (`goggles.rs`).
-//! - No air particles, no package handling (`PackageEntity`).
+//! - No air particles.
 //! - Collision boxes are cut to the block's own cell.
 //! - A chute is not drawn carrying its item except through a window or over a fan's pull; the
 //!   item moves smoothly there as Create's does, but a blocked item is told to clients with one
@@ -50,6 +50,7 @@ use crate::compat::{
 };
 
 use super::chute_inv::{self as inv, Filter};
+use super::package_entity;
 use crate::belt::BeltInput;
 use crate::{float, int, set_float, util};
 
@@ -353,7 +354,10 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
             if phase % INPUT_RATE == 0 && can_activate(host, pos) {
                 sync |= handle_input(host, pos, entity, motion, now);
             }
-            if held(entity).is_none() && phase % 2 == 0 && directly_insertable(host, pos, motion) {
+            if held(entity).is_none()
+                && (phase % 2 == 0 || package_entity::waits_at(host.dimension(), pos))
+                && directly_insertable(host, pos, motion)
+            {
                 sync |= pick_up_landed(host, pos, entity, motion, now);
             }
         }
@@ -704,7 +708,7 @@ fn handle_input(
     true
 }
 
-/// `AbstractChuteBlock.updateEntityAfterFallOn`: an item lying on top of the chute goes in.
+/// `AbstractChuteBlock.updateEntityAfterFallOn`: an item or package lying on top of the chute goes in.
 fn pick_up_landed(
     host: &mut dyn Host,
     pos: Pos,
@@ -714,16 +718,15 @@ fn pick_up_landed(
 ) -> bool {
     let [x, y, z] = pos.map(f64::from);
     let dimension = host.dimension();
-    for found in host.item_entities(dimension, [x, y + 0.9, z], [x + 1.0, y + 1.5, z + 1.0]) {
+    for found in package_entity::goods(&*host, dimension, [x, y + 0.9, z], [x + 1.0, y + 1.5, z + 1.0]) {
         let [px, _, pz] = found.position;
         if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) {
             continue;
         }
-        let resting = host
-            .entity(found.id)
-            .and_then(|e| host.entity_on_ground(e))
-            .unwrap_or(false);
-        if !resting || !accepts(host, pos, entity, &found.stack) {
+        if !package_entity::rests(&*host, found.id) || !package_entity::settle(host, found.id, [x + 0.5, y + 1.0, z + 0.5]) {
+            continue;
+        }
+        if !accepts(host, pos, entity, &found.stack) {
             continue;
         }
         let limit = host.max_stack_size(&found.stack.item).unwrap_or(64);
@@ -731,10 +734,10 @@ fn pick_up_landed(
         put.count = put.count.min(limit);
         let mut rest = found.stack;
         rest.count -= put.count;
-        if rest.count == 0 && let Some(uuid) = super::package::tossed_by(found.id) {
+        if rest.count == 0 && let Some(uuid) = package_entity::tossed_by(found.id) {
             super::advancements::award_player(host, uuid, create_kinetics::rules::advancements::PACKAGE_CHUTE_THROW);
         }
-        host.set_item_entity(dimension, found.id, rest);
+        package_entity::taken(host, dimension, found.id, rest);
         put_item(entity, Some(put), if motion < 0.0 { 1.0 } else { 0.0 }, now);
         return true;
     }

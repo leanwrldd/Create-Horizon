@@ -75,7 +75,7 @@ pub fn use_on(host: HostSide<'_>, event: &mut mod_api::UseOnEvent<'_>) -> Option
     let HostSide::Server(host) = host else { return None };
     let sneaking = host.player(event.player).and_then(|player| player.is_secondary_use_active(&*host)).unwrap_or(false);
     let stack = stack_old(&*host, event.stack)?;
-    let mut old = UseItemOnEvent { stack: &stack, pos: event.pos, face: event.face };
+    let mut old = UseItemOnEvent { stack: &stack, pos: event.pos, face: event.face, point: event.hit.point };
     let mut adapter = Adapter::Server(&mut *host);
     // A block of Create's own already heard a non-sneaking click through its block part; a vanilla block (a sapling
     // under the Tree Fertilizer) has no such part, so the item's use is the only way the old hook hears it.

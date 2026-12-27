@@ -800,7 +800,7 @@ fn funnel_extract(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, brass: bool) {
     let dimension = host.dimension();
     let lo = drop_cell.map(f64::from);
     let hi = drop_cell.map(|c| f64::from(c) + 1.0);
-    if !host.item_entities(dimension, lo, hi).is_empty() {
+    if !super::package_entity::goods(host, dimension, lo, hi).is_empty() {
         return;
     }
     let filter = chute_inv::filter_of(&actor.data);
@@ -819,7 +819,7 @@ fn funnel_succ(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     let lo = cell.map(f64::from);
     let hi = cell.map(|c| f64::from(c) + 1.0);
     let filter = chute_inv::filter_of(&actor.data);
-    for item in cx.host.item_entities(dimension, lo, hi) {
+    for item in super::package_entity::goods(&*cx.host, dimension, lo, hi) {
         if !filter.test(&*cx.host, &item.stack) {
             continue;
         }
@@ -828,7 +828,7 @@ fn funnel_succ(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
             continue;
         }
         // All of it in: the entity goes; some of it: the entity keeps the rest.
-        cx.host.set_item_entity(dimension, item.id, rest);
+        super::package_entity::taken(cx.host, dimension, item.id, rest);
     }
 }
 

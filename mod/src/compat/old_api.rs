@@ -497,6 +497,8 @@ pub struct UseItemOnEvent<'a> {
     pub stack: &'a ItemStack,
     pub pos: [i32; 3],
     pub face: [i32; 3],
+    /// Where the block was clicked, in the world.
+    pub point: [f64; 3],
 }
 
 pub struct UseItemEvent<'a> {

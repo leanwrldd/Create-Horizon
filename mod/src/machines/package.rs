@@ -15,17 +15,11 @@
 //!   (what doesn't fit drops at their feet).
 //! - Holding the use button charges a throw, as a bow does; letting go throws it (at least a tenth
 //!   of full speed).
-//! - Clicking a block (not sneaking): sets the package down on the block as an item.
+//! - Clicking a block (not sneaking): sets the package down on the block.
+//!
+//! A thrown or set-down package is an entity of its own (`package_entity.rs`).
 //!
 //! Known differences from Create:
-//! - Create's package entity doesn't exist (Horizon has no entity type of a mod's own): a
-//!   thrown or set-down package is an **item entity** holding the package, which lands, rolls
-//!   and is picked up like any item. It isn't pushed along by belts as a bigger entity or
-//!   carried by Create's package-specific handlers (a Frogport doesn't catch one; the Chain
-//!   Conveyor and Packager take it as an item).
-//! - A spawn egg inside a package isn't spawned when the box is opened: the egg goes to the
-//!   player like any other item.
-//! - Opening shows no particles.
 //! - The address (Create: a text field in the Package Filter's and the ports' screens) is set with
 //!   the `/address <text>` command for a Package Filter or a package in the main hand (no text
 //!   clears it), by a sign on a Packager, and by a renamed Name Tag on a Frogport or Postbox.
@@ -34,6 +28,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use create_kinetics::rules::package_entity as entity_rules;
 use create_kinetics::rules::package::{self as rules, Big, Context, Contents, Craft, OrderData};
 use crate::compat::{
     BlockEntityDraw, ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand,
@@ -334,19 +329,6 @@ pub fn order_id(stack: &ItemStack) -> i32 {
     order_of(stack).map_or(-1, |order| order.order_id)
 }
 
-/// Who threw each package still lying about (`PackageEntity.tossedBy`), by entity id; the newest are kept.
-static TOSSED: Mutex<BTreeMap<u32, u128>> = Mutex::new(BTreeMap::new());
-const REMEMBERED: usize = 64;
-
-fn tossed() -> std::sync::MutexGuard<'static, BTreeMap<u32, u128>> {
-    TOSSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Whoever threw the package that is the item entity `id`, asked once.
-pub(super) fn tossed_by(id: u32) -> Option<u128> {
-    tossed().remove(&id)
-}
-
 // --- uses -------------------------------------------------------------------------------------
 
 /// What the selected stack of a player becomes on the next inventory tick (a player's own hook
@@ -371,7 +353,6 @@ fn queue(uuid: u128, edit: Edit) {
     PENDING_COUNT.store(pending.len(), Ordering::Relaxed);
 }
 
-const PLAYERS: usize = 7;
 const NEUTRAL: usize = 6;
 
 /// Blocks that take a package from the player's hand themselves (`useItemOn` of the Packager,
@@ -387,20 +368,21 @@ pub fn shrink_held(uuid: u128, item: &str) {
     queue(uuid, Edit::Shrink(item.to_owned()));
 }
 
-/// `PackageItem.open`: the contents go to the player and one box is used up.
-fn open(host: &mut dyn Host, uuid: u128, position: [f64; 3], stack: &ItemStack) {
+/// `PackageItem.open`: the contents go to the player and one box is used up. A spawn egg's mob comes out in front of them.
+fn open(host: &mut dyn Host, uuid: u128, position: [f64; 3], [yaw, pitch]: [f32; 2], stack: &ItemStack) {
+    let look = rules::look(yaw, pitch);
+    let ahead = rules::look(yaw, 0.0);
+    let before = [position[0] + ahead[0], position[1], position[2] + ahead[2]];
     for content in contents_of(stack) {
+        let Some(content) = super::package_entity::hatch(host, before, content) else { continue };
         if let Some(rest) = host.give_stack(uuid, content) {
             util::spawn_item(host, position, &rest, [0.0; 3], 0);
         }
     }
-    util::create_sound(host, "package_pop", position, 1.0, 1.0);
+    util::create_sound_at(host, "package_pop", position.map(|c| c.floor() as i32), 1.0, 1.0);
+    let crumbs = [position[0] + look[0] * 0.5, position[1] + 0.5 + look[1] * 0.5, position[2] + look[2] * 0.5];
+    util::crumbs_of(host, crumbs, stack, 10);
     queue(uuid, Edit::Shrink(stack.item.to_string()));
-}
-
-/// The face's outward normal as a block offset.
-fn normal(face: [i32; 3]) -> [i32; 3] {
-    face
 }
 
 impl Hooks for Packages {
@@ -445,7 +427,7 @@ impl Hooks for Packages {
             }
             let at = [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32];
             util::click_taken(host, player.uuid, at);
-            open(host, player.uuid, player.position, event.stack);
+            open(host, player.uuid, player.position, [player.yaw, player.pitch], event.stack);
             return Flow::Cancel;
         }
         if &*item.item == FILTER {
@@ -481,19 +463,20 @@ impl Hooks for Packages {
             return Flow::Cancel;
         }
         if player.sneaking {
-            open(host, player.uuid, player.position, event.stack);
+            open(host, player.uuid, player.position, [player.yaw, player.pitch], event.stack);
             return Flow::Cancel;
         }
-        // `PackageEntity` set on the clicked face: here an item at the middle of the face.
-        let face = normal(event.face);
-        let at = [
-            f64::from(pos[0]) + 0.5 + f64::from(face[0]) * 0.6,
-            f64::from(pos[1]) + 0.5 + f64::from(face[1]) * 0.55 - if face[1] == 0 { 0.4 } else { 0.0 },
-            f64::from(pos[2]) + 0.5 + f64::from(face[2]) * 0.6,
-        ];
+        // `PackageItem.useOn`; where another package is in the way, the click charges a throw instead.
+        let size = entity_rules::size(entity_rules::size_index(&event.stack.item));
+        let at = entity_rules::set_down_at(event.point, event.face, size);
+        if super::package_entity::any_in(host.dimension(), entity_rules::bounds(at, size)) {
+            return Flow::Continue;
+        }
         let mut one = event.stack.clone();
         one.count = 1;
-        util::spawn_item(host, at, &one, [0.0; 3], 10);
+        if super::package_entity::place(host, at, &one, [0.0; 3], None).is_none() {
+            return Flow::Cancel;
+        }
         queue(player.uuid, Edit::Shrink(event.stack.item.to_string()));
         Flow::Cancel
     }
@@ -511,9 +494,7 @@ impl Hooks for Packages {
             return;
         }
         let velocity = rules::throw_velocity(held);
-        let yaw = f64::from(player.yaw).to_radians();
-        let pitch = f64::from(player.pitch).to_radians();
-        let look = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+        let look = rules::look(player.yaw, player.pitch);
         let Some(motion) = rules::throw_motion(look, velocity) else {
             return;
         };
@@ -522,12 +503,8 @@ impl Hooks for Packages {
         let at = [player.position[0] + motion[0], player.position[1] + 0.9 + motion[1], player.position[2] + motion[2]];
         let mut one = event.stack.clone();
         one.count = 1;
-        if let Some(box_id) = util::spawn_item(host, at, &one, motion, 20) {
-            let mut tossed = tossed();
-            tossed.insert(box_id, player.uuid);
-            while tossed.len() > REMEMBERED {
-                tossed.pop_first();
-            }
+        if super::package_entity::place(host, at, &one, motion, Some(player.uuid)).is_none() {
+            return;
         }
         if player.game_mode != util::CREATIVE {
             queue(player.uuid, Edit::Shrink(event.stack.item.to_string()));
