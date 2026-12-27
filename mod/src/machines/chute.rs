@@ -818,7 +818,7 @@ fn flow_limit(host: &dyn Host, pos: Pos, max: f32) -> f32 {
         if !level.is_some_and(|level| level.is_loaded(host.new_host(), at)) {
             return Passage::Unloaded;
         }
-        let name = host.block(at);
+        let name = super::copycat::seen_as(host, at, host.block(at));
         if host.block_name_in_tag(&name, "create:fan_transparent").unwrap_or(false) {
             return Passage::Transparent;
         }

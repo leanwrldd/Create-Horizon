@@ -379,6 +379,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Copycats behave like the block they copy** (2026-12-27, played on `native-fe2aeab-f92042c877f1` to `-eded778bae77`).
+- **What follows the material** (`machines/copycat_props.rs`, `rules/copycat_material.rs`): light, sounds, digging time and tool, blast resistance, falls,
+  slipperiness, crumbs, pick-block, an enchanting table's power, sails and fans. A new log or stairs lies as the Copycat beside it does.
+- **Played:** glowstone and a redstone lamp on and off, by click, Wrench, structure and restart; dirt, stone, obsidian and wool dug with the right
+  and the wrong tool, with their sounds; TNT between an obsidian and a dirt Copycat; hay and slime under a 12-block fall; packed ice; 22 bookshelf
+  Copycats (level 30); 12 wool Panels as 12 sails, stone ones as none; a fan through iron bars and a grate, not through stone or planks.
+- **Not played:** what a dragon or a wither may break, Efficiency, two players.
+- **Clients aren't told of a light check** (`check_light`), and a block sent again in the same state is no change to them, so the chunk is sent again two
+  ticks later when a Copycat's light is another (`relight`, `level_tick`). In the same tick it would still carry the old light.
+- **Falls, sounds and friction** are asked with a level that can't read the block entity or the game's tables: `KEPT` holds the answers by side and
+  position. `/data merge` on a Copycat changes them only at the next light question or chunk load; placing with data does at once.
+- A Panel lying flat never softens a fall: it's lower than the 0.2 blocks vanilla looks down, so the block below counts. That is Create's.
+- For test rigs: click a Windmill Bearing near a corner; the middle of its side is its value box.
+
 **Depots on structures, and blocks that bounce** (2026-12-27, played on `native-fe2aeab-b363a77fb074` and `-ec40b40c6ce8`).
 - **A Depot on a moving structure swaps with the hand** (`structure_click.rs` `depot`) and shows what lies on it. Played on a train: apples on, off
   and swapped for ingots; a diamond a drill mined; the item still there once set down. On a piston, seven ingots through an interface.

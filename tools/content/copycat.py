@@ -41,6 +41,7 @@ _panel_shapes = facing_shapes([[0, 0, 0, 1, 3 / 16, 1]])
 def _copycat(states, default, shapes):
     value = block(states, default, SOFT_METAL, NONE, shapes)  # drawn by its block entity
     value["properties"]["occludes"] = False
+    value["properties"]["dynamic_light"] = True  # its material's (`copycat_props.rs`)
     return value
 
 
