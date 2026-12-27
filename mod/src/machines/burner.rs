@@ -22,7 +22,7 @@
 //! - Capturing a Blaze works by right-clicking the mob or a spawner that can spawn Blazes (found
 //!   by reading the spawner's saved data for `minecraft:blaze`); no capture particles.
 //! - The burner keeps a block entity in every state, `none` included (Create has none then).
-//! - The analog output and `getCloneItemStack` are not ported.
+//! - `getCloneItemStack` is not ported.
 //!
 //! Effects (rules in `rules/burner_effects.rs`; none of this has been seen in game):
 //! - **Client-side, from the block entity's client tick** (`parts.rs` `block_entity_client_tick`, [`observe`]): the burner's
@@ -69,7 +69,7 @@ const TRAIN_HAT: &str = "TrainHat";
 /// `BlazeBurnerBlockEntity.goggles`' saved key.
 const GOGGLES: &str = "Goggles";
 const GOGGLES_ITEM: &str = "create:goggles";
-const LIT: &str = "create:lit_blaze_burner";
+pub(super) const LIT: &str = "create:lit_blaze_burner";
 const EMPTY_ITEM: &str = "create:empty_blaze_burner";
 const BLAZE_CAKE: &str = "create:blaze_cake";
 const CREATIVE_CAKE: &str = "create:creative_blaze_cake";

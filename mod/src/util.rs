@@ -445,3 +445,10 @@ pub fn facing(host: &dyn Host, pos: Pos, key: &str) -> Option<Dir> {
         .as_deref()
         .and_then(Dir::from_name)
 }
+
+/// `SoundType.getHitSound` of the block at `pos`.
+pub fn hit_sound(host: &dyn Host, pos: [i32; 3]) -> Option<String> {
+    let new = host.new_host();
+    let state = new.level(new.dimension())?.block_state(new, pos)?;
+    Some(mod_api::HostBlockStates::block_states(new).sound(state)?.hit.to_string())
+}

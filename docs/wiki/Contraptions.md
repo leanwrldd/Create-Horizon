@@ -100,7 +100,7 @@ Known differences from Create:
 - Clicks on a moving structure (doors, levers, chests, Deployers, the Controls) go to the block the player's
   line of sight meets first (`machines/structure_click.rs`, which lists what is taken).
 - Hurting entities looks at the cell the actor enters; there is no collision, so `isPassengerOfSameVehicle`
-  does not matter. Players are hurt but not thrown (a server mod can't move a player). No hit sounds.
+  does not matter. Players are hurt but not thrown (a server mod can't move a player). Each stage makes the block's hit sound.
 - The Harvester's replant is the crop at age 0 without `canSurvive`; Farmer's Delight's mushrooms are another
   mod's. The Plough's hoe needs no fake player and only tills (`HoeItem.TILLABLES`). Placement of these blocks
   takes the clicked face, not a neighbour's facing; they don't break when the wall behind them goes.

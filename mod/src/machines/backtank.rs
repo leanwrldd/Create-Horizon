@@ -4,8 +4,7 @@
 //! it is `diving.rs`. The numbers are `create_kinetics::rules::backtank`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - No comparator output, and no air particles or fill
-//!   effect.
+//! - No air particles or fill effect.
 //! - A placed tank keeps its air in its block entity (`Air`, `Timer`) and gives it back as the
 //!   component when broken by a player, an explosion or a piston: the drop gets the air from the block
 //!   entity (untried when the block is broken by something other than a player).
@@ -24,14 +23,14 @@ use crate::compat::{
 
 use crate::{kinetic, util};
 
-const AIR: &str = "Air";
+pub(super) const AIR: &str = "Air";
 /// `Inventory`'s slot of the chestplate.
 const CHEST_SLOT: usize = 38;
 /// `SoundSource.PLAYERS`.
 const PLAYERS: usize = 7;
 
 /// `CapacityEnchantment`: the level of Capacity the item had.
-const CAPACITY: &str = "CapacityEnchantment";
+pub(super) const CAPACITY: &str = "CapacityEnchantment";
 /// The item the tank was placed from, for its name and enchantments.
 const ITEM: &str = "Item";
 
@@ -88,7 +87,7 @@ pub(crate) fn air_of(stack: &ItemStack) -> i32 {
     }
 }
 
-fn is_block(id: &str) -> bool {
+pub(super) fn is_block(id: &str) -> bool {
     rules::is_backtank(id)
 }
 

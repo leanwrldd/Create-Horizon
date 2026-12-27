@@ -13,8 +13,7 @@
 //!   a wide tank is built block by block and joins when the blocks stand right.
 //! - A tank's fluid level is drawn as saved, with no easing (`LerpedFloat`), and sent to clients
 //!   at most every 8 ticks (`SYNC_RATE`).
-//! - The boiler (`BoilerData`) is `steam_engine_boiler.rs`; no light from the fluid (`luminosity`), no comparator output
-//!   (`getAnalogOutputSignal`), no rotation or mirroring of windows by structures.
+//! - The boiler (`BoilerData`) is `steam_engine_boiler.rs`; no light from the fluid (`luminosity`), no rotation or mirroring of windows by structures.
 //! - A survival player fills and empties a tank with buckets too. Create leaves that to
 //!   NeoForge's bucket handling and does it only for creative players itself
 //!   (`FluidTankBlock.useItemOn`).
@@ -83,7 +82,7 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Tanks)
 }
 
-fn is_tank(block: &str) -> bool {
+pub(super) fn is_tank(block: &str) -> bool {
     block == FLUID_TANK || block == CREATIVE_FLUID_TANK
 }
 
@@ -140,6 +139,12 @@ fn read_part(nbt: &Compound, pos: Pos, creative: bool) -> Part {
         creative,
         update_connectivity: util::has(nbt, UNINITIALIZED),
     }
+}
+
+/// The controller of the tank block `block` at `pos`, and how much of what the tank can hold is in it.
+pub(super) fn fill_of(nbt: &Compound, pos: Pos, block: &str) -> (Pos, i32, i32) {
+    let part = read_part(nbt, pos, block == CREATIVE_FLUID_TANK);
+    (part.controller, part.amount, part.capacity)
 }
 
 /// What a block's saved compound should hold for `part`: a key with no value is removed.

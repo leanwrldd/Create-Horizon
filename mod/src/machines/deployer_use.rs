@@ -517,13 +517,6 @@ fn use_in_air(
     }
 }
 
-/// `SoundType.getHitSound` of the block at `pos`.
-fn hit_sound(host: &dyn Host, pos: Pos) -> Option<String> {
-    let new = host.new_host();
-    let state = new.level(new.dimension())?.block_state(new, pos)?;
-    Some(mod_api::HostBlockStates::block_states(new).sound(state)?.hit.to_string())
-}
-
 /// `level.blockEvent(pos, block, 0, 0)`.
 fn block_event(host: &mut dyn Host, pos: Pos, block: &str) {
     let host = host.new_server();
@@ -594,7 +587,7 @@ fn punch_block(
         *crack = None;
         return;
     }
-    let hit_sound = hit_sound(&*host, clicked);
+    let hit_sound = util::hit_sound(&*host, clicked);
     // `leftClickToPaste`.
     if let Some(clipboard) = items.first().cloned().flatten().filter(super::clipboard::is_clipboard_item)
         && super::clipboard_values::takes(&block)

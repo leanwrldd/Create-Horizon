@@ -24,8 +24,6 @@
 //! Known differences from Create:
 //! - No computer peripheral. A Stock Link sets the block's `linked` state (the link's tick, `stock_link.rs`), and a linked
 //!   packager ignores redstone (`redstoneModeActive`) and serves the network's orders (`attempt_requests`).
-//! - Create's comparator reads 15 while a box is held or in motion; here it reads what a vanilla
-//!   comparator reads from a one-slot container.
 //! - The inventory is read from saved data and can't be asked first: see `packager_inv.rs`.
 //! - A package slides out of the hatch visually, but the hatch faces the inventory side as in
 //!   Create (the tray and the hatch are drawn on the side opposite `facing`).

@@ -11,8 +11,7 @@
 //!   motion; a player is hurt but not thrown (a server mod can't move a player). Entities are looked
 //!   for in a cell the structure enters, not in the contraption's own bounding box
 //!   (`isPassengerOfSameVehicle`: nothing rides a structure here).
-//! - No hit sound at each crack stage (the host can't name a block's sound) and no
-//!   `DrillActorVisual` particles; the head turns at the structure's speed.
+//! - No `DrillActorVisual` particles; the head turns at the structure's speed.
 //! - A Saw doesn't fell a tree the way `TreeCutter.findDynamicTree` does for another mod's trees.
 //! - The Plough's hoe is not a fake player's: it tills what `HoeItem.TILLABLES` lists and plays the
 //!   sound, nothing else.
@@ -54,6 +53,7 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 /// `BlockSoundGroup` ordinal of `SoundSource.BLOCKS`.
 const BLOCKS: usize = 4;
+const NEUTRAL: usize = 6;
 /// `BlockBreakingMovementBehaviour`'s wait after a falling block (`WaitingTicks`).
 pub(super) const FALLING_WAIT: i32 = 10;
 
@@ -290,6 +290,12 @@ fn breaker_tick(cx: &mut Cx<'_>, actor: &mut Actor) {
             &|p| rules::is_falling(&host.block(p)),
         )
     };
+    // `tickBreaker`: each stage sounds at the block, the last one too.
+    if let rules::Step::Cracking { pos, .. } | rules::Step::Broken { original: pos, .. } = step
+        && let Some(sound) = util::hit_sound(&*cx.host, pos)
+    {
+        cx.host.play_sound(&sound, util::centre(pos), NEUTRAL, 0.25, 1.0);
+    }
     match step {
         rules::Step::Idle => {}
         rules::Step::Cleared(pos) => cx.host.set_break_progress(actor.id, pos, -1),

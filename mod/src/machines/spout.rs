@@ -13,8 +13,7 @@
 //! - Create's Spout fills items on a belt or a depot only (`BeltProcessingBehaviour` over a
 //!   `TransportedItemStackHandlerBehaviour`), not items lying on the ground, and neither does this one.
 //! - The fluid in the tank rises at once where Create's `LerpedFloat` chases it; there are no
-//!   splash or stream particles (`FluidFX`, `sendSplash`) and no comparator signal
-//!   (`ComparatorUtil.levelOfSmartFluidTank`: the hook gets no block entity).
+//!   splash or stream particles (`FluidFX`, `sendSplash`).
 
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
