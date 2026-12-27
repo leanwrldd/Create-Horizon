@@ -12,7 +12,6 @@
 //!   built from the game's data (vanilla blocks) and this mod's declarations; another mod's block
 //!   is taken as hardness 2.0.
 //! - A block tag that does not exist reads as empty: `create:non_breakable` is empty in Create.
-//! - No hit sound at each stage (`SoundType.getHitSound`): the host cannot name a block's sound.
 //! - The head hurts what stands in it from a scan of the entities near it every 4 ticks
 //!   (`Block.entityInside` is heard by no hook with a `Host`), at most as often as an entity's
 //!   invulnerability allows anyway.
@@ -169,6 +168,12 @@ pub(super) fn run_breaker(
     };
     // Stored first: breaking a block runs other hooks, and the entity is ours alone here.
     store(entity, before, breaker);
+    // `BlockBreakingKineticBlockEntity.tick`: each stage sounds at the machine, the last one too.
+    if matches!(step, Step::Cracking { .. } | Step::Broken)
+        && let Some(sound) = util::hit_sound(&*host, breaking)
+    {
+        host.play_sound(&sound, util::centre(pos), super::diodes_signal::BLOCKS, 0.25, 1.0);
+    }
     match step {
         Step::Wait => {}
         Step::Blocked { clear } => {

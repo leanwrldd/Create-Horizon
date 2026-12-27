@@ -22,7 +22,7 @@ use crate::{kinetic, util};
 
 const SPEEDOMETER: &str = "create:speedometer";
 const STRESSOMETER: &str = "create:stressometer";
-const IDS: [&str; 2] = [SPEEDOMETER, STRESSOMETER];
+pub(super) const IDS: [&str; 2] = [SPEEDOMETER, STRESSOMETER];
 
 const DIAL: &str = "create:block/gauge/dial";
 const HEAD_SPEED: &str = "create:block/gauge/speedometer/head";
@@ -30,7 +30,7 @@ const HEAD_STRESS: &str = "create:block/gauge/stressometer/head";
 
 /// The dial's target (`GaugeBlockEntity.dialTarget`, saved as `Value`), where it was when the
 /// target last changed, and the game time that was.
-const VALUE: &str = "Value";
+pub(super) const VALUE: &str = "Value";
 const FROM: &str = "From";
 const SINCE: &str = "Since";
 /// The network's stress and capacity in su (`Network.Stress`, `Network.Capacity` in Create's tag).

@@ -15,7 +15,7 @@
 //!   natural place for a chute to end), the item moving north as one that falls straight onto the drain does.
 //! - A hopper beside the drain can't take its item (`ItemDrainItemHandler.extractItem`).
 //! - The fluid in the tank rises at once where Create's `LerpedFloat` chases it, and there are no
-//!   comparator signal (the hook gets no block entity) or advancements.
+//!   advancements.
 //! - The block drops what it holds when a player breaks it; an explosion or a piston doesn't.
 
 

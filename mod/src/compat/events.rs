@@ -308,6 +308,7 @@ pub fn block_entity_tick(host: &mut dyn ServerHost, event: &mut mod_api::BlockEn
         let mut adapter = Adapter::Server(&mut *host);
         let mut e = BlockEntityTickEvent { pos: event.pos, entity: &mut old };
         create().block_entity_tick(&mut adapter, &mut e);
+        crate::machines::comparator::observe(&mut adapter, event.pos, &old);
     }
     // A running structure is solid: the controller reports where it is (`solid`).
     crate::solid::server::observe(&mut *host, event.pos, &old);

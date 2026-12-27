@@ -49,6 +49,7 @@ pub mod clockwork;
 pub mod cog_placement;
 pub mod collider;
 pub mod collider_obb;
+pub mod comparator;
 pub mod connected_pillar;
 pub mod connected_textures;
 pub mod content_observer;

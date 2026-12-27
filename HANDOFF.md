@@ -379,6 +379,15 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Comparators read Create's machines** (2026-12-27, played on `native-fe2aeab-63e9e44769d4`): `machines/comparator.rs`.
+- Backtank, Basin (its nine inputs), Blaze Burner (and a lit one), Depot, Weighted Ejector (against its stack size), Fluid Tank (every block of it),
+  Frogport, Postbox, Speedometer, Stressometer, Item Drain, Spout, Packager and Repackager; the numbers are in `rules/comparator.rs`.
+- The hook that asks can't read a block entity: `compat::events::block_entity_tick` hands each machine to `comparator::observe` after its tick, which keeps
+  the reading and tells the comparators when it changes. A new machine needs a line in `is_read` and in `reading`.
+- Drills, Saws and the breakers on structures make the hit sound of the block at each stage (`util::hit_sound`; 10 for a stone block).
+- **Seen:** each of them with set contents, a Speedometer from 0 to 256 RPM (0, 4, 7, 9, 12, 15), a burner fuelled by hand, a Depot fed by a hopper, a
+  Drill on stone and on a log and one on a train. **Not seen:** a Stressometer, a Packager mid-package, a Saw's sound.
+
 **Deployers click Create's own blocks with what they hold** (2026-12-27, played on `native-fe2aeab-689262f833e8` and `-c6368155725f`).
 - **The fault:** Horizon's `player(uuid)` never answers a fake player, so every block that asked what the clicking hand holds took a Deployer's for empty: a
   Millstone or Basin was emptied by a Deployer holding a stick, and a dye did nothing to a Toolbox. `Adapter::find_player` asks the acting player too.
