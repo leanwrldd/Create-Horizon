@@ -26,6 +26,7 @@ use crate::compat::{
     ModBlockEntity, ParticleOptions, ParticleType, Tag,
 };
 
+use crate::machines::package_entity;
 use crate::{CREATIVE, SPECTATOR, depot, float, int, press, set_float};
 
 pub const ID: &str = "create:belt";
@@ -1384,12 +1385,12 @@ fn carry(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, s: Seg, len
         sync = true;
     }
 
-    // Item entities in any block of the belt, not rising.
+    // Item entities and packages in any block of the belt, not rising.
     let dimension = host.dimension();
     let last = chain.at(length - 1);
     let min = [0, 1, 2].map(|i| f64::from(pos[i].min(last[i])));
     let max = [0, 1, 2].map(|i| f64::from(pos[i].max(last[i]) + 1));
-    for found in host.item_entities(dimension, min, max) {
+    for found in package_entity::goods(&*host, dimension, min, max) {
         let rising = host
             .entity(found.id)
             .and_then(|e| host.entity_velocity(e))
@@ -1397,10 +1398,16 @@ fn carry(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, s: Seg, len
         if rising {
             continue;
         }
-        let block = found.position.map(|v| v.floor() as i32);
-        let Some(offset) = (0..length).find(|&offset| chain.at(offset) == block) else {
+        let on = package_entity::cells(&found)
+            .into_iter()
+            .find_map(|cell| (0..length).find(|&offset| chain.at(offset) == cell).map(|offset| (cell, offset)));
+        let Some((block, offset)) = on else {
             continue;
         };
+        let centre = crate::util::centre(block);
+        if !package_entity::settle(host, found.id, [centre[0], centre[1] + 5.0 / 16.0, centre[2]]) {
+            continue;
+        }
         if !inventory.can_insert_at(offset) {
             continue;
         }
@@ -1416,7 +1423,7 @@ fn carry(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, s: Seg, len
         rest.count -= taking;
         let angle = (random() % 360) as i32;
         inventory.insert(Item::dropped(stack, offset, angle, inventory.positive));
-        host.set_item_entity(dimension, found.id, rest);
+        package_entity::taken(host, dimension, found.id, rest);
         changed = true;
         sync = true;
     }

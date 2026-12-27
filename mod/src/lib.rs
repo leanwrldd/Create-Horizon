@@ -673,6 +673,7 @@ impl mod_api::Hooks for Mod {
         let _ = r.menu_part(create_kinetics::rules::toolbox_screen::MENU, machines::toolbox_screen::Part);
         let _ = r.menu_part(create_kinetics::rules::blueprint_screen::MENU, machines::blueprint_screen::Part);
         machines::layered_ore::register(r);
+        r.entity_part(create_kinetics::rules::package_entity::ENTITY, machines::package_entity::PackagePart);
         machines::item_copying::register(r);
         // Particle keys are issued at registration only; the glue's `send_particles` needs them later.
         compat::register_particles(r);
@@ -709,6 +710,7 @@ impl mod_api::Hooks for Mod {
     fn server_about_to_start(&self, host: &mut dyn mod_api::ServerHost, _: &mut mod_api::ServerAboutToStartEvent) {
         machines::layered_ore::server_about_to_start(&*host);
         machines::toolbox_access::forget();
+        machines::package_entity::forget();
     }
 
     /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their
@@ -752,7 +754,8 @@ impl mod_api::Hooks for Mod {
     }
 
     fn entity_size(&self, host: &dyn mod_api::Host, event: &mut mod_api::EntitySizeEvent<'_>) {
-        machines::cardboard_armor::entity_size(host, event)
+        machines::cardboard_armor::entity_size(host, event);
+        machines::package_entity::entity_size(host, event)
     }
 
     fn living_visibility(&self, host: &dyn mod_api::Host, event: &mut mod_api::LivingVisibilityEvent) {
@@ -811,6 +814,7 @@ impl mod_api::Hooks for Mod {
             solid::server::level_tick(&mut **server, event.level);
             machines::copycat_props::level_tick(&mut **server, event.level);
             machines::structure_click::level_tick(&mut **server);
+            machines::package_entity::level_tick(&mut **server);
         }
         compat::events::level_tick_post(host)
     }
@@ -819,6 +823,7 @@ impl mod_api::Hooks for Mod {
         machines::cog_placement::client_tick(&*host);
         machines::held_tools::client_tick(&*host);
         machines::potato_projectile::client_tick(&mut *host);
+        machines::package_entity::client_tick(&mut *host);
         machines::outliner::client_tick(&*host);
         machines::soul_pulse::client_tick(&*host);
         machines::symmetry_wand::client_tick(&mut *host);
@@ -921,6 +926,7 @@ impl mod_api::Hooks for Mod {
     fn entity_join_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> mod_api::Flow {
         machines::minecart_contraption::entity_join_level(host, event);
         machines::seat::entity_join_level(event);
+        machines::package_entity::entity_join_level(&*host, event);
         if machines::potato_projectile::is_stale(event) {
             return mod_api::Flow::Cancel;
         }
@@ -928,6 +934,7 @@ impl mod_api::Hooks for Mod {
     }
 
     fn entity_leave_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityLeaveLevelEvent<'_>) {
+        machines::package_entity::entity_leave_level(event);
         machines::coupling::entity_leave_level(host, event)
     }
 
@@ -936,6 +943,9 @@ impl mod_api::Hooks for Mod {
     }
 
     fn render_living_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> mod_api::Flow {
+        if machines::package_entity::render_living_pre(host, event) {
+            return mod_api::Flow::Cancel;
+        }
         machines::minecart_view::render_living_pre(host, event)
     }
 
@@ -1072,9 +1082,12 @@ impl mod_api::Hooks for Mod {
 
     fn entity_interact(
         &self,
-        host: mod_api::HostSide<'_>,
+        mut host: mod_api::HostSide<'_>,
         event: &mut mod_api::EntityInteractEvent<'_>,
     ) -> Option<mod_api::InteractionResult> {
+        if let Some(result) = machines::package_entity::entity_interact(&mut host, event) {
+            return Some(result);
+        }
         compat::world::entity_interact(host, event)
     }
 
@@ -1094,7 +1107,23 @@ impl mod_api::Hooks for Mod {
 
     fn living_fall(&self, _: &dyn mod_api::LoopContext, event: &mut mod_api::LivingFallEvent<'_>) -> mod_api::Flow {
         solid::client::living_fall(event);
-        mod_api::Flow::Continue
+        if machines::package_entity::living_fall(event) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
+    }
+
+    fn mob_effect_applicable(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::MobEffectApplicableEvent,
+    ) -> Option<mod_api::EffectApplicable> {
+        machines::package_entity::mob_effect_applicable(&*host, event)
+    }
+
+    fn living_change_target(&self, host: &dyn mod_api::Host, event: &mut mod_api::LivingChangeTargetEvent<'_>) -> mod_api::Flow {
+        if machines::package_entity::living_change_target(host, event) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
+    }
+
+    fn client_pick(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::ClientPickEvent<'_>) -> mod_api::Flow {
+        if machines::package_entity::client_pick(host, event) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
     }
 
     fn serverbound_packet_body(
@@ -1123,6 +1152,9 @@ impl mod_api::Hooks for Mod {
         _: &mut dyn mod_api::LevelRandomHost,
         event: &mut mod_api::LivingIncomingDamageEvent<'_>,
     ) -> mod_api::Flow {
+        if machines::package_entity::living_incoming_damage(event) {
+            return mod_api::Flow::Cancel;
+        }
         compat::world::living_incoming_damage(event)
     }
 

@@ -379,6 +379,21 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Packages are entities** (2026-12-27, played on `native-fe2aeab-24a7cae6c14e` to `-623c07554717`).
+- **What it is:** `create:package` (`content/data/create/horizon/entity_type/package.json`, staged from `tools/content/package.py`; `machines/package_entity.rs`,
+  `rules/package_entity.rs`). A package dropped as an item becomes one the same tick, also those saved as items in old worlds. The box is in its main hand.
+- **The type is made after the wandering trader:** the launcher only takes the templates snowball, cat, drowned, parrot, skeleton, villager,
+  wandering_trader, wolf and zombie. Its goals are taken away on joining a level. It is kept a **baby** (again every 12000 ticks) because a grown one opens
+  the trader's shop on a click. The game halves a baby's shadow, so the JSON's radius is twice Create's.
+- **A client can't read another mob's hand** (`LivingRef::equipment` answers there for the local player only), so which box to draw goes out as a synced
+  attachment (`create:package_look`) and the pose carries the size. `render_living_pre` draws the box and cancels the trader's model.
+- **Clicks:** a client takes any item held at a trader for a trade and never tries the off hand, so the server puts the box in a free off hand itself.
+  A middle click goes over the port's own channel (`create:pick_package`), because the game has no pick item for a mod's mob.
+- **Played:** all sizes and a rare one drawn; stacks of three, the lowest taken away; pushing; restart and chunk unload; each hand, a lead, a name tag, middle click in
+  creative and survival; setting down, throwing, punching, `/kill`, TNT, fire, lava, water, spawn eggs inside; Depot, Chute, Funnel, belt on and off its
+  end, Ejector (thrown five blocks), Seat.
+- **Not played:** a Funnel on a moving structure taking one, a throw into a Chute, a moving cart scooping one up, arrows, two players.
+
 **Copycats behave like the block they copy** (2026-12-27, played on `native-fe2aeab-f92042c877f1` to `-eded778bae77`).
 - **What follows the material** (`machines/copycat_props.rs`, `rules/copycat_material.rs`): light, sounds, digging time and tool, blast resistance, falls,
   slipperiness, crumbs, pick-block, an enchanting table's power, sails and fans. A new log or stairs lies as the Copycat beside it does.

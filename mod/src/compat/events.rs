@@ -271,7 +271,7 @@ pub fn use_item_on(
 ) -> Option<mod_api::InteractionResult> {
     let click = event.click;
     let Some(stack) = click.stack.and_then(|stack| stack_old(&*host, stack)) else { return None };
-    let mut old = UseItemOnEvent { stack: &stack, pos: click.pos, face: click.hit.face };
+    let mut old = UseItemOnEvent { stack: &stack, pos: click.pos, face: click.hit.face, point: click.hit.point };
     let mut adapter = Adapter::Server(host);
     match create().use_item_on(&mut adapter, &mut old) {
         Flow::Continue => None,

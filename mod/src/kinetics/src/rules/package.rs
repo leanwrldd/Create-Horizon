@@ -9,9 +9,6 @@
 //! is `machines/package.rs` (the items) and `machines/packager.rs` (the block).
 //!
 //! Known differences from Create, for the README:
-//! - Create's package entity (`PackageEntity`, thrown or set down with a click) is not there:
-//!   Horizon has no entity type of a mod's own. A thrown or set-down package is an item entity
-//!   (`machines/package.rs`). It can be picked up as any item can.
 //! - Catnip's `Glob` source is not published with the mod: [`Glob`] follows the reference port's
 //!   reading of it (`*` is `.*`, `?` is `.`, `[a-z]` and `{a,b}` as in a shell glob, `{!x}` a
 //!   negative look-around, every other character literal).
@@ -732,6 +729,12 @@ pub const USE_DURATION: i32 = 72000;
 pub fn throw_velocity(ticks: i32) -> f32 {
     let f = ticks as f32 / 20.0;
     ((f * f + f * 2.0) / 3.0).min(1.0)
+}
+
+/// `Entity.getLookAngle` of a turn in degrees.
+pub fn look(yaw: f32, pitch: f32) -> [f64; 3] {
+    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+    [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]
 }
 
 /// `PackageItem.releaseUsing`: a throw needs a velocity of at least 0.1, and goes along the look

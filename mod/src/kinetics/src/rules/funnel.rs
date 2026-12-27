@@ -232,6 +232,14 @@ pub fn overflow_area(facing: Dir) -> ([f64; 3], [f64; 3]) {
     (min, [1.0, 1.0, 1.0])
 }
 
+/// `FunnelBlock.entityInside`: where a package going into the funnel centred at `centre` is drawn to.
+pub fn package_target(facing: Dir, centre: [f64; 3]) -> [f64; 3] {
+    let n = facing.normal();
+    let mut at: [f64; 3] = std::array::from_fn(|i| centre[i] - f64::from(n[i]) * 0.125);
+    at[1] += if facing == Dir::Up { 0.25 } else { -0.5 };
+    at
+}
+
 /// `FunnelBlock.entityInside`: an item entity at `offset` from the funnel's centre is on the
 /// open side of the funnel (its opening is `0.25` back from the face for items, `0.125` for
 /// anything else).
@@ -453,6 +461,12 @@ mod tests {
         assert!((at[0] - 0.25).abs() < 1e-9 && (at[1] + 0.45).abs() < 1e-9 && at[2] == 0.0);
         assert_eq!(overflow_area(Dir::Up).0, [0.0; 3]);
         assert_eq!(overflow_area(Dir::North).0, [0.0, -1.0, 0.0]);
+    }
+
+    #[test]
+    fn a_package_is_drawn_into_the_opening() {
+        assert_eq!(package_target(Dir::Up, [0.5; 3]), [0.5, 0.625, 0.5]);
+        assert_eq!(package_target(Dir::East, [0.5; 3]), [0.375, 0.0, 0.5]);
     }
 
     #[test]

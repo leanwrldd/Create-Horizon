@@ -51,7 +51,7 @@ use crate::compat::{
     StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
 
-use super::fan;
+use super::{fan, package_entity};
 use crate::{belt, kinetic, util};
 
 pub const ID: &str = "create:weighted_ejector";
@@ -382,11 +382,12 @@ fn insert(
 // --- launching -----------------------------------------------------------------------------------
 
 /// Entities `EjectorBlockEntity.activateDeferred` never throws: items (they go with the stack),
-/// and what a piston would ignore (`PushReaction.IGNORE`).
+/// packages, and what a piston would ignore (`PushReaction.IGNORE`).
 fn ignored(kind: &str) -> bool {
     matches!(
         kind,
         "minecraft:item"
+            | create_kinetics::rules::package_entity::ENTITY
             | "minecraft:marker"
             | "minecraft:interaction"
             | "minecraft:armor_stand"
@@ -698,7 +699,7 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
             }
         }
         State::Charged => {
-            if (now + salt).rem_euclid(POLL) == 0 {
+            if (now + salt).rem_euclid(POLL) == 0 || package_entity::waits_at(host.dimension(), pos) {
                 catch_stray_items(host, entity, pos, &data);
             }
             let launching = eject_if_triggered(host, entity, pos, &data, facing) || step_on(host, pos, &data);
@@ -769,16 +770,19 @@ fn step_on(host: &mut dyn Host, pos: Pos, data: &Data) -> bool {
     ready
 }
 
-/// `SharedDepotBlockMethods.onLanded`: an item entity lying on a charged ejector is taken in.
+/// `SharedDepotBlockMethods.onLanded`: an item entity or package lying on a charged ejector is taken in.
 fn catch_stray_items(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, data: &Data) {
     let [x, y, z] = pos.map(f64::from);
     let dimension = host.dimension();
-    for item in host.item_entities(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
+    for item in package_entity::goods(&*host, dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
         let [px, py, pz] = item.position;
         if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py) {
             continue;
         }
-        if !host.entity(item.id).and_then(|e| host.entity_on_ground(e)).unwrap_or(false) {
+        if !package_entity::rests(&*host, item.id) {
+            continue;
+        }
+        if !package_entity::settle(host, item.id, [x + 0.5, y + 0.5 + 5.0 / 16.0, z + 0.5]) {
             continue;
         }
         let room = space(&*host, data, entity, &item.stack);
@@ -788,7 +792,7 @@ fn catch_stray_items(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos,
         let taken = item.stack.count.min(room as u32);
         let mut rest = item.stack.clone();
         rest.count -= taken;
-        host.set_item_entity(dimension, item.id, rest);
+        package_entity::taken(host, dimension, item.id, rest);
         if entity.items.is_empty() {
             entity.items.push(None);
         }

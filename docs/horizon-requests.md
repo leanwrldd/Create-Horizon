@@ -41,7 +41,7 @@ So the port uses stand-ins:
 - an invisible block entity "anchor" that is moved along with each train carriage
 - a hidden chicken that carries minecart contraptions
 - an armour-stand marker for seats
-- item entities for packages
+- a package made after the wandering trader (its goals removed, always a baby so that it offers no trades)
 
 They cost a block entity per carriage, a vanilla mob per cart, and odd behaviour at the edges (view distance, saving,
 other mods seeing the carrier).

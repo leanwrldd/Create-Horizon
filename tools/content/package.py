@@ -8,7 +8,7 @@ or "Rare Package", the models `item/package/<type>_<size>` read from the jar), `
 (`getDescriptionId` is `item.create.package` / `item.create.rare_package` whatever the style),
 `AllItems.PACKAGE_FILTER` (`FilterItem.address`), `recipe/crafting/kinetics/package_filter`.
 Packages have no recipe: a Packager makes them. The behaviour is
-`native/api/src/machines/package.rs` (known differences at its top).
+`mod/src/machines/package.rs` (known differences at its top).
 """
 
 # `PackageStyles.STYLES`, in Create's order.
@@ -24,6 +24,18 @@ ITEMS["package_filter"] = {"template": "minecraft:iron_ingot", "max_stack_size":
 # Each item has its own key here, but they all read as the two `PackageItem.getDescriptionId`s.
 NAMES = {f"item.create.{name}": "Rare Package" if rare else "Cardboard Package" for name, rare in STYLES}
 NAMES["item.create.package_filter"] = "Package Filter"
+NAMES["entity.create.package"] = "Package"
+
+FILES = {
+    # The package lying about (`machines/package_entity.rs`): the wandering trader without its goals, for of the
+    # mobs a type can be made after in every launcher it has the least of its own (no burning in the sun, no wet fur).
+    "data/create/horizon/entity_type/package.json": {
+        "template": "minecraft:wandering_trader", "width": 0.75, "height": 0.75,
+        # Twice Create's: the game halves a young mob's.
+        "shadow_radius": 1.0,
+        "attributes": {"minecraft:max_health": 5.0},
+        "sounds": {"ambient": "none", "hurt": "none", "death": "none"}},
+}
 
 TAB = [name for name, _ in STYLES] + ["package_filter"]
 

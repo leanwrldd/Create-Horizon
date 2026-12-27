@@ -282,7 +282,8 @@ pub fn held_attack(host: &dyn Host, who: u128, pos: Pos) -> bool {
     held
 }
 
-/// Drops `stack` as an item entity at `at` moving at `motion` (blocks a tick).
+/// Drops `stack` as an item entity at `at` moving at `motion` (blocks a tick). A package becomes one of its own kind
+/// (`Item.createEntity`).
 pub fn spawn_item(
     host: &mut dyn Host,
     at: [f64; 3],
@@ -290,6 +291,9 @@ pub fn spawn_item(
     motion: [f64; 3],
     pickup_delay: i16,
 ) -> Option<u32> {
+    if stack.count == 1 && crate::machines::package::is_package(stack) {
+        return crate::machines::package_entity::dropped(host, at, stack, motion);
+    }
     let dimension = host.dimension();
     // A summon may refuse an item compound whose components it can't read (a package's): then the
     // plain item is summoned and the stack is set whole after, so a refused summon never loses a
@@ -407,13 +411,18 @@ pub fn create_sound_at(host: &mut dyn Host, name: &str, pos: Pos, volume: f32, p
 
 /// `SandPaperItem.spawnParticles`: twenty crumbs of the item, flying apart. The server sends them.
 pub fn crumbs(host: &mut dyn Host, at: [f64; 3], stack: &ItemStack) {
+    crumbs_of(host, at, stack, 20);
+}
+
+/// `count` crumbs of the item, flying apart.
+pub fn crumbs_of(host: &mut dyn Host, at: [f64; 3], stack: &ItemStack, count: i32) {
     /// About as wide as `VecHelper.offsetRandomly(ZERO, random, 1 / 8f)` spreads them.
     const SPEED: f64 = 0.07;
     let dimension = host.dimension();
     let Some(level) = host.level(dimension) else { return };
     let host = host.new_server();
     let Some(options) = crate::compat::events::stack_new(&*host, stack).and_then(crate::compat::item_crumbs) else { return };
-    level.send_particles(host, &options, None, at, [0.0; 3], SPEED, 20);
+    level.send_particles(host, &options, None, at, [0.0; 3], SPEED, count);
 }
 
 /// `Level.explode(null, damageSource, null, x, y, z, radius, false, interaction)`: nothing set it off, `damage_type` names

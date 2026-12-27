@@ -30,6 +30,7 @@ use crate::compat::{
     ItemStack, ModBlockEntity, ModContainer, NativeInventoryKind, NativeServerPlayer, Tag,
 };
 
+use crate::machines::package_entity;
 use crate::{belt, float, int, press, set_float, util};
 
 pub const ID: &str = "create:depot";
@@ -298,24 +299,25 @@ fn offer_to_press(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, transpo
     }
 }
 
-/// `SharedDepotBlockMethods.onLanded`: an empty depot takes in an item entity lying on top,
+/// `SharedDepotBlockMethods.onLanded`: an empty depot takes in an item entity or package lying on top,
 /// as a stack put on from above (`handleInsertion(stack, Direction.DOWN)`).
 fn landed(host: &mut dyn Host, pos: [i32; 3], entity: &mut ModBlockEntity) {
-    if util::game_time(host).rem_euclid(LAND_SCAN) != 0 || !is_empty(&entity.items) {
+    let dimension = host.dimension();
+    if !package_entity::waits_at(dimension, pos)
+        && (util::game_time(host).rem_euclid(LAND_SCAN) != 0 || !is_empty(&entity.items))
+    {
         return;
     }
     let [x, y, z] = pos.map(f64::from);
-    let dimension = host.dimension();
-    for item in host.item_entities(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
+    for item in package_entity::goods(&*host, dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
         let [px, py, pz] = item.position;
         if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py) {
             continue;
         }
-        let resting = host
-            .entity(item.id)
-            .and_then(|e| host.entity_on_ground(e))
-            .unwrap_or(false);
-        if !resting {
+        if !package_entity::rests(&*host, item.id) {
+            continue;
+        }
+        if !package_entity::settle(host, item.id, [x + 0.5, y + 0.5 + 5.0 / 16.0, z + 0.5]) || !is_empty(&entity.items) {
             continue;
         }
         let max = host.max_stack_size(&item.stack.item).unwrap_or(64);
@@ -323,7 +325,7 @@ fn landed(host: &mut dyn Host, pos: [i32; 3], entity: &mut ModBlockEntity) {
         taken.count = taken.count.min(max);
         let mut rest = item.stack;
         rest.count -= taken.count;
-        host.set_item_entity(dimension, item.id, rest);
+        package_entity::taken(host, dimension, item.id, rest);
         let transport = Transport::new((random() % 360) as i32, Dir::Down, 0.5);
         if entity.items.len() < SLOTS {
             entity.items.resize(SLOTS, None);
