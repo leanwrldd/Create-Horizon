@@ -84,9 +84,13 @@ impl BlockPart for CreateBlock {
         }
         events::tick_block(level, event)
     }
-    /// Seats soften a fall (`machines/seat.rs`).
-    fn fall_on(&self, _level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::FallOnEvent<'_>) {
+    /// Seats soften a fall (`machines/seat.rs`), sails catch it (`machines/bounce.rs`).
+    fn fall_on(&self, level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::FallOnEvent<'_>) {
         crate::machines::seat::fall_on(event);
+        crate::machines::bounce::fall_on(&*level, event);
+    }
+    fn bounce_restitution(&self, level: mod_api::LevelSide<'_>, event: &mut mod_api::BounceRestitutionEvent<'_>) {
+        crate::machines::bounce::restitution(&level, event);
     }
     fn block_path_type(&self, _host: &dyn Host, event: &mut mod_api::BlockPathTypeEvent) -> Option<mod_api::PathType> {
         crate::machines::seat::path_type(event)

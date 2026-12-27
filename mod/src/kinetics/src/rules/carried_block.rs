@@ -37,6 +37,16 @@ pub fn sends_data(name: &str) -> bool {
     draws_entity(name) || name == "create:blaze_burner"
 }
 
+/// How full a tank on a structure looks, in sixteenths (an almost empty one shows its first): the clients are sent the
+/// structure when it changes, not for every drop that goes in or out.
+pub fn tank_level(amount: i32, capacity: i32) -> i32 {
+    if amount <= 0 || capacity <= 0 {
+        return 0;
+    }
+    let capacity = i64::from(capacity);
+    ((i64::from(amount) * 16 + capacity - 1) / capacity) as i32
+}
+
 /// Whether the block entity draws all of the block, its model with it (this port's `ENTITYBLOCK_ANIMATED` blocks):
 /// then the model isn't drawn a second time.
 pub fn entity_is_whole(name: &str) -> bool {
@@ -104,6 +114,17 @@ mod tests {
         assert!(entity_is_whole("create:shaft"));
         assert!(entity_is_whole("create:red_valve_handle"));
         assert!(!entity_is_whole("minecraft:shaft"));
+    }
+
+    #[test]
+    fn a_tank_is_sent_a_sixteenth_at_a_time() {
+        assert_eq!(tank_level(0, 8000), 0);
+        assert_eq!(tank_level(1, 8000), 1);
+        assert_eq!(tank_level(500, 8000), 1);
+        assert_eq!(tank_level(501, 8000), 2);
+        assert_eq!(tank_level(8000, 8000), 16);
+        assert_eq!(tank_level(i32::MAX, i32::MAX), 16);
+        assert_eq!(tank_level(5, 0), 0);
     }
 
     #[test]

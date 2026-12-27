@@ -179,8 +179,12 @@ impl Hooks for Shared {
         for (pos, before) in carried {
             let Some((controller, moving)) = interface::connected(&*host, pos) else { continue };
             if before.is_none_or(|before| storage::items_of(&*host, &moving).inventory != before) {
-                if let Some(anchor) = trains::anchor_of(dimension, controller) {
+                let anchor = trains::anchor_of(dimension, controller);
+                if let Some(anchor) = anchor {
                     trains::keep_structure(dimension, anchor, &moving);
+                }
+                if !storage::shown(&moving).is_empty() {
+                    host.block_entity_sync(anchor.unwrap_or(controller));
                 }
                 interface::transferred(host, pos);
             }

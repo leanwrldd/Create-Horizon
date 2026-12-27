@@ -662,6 +662,41 @@ pub fn update_tag(entity: &ModBlockEntity) -> Compound {
     tag
 }
 
+// --- on a moving structure ----------------------------------------------------------------------------------------
+
+/// `DepotMountedStorage.getItem`: what a Depot carried by a structure holds, from its block's saved data.
+pub fn carried(data: Option<&Compound>) -> Option<ItemStack> {
+    let Some(Tag::List(list)) = data.and_then(|data| get(data, "Items")) else { return None };
+    list.iter().find(|entry| entry.get("Slot").is_some_and(|slot| int_of(slot) == 0)).and_then(stack_of)
+}
+
+/// `DepotMountedStorage.setItem`: puts `stack` in the middle of a carried Depot, whatever was there.
+pub fn carry(data: &mut Compound, stack: Option<&ItemStack>) {
+    let mut list = match remove(data, "Items") {
+        Some(Tag::List(list)) => list,
+        _ => Vec::new(),
+    };
+    list.retain(|entry| entry.get("Slot").is_none_or(|slot| int_of(slot) != 0));
+    if let Some(Tag::Compound(mut entry)) = stack.map(stack_tag) {
+        entry.insert("Slot".into(), Tag::Byte(0));
+        list.insert(0, Tag::Compound(entry));
+    }
+    data.insert("Items".into(), Tag::List(list));
+    remove(data, HELD);
+    if stack.is_some() {
+        lay_carried(data, 0);
+    }
+}
+
+/// `DepotMountedStorage.afterSync` (`DepotBlockEntity.setHeldItem`): an item something put on a carried Depot lies in its
+/// middle. One that was there when the structure was assembled stays as it lay. `seed` turns it.
+pub fn lay_carried(data: &mut Compound, seed: i32) {
+    if !has(data, HELD) {
+        let angle = if seed == 0 { (random() % 360) as i32 } else { seed.wrapping_mul(73).rem_euclid(360) };
+        data.insert(HELD.into(), Tag::Compound(Transport::new(angle, Dir::Up, 0.5).write()));
+    }
+}
+
 /// `SharedDepotBlockMethods.onUse`, for a right-click on any face of a depot at `pos`.
 pub fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3]) -> Flow {
     if host.block(pos) != ID {
@@ -992,6 +1027,26 @@ mod tests {
         let mut r = JavaRandom::new(0);
         assert_eq!(r.next_float(), 0.730_967_76);
         assert_eq!(r.next_float(), 0.831_441);
+    }
+
+    #[test]
+    fn a_carried_depot_swaps_its_item_and_keeps_what_a_press_made() {
+        let stack = |id: &str, count: u32| ItemStack { item: id.into(), count, damage: 0, extra: None };
+        let mut data = Compound::new();
+        assert_eq!(carried(Some(&data)), None);
+        carry(&mut data, Some(&stack("minecraft:apple", 3)));
+        assert_eq!(carried(Some(&data)), Some(stack("minecraft:apple", 3)));
+        assert_eq!(Transport::read(&data).map(|t| (t.pos, t.from)), Some((0.5, Dir::Up)));
+        let mut made = Compound::new();
+        made.insert("Slot".into(), Tag::Byte(1));
+        made.insert("id".into(), Tag::String("create:iron_sheet".into()));
+        made.insert("count".into(), Tag::Int(2));
+        if let Some(Tag::List(list)) = data.get_mut(&"Items".into()) {
+            list.push(Tag::Compound(made));
+        }
+        carry(&mut data, None);
+        assert_eq!((carried(Some(&data)), Transport::read(&data)), (None, None));
+        assert!(matches!(get(&data, "Items"), Some(Tag::List(list)) if list.len() == 1));
     }
 
     #[test]

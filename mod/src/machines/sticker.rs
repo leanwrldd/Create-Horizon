@@ -8,7 +8,7 @@
 //!   `neighborChanged`; a Sticker placed beside a signal takes its first reading as its powered
 //!   state without extending, as `getStateForPlacement` does.
 //! - The hit sound (`playSound`) plays as the head starts to move, not when it arrives; no glue particles (`SuperGlueItem.spawnParticles`) when the head
-//!   meets a block, and no slime-block bounce on an upright Sticker (`fallOn`, `stepOn`).
+//!   meets a block. An upright one throws back what lands on it (`bounce.rs`).
 //! - The head's animation is worked out from the game time of the change (`Since`), the same for
 //!   every client, not a per-client `LerpedFloat`.
 

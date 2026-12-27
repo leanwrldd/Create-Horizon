@@ -135,6 +135,8 @@ pub enum Interaction {
     Seat,
     Deployer,
     Controls,
+    /// `MountedDepotInteractionBehaviour`: the hand and the Depot swap what they hold.
+    Depot,
     /// `ControlsInteractionBehaviour`: the Train Controls of a carriage start a drive.
     TrainControls,
     /// `DoorMovingInteraction` on a `SlidingDoorBlock` (`trains::train_doors::click`).
@@ -168,6 +170,7 @@ pub fn interaction_of(name: &str) -> Option<Interaction> {
         }
         "create" => match path {
             "deployer" => Some(Interaction::Deployer),
+            "depot" => Some(Interaction::Depot),
             "contraption_controls" => Some(Interaction::Controls),
             "controls" => Some(Interaction::TrainControls),
             "blaze_burner" => Some(Interaction::Conductor),
@@ -269,6 +272,7 @@ pub fn simple_toggle(
         | Interaction::Controls
         | Interaction::TrainControls
         | Interaction::SlidingDoor
+        | Interaction::Depot
         | Interaction::Conductor => None,
     }
 }
@@ -559,6 +563,9 @@ mod tests {
         assert_eq!(route("create:red_seat", true), Route::Behaviour(Interaction::Seat));
         assert_eq!(route("minecraft:lever", false), Route::Behaviour(Interaction::Lever));
         assert_eq!(route("minecraft:chest", false), Route::Storage);
+        // `DepotMountedStorage.handleInteraction` is false: no menu, with the Wrench or without.
+        assert_eq!(route("create:depot", false), Route::Behaviour(Interaction::Depot));
+        assert_eq!(route("create:depot", true), Route::Behaviour(Interaction::Depot));
     }
 
     #[test]

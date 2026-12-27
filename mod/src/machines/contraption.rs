@@ -11,9 +11,8 @@
 //!
 //! # Design
 //!
-//! Horizon has no entity type a mod can give physics, rendering or a block list, no moving
-//! collider and no way to draw a block model in the world without a block entity. What it does
-//! have is the block entity: it ticks on the server, it is saved with its chunk, an update tag
+//! When this was written, Horizon had no entity type a mod could give physics, rendering or a
+//! block list, and no moving collider. What it did have is the block entity: it ticks on the server, it is saved with its chunk, an update tag
 //! reaches clients, and its draw hook can put any block model at any pose. So:
 //!
 //! - **Stored.** A moving structure belongs to its controller block entity (the piston, the
@@ -40,11 +39,8 @@
 //!   widened to the structure. The light is the controller's. Horizon's update tag carries the
 //!   block list (without the blocks' own data) at each sync and when a chunk is sent, so a
 //!   client that joins midway sees it.
-//! - **Collision: none yet.** A structure is not solid: players, mobs and items pass through it,
-//!   and it carries nothing along. Horizon has no moving collider (`Host::collision_boxes` reads
-//!   the world's blocks only), and its display entities are client-side per viewer and don't
-//!   push. This is the biggest difference from Create (`ContraptionCollider`); everything else is
-//!   ported. The structure itself does collide with the *world*: a piston stops against a block
+//! - **Collision.** A structure is solid, carries what stands on it and pushes what is in its way:
+//!   `src/solid` (`ContraptionCollider`). It stops against the *world* here: a piston meets a block
 //!   in its way (`isCollidingWithWorld`) and sets what it carries down at the grid cell behind.
 //! - **Assembly.** `rules::contraption::search` is Create's `searchMovedStructure`: attached
 //!   blocks (torches, ladders, signs, doors, beds...: `isBlockAttachedTowards`), slime and honey
@@ -77,10 +73,8 @@
 //!
 //! # Known differences from Create
 //!
-//! - No collision with entities (above): nobody rides, stands on or is pushed by a structure.
-//! - Blocks inside a structure are drawn as their block model only: what their block entity
-//!   draws (a press head, a funnel's flap) is missing, kinetic parts don't turn, items on
-//!   depots aren't drawn. Lit by the controller's light, not each block's.
+//! - Blocks inside a structure are lit by the controller's light, not each block's. What their block
+//!   entities draw is drawn at rest (`rules::carried_block`), as in Create.
 //! - Actors (`MovementBehaviour`: drills, saws, harvesters, ploughs, deployers, funnels) act on the
 //!   structures of pistons, bearings, windmills, gantries, rope pulleys and elevators through one
 //!   hook, `actor.rs` (`actor::tick` each tick the structure runs, `actor::stop` first thing in the
@@ -88,8 +82,7 @@
 //!   levers, chests and the like are clicked through `structure_click.rs`.
 //! - A structure whose controller disappears without the `destroy_block` hook (an explosion, a
 //!   command) is lost, and one in a chunk that unloads stops until it loads.
-//! - Redstone contacts, buttons and plates are not reset when captured; sculk
-//!   sensors and the other special cases of `Contraption.capture` and `addBlocksToWorld` aren't.
+//! - Sculk sensors and some other special cases of `Contraption.capture` and `addBlocksToWorld` aren't here.
 //! - Drops and break particles of blocks the structure lands in use `destroy_block`; a structure
 //!   block that lands on an unbreakable block is dropped as an item.
 
@@ -617,6 +610,10 @@ fn carried_tag(block: &MovedBlock) -> Option<Compound> {
     }
     for key in ["id", "x", "y", "z"] {
         util::remove(&mut nbt, key);
+    }
+    if block.state.is(crate::depot::ID) && items.first().is_some_and(Option::is_some) {
+        let [x, y, z] = block.local;
+        crate::depot::lay_carried(&mut nbt, 1 + x.wrapping_mul(31).wrapping_add(y).wrapping_mul(31).wrapping_add(z).rem_euclid(1000));
     }
     let entity = ModBlockEntity { id: block.state.name.clone(), nbt, items, data: Vec::new() };
     let mut event = BlockEntityUpdateTagEvent { pos: block.local, entity: &entity };

@@ -68,11 +68,39 @@ pub(crate) fn save(host: &mut dyn Host, controller: Pos, moving: Moving) {
         trains::keep_structure(dimension, anchor, &moving);
         at = anchor;
     }
+    let now = shown(&moving);
+    let before = if now.is_empty() { None } else { host.mod_block_entity(at) };
+    let before = before.and_then(|entity| engine::live(dimension, at, &entity.nbt)).map(|live| shown(&live.moving));
     let tag = Tag::Compound(moving.to_nbt(false));
     host.change_mod_block_entity(at, &mut |entity| {
         entity.nbt.insert(CONTRAPTION.into(), tag.clone());
     });
     engine::set_live(dimension, at, moving);
+    if before.is_some_and(|before| before != now) {
+        host.block_entity_sync(at);
+    }
+}
+
+/// What the clients see of a structure's storage: a Depot's item, a tank's fluid and how full it is.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Shown {
+    Item(Pos, Option<ItemStack>),
+    Fluid(Pos, Option<String>, i32),
+}
+
+/// `SyncedMountedStorage`: the storages of a structure whose contents are drawn (`DepotMountedStorage`,
+/// `FluidTankMountedStorage`). The clients are sent the structure again when this changes.
+pub(crate) fn shown(moving: &Moving) -> Vec<Shown> {
+    let depots = moving
+        .blocks
+        .iter()
+        .filter(|block| block.state.is(crate::depot::ID))
+        .map(|block| Shown::Item(block.local, crate::depot::carried(block.data.as_ref())));
+    let tanks = tanks_of(moving).tanks.into_iter().filter(|tank| !tank.endless).map(|tank| {
+        let level = create_kinetics::rules::carried_block::tank_level(tank.amount, tank.capacity);
+        Shown::Fluid(tank.block, tank.fluid, level)
+    });
+    depots.chain(tanks).collect()
 }
 
 /// How often a structure's storage was written, for whoever keeps a reading of one.

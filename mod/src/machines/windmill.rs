@@ -11,8 +11,7 @@
 //! - A dye isn't used up (as in Create) and the dye sound has a fixed pitch.
 //! - The point of the click that picks the side of a dyed or placed neighbour is worked out from
 //!   the player's look (a hook doesn't carry it).
-//! - The Wrench's pickup and the sail's bounce when fallen on are Create's `IWrenchable` and
-//!   `fallOn`; the bounce is not here.
+//! - The Wrench's pickup is Create's `IWrenchable`; the bounce off a sail is `bounce.rs`.
 //! - Dyed sails drop a white sail and have no item of their own, as Create's.
 
 use create_kinetics::rules::contraption::State;
