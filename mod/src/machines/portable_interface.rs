@@ -339,6 +339,9 @@ impl Hooks for Interfaces {
             let step = link.tick(TIMEOUT);
             (step, power, *link)
         });
+        if power == Some(true) {
+            super::portable_interface_motion::look_again(dimension, pos);
+        }
         if step.send || step.stopped || power.is_some() {
             if write_snapshot(event.entity, &link, now) {
                 host.block_entity_sync(pos);

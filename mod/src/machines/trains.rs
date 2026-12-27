@@ -8,8 +8,7 @@
 //! # The tick (`GlobalRailwayManager.tick`, `CarriageContraptionEntity.tickContraption`)
 //!
 //! [`Railways::tick`] runs the signal groups and the points of every graph, then the trains. What the trains did that
-//! the world must be told (`TrainEvent`) is applied here: a crash's explosion (a flash and a sound: Horizon has no
-//! `explode`), a train that left the manager (its carriages' anchors are removed). Then each carriage is put where its
+//! the world must be told (`TrainEvent`) is applied here: a crash's explosion, a train that left the manager (its carriages' anchors are removed). Then each carriage is put where its
 //! wheels say (`updateContraptionAnchors`, `alignEntity`): the pose goes into the carriage's anchor block entity.
 //!
 //! # Saving
@@ -23,7 +22,9 @@
 //!
 //! Differences from Create, for the README:
 //! - No carriage entities: the seats' riders are what `seat.rs` keeps (a marker per seat, carried with the carriage by
-//!   `carry_riders`), no sounds, particles, honking or couplings.
+//!   `carry_riders`).
+//! - The blocks that work on a carriage (`actor.rs`, `tick_carriage`) and its Portable Storage Interfaces run in [`work`], with the carriage's
+//!   pose; what they change goes back into the carriage's structure (`take_changes`).
 //! - Cargo (`TrainCargoManager`, `train_cargo.rs`): a carriage's storage is read from its structure's blocks every 20 ticks
 //!   (and after a burn): fuel is burnt from its chests, barrels and shulker boxes, and cargo conditions read what they hold.
 //! - Conductors (`train_riders.rs`): a mob that touches a seat of a carriage sits on it (`SeatInteractionBehaviour`), a mob on a
@@ -34,7 +35,7 @@
 //! - Trains are not kept moving across dimensions (portals); the nether is never ticked with the overworld's trains.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use create_kinetics::rules::advancements::{RED_SIGNAL, TRAIN_CRASH, TRAIN_CRASH_BACKWARDS};
 use create_kinetics::rules::contraption::State;
@@ -48,6 +49,7 @@ use create_kinetics::rules::trains::graph::{EdgePointType, Uuid};
 use create_kinetics::rules::trains::station_screen::{self as screens, TrainEdit, TrainInfo};
 use create_kinetics::rules::trains::network::TrackGraph;
 use create_kinetics::rules::trains::railways::Railways;
+use create_kinetics::rules::trains::roller_paver;
 use create_kinetics::rules::trains::schedule::Schedule;
 use create_kinetics::rules::trains::train::{StatusMessage, TrainEvent, TrainWorld};
 use create_kinetics::rules::trains::schedule_hand::RuntimeView;
@@ -56,14 +58,16 @@ use create_kinetics::rules::trains::train_hud as hud;
 use create_kinetics::rules::trains::train_doors::{DoorControl, DoorData};
 use create_kinetics::rules::trains::train_passengers::{self as passengers, Passenger};
 use create_kinetics::rules::trains::train_nbt;
-use create_kinetics::{Dir, Pos};
+use create_kinetics::{Axis, Dir, Pos};
+use super::actor::{self, Changed, Ride};
 use super::advancements;
 use crate::compat::{
-    AttachmentCodec, AttachmentType, BlockEntityTickEvent, Compound, Flow, Holder, Hooks, Host, LevelTickPostEvent,
-    NativeCommand, PerformCommandEvent, RegisterCommandsEvent, Tag, Text,
+    AttachmentCodec, AttachmentType, BlockEntityTickEvent, Compound, ExplosionInteraction, Flow, Holder, Hooks, Host,
+    LevelTickPostEvent, NativeCommand, PerformCommandEvent, RegisterCommandsEvent, Tag, Text,
 };
 
-use super::contraption::{MovedBlock, Moving};
+use super::contraption::{self as engine, Live, MovedBlock, Moving};
+use super::portable_interface_motion::{self as psi_motion, Pose};
 use super::track as world;
 use super::train_draw::{self as draw, ANCHOR, ANCHOR_RADIUS, BogeyData};
 use crate::util;
@@ -86,6 +90,8 @@ const SETTLE: i64 = 60;
 const RETRY: i64 = 20;
 /// Ticks between two saves of the trains.
 const SAVE_EVERY: i64 = 100;
+/// Ticks at most until what the actors changed is written into the level's data.
+const SAVE_SOON: i64 = 20;
 /// Ticks between pose news of a moving carriage. Every tick: a client runs the last news on, so news every other tick
 /// would have it run on by one tick more and one less in turn, and the carriage shake in a curve.
 pub(crate) const NEWS_EVERY: i64 = 1;
@@ -137,10 +143,20 @@ pub struct CarriageRt {
     pub hats: Vec<Pos>,
     /// The blocks to the next carriage, for the coupling drawn between them.
     pub next_spacing: Option<i32>,
+    /// An actor holds the train still, as told to the clients.
+    pub held: bool,
+    /// The Portable Interfaces that are linked, or were last, and since when; told to the clients.
+    pub reaching: Vec<(Pos, f32)>,
+    pub linked: bool,
+    pub reach_since: i64,
 }
 
 impl CarriageRt {
-    pub fn new(structure: Moving, direction: Dir, summary: &cc::Summary) -> CarriageRt {
+    pub fn new(mut structure: Moving, direction: Dir, summary: &cc::Summary) -> CarriageRt {
+        // `disableActorOnStart`: also what the doors go by.
+        if structure.disabled.is_none() {
+            structure.disabled = Some(actor::disabled_on_start(&structure));
+        }
         let controls = structure
             .blocks
             .iter()
@@ -172,6 +188,10 @@ impl CarriageRt {
             cargo_silent: false,
             hats: Vec::new(),
             next_spacing: None,
+            held: false,
+            reaching: Vec::new(),
+            linked: false,
+            reach_since: 0,
         }
     }
 
@@ -213,6 +233,8 @@ struct Dim {
     drives: HashMap<u128, Drive>,
     saved_at: i64,
     dirty: bool,
+    /// Something small changed (an item was picked up): saved within [`SAVE_SOON`] ticks.
+    touched: bool,
     /// Stations whose block is powered / in an unloaded chunk, read every few ticks.
     powered: std::collections::BTreeSet<Uuid>,
     unloaded: std::collections::BTreeSet<Uuid>,
@@ -629,7 +651,14 @@ fn anchor_data(train: Uuid, carriage: i32, index: i32, rt: &CarriageRt, motion: 
     draw::write_pose(&mut c, motion, initial_yaw, spacing, index, bogeys, derailed);
     draw::write_hats(&mut c, &rt.hats);
     draw::write_next(&mut c, rt.next_spacing);
+    write_work(&mut c, rt);
     c
+}
+
+/// What the clients draw of the actors: whether one holds the train, and the interfaces that reach out.
+fn write_work(nbt: &mut Compound, rt: &CarriageRt) {
+    nbt.insert(draw::HELD.into(), Tag::Byte(i8::from(rt.held)));
+    psi_motion::write_reach(nbt, &rt.reaching, rt.linked, rt.reach_since);
 }
 
 /// A carriage's anchor follows it: placed where there is none, moved when the carriage has got far from it, and
@@ -671,12 +700,6 @@ fn update_anchor(
     let valid = rt.anchor.is_some_and(|a| {
         host.block(a) == ANCHOR && !far_from(a, pose_now.position) && (now % 40 != 0 || anchor_is(&*host, a, train_id, carriage.id))
     });
-    // What clicks changed in the structure (a door, a lever: `structure_click.rs` writes the anchor's copy) is taken back.
-    if valid && now % 40 == 0 {
-        if let Some(a) = rt.anchor {
-            adopt_clicked_structure(&*host, a, rt);
-        }
-    }
     if !valid {
         let Some(cell) = choose_cell(&*host, pose_now.position) else { return };
         let Some(state) = host.default_state(ANCHOR) else { return };
@@ -804,24 +827,126 @@ pub fn structure_pose(at: &CarriagePose, initial_yaw: f32) -> StructurePose {
 
 /// The carriage's structure changed (a door, the fuel): the anchor's copy, the colliders' copy and the clients get it.
 pub fn push_structure(host: &mut dyn Host, dimension: &str, rt: &CarriageRt) {
+    write_structure(host, dimension, rt, true);
+}
+
+/// [`push_structure`], sent to the clients only if they can see what changed (`seen`).
+fn write_structure(host: &mut dyn Host, dimension: &str, rt: &CarriageRt, seen: bool) {
     let Some(anchor) = rt.anchor else { return };
     let tag = Tag::Compound(rt.structure.to_nbt(false));
     host.change_mod_block_entity(anchor, &mut |e| {
         e.nbt.insert(super::contraption::CONTRAPTION.into(), tag.clone());
     });
-    host.block_entity_sync(anchor);
+    if seen {
+        host.block_entity_sync(anchor);
+    }
     super::contraption::set_live(dimension, anchor, rt.structure.clone());
 }
 
-/// The anchor's structure, if clicks changed the states of its blocks, becomes the carriage's.
-fn adopt_clicked_structure(host: &dyn Host, anchor: Pos, rt: &mut CarriageRt) {
-    let Some(entity) = host.mod_block_entity(anchor) else { return };
-    let Some(Tag::Compound(saved)) = util::get(&entity.nbt, "Contraption") else { return };
-    let Some(moved) = Moving::from_nbt(saved) else { return };
-    let same = moved.blocks.len() == rt.structure.blocks.len()
-        && moved.blocks.iter().zip(&rt.structure.blocks).all(|(a, b)| a.local == b.local && a.state == b.state);
-    if !same {
-        rt.structure = moved;
+/// The block that draws the carriage known by `key` ([`seat_key`]) now.
+pub fn anchor_of(dimension: &str, key: Pos) -> Option<Pos> {
+    if !is_carriage_key(key) {
+        return None;
+    }
+    let dims = lock(&DIMS);
+    dims.get(dimension)?.carriages.iter().find(|((train, id), _)| seat_key(*train, *id) == key)?.1.anchor
+}
+
+/// Whoever changed the copy of a carriage's structure in the block at `anchor` (a click, an interface) tells the carriage:
+/// its own is the one that is set down and saved.
+pub fn keep_structure(dimension: &str, anchor: Pos, moving: &Moving) {
+    let mut dims = lock(&DIMS);
+    let Some(dim) = dims.get_mut(dimension) else { return };
+    let Some(rt) = dim.carriages.values_mut().find(|rt| rt.anchor == Some(anchor)) else { return };
+    rt.structure = moving.clone();
+    rt.cargo_dirty = true;
+    dim.touched = true;
+}
+
+/// The carriage's structure with what the engine works out of it, kept under its anchor block.
+fn live_of(dimension: &str, rt: &CarriageRt) -> Option<Arc<Live>> {
+    let anchor = rt.anchor?;
+    // The copy kept is always the carriage's own ([`push_structure`]), so no saved data is read here.
+    engine::live(dimension, anchor, &Compound::new()).or_else(|| {
+        engine::set_live(dimension, anchor, rt.structure.clone());
+        engine::live(dimension, anchor, &Compound::new())
+    })
+}
+
+/// What the actors changed becomes the carriage's structure.
+fn take_changes(host: &mut dyn Host, dimension: &str, rt: &mut CarriageRt, changed: Option<Changed>) -> bool {
+    let Some(Changed { moving, seen }) = changed else { return false };
+    rt.structure = moving;
+    rt.cargo_dirty = true;
+    write_structure(host, dimension, rt, seen);
+    true
+}
+
+/// The carriage's actors and its Portable Interfaces tick (`tickActors`). Whether they changed the structure.
+#[allow(clippy::too_many_arguments)]
+fn work(
+    host: &mut dyn Host,
+    dimension: &'static str,
+    key: Pos,
+    rt: &mut CarriageRt,
+    carriage: &mut Carriage,
+    graph: &TrackGraph,
+    at: &CarriagePose,
+    speed: f64,
+    now: i64,
+) -> bool {
+    let did = dim_id(dimension);
+    let in_portal = carriage.dimensions.get(&did).is_some_and(|dce| dce.cutoff != 0.0);
+    let mut changed = false;
+    // `Train.cancelStall`: the driver or a Wrench let the train go.
+    if rt.held && !carriage.stalled {
+        if let Some(live) = live_of(dimension, rt) {
+            let done = actor::cancel_stalls(host, key, live);
+            changed |= take_changes(host, dimension, rt, done);
+        }
+    }
+    let Some(live) = live_of(dimension, rt) else { return changed };
+    let solid = structure_pose(at, pose::initial_yaw(horizontal_step(rt.direction)));
+    let pose = Pose::Carriage(&solid);
+    let bogey = carriage.leading_bogey().trailing();
+    let axis = live.moving.blocks.iter().find(|b| b.local == [0; 3]).and_then(|b| b.state.get("axis").and_then(Axis::from_name));
+    let orientation = rt.direction.clockwise_about(Axis::Y);
+    let rail = |local: Pos, facing: Dir| {
+        let seat = roller_paver::Seat { local, facing, axis: axis.unwrap_or(Axis::X), orientation };
+        roller_paver::anchors(&roller_paver::profile(graph, bogey, &seat, did))
+    };
+    if !in_portal {
+        psi_motion::tick_on_carriage(host, key, &live.moving, &pose, now, speed);
+    }
+    let (stalled, done) = actor::tick_carriage(host, key, live, &pose, now, &Ride { speed, in_portal, rail: &rail });
+    carriage.stalled = stalled;
+    changed |= take_changes(host, dimension, rt, done);
+    // What the clients see of it.
+    let linked = psi_motion::linked(dimension, key);
+    let reach_news = rt.linked == linked.is_empty() || (!linked.is_empty() && linked != rt.reaching);
+    if reach_news || rt.held != stalled {
+        rt.held = stalled;
+        if reach_news {
+            rt.reach_since = now;
+        }
+        rt.linked = !linked.is_empty();
+        if rt.linked {
+            rt.reaching = linked;
+        }
+        if let Some(anchor) = rt.anchor {
+            host.change_mod_block_entity(anchor, &mut |e| write_work(&mut e.nbt, rt));
+            host.block_entity_sync(anchor);
+        }
+    }
+    changed
+}
+
+/// The carriage is about to be set down, or is gone: its actors stop (`Contraption.stop`), and what they held goes back into
+/// the structure.
+pub fn stop_work(host: &mut dyn Host, train: Uuid, carriage: i32, rt: &mut CarriageRt) {
+    let live = Arc::new(Live::new(rt.structure.clone()));
+    if let Some(Changed { moving, .. }) = actor::stop_carriage(host, seat_key(train, carriage), live) {
+        rt.structure = moving;
     }
 }
 
@@ -870,10 +995,16 @@ fn run(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, now: i64) {
     let drivers: HashMap<u128, Uuid> = dim.drives.iter().map(|(player, drive)| (*player, drive.train)).collect();
     super::train_sounds::server_tick(host, &dim.carriages, &mut rails, &drivers, now);
     tell_owners(host, &mut rails);
-    if dim.dirty || (now - dim.saved_at >= SAVE_EVERY && !rails.trains.is_empty()) || now - dim.saved_at >= SAVE_EVERY * 6 {
+    let since = now - dim.saved_at;
+    if dim.dirty
+        || (dim.touched && since >= SAVE_SOON)
+        || (since >= SAVE_EVERY && !rails.trains.is_empty())
+        || since >= SAVE_EVERY * 6
+    {
         save(host, dim, &rails);
         dim.saved_at = now;
         dim.dirty = false;
+        dim.touched = false;
     }
     // Put the railways back; whatever the track code queued meanwhile is kept by its own state.
     world::with_railways(dimension, |r| {
@@ -919,12 +1050,7 @@ fn apply_events(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, rai
     for event in events {
         match event {
             TrainEvent::Explosion { pos, power } => {
-                // `level.explode(null, .., ExplosionInteraction.NONE)`: the flash and the sound.
-                let _ = host.run_command(&format!(
-                    "execute in {dimension} run particle minecraft:explosion_emitter {:.2} {:.2} {:.2}",
-                    pos[0], pos[1], pos[2]
-                ));
-                host.play_sound("minecraft:entity.generic.explode", pos, 4, power.max(1.0), 1.0);
+                util::explode(host, pos, power, ExplosionInteraction::None, None);
             }
             // `Train.crash`: everyone aboard who wasn't driving, and whoever was backing up.
             TrainEvent::Crashed { train } => {
@@ -947,7 +1073,8 @@ fn apply_events(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, rai
             TrainEvent::TrainRemoved { train } => {
                 let gone: Vec<Key> = dim.carriages.keys().filter(|(t, _)| *t == train).copied().collect();
                 for key in gone {
-                    if let Some(rt) = dim.carriages.remove(&key) {
+                    if let Some(mut rt) = dim.carriages.remove(&key) {
+                        stop_work(host, key.0, key.1, &mut rt);
                         if let Some(a) = rt.anchor {
                             remove_anchor(host, a);
                         }
@@ -1004,6 +1131,7 @@ fn place_carriages(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, 
         let derailed = train.derailed;
         // `shouldActorTrigger` scales a carriage's motion to the train's speed; the doors read the station the train is at.
         let speed = train.speed.abs();
+        let speed_before_stall = train.speed_before_stall.unwrap_or(train.speed);
         let door_mode = train.current_station_id().and_then(|s| dim.doors.get(&s).copied());
         let has_schedule = train.runtime.schedule.is_some();
         let spacing_of: Vec<i32> = train.carriages.iter().map(|c| c.bogey_spacing).collect();
@@ -1028,6 +1156,9 @@ fn place_carriages(host: &mut dyn Host, dimension: &'static str, dim: &mut Dim, 
             rt.next_spacing = train.carriage_spacing.get(i).copied();
             let carriage_copy = carriage.clone();
             update_anchor(host, dimension, *id, &carriage_copy, graph, derailed, spacing_of[i], i as i32, rt, pose_now, now);
+            if work(host, dimension, seat_key(*id, carriage.id), rt, carriage, graph, &pose_now, speed_before_stall, now) {
+                dim.touched = true;
+            }
             // The cargo is read from the structure, and the doors (actors of the carriage's structure) tick.
             let force = rt.cargo_dirty;
             let silent = std::mem::take(&mut rt.cargo_silent);

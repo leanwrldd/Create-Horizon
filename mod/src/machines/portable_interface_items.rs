@@ -23,7 +23,7 @@ use crate::compat::{Adapter, Hooks, Host, ItemStack, LevelTickPostEvent};
 use crate::util;
 
 use super::portable_interface_storage::{self as storage, Items};
-use super::{contraption, portable_interface as interface};
+use super::{contraption, portable_interface as interface, trains};
 
 struct Shared;
 
@@ -177,8 +177,11 @@ impl Hooks for Shared {
             mine.into_iter().filter_map(|key| Some((key.1, moved.remove(&key)?))).collect()
         };
         for (pos, before) in carried {
-            let Some((_, moving)) = interface::connected(&*host, pos) else { continue };
+            let Some((controller, moving)) = interface::connected(&*host, pos) else { continue };
             if before.is_none_or(|before| storage::items_of(&*host, &moving).inventory != before) {
+                if let Some(anchor) = trains::anchor_of(dimension, controller) {
+                    trains::keep_structure(dimension, anchor, &moving);
+                }
                 interface::transferred(host, pos);
             }
         }

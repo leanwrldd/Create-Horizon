@@ -361,6 +361,11 @@ impl Actor {
     }
 }
 
+/// Whether an interface on a carriage of a moving train of this `speed` links with none (`motion.length() > 1 / 4f`).
+pub fn passes_by(speed: f64) -> bool {
+    speed.abs() > 0.25
+}
+
 // --- the structure's storage -------------------------------------------------------------------------------------
 
 /// A stack as the storage maths sees it: what it is (item and components), how many and how many

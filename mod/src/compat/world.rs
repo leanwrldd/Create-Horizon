@@ -271,6 +271,9 @@ fn value_text(value: &mod_api::CommandArgumentValue) -> Option<String> {
         Value::Integer(number) => number.to_string(),
         Value::Number(number) => number.to_string(),
         Value::Boolean(flag) => flag.to_string(),
+        Value::BlockPos([x, y, z]) => format!("{x} {y} {z}"),
+        Value::Entity(entity) => entity.id().to_string(),
+        Value::Entities(entities) => entities.iter().map(|e| e.id().to_string()).collect::<Vec<_>>().join(" "),
         _ => return None,
     })
 }

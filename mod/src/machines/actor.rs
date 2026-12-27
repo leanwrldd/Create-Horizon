@@ -18,6 +18,9 @@
 //! whether any actor stalls the structure (`context.stall`); the controller holds the structure
 //! still the way it does for an interface (`psi_motion::set_stalled`).
 //!
+//! A train's carriage has no controller block: `trains.rs` calls [`tick_carriage`] with what only a train knows ([`Ride`])
+//! and keeps the changed structure itself. Its actors are known by `trains::seat_key`.
+//!
 //! The contexts (`MovementContext`) are kept in memory per controller, not in the structure's NBT:
 //! a reload starts every actor afresh (`startMoving`): a block half broken is begun again, and an
 //! actor's first movement counts again. What the actors change in the structure (the items they
@@ -68,12 +71,16 @@ pub(super) struct Actor {
     /// The crack's id (`BreakerId`).
     pub id: i32,
     pub extra: tools::Extra,
+    /// The Controls switched it off and it has let go (`onDisabledByControls`).
+    let_go: bool,
 }
 
 struct Run {
     actors: Vec<Actor>,
     /// `Contraption.disabledActors`: the filters (a block name, "" for all) the Controls switched off.
     disabled: Vec<String>,
+    /// The blocks the Controls can switch off that are actors somewhere else: the Portable Interfaces and the sliding doors.
+    others: Vec<String>,
     blocks: usize,
     seen: i64,
 }
@@ -103,6 +110,13 @@ pub fn note_elevator(dimension: &str, controller: Pos, arrived: bool) {
 /// How long a run nobody ticked stays (a controller that was removed or unloaded).
 const STALE: i64 = 400;
 
+/// `Contraption.disableActorOnStart`: the filters the structure's Controls switch off as it starts.
+pub fn disabled_on_start(moving: &Moving) -> Vec<String> {
+    let controls = controls_of(moving);
+    let refs: Vec<(bool, Option<&str>)> = controls.iter().map(|(d, f)| (*d, f.as_deref())).collect();
+    rules::disabled_filters(&refs)
+}
+
 fn controls_of(moving: &Moving) -> Vec<(bool, Option<String>)> {
     moving
         .blocks
@@ -124,14 +138,12 @@ impl Run {
     /// `Contraption.startMoving`: a context for each actor, and the actors the Controls start
     /// disabled (`disableActorOnStart`, `setActorsActive(filter, false)`).
     fn start(moving: &Moving, now: i64, controller: Pos, structure: Structure) -> Run {
-        let controls = controls_of(moving);
-        let refs: Vec<(bool, Option<&str>)> = controls.iter().map(|(d, f)| (*d, f.as_deref())).collect();
         // `ElevatorContraption.disableActorOnStart` does nothing.
         // A list the structure saved (a click on the Controls, `Contraption.disabledActors`) wins.
         let disabled = if let Some(saved) = &moving.disabled {
             saved.clone()
         } else if structure.controls_disable_on_start() {
-            rules::disabled_filters(&refs)
+            disabled_on_start(moving)
         } else {
             Vec::new()
         };
@@ -154,9 +166,15 @@ impl Run {
                 breaker: rules::Breaker::default(),
                 id: create_kinetics::rules::drill::breaker_id(id_at),
                 extra: tools::Extra::default(),
+                let_go: false,
             });
         }
-        Run { actors, disabled, blocks: moving.blocks.len(), seen: now }
+        let is_other = |name: &str| {
+            create_kinetics::rules::portable_interface::is_interface(name)
+                || create_kinetics::rules::trains::train_doors::is_sliding_door(name)
+        };
+        let others = moving.blocks.iter().map(|b| b.state.name.clone()).filter(|name| is_other(name)).collect();
+        Run { actors, disabled, others, blocks: moving.blocks.len(), seen: now }
     }
 }
 
@@ -169,11 +187,13 @@ pub(super) struct Store {
     moving: Option<Moving>,
     items: Option<storage::Items>,
     dirty: bool,
+    /// Whether the clients are to see what changed.
+    seen: bool,
 }
 
 impl Store {
     fn new(live: Arc<Live>) -> Store {
-        Store { live, moving: None, items: None, dirty: false }
+        Store { live, moving: None, items: None, dirty: false, seen: false }
     }
 
     fn items(&mut self, host: &dyn Host) -> &mut storage::Items {
@@ -182,6 +202,12 @@ impl Store {
     }
 
     pub fn moving_mut(&mut self) -> &mut Moving {
+        self.seen = true;
+        self.moving_unseen()
+    }
+
+    /// [`Self::moving_mut`] for what only the save needs: the clients aren't sent the structure for it.
+    pub fn moving_unseen(&mut self) -> &mut Moving {
         self.dirty = true;
         let live = &self.live;
         self.moving.get_or_insert_with(|| live.moving.clone())
@@ -293,32 +319,51 @@ impl Store {
         self.items.as_ref()?.to_stack(&taken)
     }
 
-    /// Writes what changed into the cached copy the set-down places from, when the saved structure
-    /// is about to go (`stop`).
-    fn commit_cached(self, controller: Pos, dimension: &str) {
+    /// The structure with what changed, if anything did.
+    fn finish(self) -> Option<Changed> {
         if !self.dirty {
-            return;
+            return None;
         }
+        let seen = self.seen;
         let mut moving = self.moving.unwrap_or_else(|| self.live.moving.clone());
         if let Some(items) = &self.items {
             storage::apply_items(&mut moving, items);
         }
-        engine::set_live(dimension, controller, moving);
+        Some(Changed { moving, seen })
+    }
+
+    /// Writes what changed into the cached copy the set-down places from, when the saved structure
+    /// is about to go (`stop`).
+    fn commit_cached(self, controller: Pos, dimension: &str) {
+        if let Some(Changed { moving, .. }) = self.finish() {
+            engine::set_live(dimension, controller, moving);
+        }
     }
 
     /// Writes what changed into the controller's saved structure and the cached copy the set-down
     /// places from.
     fn commit(self, controller: Pos, dimension: &str, entity: &mut ModBlockEntity) {
-        if !self.dirty {
-            return;
-        }
-        let mut moving = self.moving.unwrap_or_else(|| self.live.moving.clone());
-        if let Some(items) = &self.items {
-            storage::apply_items(&mut moving, items);
-        }
+        let Some(Changed { moving, .. }) = self.finish() else { return };
         entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
         engine::set_live(dimension, controller, moving);
     }
+}
+
+/// A structure its actors changed.
+pub struct Changed {
+    pub moving: Moving,
+    /// Whether more than its storages did, so the clients are to see it.
+    pub seen: bool,
+}
+
+/// What a carriage's actors ask of their train.
+pub struct Ride<'a> {
+    /// `speedBeforeStall`, or `speed`.
+    pub speed: f64,
+    /// Part of the carriage is in a portal: its actors wait (`CarriageContraptionEntity.isActorActive`).
+    pub in_portal: bool,
+    /// `createHeightProfileForTracks` for the Roller at a place with a facing: the cells to pave, and whether a slab goes on top.
+    pub rail: &'a dyn Fn(Pos, Dir) -> Vec<(Pos, bool)>,
 }
 
 // --- what a behaviour is given ----------------------------------------------------------------------------
@@ -334,6 +379,8 @@ pub(super) struct Cx<'a> {
     pub controller: Pos,
     /// `ElevatorContraption.arrived`, when the structure is an elevator's cabin (`BellMovementBehaviour`).
     pub elevator_arrived: Option<bool>,
+    /// The train, when the structure is a carriage.
+    pub ride: Option<&'a Ride<'a>>,
 }
 
 impl Cx<'_> {
@@ -397,22 +444,73 @@ pub fn tick(
     };
     let key: Key = (dimension.to_owned(), controller);
     carry_riders(host, controller, &live, pose, now);
-    let mut run = with_runs(|runs| runs.remove(&key))
-        .filter(|run| run.blocks == live.moving.blocks.len())
-        .unwrap_or_else(|| Run::start(&live.moving, now, controller, structure));
-    run.seen = now;
+    let mut run = take_run(&key, &live, now, controller, structure);
     if run.actors.is_empty() {
         with_runs(|runs| runs.insert(key, run));
         return false;
     }
     let mut store = Store::new(live);
-    let t = now as f64;
-    let mut stalled = false;
     let elevator_arrived = if structure == Structure::Elevator {
         Some(with_arrivals(|map| map.get(&key).copied().unwrap_or(false)))
     } else {
         None
     };
+    let stalled = act(host, &mut run, &mut store, pose, now, carrier, controller, structure, elevator_arrived, None);
+    store.commit(controller, dimension, entity);
+    put_run(key, run, now);
+    stalled
+}
+
+fn take_run(key: &Key, live: &Live, now: i64, controller: Pos, structure: Structure) -> Run {
+    let mut run = with_runs(|runs| runs.remove(key))
+        .filter(|run| run.blocks == live.moving.blocks.len())
+        .unwrap_or_else(|| Run::start(&live.moving, now, controller, structure));
+    run.seen = now;
+    run
+}
+
+fn put_run(key: Key, run: Run, now: i64) {
+    with_runs(|runs| {
+        runs.insert(key, run);
+        if now.rem_euclid(200) == 0 {
+            runs.retain(|_, run| now - run.seen < STALE);
+        }
+    });
+}
+
+/// [`tick`] for the carriage known by `key`: whether an actor stalls the train, and the structure if they changed it.
+pub fn tick_carriage(
+    host: &mut dyn Host,
+    key: Pos,
+    live: Arc<Live>,
+    pose: &Pose<'_>,
+    now: i64,
+    ride: &Ride<'_>,
+) -> (bool, Option<Changed>) {
+    let at: Key = (host.dimension().to_owned(), key);
+    let mut run = take_run(&at, &live, now, key, Structure::Other);
+    let mut store = Store::new(live);
+    let stalled = act(host, &mut run, &mut store, pose, now, Carrier::Carriage, key, Structure::Other, None, Some(ride));
+    put_run(at, run, now);
+    (stalled, store.finish())
+}
+
+/// `tickActors` for the actors of one structure: whether one of them stalls it.
+#[allow(clippy::too_many_arguments)]
+fn act(
+    host: &mut dyn Host,
+    run: &mut Run,
+    store: &mut Store,
+    pose: &Pose<'_>,
+    now: i64,
+    carrier: Carrier,
+    controller: Pos,
+    structure: Structure,
+    elevator_arrived: Option<bool>,
+    ride: Option<&Ride<'_>>,
+) -> bool {
+    let t = now as f64;
+    let mut stalled = false;
     for actor in &mut run.actors {
         let facing = actor.state.dir("facing");
         let offset = rules::active_area_offset(actor.kind, facing, actor.state.flag("extracting"));
@@ -420,13 +518,17 @@ pub fn tick(
         let turned = pose.rotate(t, offset);
         let position = [centre[0] + turned[0], centre[1] + turned[1], centre[2] + turned[2]];
         let old_motion = actor.ctx.motion;
-        let visited = actor.ctx.arrive(position, &|v| pose.unrotate(t, v), false);
-        if !rules::is_active(actor.kind, actor.ctx.disabled, facing, actor.ctx.relative_motion, structure.is_pulley())
-            && !rules::must_tick_while_disabled(actor.kind)
-        {
+        let visited = actor.ctx.arrive(position, &|v| pose.unrotate(t, v), false, ride.map(|ride| ride.speed));
+        let mut cx = Cx { host: &mut *host, store: &mut *store, pose, now, carrier, controller, elevator_arrived, ride };
+        if actor.ctx.disabled && !actor.let_go {
+            tools::cancel(&mut cx, actor);
+        }
+        actor.let_go = actor.ctx.disabled;
+        let rests = carrier.rests(actor.kind) || ride.is_some_and(|ride| ride.in_portal);
+        let active = rules::is_active(actor.kind, actor.ctx.disabled, facing, actor.ctx.relative_motion, structure.is_pulley());
+        if (rests || !active) && !rules::must_tick_while_disabled(actor.kind) {
             continue;
         }
-        let mut cx = Cx { host: &mut *host, store: &mut store, pose, now, carrier, controller, elevator_arrived };
         if let Some(cell) = visited
             && !actor.ctx.stall
         {
@@ -439,14 +541,49 @@ pub fn tick(
         tools::tick(&mut cx, actor);
         stalled |= actor.ctx.stall;
     }
-    store.commit(controller, dimension, entity);
-    with_runs(|runs| {
-        runs.insert(key, run);
-        if now.rem_euclid(200) == 0 {
-            runs.retain(|_, run| now - run.seen < STALE);
-        }
-    });
     stalled
+}
+
+/// `Contraption.stop` for the carriage known by `key`, which is about to be set down or is gone: the structure if that
+/// changed it (a Deployer's hand goes back into its block). Forgets its actors.
+pub fn stop_carriage(host: &mut dyn Host, key: Pos, live: Arc<Live>) -> Option<Changed> {
+    with_carriage(host, key, live, false, &mut tools::stop)
+}
+
+/// `Train.cancelStall` for one of its carriages: every actor lets go of what holds the train.
+pub fn cancel_stalls(host: &mut dyn Host, key: Pos, live: Arc<Live>) -> Option<Changed> {
+    with_carriage(host, key, live, true, &mut tools::cancel)
+}
+
+fn with_carriage(
+    host: &mut dyn Host,
+    key: Pos,
+    live: Arc<Live>,
+    keep: bool,
+    f: &mut dyn FnMut(&mut Cx<'_>, &mut Actor),
+) -> Option<Changed> {
+    let at: Key = (host.dimension().to_owned(), key);
+    let mut run = with_runs(|runs| runs.remove(&at))?;
+    let mut store = Store::new(live);
+    let origin = |_: f64| [0.0; 3];
+    let pose = Pose::Translating { origin: &origin };
+    for actor in &mut run.actors {
+        let mut cx = Cx {
+            host: &mut *host,
+            store: &mut store,
+            pose: &pose,
+            now: 0,
+            carrier: Carrier::Carriage,
+            controller: key,
+            elevator_arrived: None,
+            ride: None,
+        };
+        f(&mut cx, actor);
+    }
+    if keep {
+        with_runs(|runs| runs.insert(at, run));
+    }
+    store.finish()
 }
 
 /// `ItemHelper.extract(fuelItems, FUEL_ITEMS, 1, false)` on the structure of `controller`: one item whose id is in
@@ -490,7 +627,7 @@ fn stop_moving(host: &mut dyn Host, controller: Pos, nbt: &Compound, keep: bool)
     let pose = Pose::Translating { origin: &origin };
     for actor in &mut run.actors {
         let mut cx =
-            Cx { host: &mut *host, store: &mut store, pose: &pose, now: 0, carrier: Carrier::Controlled, controller, elevator_arrived: None };
+            Cx { host: &mut *host, store: &mut store, pose: &pose, now: 0, carrier: Carrier::Controlled, controller, elevator_arrived: None, ride: None };
         tools::stop(&mut cx, actor);
         actor.ctx.stop();
     }
@@ -507,6 +644,13 @@ pub(super) fn nearest(v: Vec3) -> Dir {
 }
 
 // --- clicks on the structure's blocks (`MovingInteractionBehaviour`) -------------------------------------
+
+/// Whether the Controls of the structure of `controller` switched the block `name` off.
+pub(super) fn is_off(dimension: &str, controller: Pos, name: &str) -> bool {
+    with_runs(|runs| {
+        runs.get(&(dimension.to_owned(), controller)).is_some_and(|run| rules::is_disabled(&run.disabled, name))
+    })
+}
 
 /// The actor at `local` of the structure of `controller`, for a click on it (`Contraption.getActorAt`).
 pub(super) fn with_actor<R>(dimension: &str, controller: Pos, local: Pos, f: impl FnOnce(&mut Actor) -> R) -> Option<R> {
@@ -527,6 +671,7 @@ pub(super) fn toggle_controls(dimension: &str, controller: Pos, filter: &str) ->
             .iter()
             .filter(|a| a.state.name != rules::CONTROLS)
             .map(|a| a.state.name.clone())
+            .chain(run.others.iter().cloned())
             .collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let disable = create_kinetics::rules::contraption_click::toggle_controls(&mut run.disabled, filter, &refs);

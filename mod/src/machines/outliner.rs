@@ -126,6 +126,11 @@ pub(super) fn bounds_of(host: &dyn Host, blocks: &[Pos]) -> Option<([f64; 3], [f
     })
 }
 
+/// The outline round the whole cell at `pos`.
+pub(super) fn block(pos: Pos, colour: u32, width: f32) -> Outline {
+    Outline::around(rules::slot_of(pos), pos.map(f64::from), pos.map(|c| f64::from(c) + 1.0), colour, width)
+}
+
 /// The outline round the block at `pos`, if it has a shape.
 pub(super) fn round_block(host: &dyn Host, pos: Pos, colour: u32) -> Option<Outline> {
     let (low, high) = bounds_of(host, &[pos])?;

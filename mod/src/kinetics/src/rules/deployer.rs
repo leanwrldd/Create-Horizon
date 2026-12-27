@@ -537,6 +537,54 @@ pub fn fake_pitch(facing: Dir) -> f32 {
     }
 }
 
+/// How far a player's body reaches: half its width, its eyes above its feet, its head above its eyes.
+const BODY: [f64; 3] = [0.3, 1.62, 0.18];
+
+/// Where the fake player's eyes are for a use on the block at the end of `origin` (Create's place for them, just inside the
+/// clicked cell). Create's fake player isn't in the level; Horizon's is while it acts, and a player's body keeps a block from
+/// being placed. So it stands back, clear of the clicked cell and of the one before it, where a block goes that is put on
+/// the clicked one.
+pub fn clear_eyes(facing: Dir, origin: [f64; 3]) -> [f64; 3] {
+    let body = match facing {
+        Dir::Up => BODY[2],
+        Dir::Down => BODY[1],
+        _ => BODY[0],
+    };
+    let back = 1.0 + 1.0 / 32.0 + body;
+    let normal = facing.normal();
+    [0, 1, 2].map(|i| origin[i] - f64::from(normal[i]) * back)
+}
+
+/// `BaseFireBlock` "repositioned for convenience": where Flint and Steel is used, and on which face (`up`, or the one it met)
+/// when the clicked cell is air: on the block behind the cell, or on its top where fire can't be in the cell.
+pub fn fire_at(clicked: crate::Pos, facing: Dir, fire_fits: bool) -> (crate::Pos, Dir) {
+    let behind = [0, 1, 2].map(|i| clicked[i] + facing.normal()[i]);
+    (behind, if fire_fits { facing.opposite() } else { Dir::Up })
+}
+
+/// What happens to a held bucket that did nothing on the block (`BucketItem.use` in Create's `ItemUseWorld`, a wall round the
+/// clicked cell: the bucket never reaches past it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BucketUse {
+    /// Empty: it takes up what is in the cell.
+    Fill,
+    /// It pours this fluid into the cell.
+    Pour(&'static str),
+    /// It has more in it than a fluid (a fish), so it's used as a player would.
+    Player,
+}
+
+/// `fluid` is what the bucket holds (`filter_items::bucket_fluid`).
+pub fn bucket_use(item: &str, fluid: &'static str) -> BucketUse {
+    if fluid.is_empty() {
+        BucketUse::Fill
+    } else if item.strip_suffix("_bucket") == Some(fluid) {
+        BucketUse::Pour(fluid)
+    } else {
+        BucketUse::Player
+    }
+}
+
 // --- items worn and swung ------------------------------------------------------------------------
 
 /// The item's entry in the table of what the game says of items, if it has one.
@@ -925,6 +973,35 @@ mod tests {
         assert!(!should_activate(Some("create:andesite_alloy"), None, None, "create:belt", Dir::Down, true));
         assert!(should_activate(None, None, None, "create:belt", Dir::Down, true));
         assert!(should_activate(Some("create:andesite_alloy"), None, None, "create:belt", Dir::North, true));
+    }
+
+    #[test]
+    fn the_fake_player_stands_clear_of_what_it_places() {
+        for facing in [Dir::Up, Dir::Down, Dir::North, Dir::South, Dir::East, Dir::West] {
+            let n = facing.normal().map(f64::from);
+            // The cell is [0, 1] each way; the eyes are 1/64 inside its near face.
+            let origin = [0, 1, 2].map(|i| 0.5 - n[i] * (0.5 - 1.0 / 64.0));
+            let eyes = clear_eyes(facing, origin);
+            let (low, high) = ([eyes[0] - 0.3, eyes[1] - 1.62, eyes[2] - 0.3], [eyes[0] + 0.3, eyes[1] + 0.18, eyes[2] + 0.3]);
+            for back in [0.0, 1.0] {
+                let clear = (0..3).any(|i| high[i] <= -back * n[i] || low[i] >= 1.0 - back * n[i]);
+                assert!(clear, "{facing:?} {back}");
+            }
+            // And the cell is within a player's reach.
+            let far = (0..3).map(|i| (eyes[i] - eyes[i].clamp(0.0, 1.0)).powi(2)).sum::<f64>().sqrt();
+            assert!(far < 4.5, "{facing:?} {far}");
+        }
+    }
+
+    #[test]
+    fn a_bucket_stays_in_its_cell_and_fire_goes_in_front() {
+        assert_eq!(bucket_use("minecraft:bucket", ""), BucketUse::Fill);
+        assert_eq!(bucket_use("minecraft:water_bucket", "minecraft:water"), BucketUse::Pour("minecraft:water"));
+        assert_eq!(bucket_use("create:honey_bucket", "create:honey"), BucketUse::Pour("create:honey"));
+        assert_eq!(bucket_use("minecraft:cod_bucket", "minecraft:water"), BucketUse::Player);
+        assert_eq!(fire_at([0, 5, 0], Dir::Down, true), ([0, 4, 0], Dir::Up));
+        assert_eq!(fire_at([0, 5, 0], Dir::East, true), ([1, 5, 0], Dir::West));
+        assert_eq!(fire_at([0, 5, 0], Dir::East, false), ([1, 5, 0], Dir::Up));
     }
 
     #[test]

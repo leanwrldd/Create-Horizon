@@ -143,6 +143,9 @@ pub fn write_pose(nbt: &mut Compound, motion: &Motion, initial_yaw: f32, spacing
     nbt.insert(BOGEYS.into(), Tag::List(list));
 }
 
+/// Saved while an actor holds the train still (`Contraption.stalled` on the client).
+pub const HELD: &str = "Held";
+
 /// Saves how far the next carriage is, 0 for the last one.
 pub fn write_next(nbt: &mut Compound, next: Option<i32>) {
     nbt.insert(NEXT.into(), Tag::Int(next.unwrap_or(0)));
@@ -232,6 +235,7 @@ fn draw_structure(
         draw.push();
         draw.translate([block.local[0] as f32, block.local[1] as f32, block.local[2] as f32]);
         super::sliding_door::on_structure(carriage, block.local);
+        super::portable_interface_motion::at_block(block.local);
         // `ControlsBlock.updateShape`: the block is `open` in a contraption.
         if block.state.is(create_kinetics::rules::trains::carriage_contraption::CONTROLS) {
             let mut open: State = block.state.clone();
@@ -248,6 +252,7 @@ fn draw_structure(
         super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
         draw.pop();
     }
+    super::portable_interface_motion::end_reach();
     super::sliding_door::off_structure();
 }
 
@@ -517,7 +522,12 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         super::train_controls::drawn(carriage, at.yaw);
     }
     let speed = motion.velocity.iter().map(|v| v * v).sum::<f64>().sqrt() as f32;
-    let actors = super::actor_draw::Motion::Slide(speed);
+    let actors = if util::boolean(nbt, HELD) {
+        super::actor_draw::Motion::Stalled
+    } else {
+        super::actor_draw::Motion::Slide(speed)
+    };
+    super::portable_interface_motion::set_reach(nbt, draw);
     draw_structure(host, draw, &parsed, carriage, &hats_of(nbt), aim.as_ref(), actors);
     draw.pop();
     // The bogeys (`translateBogey`) from the entity's position.

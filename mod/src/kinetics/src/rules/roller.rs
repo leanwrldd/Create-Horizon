@@ -7,9 +7,8 @@
 //! The rest of a roller's behaviour is the block breaking every breaker shares (`actor.rs`: `Breaker`,
 //! `breaking_speed`, `roller_breaking_speed`, `is_active`, `active_area_offset`).
 //!
-//! Known differences from Create, for the README:
-//! - The Roller on a Train (`createHeightProfileForTracks`, `TrackPaverV2`, `RollerTravellingPoint`) isn't
-//!   ported: there are no trains here, so the paving set is always the visited cell alone.
+//! What a Roller on a train paves (`createHeightProfileForTracks`) is `trains::roller_paver`; elsewhere it is the
+//! visited cell alone.
 
 use crate::Pos;
 
@@ -125,22 +124,29 @@ pub fn leaves_alone(column_y: i32, is_pave_block: bool, has_slab: bool, is_slab_
     (column_y == 0 && is_pave_block) || (has_slab && column_y == 1 && is_slab_block)
 }
 
-/// `getPositionsToBreak` away from tracks: only the `TUNNEL_PAVE` mode breaks, the cells `starting_y` to 2 above
-/// the visited one (`columnY`), those `test` says to break (`testBreakerTarget`).
+/// `getPositionsToBreak`: only the `TUNNEL_PAVE` mode breaks, the cells `starting_y` to 2 above each of `anchors`
+/// (`columnY`), those `test` says to break (`testBreakerTarget`). A column that gets a slab on top is cleared one higher,
+/// and from there on the slabs already laid (`bottom_slab`) are left alone.
 pub fn positions_to_break(
     mode: Mode,
-    start_y: i32,
-    visited: Pos,
+    mut start_y: i32,
+    anchors: &[(Pos, bool)],
+    bottom_slab: &dyn Fn(Pos) -> bool,
     test: &mut dyn FnMut(Pos, i32) -> bool,
 ) -> Vec<Pos> {
     let mut positions = Vec::new();
     if mode != Mode::TunnelPave {
         return positions;
     }
-    for i in start_y..=2 {
-        let target = [visited[0], visited[1] + i, visited[2]];
-        if test(target, i) {
-            positions.push(target);
+    for &(anchor, slab) in anchors {
+        let up = |i: i32| [anchor[0], anchor[1] + i, anchor[2]];
+        if start_y == 1 && slab && bottom_slab(up(1)) {
+            start_y = 2;
+        }
+        for i in start_y..=if slab { 3 } else { 2 } {
+            if test(up(i), i) {
+                positions.push(up(i));
+            }
         }
     }
     positions
@@ -378,19 +384,27 @@ mod tests {
             asked.push((pos, i));
             true
         };
-        assert_eq!(positions_to_break(Mode::TunnelPave, 1, AT, &mut test), vec![[10, 65, 10], [10, 66, 10]]);
+        let here = [(AT, false)];
+        let no_slab = |_: Pos| false;
+        assert_eq!(positions_to_break(Mode::TunnelPave, 1, &here, &no_slab, &mut test), vec![[10, 65, 10], [10, 66, 10]]);
         assert_eq!(asked, vec![([10, 65, 10], 1), ([10, 66, 10], 2)]);
         let mut test = |_: Pos, _: i32| true;
         assert_eq!(
-            positions_to_break(Mode::TunnelPave, 0, AT, &mut test),
+            positions_to_break(Mode::TunnelPave, 0, &here, &no_slab, &mut test),
             vec![[10, 64, 10], [10, 65, 10], [10, 66, 10]]
         );
         // Only the cells the test lets through; the fill modes break nothing.
         let mut only_top = |_: Pos, i: i32| i == 2;
-        assert_eq!(positions_to_break(Mode::TunnelPave, 1, AT, &mut only_top), vec![[10, 66, 10]]);
+        assert_eq!(positions_to_break(Mode::TunnelPave, 1, &here, &no_slab, &mut only_top), vec![[10, 66, 10]]);
         let mut all = |_: Pos, _: i32| true;
-        assert!(positions_to_break(Mode::StraightFill, 1, AT, &mut all).is_empty());
-        assert!(positions_to_break(Mode::WideFill, 0, AT, &mut all).is_empty());
+        assert!(positions_to_break(Mode::StraightFill, 1, &here, &no_slab, &mut all).is_empty());
+        assert!(positions_to_break(Mode::WideFill, 0, &here, &no_slab, &mut all).is_empty());
+        // Under a train: a column with a slab on top is cleared one higher, a slab already there stays.
+        let along = [(AT, true), ([11, 64, 10], false)];
+        let ys = |cells: Vec<Pos>| cells.into_iter().map(|c| c[1]).collect::<Vec<_>>();
+        assert_eq!(ys(positions_to_break(Mode::TunnelPave, 1, &along, &no_slab, &mut all)), [65, 66, 67, 65, 66]);
+        let laid = |at: Pos| at == [10, 65, 10];
+        assert_eq!(ys(positions_to_break(Mode::TunnelPave, 1, &along, &laid, &mut all)), [66, 67, 66]);
     }
 
     #[test]

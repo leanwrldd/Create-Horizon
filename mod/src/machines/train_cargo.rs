@@ -10,10 +10,9 @@
 //! - [`burn`]: `TrainEvent::FuelConsumed`: one item leaves the fuel slot the train burned (and the container of a lava
 //!   bucket is put back), in the structure and so in what the carriage sets down.
 //!
-//! Differences from Create, for the README: see `rules::trains::train_cargo`'s header. Nothing puts items into or takes them
-//! out of a carriage's chests while it runs here (a click on a chest on a structure opens a view of it,
-//! `structure_click.rs`; the Portable Storage Interface isn't wired to trains), so the picture only changes by burning
-//! fuel or by clicks on its storage. A Depot (its held item), a Toolbox (its 32 slots) and a Creative Crate (an endless
+//! Differences from Create, for the README: see `rules::trains::train_cargo`'s header. Whatever changes a carriage's chests
+//! and tanks (its actors, a Portable Interface, a click on a chest) marks the picture as old (`trains::keep_structure`).
+//! A Depot (its held item), a Toolbox (its 32 slots) and a Creative Crate (an endless
 //! supply of its filter item) on a carriage are cargo, read from the blocks' saved `Items` (`Inventory.Items` for a
 //! Toolbox) by `portable_interface_storage::items_of_with`.
 //!

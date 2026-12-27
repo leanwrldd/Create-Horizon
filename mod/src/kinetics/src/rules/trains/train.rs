@@ -866,7 +866,7 @@ impl Train {
 
     /// `navigation.findPathTo(station, Double.MAX_VALUE)`.
     pub fn find_path_to(&mut self, nets: &mut RailNetworks, others: &BTreeMap<Uuid, Train>, station: Uuid) -> Option<DiscoveredPath> {
-        let mut nav = std::mem::take(&mut self.navigation);
+        let nav = std::mem::take(&mut self.navigation);
         let r = {
             let other_views: Vec<OtherTrain> = others.iter().filter(|(id, _)| **id != self.id).filter_map(|(_, t)| t.as_other()).collect();
             let view = self.view_of(others);
@@ -1089,7 +1089,7 @@ impl Train {
                 }
                 false
             };
-            let mut listeners = Listeners { edge_point: Some(&mut on_point), turn: None, portal: None };
+            let mut listeners = Listeners { edge_point: Some(&mut on_point), ..Listeners::default() };
             scout.travel(graph, d, &mut selector, &mut listeners);
         }
     }

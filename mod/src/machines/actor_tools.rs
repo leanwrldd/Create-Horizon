@@ -137,6 +137,25 @@ pub(super) fn speed_changed(cx: &mut Cx<'_>, actor: &mut Actor, old: [f64; 3]) {
     super::actor_more::speed_changed(cx, actor, old);
 }
 
+/// `cancelStall`: whatever the actor was doing is dropped, and it holds the structure no more.
+pub(super) fn cancel(cx: &mut Cx<'_>, actor: &mut Actor) {
+    match actor.kind {
+        Kind::Drill | Kind::Saw | Kind::Plough | Kind::Roller => cancel_stall(cx, actor),
+        Kind::Deployer => {
+            let id = actor.id;
+            if let Some(crack) = hand_mut(actor).crack.take() {
+                cx.host.set_break_progress(id, crack.pos, -1);
+            }
+            actor.ctx.stall = false;
+        }
+        Kind::Contact => {
+            super::actor_more::stop(cx, actor);
+            actor.ctx.stall = false;
+        }
+        _ => actor.ctx.stall = false,
+    }
+}
+
 /// `stopMoving`.
 pub(super) fn stop(cx: &mut Cx<'_>, actor: &mut Actor) {
     match actor.kind {
@@ -600,7 +619,8 @@ fn activate(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     let mode = mode_of(actor);
     let at = virtual_deployer(cell, turned);
     let hand = hand_mut(actor);
-    let lays_track = cx.carrier == Carrier::Minecart
+    // `mountedEntity` and `CarriageContraptionEntity`: the train lays its own track.
+    let lays_track = matches!(cx.carrier, Carrier::Minecart | Carrier::Carriage)
         && hand.items.first().and_then(Option::as_ref).is_some_and(|held| is_track(&held.item))
         && !is_track(&cx.host.block(cell));
     hand::activate(cx.host, at, turned, mode, &mut hand.items, &mut hand.crack);
@@ -653,8 +673,27 @@ fn print_schematic(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, data: &schemat
     schematic_world::place_schematic_block(cx.host, cell, &print.state, print.data.as_ref());
 }
 
+/// `DeployerMovementBehaviour.writeExtraData`: the hand goes into the structure's save when it changed, so a world closed on
+/// the way comes back with the hand as it was.
+fn save_hand(cx: &mut Cx<'_>, actor: &mut Actor) {
+    let items = hand_mut(actor).items.clone();
+    if hand_of(&actor.data) == items {
+        return;
+    }
+    write_hand(&mut actor.data, &items);
+    let local = actor.local;
+    if let Some(block) = cx.store.moving_unseen().blocks.iter_mut().find(|b| b.local == local) {
+        write_hand(block.data.get_or_insert_with(Compound::new), &items);
+    }
+}
+
 /// `DeployerMovementBehaviour.visitNewPosition`.
 fn deployer_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
+    deployer_work(cx, actor, cell);
+    save_hand(cx, actor);
+}
+
+fn deployer_work(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     grab(cx, actor);
     let Some(facing) = actor.state.dir("facing") else { return };
     let turned = super::actor::nearest(cx.rotated(facing.normal().map(f64::from)));
@@ -706,6 +745,7 @@ fn deployer_tick(cx: &mut Cx<'_>, actor: &mut Actor) {
     let cell = crack.pos;
     activate(cx, actor, cell);
     dispose_excess(cx, actor);
+    save_hand(cx, actor);
     actor.ctx.stall = hand_mut(actor).crack.is_some();
 }
 

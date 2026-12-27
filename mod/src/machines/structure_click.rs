@@ -123,8 +123,15 @@ impl Hooks for Shared {
     /// the block is gone, everything left in the slots goes to the player (the compat layer hands the slots back).
     fn menu_input_closed(&self, host: &mut dyn Host, event: &mut MenuInputClosedEvent<'_>) {
         let Some(open) = lock_views().remove(&event.window) else { return };
-        let Some((_, nbt)) = saved_structure(host, open.controller) else { return };
-        let Some(live) = engine::live(&open.dimension, open.controller, &nbt) else { return };
+        // A carriage's block may be another one by now.
+        let controller = if super::trains::is_carriage_key(open.controller) {
+            super::trains::anchor_of(&open.dimension, open.controller)
+        } else {
+            Some(open.controller)
+        };
+        let Some(controller) = controller else { return };
+        let Some((_, nbt)) = saved_structure(host, controller) else { return };
+        let Some(live) = engine::live(&open.dimension, controller, &nbt) else { return };
         let mut moving = live.moving.clone();
         let Some(block) = moving.blocks.iter_mut().find(|b| b.local == open.local && b.state.name == open.name) else {
             return;
@@ -147,10 +154,10 @@ impl Hooks for Shared {
             }
         }
         for rest in back {
-            util::spawn_item(host, util::centre(open.controller), &rest, [0.0; 3], 10);
+            util::spawn_item(host, util::centre(controller), &rest, [0.0; 3], 10);
         }
-        write_host(host, &open.dimension, open.controller, moving);
-        host.play_sound("minecraft:block.chest.close", util::centre(open.controller), BLOCKS, 0.5, 1.0);
+        write_host(host, &open.dimension, controller, moving);
+        host.play_sound("minecraft:block.chest.close", util::centre(controller), BLOCKS, 0.5, 1.0);
     }
 }
 
@@ -616,7 +623,7 @@ fn sit(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Found, who: 
     let at = [centre[0] + lift[0], centre[1] + lift[1], centre[2] + lift[2]];
     let mut adapter = Adapter::Server(host);
     // A carriage's seats are kept by its train and carriage, not by the anchor block that moves with it.
-    let controller = super::trains::seat_key_of_anchor(&adapter, found.controller).unwrap_or(found.controller);
+    let controller = lasting_key(&adapter, found.controller);
     // `handlePlayerInteraction`: a player who rides something sits nowhere; `SeatBlock.getLeashed(..).or(player)`: a mob on their
     // lead sits instead. The player's entity id comes from the compat layer's player view (`server_players`).
     let player = Host::server_players(&adapter).into_iter().find(|p| p.uuid == who);
@@ -735,7 +742,14 @@ fn write_host(host: &mut dyn Host, dimension: &str, controller: Pos, moving: Mov
         entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(saved.clone()));
     });
     host.block_entity_sync(controller);
+    super::trains::keep_structure(dimension, controller, &moving);
     engine::set_live(dimension, controller, moving);
+}
+
+/// What the structure drawn by the block at `controller` is known by for as long as it moves: a carriage's drawing block
+/// moves after it.
+fn lasting_key(host: &dyn Host, controller: Pos) -> Pos {
+    super::trains::seat_key_of_anchor(host, controller).unwrap_or(controller)
 }
 
 /// `MountedStorageManager.handlePlayerStorageInteraction`: a chest, barrel or shulker box on a structure opens its own
@@ -758,7 +772,8 @@ fn open_storage(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Fou
     let Some(window) = window else { return false };
     block.data.get_or_insert_with(Compound::new).insert("Items".into(), Tag::List(Vec::new()));
     write(host, dimension, found.controller, moving);
-    lock_views().insert(window, OpenStorage { dimension: dimension.to_owned(), controller: found.controller, local, name, slots });
+    let controller = lasting_key(&Adapter::Server(&mut *host), found.controller);
+    lock_views().insert(window, OpenStorage { dimension: dimension.to_owned(), controller, local, name, slots });
     Host::play_sound(&mut Adapter::Server(host), "minecraft:block.chest.open", found.world, BLOCKS, 0.5, 1.0);
     true
 }
@@ -779,7 +794,7 @@ fn controls(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Found, 
         .and_then(|data| util::get(data, "Filter"))
         .and_then(util::stack_of);
     let filter = filter_stack.as_ref().map_or_else(String::new, |s| s.item.to_string());
-    let Some((disable, list)) = super::actor::toggle_controls(dimension, found.controller, &filter) else { return false };
+    let Some((disable, list)) = super::actor::toggle_controls(dimension, lasting_key(&Adapter::Server(&mut *host), found.controller), &filter) else { return false };
     // `Contraption.disabledActors` is saved with the structure.
     moving.disabled = Some(list);
     write(host, dimension, found.controller, moving);
@@ -824,10 +839,11 @@ fn deployer(
     use super::actor::with_actor;
     use super::actor_tools as tools;
     let (controller, local) = (found.controller, found.hit.local);
-    let mode = with_actor(dimension, controller, local, |a| tools::deployer_mode(a)).unwrap_or("USE");
+    let run = lasting_key(&Adapter::Server(&mut *host), controller);
+    let mode = with_actor(dimension, run, local, |a| tools::deployer_mode(a)).unwrap_or("USE");
     match rules::deployer_click(wrench, mode) {
         DeployerClick::Mode(new) => {
-            if with_actor(dimension, controller, local, |a| tools::set_deployer_mode(a, new)).is_none() {
+            if with_actor(dimension, run, local, |a| tools::set_deployer_mode(a, new)).is_none() {
                 return false;
             }
             if let Some(block) = moving.blocks.iter_mut().find(|b| b.local == local) {
@@ -843,7 +859,7 @@ fn deployer(
                 Host::server_players(&adapter).iter().find(|p| p.uuid == who).map(|p| (p.selected_slot, p.position))
             };
             let Some((slot, position)) = selected else { return false };
-            let Some(swapped) = with_actor(dimension, controller, local, |a| tools::swap_held(a, held.clone())) else {
+            let Some(swapped) = with_actor(dimension, run, local, |a| tools::swap_held(a, held.clone())) else {
                 return false;
             };
             let (items, old) = swapped;
@@ -854,7 +870,7 @@ fn deployer(
             if let Some(stack) = &held {
                 if !take_main_hand(&mut adapter, who, usize::from(slot), stack) {
                     // The hand could not be emptied: put the Deployer's back.
-                    let _ = with_actor(dimension, controller, local, |a| tools::swap_held(a, old.clone()));
+                    let _ = with_actor(dimension, run, local, |a| tools::swap_held(a, old.clone()));
                     return false;
                 }
             }
