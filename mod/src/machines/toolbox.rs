@@ -450,6 +450,9 @@ impl Hooks for Toolboxes {
             recolour(host, pos, dye);
             return Flow::Cancel;
         }
+        if player.fake {
+            return Flow::Continue;
+        }
         util::click_taken(&*host, player.uuid, pos);
         if player.sneaking {
             equip_click(host, &player, pos, held.as_ref());
@@ -462,7 +465,8 @@ impl Hooks for Toolboxes {
 
 /// A dye on a toolbox (`ToolboxBlock.useItemOn`): the same box in another colour.
 fn recolour(host: &mut dyn Host, pos: [i32; 3], colour: &str) {
-    let facing = host.block_property(pos, "facing");
+    // `BlockHelper.copyProperties`.
+    let kept = ["facing", "waterlogged"].map(|key| (key, host.block_property(pos, key)));
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
     };
@@ -474,8 +478,10 @@ fn recolour(host: &mut dyn Host, pos: [i32; 3], colour: &str) {
     if !host.set_block(dimension, pos, recoloured, util::UPDATE_ALL) {
         return;
     }
-    if let Some(facing) = facing {
-        host.set_block_property(pos, "facing", &facing);
+    for (key, value) in kept {
+        if let Some(value) = value {
+            host.set_block_property(pos, key, &value);
+        }
     }
     // The players looking into it see the new colour once its contents are back.
     let saved = nbt.clone();

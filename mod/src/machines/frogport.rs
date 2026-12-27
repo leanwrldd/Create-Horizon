@@ -626,7 +626,8 @@ impl Hooks for Frogports {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.game_mode == util::SPECTATOR
+        if player.fake
+            || player.game_mode == util::SPECTATOR
             || host.held_stack(player.uuid).is_some()
             || host.player_equipment(player.uuid, crate::compat::EquipmentSlot::OffHand).is_some()
         {

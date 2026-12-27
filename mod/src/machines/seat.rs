@@ -451,7 +451,7 @@ impl Hooks for Seats {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.game_mode == util::SPECTATOR {
+        if player.fake || player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
         let held = host.held_stack(player.uuid).map(|stack| stack.item.to_string());

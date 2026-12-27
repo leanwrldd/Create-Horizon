@@ -288,6 +288,17 @@ pub fn slot_hit(facing: [i32; 3], local_hit: [f64; 3]) -> Option<bool> {
     })
 }
 
+/// `LinkHandler`'s choice for a fake player, whose click needn't meet a slot: true for the first slot when the point a
+/// quarter block out of where the face `side` was met is farther from it than from the second.
+pub fn fake_slot(facing: [i32; 3], side: [i32; 3], local_hit: [f64; 3]) -> bool {
+    let out: [f64; 3] = std::array::from_fn(|i| local_hit[i] + f64::from(side[i]) * 0.25);
+    let far = |first| {
+        let centre = slot_centre(facing, first);
+        (0..3).map(|i| (centre[i] - out[i]).powi(2)).sum::<f64>()
+    };
+    far(true) > far(false) + 1e-9
+}
+
 /// `RedstoneLinkFrequencySlot`'s box, for its outline.
 pub fn slot_pose(facing: Dir, first: bool) -> Pose {
     let normal = facing.normal();
@@ -524,6 +535,15 @@ mod tests {
             let normal = facing.normal().map(|v| f64::from(v) * SLOT_SCALE);
             assert!((0..3).all(|i| (out[i] - normal[i]).abs() < 1e-9), "{facing:?}: {out:?}");
         }
+    }
+
+    #[test]
+    fn a_deployer_picks_a_slot_by_the_side_it_clicks() {
+        // Straight on, both are as far: the second.
+        assert!(!fake_slot([0, 0, 1], [0, 0, 1], [0.5, 0.5, 3.0 / 16.0]));
+        // From above the upper slot is nearer, so the lower one; from below the upper one.
+        assert!(!fake_slot([0, 0, 1], [0, 1, 0], [0.5, 1.0, 0.1]));
+        assert!(fake_slot([0, 0, 1], [0, -1, 0], [0.5, 0.0, 0.1]));
     }
 
     #[test]

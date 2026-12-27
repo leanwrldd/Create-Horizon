@@ -351,7 +351,7 @@ impl Hooks for Requesters {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
+        if player.fake || player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {

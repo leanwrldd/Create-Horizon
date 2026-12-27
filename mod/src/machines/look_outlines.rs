@@ -9,13 +9,12 @@
 //! `display_link_select.rs` and `large_water_wheel.rs` show their own.
 //!
 //! Known differences from Create, for the README:
-//! - A chassis' outline shows the range it has, not the one picked on the open board (`newSettingHovered`).
 //! - A crafter's edge is a frame on the face, not Create's icon, and its hint is a line over the hotbar.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
-use create_kinetics::rules::contraption::{State, chassis_targets};
+use create_kinetics::rules::contraption::{MAX_CHASSIS_RANGE, State, chassis_targets};
 use create_kinetics::rules::outliner::{Outline, Texture, slot_of};
 use create_kinetics::rules::{chassis, crafter, girder, outliner as rules, weighted_ejector as ejector};
 use create_kinetics::Pos;
@@ -99,7 +98,9 @@ fn wrench(host: &mut dyn Host, player: &NativeServerPlayer, look: &Looked, group
             let dimension = host.dimension().to_owned();
             // A group stays shown while Ctrl is let go off it, until a chassis alone is looked at.
             let group = ctrl().contains(&player.uuid);
-            ranges().insert(player.uuid, Range { dimension, chassis: pos, group, ticks: RANGE_TICKS });
+            let mut ranges = ranges();
+            let picked = ranges.get(&player.uuid).filter(|range| range.chassis == pos).and_then(|range| range.picked);
+            ranges.insert(player.uuid, Range { dimension, chassis: pos, group, picked, ticks: RANGE_TICKS });
         }
         block => {
             let target = if block == frogport::ID { frogport::target_point(&*host, pos) } else { train_mail::target_point(&*host, pos) };
@@ -226,6 +227,8 @@ struct Range {
     chassis: Pos,
     /// `GroupEntry`: the whole group's.
     group: bool,
+    /// `currentlySelectedRange`: the one picked on the open board.
+    picked: Option<i32>,
     ticks: i32,
 }
 
@@ -251,6 +254,13 @@ fn ranges() -> std::sync::MutexGuard<'static, BTreeMap<u128, Range>> {
     RANGES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// `ChassisScrollValueBehaviour.newSettingHovered`: `range` is picked on the board of the chassis at `pos`, or none is (0).
+pub(super) fn pick_range(host: &dyn Host, player: u128, pos: Pos, range: i32, group: bool) {
+    let picked = (range > 0).then(|| range.min(MAX_CHASSIS_RANGE));
+    let dimension = host.dimension().to_owned();
+    ranges().insert(player, Range { dimension, chassis: pos, group, picked, ticks: RANGE_TICKS });
+}
+
 /// `ChassisRangeDisplay.tick`: the blocks a chassis takes along. Looked up again twice a second (Create only when it is
 /// looked at anew).
 fn chassis_range(host: &mut dyn Host, uuid: u128, wrench: bool) {
@@ -261,9 +271,9 @@ fn chassis_range(host: &mut dyn Host, uuid: u128, wrench: bool) {
         if !wrench {
             range.ticks = range.ticks.min(RANGE_TICKS_AWAY);
         }
-        (range.ticks > 0 && range.dimension == host.dimension()).then_some((range.chassis, range.group, range.ticks))
+        (range.ticks > 0 && range.dimension == host.dimension()).then_some((range.chassis, range.group, range.picked, range.ticks))
     };
-    let Some((pos, group, ticks)) = found else {
+    let Some((pos, group, picked, ticks)) = found else {
         ranges().remove(&uuid);
         show(host, uuid, "chassis", Vec::new());
         return;
@@ -272,11 +282,11 @@ fn chassis_range(host: &mut dyn Host, uuid: u128, wrench: bool) {
         return;
     }
     let blocks = if group {
-        let all: Vec<Pos> = chassis_block::group(&*host, pos).into_iter().filter_map(|at| taken_along(&*host, at)).flatten().collect();
+        let all: Vec<Pos> = chassis_block::group(&*host, pos).into_iter().filter_map(|at| taken_along(&*host, at, picked)).flatten().collect();
         let all: std::collections::BTreeSet<Pos> = all.into_iter().collect();
         Some(all.into_iter().collect())
     } else {
-        taken_along(&*host, pos)
+        taken_along(&*host, pos, picked)
     };
     let Some(blocks) = blocks else {
         ranges().remove(&uuid);
@@ -288,8 +298,8 @@ fn chassis_range(host: &mut dyn Host, uuid: u128, wrench: bool) {
 }
 
 /// `ChassisBlockEntity.getIncludedBlockPositions(null, true)`; None where there is no chassis any more.
-fn taken_along(host: &dyn Host, pos: Pos) -> Option<Vec<Pos>> {
-    let range = chassis_block::range_at(host, pos)?;
+fn taken_along(host: &dyn Host, pos: Pos, picked: Option<i32>) -> Option<Vec<Pos>> {
+    let range = chassis_block::range_at(host, pos).map(|own| picked.unwrap_or(own))?;
     let level = host.level(host.dimension())?;
     let state = State::parse(&state_text(host, level, pos)?);
     let world = HostWorld::new(host)?;

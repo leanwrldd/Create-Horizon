@@ -446,6 +446,11 @@ pub fn hit_box(block: &str, p: &Props, side: Dir, local_hit: Vec3, wrench: bool)
         .find(|def| (def.active)(p) && (wrench || !def.needs_wrench) && def.slot.test_hit(p, side, local_hit))
 }
 
+/// The box a fake player's click on `side` goes to: the first that is active there, wherever the click landed.
+pub fn side_box(block: &str, p: &Props, side: Dir, wrench: bool) -> Option<&'static BoxDef> {
+    boxes(block).iter().find(|def| (def.active)(p) && (wrench || !def.needs_wrench) && def.slot.exists(p, side))
+}
+
 /// `BlockState.canBeReplaced` for the blocks that matter to `SmartChuteBlockEntity.isExtracting`: air, fluids and the
 /// plants a placed block takes the place of. (Horizon can't ask a block this at run time; this is the list
 /// of vanilla's `replaceable` blocks a chute can sit next to.)

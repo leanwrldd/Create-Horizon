@@ -124,6 +124,8 @@ pub enum Message {
     SetGroup { pos: [i32; 3], net_id: u8, side: u8, row: i32, value: i32 },
     /// Ctrl went down or up with a Wrench in hand: whose range is outlined, the chassis' or its group's.
     Ctrl { down: bool },
+    /// The range picked on the open board of a chassis (`newSettingHovered`), outlined before it is set; 0 when no longer.
+    Hover { pos: [i32; 3], range: i32, group: bool },
 }
 
 impl Message {
@@ -133,6 +135,7 @@ impl Message {
             Message::Set { pos, net_id, side, row, value } => (1u8, pos, net_id, side, row, value),
             Message::SetGroup { pos, net_id, side, row, value } => (2u8, pos, net_id, side, row, value),
             Message::Ctrl { down } => (3u8, [0; 3], 0, 0, 0, i32::from(down)),
+            Message::Hover { pos, range, group } => (4u8, pos, 0, 0, i32::from(group), range),
         };
         let mut out = vec![tag, net_id, side];
         for number in [pos[0], pos[1], pos[2], row, value] {
@@ -156,6 +159,7 @@ impl Message {
             1 => Some(Message::Set { pos, net_id, side, row: number(3), value: number(4) }),
             2 => Some(Message::SetGroup { pos, net_id, side, row: number(3), value: number(4) }),
             3 => Some(Message::Ctrl { down: number(4) != 0 }),
+            4 => Some(Message::Hover { pos, range: number(4), group: number(3) != 0 }),
             _ => None,
         }
     }
@@ -168,7 +172,8 @@ mod tests {
     #[test]
     fn the_messages_of_a_group_come_back_as_sent() {
         let set = Message::SetGroup { pos: [1, -2, 3], net_id: 4, side: 5, row: 0, value: 7 };
-        for message in [set, Message::Ctrl { down: true }, Message::Ctrl { down: false }] {
+        let hover = Message::Hover { pos: [1, -2, 3], range: 12, group: true };
+        for message in [set, hover, Message::Ctrl { down: true }, Message::Ctrl { down: false }] {
             assert_eq!(Message::decode(&message.encode()), Some(message));
         }
     }

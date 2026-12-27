@@ -893,6 +893,10 @@ impl Hooks for BlazeBurner {
             }
             return Flow::Continue;
         }
+        // A Deployer's fuel goes in without overflow, before its click (`deployer_use.rs`).
+        if player.fake {
+            return Flow::Continue;
+        }
         if try_insert(host, pos, &stack, player.game_mode == util::CREATIVE) {
             util::click_taken(host, uuid, pos);
             Flow::Cancel

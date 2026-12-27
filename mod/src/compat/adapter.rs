@@ -155,13 +155,23 @@ fn face_normal(face: mod_api::BlockFace) -> [i32; 3] {
 }
 
 impl Adapter<'_> {
+    /// The player with this uuid. Horizon's own lookup never answers a fake one (a Deployer's), so during its turn the
+    /// acting player is asked too.
+    fn find_player(&self, uuid: u128) -> Option<PlayerRef> {
+        let online = self.base()?.player(uuid);
+        online.or_else(|| match self {
+            Adapter::Server(server) => server.players().acting_player().filter(|player| player.uuid() == uuid),
+            _ => None,
+        })
+    }
+
     /// What the block at `pos` would drop for a survival player whose held item can't harvest it: their own break gives
     /// nothing then, but the Wrench always hands the block over (`Block.getDrops` in `IWrenchable.onSneakWrenched`).
     fn drops_without_the_tool(&mut self, uuid: u128, pos: [i32; 3]) -> Vec<ItemStack> {
         let held = self.held_stack(uuid);
         let Some(level) = self.level_here() else { return Vec::new() };
+        let Some(player) = self.find_player(uuid) else { return Vec::new() };
         let Some(host) = self.server_mut() else { return Vec::new() };
-        let Some(player) = host.player(uuid) else { return Vec::new() };
         let Some(state) = level.block_state(&*host, pos) else { return Vec::new() };
         if host_services::player_view(&*host, player).game_mode == crate::util::CREATIVE
             || player.has_correct_tool_for_drops(&*host, state) != Some(false)
@@ -593,14 +603,14 @@ impl Host for Adapter<'_> {
         }
     }
     fn give_stack(&mut self, uuid: u128, stack: ItemStack) -> Option<ItemStack> {
+        let Some(player) = self.find_player(uuid) else { return Some(stack) };
         let Some(host) = self.server_mut() else { return Some(stack) };
-        let Some(player) = host.player(uuid) else { return Some(stack) };
         let gave = host_services::give(host, player, &stack);
         (gave < stack.count).then(|| stack.with_count(stack.count - gave))
     }
     fn player_equipment(&self, uuid: u128, slot: EquipmentSlot) -> Option<ItemStack> {
         let host = self.base()?;
-        let living = host.living(host.player(uuid)?.entity())?;
+        let living = host.living(self.find_player(uuid)?.entity())?;
         events::stack_old(host, &living.equipment(host, slot)?)
     }
     fn equipment(&self, slot: EquipmentSlot) -> Option<ItemStack> {
@@ -616,7 +626,7 @@ impl Host for Adapter<'_> {
     }
     fn player_stacks(&self, uuid: u128) -> Option<Vec<Option<ItemStack>>> {
         let host = self.base()?;
-        let slots = host.player(uuid)?.inventory_slots(host)?;
+        let slots = self.find_player(uuid)?.inventory_slots(host)?;
         let mut out = vec![None; 36];
         for (slot, stack) in slots {
             if let Some(place) = out.get_mut(slot as usize) {
@@ -667,8 +677,9 @@ impl Host for Adapter<'_> {
     }
     fn player_break_block(&mut self, uuid: u128, pos: [i32; 3], into_inventory: bool) -> bool {
         let unharvested = if into_inventory { self.drops_without_the_tool(uuid, pos) } else { Vec::new() };
+        let player = self.find_player(uuid);
         let Some(host) = self.server_mut() else { return false };
-        if host.player(uuid).is_some_and(|player| player.destroy_block(host, pos, into_inventory)) {
+        if player.is_some_and(|player| player.destroy_block(host, pos, into_inventory)) {
             for stack in unharvested {
                 self.give_or_drop(uuid, stack, pos);
             }
@@ -1279,8 +1290,9 @@ impl Host for Adapter<'_> {
         expected: Option<&ItemStack>,
         new: Option<ItemStack>,
     ) -> Result<Option<ItemStack>, NativeInventoryError> {
+        let player = self.find_player(uuid);
         let Some(host) = self.server_mut() else { return Err(NativeInventoryError::NoServer) };
-        let Some(player) = host.player(uuid) else { return Err(NativeInventoryError::NotOnline) };
+        let Some(player) = player else { return Err(NativeInventoryError::NotOnline) };
         if slot > 42 {
             return Err(NativeInventoryError::NoSuchSlot);
         }
@@ -1461,7 +1473,7 @@ impl Host for Adapter<'_> {
 
     fn held_stack(&self, uuid: u128) -> Option<ItemStack> {
         let host = self.host_opt()?;
-        let player = host.player(uuid)?;
+        let player = self.find_player(uuid)?;
         let slot = player.selected_slot(host)?;
         let stack = player.inventory_slots(host)?.into_iter().find(|(index, _)| *index as usize == slot)?.1;
         events::stack_old(host, &stack)

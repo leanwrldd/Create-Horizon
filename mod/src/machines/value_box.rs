@@ -381,7 +381,12 @@ pub fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, d
         return;
     }
     write_filter(host, pos, def, side, new.as_ref());
-    if consume && let Some(held) = &stack {
+    if consume && player.fake && let Some(held) = &host.held_stack(uuid) {
+        // A Deployer's hand is there for this click only. It's read again: the old filter may have joined the stack.
+        let left = (held.count > 1).then(|| held.with_count(held.count - 1));
+        let slot = usize::from(player.selected_slot);
+        let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(held), left);
+    } else if consume && let Some(held) = &stack {
         lock(&SHRINK).push((uuid, usize::from(player.selected_slot), held.item.to_string()));
     }
     host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.25, 0.1);
@@ -427,6 +432,32 @@ pub(super) fn apply_settings(
 
 // --- the click ----------------------------------------------------------------------------------------------
 
+/// `ValueSettingsInputHandler.onBlockActivated` for a Deployer's fake player: the first box of the clicked side is short-clicked
+/// wherever the ray met the block. A scroll value passes the click on to its block (`ScrollValueBehaviour.onShortInteract`),
+/// but for the two that have a short click of their own.
+fn fake_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, block: &str, face: Pos) -> Flow {
+    let Some(side) = Dir::from_normal(face) else {
+        return Flow::Continue;
+    };
+    let wrench = holds_wrench(&*host, player.uuid);
+    let found = with_props(&*host, pos, block, |p, _| table::side_box(block, p, side, wrench));
+    let Some(def) = found else {
+        return Flow::Continue;
+    };
+    if def.is_filter() {
+        short_click(host, player, pos, def, side);
+        return Flow::Cancel;
+    }
+    if super::diodes::short_click(host, player, pos, block) {
+        return Flow::Cancel;
+    }
+    if super::fluid_valve_handle::is_handle(block) {
+        super::fluid_valve_handle::short_click(host, player, pos, block);
+        return Flow::Cancel;
+    }
+    Flow::Continue
+}
+
 /// `ValueSettingsInputHandler.onBlockActivated`, called first for every right click on a block (from
 /// `Core`'s `right_click_block`, so a box takes priority over what the block does on a click). A click on a box
 /// is taken whatever the item in hand; a filter slot with no amount acts at once, any other waits for the
@@ -447,6 +478,9 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     }
     if !can_interact(&player) {
         return Flow::Continue;
+    }
+    if player.fake {
+        return fake_click(host, &player, pos, &block, event.face);
     }
     let (eye, look) = eye_of(&player);
     let Some(hit) = hit_of(&*host, eye, look, pos, event.face) else {
@@ -485,6 +519,10 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
         }
         Message::Ctrl { down } => {
             super::look_outlines::set_ctrl(player.uuid, down);
+            return;
+        }
+        Message::Hover { pos, range, group } => {
+            super::look_outlines::pick_range(&*host, player.uuid, pos, range, group);
             return;
         }
     };

@@ -24,8 +24,7 @@
 //!   tool-modified state, so the answer is the name table in `rules::copper_weathering::scrape_result` (Create's palette
 //!   and vanilla's copper family, by name, the state's properties kept). No scrape or wax-off particles, and the wear
 //!   (`hurtAndBreak(1)`, none in creative) is written a tick later (a player's hook can't change the stack).
-//! - The crafting remainder of the polished item is not returned (`getCraftingRemainingItem`),
-//!   and an unbreaking enchantment on the paper is not read.
+//! - The crafting remainder of the polished item is not returned (`getCraftingRemainingItem`).
 
 use std::sync::{LazyLock, Mutex};
 
@@ -283,12 +282,21 @@ impl Hooks for SandPaper {
     }
 }
 
+/// Whether Unbreaking spares the paper this use.
+fn spared(paper: &ItemStack) -> bool {
+    let level = super::deployer_use::enchanted(paper, "minecraft:unbreaking");
+    create_kinetics::rules::deployer::wear_left(1, level, |n| (util::random() % u64::from(n)) as u32) == 0
+}
+
 /// `stack.hurtAndBreak(1, ..)` on the paper in use: no wear for a creative player.
 fn wear_paper(host: &mut dyn Host, player: &NativeServerPlayer, event: &mut LivingEntityUseItemFinishEvent<'_>) {
     if player.game_mode == crate::util::CREATIVE {
         return;
     }
     let paper = event.result.clone().unwrap_or_else(|| event.stack.clone());
+    if spared(&paper) {
+        return;
+    }
     match rules::wear(paper.damage) {
         Wear::Damaged(damage) => {
             let mut worn = paper;
@@ -337,6 +345,10 @@ fn settle_worn(host: &mut dyn Host) {
         let Some(paper) = held.filter(|stack| rules::is_sand_paper(&stack.item)) else {
             continue;
         };
+        // Tried again, it was already found to wear.
+        if worn.tries == 0 && spared(&paper) {
+            continue;
+        }
         let new = match rules::wear(paper.damage) {
             Wear::Damaged(damage) => {
                 let mut stack = paper.clone();

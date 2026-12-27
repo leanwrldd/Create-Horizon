@@ -14,7 +14,7 @@ use create_kinetics::rules::redstone_link::view_vector;
 use create_kinetics::{Dir, Pos};
 
 use crate::compat::{
-    Adapter, Hooks, Host, NativeServerPlayer, NetFromServerEvent, ParticleOptions, PlayerTickEvent, StandaloneModelsEvent, Text,
+    Hooks, Host, NativeServerPlayer, NetFromServerEvent, ParticleOptions, PlayerTickEvent, StandaloneModelsEvent, Text,
     TextExt, WorldPrimitivesEvent, state_text,
 };
 use crate::{solid, util};
@@ -207,7 +207,7 @@ pub(super) fn show_here(group: &str, outlines: Vec<Outline>) {
 pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
     let mut client = lock(&CLIENT);
     let Some(outliner) = client.as_mut() else { return };
-    if outliner.is_empty() || !Adapter::Client(host).playing() {
+    if outliner.is_empty() || !util::in_world(host) {
         *client = None;
     } else if !host.is_paused() {
         outliner.tick();

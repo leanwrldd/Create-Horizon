@@ -165,6 +165,11 @@ pub fn merge(host: &dyn Host, stacks: &mut Vec<ItemStack>, mut stack: ItemStack)
     }
 }
 
+/// Whether this client is in a world, a screen open over it or not.
+pub fn in_world(host: &dyn mod_api::ClientHost) -> bool {
+    host.camera_entity().is_some()
+}
+
 /// A fresh random number where no level random is at hand.
 pub fn random() -> u64 {
     std::collections::hash_map::RandomState::new()
