@@ -19,6 +19,7 @@ at the bottom of the screen.
   value board opens: move the pointer along the bar (the mouse wheel steps it, Shift for the marked steps) and let go
   of the button to set it; Escape leaves it as it was. The speed boards have a row for each direction (⟳ and ⟲),
   the filter's amount board has "Up to" and "Exactly".
+- **A chassis** shows the range you are picking around it while its board is open.
 - **A group of chassis:** hold Ctrl while you let go of the board to set the range of every joined chassis; their boxes and what they take
   along are outlined together while Ctrl is held.
 - **Copying settings:** a right click with a Clipboard in hand copies a block's settings (every value, option and filter, a

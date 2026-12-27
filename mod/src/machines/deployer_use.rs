@@ -118,7 +118,7 @@ pub(super) fn place_back(host: &mut dyn Host, pos: Pos, items: &mut Items, mut s
 }
 
 /// The level of an enchantment on a stack, 0 without it.
-fn enchanted(stack: &ItemStack, enchantment: &str) -> u32 {
+pub(super) fn enchanted(stack: &ItemStack, enchantment: &str) -> u32 {
     stack.enchantments().iter().find(|(id, _)| &**id == enchantment).map_or(0, |(_, level)| *level)
 }
 

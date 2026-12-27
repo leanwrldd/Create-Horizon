@@ -379,6 +379,25 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Deployers click Create's own blocks with what they hold** (2026-12-27, played on `native-fe2aeab-689262f833e8` and `-c6368155725f`).
+- **The fault:** Horizon's `player(uuid)` never answers a fake player, so every block that asked what the clicking hand holds took a Deployer's for empty: a
+  Millstone or Basin was emptied by a Deployer holding a stick, and a dye did nothing to a Toolbox. `Adapter::find_player` asks the acting player too.
+- **Create's rules for a `FakePlayer`** are in each block's click (`player.fake`): no sitting down, no Backtank put on, no Requester, Postbox or Frogport opened, an
+  Item Hatch takes the click and does nothing. A value box is short-clicked from any point of its side (`value_box::fake_click`), so a Deployer sets filters,
+  inverts brass diodes and turns Valve Handles; a Redstone Link gets one of its frequencies by the side clicked (`redstone_link::fake_slot`).
+- **Played**, a Deployer above each: Toolbox (dyed, also waterlogged and while its screen is open), Millstone, Basin, Depot, Item Drain, Smart Fluid Pipe (a Filter
+  item is used up and the old one comes back), Redstone Link, Blaze Burner (goggles, coal), Contraption Controls, Placard, Table Cloth, Nixie Tube,
+  Copycat, Seat, Pulse Repeater, Valve Handle, Item Hatch, Desk Bell, Analog Lever, Redstone Requester, Postbox.
+- **Not played:** a Deployer from the side (funnels, tunnels), one on a moving structure, a Factory Gauge clicked by one.
+- **A click puts a placed Backtank on** (`BacktankBlock.useItemOn`: nothing on the chest, no block in hand), with its air, name and enchantments. It was missing.
+
+**Outlines stay while a screen is open** (2026-12-27, played on `native-fe2aeab-6e43283f7ffa`).
+- `Adapter::playing()` is false whenever a screen is open, and the outliner, the flying potatoes and the Haunted Bell's souls were thrown away on it. They ask
+  `util::in_world` now (the potatoes and souls weren't looked at in the game).
+- **A chassis shows the range being picked** while its board is open (`Message::Hover`, `look_outlines::pick_range`) and the real one again after Escape. Holding Ctrl for the
+  whole group with the board open was not played.
+- **Unbreaking counts on Sand Paper** used by hand (played: 0 of 4 uses wore a level 255 paper, 4 of 4 a plain one).
+
 **Packages are entities** (2026-12-27, played on `native-fe2aeab-24a7cae6c14e` to `-623c07554717`).
 - **What it is:** `create:package` (`content/data/create/horizon/entity_type/package.json`, staged from `tools/content/package.py`; `machines/package_entity.rs`,
   `rules/package_entity.rs`). A package dropped as an item becomes one the same tick, also those saved as items in old worlds. The box is in its main hand.

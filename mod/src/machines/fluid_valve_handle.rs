@@ -57,7 +57,7 @@ fn colour_of(block: &str) -> Option<Option<&str>> {
     COLOURS.iter().find(|c| **c == name).map(|c| Some(*c))
 }
 
-fn is_handle(block: &str) -> bool {
+pub(super) fn is_handle(block: &str) -> bool {
     colour_of(block).is_some()
 }
 

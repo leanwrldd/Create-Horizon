@@ -86,6 +86,8 @@ struct Client {
     outbox: Vec<Message>,
     /// Ctrl is held with a Wrench in hand, as last told to the server.
     ctrl: bool,
+    /// The chassis' range on the open board, as last told to the server (`newSettingHovered`).
+    hovered: Option<(Pos, i32, bool)>,
 }
 
 static CLIENT: Mutex<Client> = Mutex::new(Client {
@@ -93,6 +95,7 @@ static CLIENT: Mutex<Client> = Mutex::new(Client {
     open: None,
     outbox: Vec::new(),
     ctrl: false,
+    hovered: None,
 });
 
 fn client() -> std::sync::MutexGuard<'static, Client> {
@@ -153,6 +156,18 @@ impl Hooks for Screen {
         };
         for message in messages {
             let _ = host.net_send_to_server(input::CHANNEL, &message.encode());
+        }
+        let group = host.has_control_down();
+        let hover = {
+            let mut c = client();
+            let now = c.open.as_ref().filter(|open| !open.closing && matches!(open.behaviour, Behaviour::Range { .. }));
+            let now = now.map(|open| (open.target.pos, open.selected.value + 1, group));
+            let before = std::mem::replace(&mut c.hovered, now);
+            // The board closed: the chassis' own range again.
+            if now == before { None } else { now.or(before.map(|(pos, _, group)| (pos, 0, group))) }
+        };
+        if let Some((pos, range, group)) = hover {
+            let _ = host.net_send_to_server(input::CHANNEL, &Message::Hover { pos, range, group }.encode());
         }
         if let Some(open) = client().open.as_mut() {
             open.hover.tick();

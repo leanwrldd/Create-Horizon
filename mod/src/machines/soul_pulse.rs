@@ -85,7 +85,7 @@ pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
     let mut guard = client();
     let Some(client) = guard.as_mut() else { return };
     let old = Adapter::Client(host);
-    if !old.playing() || (client.pulses.is_empty() && client.souls.is_empty()) {
+    if !util::in_world(host) || (client.pulses.is_empty() && client.souls.is_empty()) {
         *guard = None;
         return;
     }

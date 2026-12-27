@@ -19,7 +19,6 @@ use create_kinetics::rules::potato_cannon::{self as ammo, Type};
 use create_kinetics::rules::potato_projectile::{self as rules, BlockHit, EntityHit, Stuck};
 
 use super::advancements;
-use crate::compat::adapter::Adapter;
 use crate::compat::{
     events, Compound, Flow, HearsProjectileImpactsEvent, Hooks, Host, ItemStack, LevelTickPostEvent, NetFromServerEvent,
     ProjectileImpactEvent, Tag, UseItemEvent, WorldPrimitivesEvent,
@@ -495,7 +494,7 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
             host.add_particle(&crumb, at, motion);
         }
     }
-    if !Adapter::Client(&*host).playing() {
+    if !util::in_world(&*host) {
         seen().shots.clear();
     }
 }

@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::redstone_link::{
-    Frequency, Key, Links, front_hit, horizontal_angle, slot_centre, slot_hit, slot_pose, view_vector,
+    Frequency, Key, Links, fake_slot, front_hit, horizontal_angle, slot_centre, slot_hit, slot_pose, view_vector,
 };
 use create_kinetics::rules::linked_controller::CONTROLLER;
 use create_kinetics::rules::value_box_face as face;
@@ -497,6 +497,17 @@ impl Hooks for RedstoneLink {
         let Some(facing) = util::facing(host, pos, "facing") else {
             return Flow::Continue;
         };
+        if player.fake {
+            // The middle of the side clicked; the front is 3/16 out from the side the link sits on.
+            let front = Dir::from_normal(event.face) == Some(facing);
+            let depth = if front { -5.0 / 16.0 } else { 0.5 };
+            let local = event.face.map(|n| 0.5 + f64::from(n) * depth);
+            let held = host.held_stack(player.uuid).map(|stack| stack.with_count(1));
+            if util::first_click(host, player.uuid, pos) {
+                set_frequency(host, pos, fake_slot(facing.normal(), event.face, local), held);
+            }
+            return Flow::Cancel;
+        }
         if Dir::from_normal(event.face) != Some(facing) {
             return Flow::Continue;
         }

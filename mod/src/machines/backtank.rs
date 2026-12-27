@@ -18,13 +18,17 @@ use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, ComponentTypesEvent, Compound, Hooks, Host, ItemBarEvent,
-    ItemStack, LevelHost, LootDropsEvent, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent,
-    Tag,
+    EquipmentSlot, Flow, ItemStack, LevelHost, LootDropsEvent, NativeInventoryKind, PlaceBlockEvent, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag,
 };
 
 use crate::{kinetic, util};
 
 const AIR: &str = "Air";
+/// `Inventory`'s slot of the chestplate.
+const CHEST_SLOT: usize = 38;
+/// `SoundSource.PLAYERS`.
+const PLAYERS: usize = 7;
 
 /// `CapacityEnchantment`: the level of Capacity the item had.
 const CAPACITY: &str = "CapacityEnchantment";
@@ -231,6 +235,45 @@ impl Hooks for Backtanks {
             entity.nbt.insert(ITEM.into(), Tag::Compound(item.clone()));
         });
         remember(host.dimension(), event.pos, air, Some(item));
+    }
+
+    /// `BacktankBlock.useItemOn`: a click with no block in hand and nothing worn on the chest puts the tank on.
+    fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
+        let pos = event.pos;
+        let block = host.block(pos);
+        if !is_block(&block) {
+            return Flow::Continue;
+        }
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
+        let held = host.held_stack(player.uuid);
+        if player.fake
+            || player.sneaking
+            || player.game_mode == util::SPECTATOR
+            || held.is_some_and(|stack| &*stack.item == util::WRENCH || host.default_state(&stack.item).is_some())
+            || host.player_equipment(player.uuid, EquipmentSlot::Chest).is_some()
+        {
+            return Flow::Continue;
+        }
+        let Some(entity) = host.mod_block_entity(pos) else {
+            return Flow::Continue;
+        };
+        if !util::first_click(&*host, player.uuid, pos) {
+            return Flow::Cancel;
+        }
+        // `getCloneItemStack`: the tank with what it was placed with, and its air.
+        let mut tank = ItemStack::new(&*block, 1);
+        for (id, value) in item_components(&entity.nbt) {
+            let _ = host.set_component(&mut tank, &id, value);
+        }
+        if host.set_inventory_slot_typed(player.uuid, NativeInventoryKind::Player, CHEST_SLOT, None, Some(tank)).is_err() {
+            return Flow::Continue;
+        }
+        host.play_sound("minecraft:entity.item.pickup", util::centre(pos), PLAYERS, 0.75, 1.0);
+        // `level.destroyBlock(pos, false)`: the drops come back here and are left.
+        let _ = host.destroy_block(pos, None, true);
+        Flow::Cancel
     }
 
     /// The loot table's `copy_components` of the air: the drop carries what the block held.

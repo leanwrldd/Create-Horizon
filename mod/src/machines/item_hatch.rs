@@ -137,6 +137,10 @@ impl Hooks for Hatches {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
+        // `ItemInteractionResult.SUCCESS`: a Deployer's click is taken and does nothing.
+        if player.fake {
+            return Flow::Cancel;
+        }
         let held = host.held_stack(player.uuid);
         let wrench = held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH);
         if player.game_mode == util::SPECTATOR || wrench || (held.is_some() && !player.sneaking) {
