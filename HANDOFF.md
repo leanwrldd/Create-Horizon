@@ -379,6 +379,24 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Working blocks on trains, Deployers, explosions, `/create`** (2026-12-27, played on `native-fe2aeab-2240f5cbfa86` to `-c5c84ada9294`).
+- **A carriage's blocks work** (`actor::tick_carriage`, called from `trains.rs` `work`): drills, saws, harvesters, ploughs, Deployers, funnels,
+  Contacts and Rollers, with the carriage's own storage. Contraption Controls switch them, and a stalled actor holds the train. Played: each of
+  them but the funnels and Contacts, and what a chest held was counted before and after.
+- **Portable Storage Interfaces** link to a carriage and to a cart's structure. Played on a train; not on carts.
+- **The Roller paves along the track** (`rules/trains/roller_paver.rs`, Create's `createHeightProfileForTracks`): it reads the graph, so curves and
+  slopes are followed. Played: tunnel, fill and the curve; not slabs on a slope or the wide fill. Thirteen layers at three ticks each is Create's.
+- **Deployers place and use items again.** Horizon makes no fake player whose name isn't a player's, and ours was called `[Create Deployer]`, so
+  every use on a block had done nothing since `fe2aeab`; recipes and hand-written cases (belts, burners) hid it. The fake now stands two blocks
+  back (`rules::clear_eyes`), or its body would be in the way of the block. Buckets fill and empty the one cell (`open_pipe::empty_bucket`), Flint and
+  Steel lights it, a sheep's wool goes into the hand. Played: planks on air and on stone, bone meal, both buckets, fire, torch, hoe, seeds, minecart, log,
+  button, snowball, shears, sideways and up. A boat isn't put down (its placer's body counts as in its way).
+- **A moving Deployer's hand is saved when it changes** (`actor_tools::save_hand`), not only when the structure stops: a world closed on the way gave
+  back what was placed. Played over a restart: 27 placed, 13 held, of 40.
+- **Real explosions** (`util::explode`): the Mysterious Cuckoo Clock, a Fan Nozzle with over 256 entities, a train crash. All played. A blast with a
+  mod's damage type hurts mobs but no players, so the clock's uses the plain one and the death message is vanilla's (`docs/horizon-requests.md` 10).
+- **`/create` and `/c`** (`create_command.rs`): `trains`, `train remove|tp`, `glue`, `coupling`, `highlight`. The header says what is left out. Played.
+
 **Water in blocks, placement helpers, and what breaks together** (2026-12-26/27, played on `native-fe2aeab-26fe39cc7d33` and `-720df610124b`).
 - The 130 blocks that hold water in Create hold it here: placed into a source, by bucket, when they break, on belts along their whole
   length, and on structures that set down in water (`rules/waterlogging.rs`, `parts.rs` `with_water`). A wet Backtank takes no air.

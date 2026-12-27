@@ -197,21 +197,28 @@ impl Context {
     /// from the last one, unless the actor stalls the structure (`!context.stall && shouldActorTrigger`:
     /// a stalled actor keeps its last motion), and answers the grid cell when a new one was
     /// visited. `reverse` turns a world motion into the structure's own frame
-    /// (`reverseRotation(motion, 1)`); `ignore_first_motion` is the Portable Interface's case.
+    /// (`reverseRotation(motion, 1)`); `ignore_first_motion` is the Portable Interface's case. On a carriage (`train_speed`:
+    /// its train's, or what it had before it stalled) the motion is as long as that, and the first movement needs none.
     pub fn arrive(
         &mut self,
         position: Vec3,
         reverse: &dyn Fn(Vec3) -> Vec3,
         ignore_first_motion: bool,
+        train_speed: Option<f64>,
     ) -> Option<Pos> {
         let mut visited = false;
         if !self.stall
             && let Some(previous) = self.position
         {
             self.motion = sub(position, previous);
+            if let Some(speed) = train_speed {
+                // `Vec3.normalize`.
+                let far = length(self.motion);
+                self.motion = if far < 1.0E-5 { [0.0; 3] } else { self.motion.map(|c| c / far * speed.abs()) };
+            }
             self.relative_motion = reverse(self.motion);
             visited = floor(previous) != floor(position)
-                || ((length(self.relative_motion) > 0.0 || ignore_first_motion) && self.first_movement);
+                || ((length(self.relative_motion) > 0.0 || ignore_first_motion || train_speed.is_some()) && self.first_movement);
         }
         self.position = Some(position);
         visited.then(|| floor(position))
@@ -292,6 +299,15 @@ pub enum Carrier {
     Controlled,
     /// A minecart (`MountedContraption`).
     Minecart,
+    /// A train's carriage (`CarriageContraption`).
+    Carriage,
+}
+
+impl Carrier {
+    /// Whether the actor sleeps on such a structure whatever it does (`BellMovementBehaviour.isActive`).
+    pub fn rests(self, kind: Kind) -> bool {
+        self == Carrier::Carriage && matches!(kind, Kind::Bell(_))
+    }
 }
 
 /// `BlockBreakingMovementBehaviour.getBlockBreakingSpeed`: the structure's animation speed over
@@ -300,6 +316,7 @@ pub fn breaking_speed(animation: f32, carrier: Carrier) -> f32 {
     let lower = match carrier {
         Carrier::Controlled => 1.0 / 128.0,
         Carrier::Minecart => 1.0,
+        Carrier::Carriage => 2.0,
     };
     (animation.abs() / 500.0).clamp(lower, 16.0)
 }
@@ -526,22 +543,36 @@ mod tests {
         let mut ctx = Context::default();
         let same = |v: Vec3| v;
         // The first tick only learns where it is.
-        assert_eq!(ctx.arrive([0.5, 0.5, 0.5], &same, false), None);
+        assert_eq!(ctx.arrive([0.5, 0.5, 0.5], &same, false, None), None);
         // Moving inside the cell: the first movement counts.
-        assert_eq!(ctx.arrive([0.6, 0.5, 0.5], &same, false), Some([0, 0, 0]));
+        assert_eq!(ctx.arrive([0.6, 0.5, 0.5], &same, false, None), Some([0, 0, 0]));
         ctx.visited();
-        assert_eq!(ctx.arrive([0.7, 0.5, 0.5], &same, false), None);
-        assert_eq!(ctx.arrive([1.1, 0.5, 0.5], &same, false), Some([1, 0, 0]));
+        assert_eq!(ctx.arrive([0.7, 0.5, 0.5], &same, false, None), None);
+        assert_eq!(ctx.arrive([1.1, 0.5, 0.5], &same, false, None), Some([1, 0, 0]));
+    }
+
+    #[test]
+    fn on_a_carriage_the_motion_is_as_long_as_the_trains_speed() {
+        let mut ctx = Context::default();
+        let same = |v: Vec3| v;
+        ctx.arrive([0.5; 3], &same, false, Some(0.8));
+        // The first movement needs no motion.
+        assert_eq!(ctx.arrive([0.5; 3], &same, false, Some(0.8)), Some([0, 0, 0]));
+        assert_eq!(ctx.motion, [0.0; 3]);
+        ctx.visited();
+        ctx.arrive([0.4, 0.5, 0.5], &same, false, Some(0.8));
+        assert_eq!(ctx.motion, [-0.8, 0.0, 0.0]);
+        assert!(Carrier::Carriage.rests(kind_of("minecraft:bell").unwrap()) && !Carrier::Carriage.rests(Kind::Drill));
     }
 
     #[test]
     fn a_stalled_actor_keeps_its_last_motion() {
         let mut ctx = Context::default();
         let same = |v: Vec3| v;
-        ctx.arrive([0.5; 3], &same, false);
-        ctx.arrive([1.5, 0.5, 0.5], &same, false);
+        ctx.arrive([0.5; 3], &same, false, None);
+        ctx.arrive([1.5, 0.5, 0.5], &same, false, None);
         ctx.stall = true;
-        assert_eq!(ctx.arrive([1.5, 0.5, 0.5], &same, false), None);
+        assert_eq!(ctx.arrive([1.5, 0.5, 0.5], &same, false, None), None);
         assert_eq!(ctx.motion, [1.0, 0.0, 0.0]);
         assert_eq!(ctx.position, Some([1.5, 0.5, 0.5]));
     }
@@ -561,6 +592,7 @@ mod tests {
         assert_eq!(breaking_speed(-100.0, Carrier::Controlled), 0.2);
         assert_eq!(breaking_speed(0.0, Carrier::Controlled), 1.0 / 128.0);
         assert_eq!(breaking_speed(-100.0, Carrier::Minecart), 1.0);
+        assert_eq!(breaking_speed(-100.0, Carrier::Carriage), 2.0);
         assert_eq!(breaking_speed(-90_000.0, Carrier::Controlled), 16.0);
         assert_eq!(roller_breaking_speed(0.2), 0.3);
     }
@@ -706,7 +738,7 @@ mod tests {
                 let turned = rotate_vec(local, crate::Axis::Y, angle);
                 let ahead = rotate_vec(offset, crate::Axis::Y, angle);
                 let position = [0.5 + turned[0] + ahead[0], 0.5, 0.5 + turned[2] + ahead[2]];
-                let visited = ctx.arrive(position, &|v| rotate_vec(v, crate::Axis::Y, -angle), false);
+                let visited = ctx.arrive(position, &|v| rotate_vec(v, crate::Axis::Y, -angle), false, None);
                 if !is_active(Kind::Harvester, false, Some(facing), ctx.relative_motion, false) {
                     continue;
                 }

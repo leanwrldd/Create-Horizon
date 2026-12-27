@@ -22,15 +22,17 @@
 //! - Mining speed is the tool's rules and the block's hardness, with no enchantment and no `/ 5`
 //!   for being off the ground. `LeftClickBlock` and `BlockState.attack` (a note block's note, a
 //!   dragon egg's hop) are not run, and the hit sound (`SoundType.getHitSound`) isn't played.
-//! - `MobBucketItem.checkExtraContent`, `FLINT_AND_STEEL`'s fire repositioning, the villager and
-//!   player food handling of `activateInner` and the bucket's fake wall (`ItemUseWorld`: a bucket
-//!   uses the real ray, so fluid a few blocks beyond the cell may be taken or put down) are not
-//!   ported. An ender pearl is not thrown (`item == ENDER_PEARL` returns after `useOn`).
+//! - The villager and player food handling of `activateInner` and food or drink taken by nobody
+//!   (`finishUsingItem`) are not ported. A bucket with a mob in it uses the real ray, so it may be
+//!   emptied a few blocks beyond the cell. A boat isn't put down: Horizon counts the body of the
+//!   player who places it as in its way, and this one's is in the cell. An ender pearl is not thrown (`item == ENDER_PEARL`
+//!   returns after `useOn`).
 //! - Create's Deployer clicks on the face the ray meets, and so does this one, but the ray is
 //!   made from the block's collision boxes (`block_collision`), not its outline.
 
-use create_kinetics::rules::deployer::{self as rules, Mode, Punch};
+use create_kinetics::rules::deployer::{self as rules, BucketUse, Mode, Punch};
 use create_kinetics::rules::drill;
+use create_kinetics::rules::filter_items::bucket_fluid;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Hooks, Host, ItemStack, NativeFakeUse, NativeUseTarget, RandomSource};
 
@@ -237,6 +239,10 @@ fn use_on_entity(
     pitch: f32,
 ) -> bool {
     let held = items.first().cloned().flatten();
+    // `entity.captureDrops`: a sheep's wool goes into the hand's inventory.
+    let dimension = host.dimension();
+    let (lo, hi) = (bounds[0].map(|v| v - 2.0), bounds[1].map(|v| v + 2.0));
+    let before = items_near(host, lo, hi);
     // `Player.interactOn` at the middle of the entity, measured from its feet.
     let location = [0.0, (bounds[1][1] - bounds[0][1]) / 2.0, 0.0];
     let target = NativeUseTarget::Entity { id: id as i32, location };
@@ -246,6 +252,9 @@ fn use_on_entity(
     };
     let consumed = used.consumed;
     take_back(host, pos, items, used);
+    if consumed {
+        capture_drops(host, pos, items, lo, hi, &before);
+    }
     consumed
 }
 
@@ -296,7 +305,7 @@ fn use_block(
     yaw: f32,
     pitch: f32,
 ) {
-    let held = items.first().cloned().flatten();
+    let mut held = items.first().cloned().flatten();
     let block = host.block(clicked);
     // `RightClickBlock`: a recipe for the block and the held item applies first.
     if let Some(held) = &held
@@ -343,16 +352,71 @@ fn use_block(
     let mut point = util::centre(clicked);
     let axis = facing.axis().index();
     point[axis] = f64::from(clicked[axis]) + hit.along;
-    let target = NativeUseTarget::Block { pos: clicked, face: util::direction(facing.opposite()), point };
+    let (mut at, mut face) = (clicked, facing.opposite());
+    if drill::is_air(&block) && held.as_ref().is_some_and(|stack| &*stack.item == "minecraft:flint_and_steel") {
+        // `BaseFireBlock.canBePlacedAt`: something to stand on.
+        let fits = !host.block_collision(add(clicked, Dir::Down.normal(), 1)).is_empty();
+        (at, face) = rules::fire_at(clicked, facing, fits);
+        let (centre, normal) = (util::centre(at), face.normal());
+        point = [0, 1, 2].map(|i| centre[i] + f64::from(normal[i]) * 0.5);
+    }
+    let target = NativeUseTarget::Block { pos: at, face: util::direction(face), point };
     let [x, y, z] = clicked.map(f64::from);
     let (lo, hi) = ([x - 1.0, y - 1.0, z - 1.0], [x + 2.0, y + 2.0, z + 2.0]);
     let before = items_near(&*host, lo, hi);
-    if let Some(used) = host.use_as_player(held.unwrap_or_else(empty_stack), origin, yaw, pitch, target, false) {
+    let eyes = rules::clear_eyes(facing, origin);
+    if let Some(used) = host.use_as_player(held.unwrap_or_else(empty_stack), eyes, yaw, pitch, target, false) {
         let consumed = used.consumed;
         take_back(host, pos, items, used);
         if consumed {
             capture_drops(host, pos, items, lo, hi, &before);
+            return;
         }
+    }
+    // The block did nothing with it: `item.use`.
+    held = items.first().cloned().flatten();
+    if let Some(held) = held {
+        use_in_air(host, pos, clicked, items, held, origin, yaw, pitch);
+    }
+}
+
+/// `item.use(itemUseWorld, player, hand)`: a boat, a bucket and the like, which look for their place themselves.
+#[allow(clippy::too_many_arguments)]
+fn use_in_air(
+    host: &mut dyn Host,
+    pos: Pos,
+    clicked: Pos,
+    items: &mut Items,
+    held: ItemStack,
+    origin: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+) {
+    // Sand Paper's own ray looks for an item to polish: `deployer_apply.rs` does that over a belt or a depot.
+    let is = |tag: &str| host.server_item_in_tag(&held, tag).unwrap_or(false);
+    if is("create:deployable_drink") || is("create:sandpaper") {
+        return;
+    }
+    match bucket_fluid(&held.item).map(|fluid| rules::bucket_use(&held.item, fluid)) {
+        Some(BucketUse::Pour(fluid)) => {
+            if super::open_pipe::empty_bucket(host, clicked, fluid) {
+                use_up(host, pos, items, false);
+                place_back(host, pos, items, ItemStack::new("minecraft:bucket", 1));
+            }
+            return;
+        }
+        Some(BucketUse::Fill) => {
+            let source = host.block_property(clicked, "level").as_deref() == Some("0")
+                || host.block_property(clicked, "waterlogged").as_deref() == Some("true")
+                || host.block(clicked) == "minecraft:powder_snow";
+            if !source {
+                return;
+            }
+        }
+        Some(BucketUse::Player) | None => {}
+    }
+    if let Some(used) = host.use_as_player(held, origin, yaw, pitch, NativeUseTarget::Item, false) {
+        take_back(host, pos, items, used);
     }
 }
 

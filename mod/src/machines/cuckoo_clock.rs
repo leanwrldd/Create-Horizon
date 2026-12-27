@@ -13,10 +13,6 @@
 //! - The animation is saved as `Animation` (Create's name) and `AnimationStart`, the game time it
 //!   began, where Create saves a counter it increments each tick; the client derives its progress
 //!   from the game time.
-//! - The mysterious clock's explosion is a primed TNT with no fuse and an `explosion_power` of 3
-//!   (Create's `level.explode(.., 3, false, BLOCK)`), so it blows up as TNT does under `tntExplodes`
-//!   and has TNT's damage source, not `create:cuckoo_surprise`. Horizon gives a mod no call to
-//!   explode directly, and this was not tried in game.
 //! - "natural" dimensions are the Overworld; a custom dimension type is not read.
 //! - No shaft preference on placement (`getPreferredHorizontalFacing`), and no "Is it Time?"
 //!   advancement or time-of-day display source.
@@ -25,7 +21,7 @@ use create_kinetics::rules::cuckoo_clock::{self as rules, Animation};
 use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, ParticleOptions,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, ExplosionInteraction, Flow, Hooks, Host, LevelHost, ParticleOptions,
     ParticleType, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
@@ -165,13 +161,10 @@ impl Hooks for Clock {
             return;
         }
         if rules::explodes(animation, value) {
-            let dimension = host.dimension();
             // `level.destroyBlock(worldPosition, false)`, then the explosion of radius 3.
             host.destroy_block(pos, None, false);
-            host.run_command(&format!(
-                "execute in {dimension} run summon minecraft:tnt {} {} {} {{fuse:0s,explosion_power:3f}}",
-                at[0], at[1], at[2]
-            ));
+            // Not as `create:cuckoo_surprise`: a blast with a mod's damage type hurts mobs but no players (`fe2aeab`).
+            util::explode(host, at, 3.0, ExplosionInteraction::Block, None);
             return;
         }
         for (sound, volume, pitch) in rules::cues(animation, value as i32) {

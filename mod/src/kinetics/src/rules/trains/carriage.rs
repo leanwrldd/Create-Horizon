@@ -535,8 +535,8 @@ impl Carriage {
                             Which::Back => &mut **back,
                             Which::Passive => &mut passive,
                         }),
-                        turn: None,
                         portal: Some(&mut portal),
+                        ..Listeners::default()
                     };
                     moved = point.travel(graph, to_move, &mut selector, &mut listeners);
                 }
@@ -705,7 +705,7 @@ pub fn find_pivot(
             }
             true
         };
-        let mut listeners = Listeners { edge_point: None, turn: None, portal: Some(&mut portal) };
+        let mut listeners = Listeners { portal: Some(&mut portal), ..Listeners::default() };
         scout.travel(graph, direction * distance, &mut selector, &mut listeners);
     }
     pivot

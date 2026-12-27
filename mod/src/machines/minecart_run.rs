@@ -42,7 +42,7 @@ use super::contraption::{self as engine, Live};
 use super::coupling;
 use super::minecart_contraption::{self as carts, key_of};
 use super::minecart_view::CARRIER_LIFT;
-use super::portable_interface_motion::Pose;
+use super::portable_interface_motion::{self as psi_motion, Pose};
 
 /// How often a coupled structure looks for its partner cart again, in ticks.
 const PARTNER_EVERY: u64 = 20;
@@ -265,6 +265,9 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
     let mut stalled = rt.stall.stalled;
     if rules::actors_tick(rt.mode, rotating) {
         stalled = actor::tick(host, key, &mut rt.entity, &pose, now, Carrier::Minecart, Structure::Other);
+        if let Some(live) = engine::live(dimension, key, &rt.entity.nbt) {
+            stalled |= psi_motion::tick(host, key, &live.moving, &pose, now);
+        }
     } else {
         // `positionRider` is the entity's own: who sits on the structure turns with it while its actors wait.
         actor::carry_riders(host, key, &rt.live, &pose, now);

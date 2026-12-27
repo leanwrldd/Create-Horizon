@@ -5,7 +5,6 @@
 //! Known differences from Create, for the README:
 //! - A nozzle breaks on its next tick once its fan is gone or turned, not at once.
 //! - The Wrench only picks it up (as in Create, it never turns it); sneaking picks it up.
-//! - More than 256 pulled entities are removed (players aside) without the explosion.
 //! - No particles; players are pushed through the client half like the fan's.
 
 use std::collections::HashMap;
@@ -14,7 +13,7 @@ use std::sync::{LazyLock, Mutex};
 use create_kinetics::rules::{fan, fan_nozzle as nozzle};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow,
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, ExplosionInteraction, Flow,
     Hooks, Host, LevelHost, StateForPlacementEvent, UseItemOnEvent,
 };
 
@@ -133,7 +132,8 @@ fn tick(host: &mut dyn Host, pos: Pos) {
         state.searched = Some(now);
         look_for_entities(host, dimension, pos, centre, range, &mut state);
         if !pushing && state.entities.len() > nozzle::MAX_PULLED {
-            // Create explodes (without damaging blocks) and discards them all.
+            // `level.explode(null, .., 2, ExplosionInteraction.NONE)`, and all of them are discarded.
+            util::explode(host, centre, 2.0, ExplosionInteraction::None, None);
             for id in std::mem::take(&mut state.entities) {
                 if host.entity(id).is_some_and(|e| host.entity_kind(e).as_deref() != Some("minecraft:player")) {
                     host.remove_entity(dimension, id);

@@ -4,8 +4,9 @@
 //! (which cells, which order, what the filter takes) are `create_kinetics::rules::roller`. This file reads the
 //! world, asks the rules and applies the answer.
 //!
+//! On a train it works along the track under it instead (`Ride::rail`: `rules::trains::roller_paver`).
+//!
 //! Known differences from Create:
-//! - A Roller on a Train (`createHeightProfileForTracks`) isn't ported, as there are no trains.
 //! - The pave and fill states are placed with `setblock`, so a block with a block entity or a state the command
 //!   can't take isn't paved; the filter refuses those anyway (`roller.rs`).
 //! - As in Create, a Roller with no filter in its paving mode swaps a replaceable block (grass, snow) for air and
@@ -111,6 +112,15 @@ fn coin(host: &mut dyn Host) -> bool {
 
 // --- breaking -------------------------------------------------------------------------------------------
 
+/// The cells the Roller works on, and whether a slab goes on top: those under the track on a train
+/// (`createHeightProfileForTracks`), else the visited one.
+fn anchors(cx: &Cx<'_>, actor: &Actor, visited: Pos) -> Vec<(Pos, bool)> {
+    match (cx.ride, actor.state.dir("facing")) {
+        (Some(ride), Some(facing)) => (ride.rail)(actor.local, facing),
+        _ => vec![(visited, false)],
+    }
+}
+
 /// `getPositionsToBreak`: the cells above the visited one that the Roller clears first.
 fn positions_to_break(cx: &mut Cx<'_>, actor: &Actor, visited: Pos) -> Vec<Pos> {
     let mode = mode_of(actor);
@@ -126,8 +136,10 @@ fn positions_to_break(cx: &mut Cx<'_>, actor: &Actor, visited: Pos) -> Vec<Pos> 
         cx.store.has(host, &test)
     };
     let start = rules::starting_y(material.state.is_some(), stored);
+    let anchors = anchors(cx, actor, visited);
     let host: &dyn Host = &*cx.host;
-    rules::positions_to_break(mode, start, visited, &mut |target, column_y| {
+    let bottom_slab = |at: Pos| host.block_property(at, "type").as_deref() == Some("bottom");
+    rules::positions_to_break(mode, start, &anchors, &bottom_slab, &mut |target, column_y| {
         // `testBreakerTarget`.
         let existing = host.block(target);
         let is_pave = existing == material.block();
@@ -239,7 +251,8 @@ fn trigger_paver(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
     };
     let main = material.place();
     let slab = material.slab.clone();
-    let placed = rules::pave(&paving, &[(pos, false)], &mut |target, as_slab| {
+    let anchors = anchors(cx, actor, pos);
+    let placed = rules::pave(&paving, &anchors, &mut |target, as_slab| {
         match (&slab, as_slab) {
             (Some(slab), true) => try_fill(cx, &filter, target, slab),
             _ => try_fill(cx, &filter, target, &main),

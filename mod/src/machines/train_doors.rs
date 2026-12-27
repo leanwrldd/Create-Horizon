@@ -15,8 +15,8 @@
 //!   and take the other leaf of a double door along (`SlidingDoorBlock.setOpen`).
 //! - An Elevator cabin's doors (`getElevatorDoorControl`) are [`tick_elevator`]: they open when the cabin has arrived, by the
 //!   door control of the contact at the column's target floor (`/elevator doors <mode>` on the last Elevator Contact clicked).
-//! - `context.disabled` is read from the structure's saved disabled filters (the Contraption Controls' clicks); the start
-//!   state the Controls give a freshly assembled structure isn't applied to a carriage.
+//! - `context.disabled` is read from the structure's saved disabled filters (what the Contraption Controls start with, and
+//!   the clicks on them).
 //!
 //! Type-checked and unit-tested only (in the rules): not played.
 

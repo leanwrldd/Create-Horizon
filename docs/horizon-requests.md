@@ -25,9 +25,10 @@ to GitHub, whose contributing guide wants one `mod API: ...` issue per ask, so t
 | 8. Mod log output | Not filed: a mod logs with the `log` crate (`log::warn!`), as the modding book does |
 | 8. `/give` with mod components | Not filed: not re-checked on `main` |
 | 9. A declared `waterlogged` counts as lava (a bug) | Not filed yet: found 2026-12-26 |
+| 10. A mod's damage type in `explode` spares players (a bug) | Not filed yet: found 2026-12-27 |
 
-**Answers (checked 2026-12-26).** Done, and in the port's pin: #21564, #21565, #21566, #21567 (`explode`), #21568. #27915 was merged
-on 2026-12-25, after the pin. #18408 is open.
+**Answers (checked 2026-12-26).** Done, and in the port's pin: #21564, #21565, #21566, #21567 (`explode`), #21568. #27915 was fixed
+by a pull request merged on 2026-12-25 (#28199), after the pin and after `nightly-2026-12-25`. #18408 is open.
 
 The sections below are the original list from 2026-12-08.
 
@@ -117,7 +118,8 @@ collide with. The missing calls above: [#27915](https://github.com/horizon-rust/
 
 ## 8. Smaller ones
 
-- **Explosions:** a call to make one (cuckoo clock surprise, train crash). Now a flash and a sound.
+- **Explosions:** a call to make one (cuckoo clock surprise, train crash). Done: `LevelRef::explode`, which the clock, the Fan Nozzle
+  and a train crash use.
 - **Map decorations with text** and a per-map store: train station markers on maps. `map_decorations` has no text.
 - **Another block's slots:** list and insert into another mod's block inventory (cargo, chutes, funnels, Portable Storage Interface),
   and let hoppers reach a mod block's container.
@@ -136,9 +138,23 @@ lava source while it's `true`. Breaking it leaves lava, it spreads lava, and wat
 
 **Now:** the port's blocks take their `waterlogged` from a template that has one (`minecraft:waxed_copper_grate`) instead of declaring it.
 
+## 10. `LevelRef::explode` with a mod's damage type doesn't hurt players (a bug)
+
+**Seen (`fe2aeab`, 2026-12-27, single player, survival, Normal):** the same blast (radius 3, four blocks from the player) with
+`ExplosionSettings::damage_type`:
+
+| `damage_type` | Player's health after | A pig beside it |
+|---|---|---|
+| `minecraft:explosion` | 9.8 of 20 | not looked at |
+| `create:cuckoo_surprise` | 20 | dead |
+
+The type is a registered one, in `#minecraft:is_explosion`, and `/damage @s 4 create:cuckoo_surprise` hurts. With `ExplosionInteraction::Block` and
+`None` alike. Why isn't known: `explosion_hurt_player` (`horizon-client/src/game/entities/explosion.rs`) looks the name up as it does vanilla's.
+
 ## Already in Horizon (for the port to use; not asks)
 
-- `fake_player` (at our pin): the Deployer can act as a real player (enchantments on hits and mining).
+- `fake_player` (at our pin): the Deployer uses items through it; its hits and mining could too (enchantments). It answers nothing for a
+  name that isn't a player's (1 to 16 characters, no space).
 - `block_highlight` (at our pin): hide the vanilla outline over track while placing it.
 - Key mappings with their bound key (at our pin): Linked Controller and train controls can follow rebound keys.
 - `BakedQuadChange` (new on `main`): may let track be drawn tilted on slopes.

@@ -216,7 +216,8 @@ pub(super) fn disassemble(host: &mut dyn Host, uuid: Option<u128>, station_pos: 
     };
     // The schedule goes back to the player or the station (`dropSchedule`) before the train is forgotten.
     for (_, carriage_id, at) in &plan.placements {
-        let Some(rt) = trains::with_dim(dimension, |d| d.take_carriage(train_id, *carriage_id)).flatten() else { continue };
+        let Some(mut rt) = trains::with_dim(dimension, |d| d.take_carriage(train_id, *carriage_id)).flatten() else { continue };
+        trains::stop_work(host, train_id, *carriage_id, &mut rt);
         let yaw = rt.last_pose.map_or(pose::initial_yaw(trains::horizontal_step(rt.direction)), |p| p.yaw);
         let initial = pose::initial_yaw(trains::horizontal_step(rt.direction));
         let transform = Transform::from_angle(*at, Axis::Y, -yaw + initial);

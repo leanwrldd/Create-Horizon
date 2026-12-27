@@ -13,7 +13,7 @@ use std::hash::{BuildHasher, Hasher};
 use create_kinetics::rules::waterlogging;
 use create_kinetics::{Dir, Pos};
 use crate::compat::item_data::{decode_components, encode_components};
-use crate::compat::{Compound, Direction, Flow, Host, ItemStack, Tag};
+use crate::compat::{Compound, Direction, ExplosionInteraction, ExplosionSettings, Flow, Host, ItemStack, Tag};
 
 pub(crate) use crate::{float, int, set_float};
 
@@ -403,6 +403,15 @@ pub fn create_sound(host: &mut dyn Host, name: &str, at: [f64; 3], volume: f32, 
 /// [`create_sound`] at the centre of the block `pos` (`SoundEntry.play(level, player, pos, ..)`).
 pub fn create_sound_at(host: &mut dyn Host, name: &str, pos: Pos, volume: f32, pitch: f32) {
     create_sound(host, name, centre(pos), volume, pitch);
+}
+
+/// `Level.explode(null, damageSource, null, x, y, z, radius, false, interaction)`: nothing set it off, `damage_type` names
+/// what it kills by (vanilla's explosion without one).
+pub fn explode(host: &mut dyn Host, at: [f64; 3], radius: f32, interaction: ExplosionInteraction, damage_type: Option<&str>) {
+    let dimension = host.dimension();
+    let Some(level) = host.level(dimension) else { return };
+    let settings = ExplosionSettings { damage_type: damage_type.map(str::to_owned), ..ExplosionSettings::default() };
+    let _ = level.explode(host.new_server(), None, at, radius, false, interaction, settings);
 }
 
 /// A block's state property as a direction (`facing`).

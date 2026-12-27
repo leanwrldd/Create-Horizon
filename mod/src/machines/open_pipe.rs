@@ -149,6 +149,36 @@ fn outcome(host: &dyn Host, pos: Pos, fluid: &str) -> Pour {
     rules::pour(&space(host, dimension, pos), fluid, World { host, dimension }.ultra_warm())
 }
 
+/// A bucket of `fluid` is emptied into the block at `pos` (`BucketItem.emptyContents`): whether it was.
+pub fn empty_bucket(host: &mut dyn Host, pos: Pos, fluid: &str) -> bool {
+    let outcome = outcome(&*host, pos, fluid);
+    let sound = if fluid == "minecraft:lava" { "minecraft:item.bucket.empty_lava" } else { "minecraft:item.bucket.empty" };
+    match outcome {
+        Pour::Refused | Pour::Reacts(_) | Pour::Spills => return false,
+        Pour::Evaporates => {}
+        Pour::Places | Pour::Waterlogs => {
+            host.play_sound(sound, util::centre(pos), BLOCKS, 1.0, 1.0);
+        }
+    }
+    settle(host, pos, fluid, outcome);
+    true
+}
+
+/// The block at `pos` after a bucket's worth of `fluid` went into it.
+fn settle(host: &mut dyn Host, pos: Pos, fluid: &str, outcome: Pour) {
+    match outcome {
+        Pour::Places => place(host, pos, fluid),
+        Pour::Waterlogs => {
+            host.set_block_property(pos, "waterlogged", "true");
+        }
+        Pour::Evaporates => {
+            let pitch = 2.6 + (util::random_unit() - util::random_unit()) * 0.8;
+            host.play_sound("minecraft:block.fire.extinguish", pos.map(f64::from), BLOCKS, 0.5, pitch);
+        }
+        _ => {}
+    }
+}
+
 /// How much of `fluid` the end at `at` takes now. Where it meets another fluid the two make their block
 /// (`handlePipeSpillCollision`) and nothing is poured.
 pub fn room(host: &mut dyn Host, tanks: &Tanks, at: &Endpoint, fluid: &str) -> i32 {
@@ -171,17 +201,7 @@ pub fn pour(host: &mut dyn Host, tanks: &mut Tanks, at: &Endpoint, fluid: &str, 
         expose(host, at, fluid);
     }
     if poured.done {
-        match outcome {
-            Pour::Places => place(host, pos, fluid),
-            Pour::Waterlogs => {
-                host.set_block_property(pos, "waterlogged", "true");
-            }
-            Pour::Evaporates => {
-                let pitch = 2.6 + (util::random_unit() - util::random_unit()) * 0.8;
-                host.play_sound("minecraft:block.fire.extinguish", pos.map(f64::from), BLOCKS, 0.5, pitch);
-            }
-            _ => {}
-        }
+        settle(host, pos, fluid, outcome);
     }
     poured.taken
 }

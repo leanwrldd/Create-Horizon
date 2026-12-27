@@ -169,6 +169,8 @@ pub struct Listeners<'a> {
     /// `IPortalListener`: a zero-length edge between dimensions, as its two node locations; true
     /// blocks the point.
     pub portal: Option<&'a mut dyn FnMut([TrackNodeLocation; 2]) -> bool>,
+    /// `RollerTravellingPoint.traversalCallback`: every stretch of an edge run along, from the lower position to the higher.
+    pub traversed: Option<&'a mut dyn FnMut(&TrackEdge, f64, f64)>,
 }
 
 /// `TravellingPoint`.
@@ -397,14 +399,16 @@ impl TravellingPoint {
         total_distance: f64,
     ) -> Option<f64> {
         let edge = graph.edge(edge_nodes.0, edge_nodes.1)?;
+        let from = if forward { prev_pos } else { self.position };
+        let to = if forward { self.position } else { prev_pos };
+        if let Some(traversed) = listeners.traversed.as_deref_mut() {
+            traversed(edge, from, to);
+        }
         if edge.is_turn() {
             if let Some(turn) = listeners.turn.as_deref_mut() {
                 turn(total_distance.max(0.0), edge);
             }
         }
-
-        let from = if forward { prev_pos } else { self.position };
-        let to = if forward { self.position } else { prev_pos };
 
         let points = &edge.edge_data.points;
         let length = edge.length();

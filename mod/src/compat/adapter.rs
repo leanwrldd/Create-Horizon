@@ -1307,9 +1307,12 @@ impl Host for Adapter<'_> {
     ) -> Option<NativeFakeUse> {
         /// One fake for every deployer: `create:deployer` in a uuid.
         const FAKE: u128 = 0x6372_6561_7465_3a64_6570_6c6f_7965_7231;
+        /// `DeployerFakePlayer`'s name. Horizon makes no player with a name that isn't a player's (16 letters, no space).
+        const FAKE_NAME: &str = "Deployer";
+        const { assert!(FAKE_NAME.len() <= 16) };
         let host = self.server_mut()?;
         let level = host.level(host.dimension())?;
-        let fake = host.fake_player(level, FAKE, "[Create Deployer]")?;
+        let fake = host.fake_player(level, FAKE, FAKE_NAME)?;
         let action = match target {
             NativeUseTarget::Block { pos, face, point } => {
                 mod_api::PlayerAction::UseOn { hand: mod_api::Hand::Main, pos, hit: mod_api::BlockHit::new(point, face.normal(), false) }

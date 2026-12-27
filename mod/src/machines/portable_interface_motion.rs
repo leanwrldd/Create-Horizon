@@ -24,8 +24,11 @@
 //! timeout), and goes on. The decisions are `rules::portable_interface`.
 //!
 //! Every controller stalls its structure this way (the piston, the bearing and so the windmill, the
-//! gantry, the rope pulley and the elevator). Known difference from Create: the moving interface goes back in as soon as the structure goes on, not once
-//! it has left the block it linked in. `Carriage` contraptions (trains) aren't in this port.
+//! gantry, the rope pulley and the elevator), and so does a cart (`minecart_run.rs`). Known difference from Create: the moving
+//! interface goes back in as soon as the structure goes on, not once it has left the block it linked in.
+//!
+//! A train's carriage ([`tick_on_carriage`]) isn't stalled: its interfaces link while the train is slow enough, for as long
+//! as it stays there, and the schedule decides when it goes on.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -35,6 +38,7 @@ use create_kinetics::rules::portable_interface::{self as rules, Actor, KEEP_ALIV
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{BlockEntityDraw, Compound, Hooks, Host, ModBlockEntity, Tag};
 
+use create_kinetics::rules::collider::StructurePose;
 use create_kinetics::rules::contraption::State;
 
 use super::contraption::Moving;
@@ -98,6 +102,39 @@ pub fn set_stalled(host: &dyn Host, controller: Pos, entity: &mut ModBlockEntity
         });
         entity.nbt.insert(REACH.into(), Tag::IntArray(reaching));
     }
+}
+
+/// The interfaces of the structure of `controller` that are linked now, with how far they reach.
+pub fn linked(dimension: &str, controller: Pos) -> Vec<(Pos, f32)> {
+    let mut out: Vec<(Pos, f32)> = with_actors(|actors| {
+        actors
+            .iter()
+            .filter(|((at, pos, _), m)| *pos == controller && at == dimension && m.actor.working.is_some() && !m.passing)
+            .map(|((_, _, local), m)| (*local, m.distance))
+            .collect()
+    });
+    out.sort_by_key(|(local, _)| *local);
+    out
+}
+
+/// What a carriage's drawing block tells the clients of its linked interfaces: `linked` since `now`, or `last` that let go.
+pub fn write_reach(nbt: &mut Compound, reaching: &[(Pos, f32)], out: bool, since: i64) {
+    let list = reaching.iter().flat_map(|(at, distance)| [at[0], at[1], at[2], distance.to_bits() as i32]).collect();
+    nbt.insert(STALLED.into(), Tag::Byte(i8::from(out)));
+    nbt.insert(REACH.into(), Tag::IntArray(list));
+    nbt.insert(REACH_SINCE.into(), Tag::Long(since));
+}
+
+/// `notifyContraptions`: the stationary interface at `pos` lost its redstone signal, so the moving ones near it look again
+/// (`refreshPSIs`).
+pub fn look_again(dimension: &str, pos: Pos) {
+    with_actors(|actors| {
+        for (_, memory) in actors.iter_mut().filter(|((at, _, _), _)| at == dimension) {
+            if memory.cell.is_some_and(|cell| (0..3).all(|i| (cell[i] - pos[i]).abs() <= 3)) {
+                memory.cell = None;
+            }
+        }
+    });
 }
 
 /// Forgets that the structure was held (it was set down).
@@ -165,6 +202,8 @@ pub enum Pose<'a> {
     /// minimum corner at `t`, turned about Y through the anchor cell's centre by `angle(t)` degrees
     /// (`initialYaw - yaw`).
     Oriented { origin: &'a dyn Fn(f64) -> [f64; 3], angle: &'a dyn Fn(f64) -> f64 },
+    /// A train's carriage where it is this tick, whatever the time asked for.
+    Carriage(&'a StructurePose),
 }
 
 impl Pose<'_> {
@@ -186,6 +225,7 @@ impl Pose<'_> {
                 let o = origin(t);
                 [o[0] + 0.5 + turned[0], o[1] + 0.5 + turned[1], o[2] + 0.5 + turned[2]]
             }
+            Pose::Carriage(at) => at.to_global_vector(l.map(|c| c + 0.5), 1.0, false),
         }
     }
 
@@ -195,6 +235,7 @@ impl Pose<'_> {
             Pose::Translating { .. } => v,
             Pose::Turning { axis, angle, .. } => rules::rotate_vec(v, *axis, angle(t)),
             Pose::Oriented { angle, .. } => rules::rotate_vec(v, Axis::Y, angle(t)),
+            Pose::Carriage(at) => at.apply_rotation(v, 1.0),
         }
     }
 
@@ -205,6 +246,7 @@ impl Pose<'_> {
             Pose::Translating { .. } => v,
             Pose::Turning { axis, angle, .. } => rules::rotate_vec(v, *axis, -angle(t)),
             Pose::Oriented { angle, .. } => rules::rotate_vec(v, Axis::Y, -angle(t)),
+            Pose::Carriage(at) => at.reverse_rotation(v, 1.0),
         }
     }
 }
@@ -217,6 +259,10 @@ struct Memory {
     cell: Option<Pos>,
     /// How far apart the two of the last link are.
     distance: f32,
+    /// Where the probe was last.
+    position: Option<[f64; 3]>,
+    /// On a carriage that is too fast to link.
+    passing: bool,
     seen: i64,
 }
 
@@ -249,6 +295,22 @@ fn floor(v: [f64; 3]) -> Pos {
 /// One tick of every interface on the structure of the controller at `controller`, `now` being
 /// the game time. Answers whether the structure is to be held still.
 pub fn tick(host: &mut dyn Host, controller: Pos, moving: &Moving, pose: &Pose<'_>, now: i64) -> bool {
+    tick_each(host, controller, moving, pose, now, None)
+}
+
+/// [`tick`] for a train's carriage, known by `key`, `speed` being its train's: nothing holds it still.
+pub fn tick_on_carriage(host: &mut dyn Host, key: Pos, moving: &Moving, pose: &Pose<'_>, now: i64, speed: f64) {
+    tick_each(host, key, moving, pose, now, Some(speed));
+}
+
+fn tick_each(
+    host: &mut dyn Host,
+    controller: Pos,
+    moving: &Moving,
+    pose: &Pose<'_>,
+    now: i64,
+    train_speed: Option<f64>,
+) -> bool {
     let dimension = host.dimension();
     let mut any = false;
     let mut stalled = false;
@@ -258,7 +320,7 @@ pub fn tick(host: &mut dyn Host, controller: Pos, moving: &Moving, pose: &Pose<'
         }
         any = true;
         let Some(facing) = block.state.dir("facing") else { continue };
-        stalled |= tick_one(host, dimension, controller, pose, now, block.local, &block.state, facing);
+        stalled |= tick_one(host, dimension, controller, pose, now, block.local, &block.state, facing, train_speed);
     }
     if any && now.rem_euclid(200) == 0 {
         with_actors(|actors| actors.retain(|_, memory| now - memory.seen < STALE));
@@ -276,6 +338,7 @@ fn tick_one(
     local: Pos,
     state: &State,
     facing: Dir,
+    train_speed: Option<f64>,
 ) -> bool {
     let t = now as f64;
     // `actorPosition`: the block's centre plus the active area (1.85 along its facing), turned.
@@ -296,15 +359,25 @@ fn tick_one(
         actor: Actor::default(),
         cell: None,
         distance: 0.0,
+        position: None,
+        passing: false,
         seen: now,
     });
     memory.seen = now;
+    let moved = memory.position.replace(position).is_some_and(|before| before != position);
+    // The Contraption Controls switched it off: it lets go (`onDisabledByControls`).
+    if super::actor::is_off(dimension, controller, &state.name) {
+        memory.actor.reset();
+        with_actors(|actors| actors.insert(key, memory));
+        return false;
+    }
+    memory.passing = moved && train_speed.is_some_and(rules::passes_by);
 
     // `visitNewPosition`: a new grid cell is a new look for a stationary interface.
     let cell = floor(position);
     if memory.cell != Some(cell) {
         memory.cell = Some(cell);
-        if !memory.actor.stall {
+        if !memory.actor.stall && !memory.passing {
             let found = current.and_then(|face| {
                 let host_ref: &dyn Host = &*host;
                 rules::find_interface(cell, face, &|pos| stationary_at(host_ref, pos, &state.name))
@@ -323,6 +396,10 @@ fn tick_one(
         }
     }
 
+    if memory.passing {
+        with_actors(|actors| actors.insert(key, memory));
+        return false;
+    }
     let actor = &mut memory.actor;
     let Some(working) = actor.working else {
         if actor.stall {
@@ -332,7 +409,9 @@ fn tick_one(
         with_actors(|actors| actors.insert(key, memory));
         return stall;
     };
-    actor.arrive(position, motion, rules::centre(working));
+    if train_speed.is_none() {
+        actor.arrive(position, motion, rules::centre(working));
+    }
     let Some(face) = current else {
         actor.reset();
         with_actors(|actors| actors.insert(key, memory));

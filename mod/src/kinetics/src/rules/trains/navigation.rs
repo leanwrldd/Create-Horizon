@@ -1181,7 +1181,7 @@ impl Navigation {
                     }
                 };
 
-                let mut listeners = Listeners { edge_point: Some(&mut on_point), turn: Some(&mut on_turn), portal: None };
+                let mut listeners = Listeners { edge_point: Some(&mut on_point), turn: Some(&mut on_turn), ..Listeners::default() };
 
                 // Adding 50 to the distance due to unresolved inaccuracies in TravellingPoint::travel.
                 self.signal_scout.travel(

@@ -196,27 +196,40 @@ pub(super) fn decouple(host: &mut dyn Host, a: u32, b: u32) {
     }
 }
 
-/// `CouplingHandler.tryToCoupleCarts(null, level, first, second)`: couples two carts with no player and no item.
-/// True when they are coupled afterwards (an existing coupling counts).
+/// Whether the entity is an `AbstractMinecart`.
+pub(super) fn is_cart(host: &dyn Host, id: u32) -> bool {
+    host.entity(id).and_then(|entity| host.entity_kind(entity)).is_some_and(|kind| is_minecart(&kind))
+}
+
+/// Couples two carts for a structure that spans them. True when they are coupled afterwards (an existing coupling counts).
 pub(super) fn couple(host: &mut dyn Host, first: u32, second: u32) -> bool {
+    matches!(join(host, first, second, true), Ok(()) | Err(Some(rules::Refusal::Already)))
+}
+
+/// `CouplingHandler.tryToCoupleCarts` for the command: a coupling as the item makes it, and why not, told to the player.
+pub(super) fn couple_by_command(host: &mut dyn Host, first: u32, second: u32) {
+    if let Err(Some(refusal)) = join(host, first, second, false)
+        && let Some(line) = refusal.message()
+    {
+        tell(host, line);
+    }
+}
+
+/// Couples two carts with no item; `Err(None)` when one of them isn't there.
+fn join(host: &mut dyn Host, first: u32, second: u32, structure: bool) -> Result<(), Option<rules::Refusal>> {
     let mut saved = load(host);
     let links: Vec<Link> = saved.iter().map(|s| s.link).collect();
     let positions = host
         .entity(first)
         .zip(host.entity(second))
         .and_then(|(a, b)| host.entity_position(a).zip(host.entity_position(b)));
-    let Some((pa, pb)) = positions else { return false };
+    let (pa, pb) = positions.ok_or(None)?;
     let distance = ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
-    match rules::try_couple(&links, first, second, distance, rules::MAX_LENGTH) {
-        Ok(link) => {
-            let (Some(ua), Some(ub)) = (uuid_of(host, first), uuid_of(host, second)) else { return false };
-            saved.push(Saved { link, uuids: [ua, ub], structure: true });
-            store(host, &saved);
-            true
-        }
-        Err(rules::Refusal::Already) => true,
-        Err(_) => false,
-    }
+    let link = rules::try_couple(&links, first, second, distance, rules::MAX_LENGTH)?;
+    let uuids = [uuid_of(host, first).ok_or(None)?, uuid_of(host, second).ok_or(None)?];
+    saved.push(Saved { link, uuids, structure });
+    store(host, &saved);
+    Ok(())
 }
 
 /// `spawnSelectionParticles`, for the player who picked the cart alone. Whether the cart is there.

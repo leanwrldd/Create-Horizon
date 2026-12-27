@@ -134,7 +134,7 @@ fn walk(train: &Train, nets: &RailNetworks, location: &TrackGraphLocation, up_no
                 portal = true;
                 true
             };
-            let mut listeners = Listeners { edge_point: None, turn: None, portal: Some(&mut on_portal) };
+            let mut listeners = Listeners { portal: Some(&mut on_portal), ..Listeners::default() };
             probe.travel(graph, distance, &mut steer, &mut listeners);
         }
         out.places.push((probe.node1?, probe.node2?, probe.position));

@@ -20,6 +20,8 @@ use create_kinetics::rules::trains::train_cargo::items_path;
 use crate::compat::{Compound, Hooks, Host, ItemStack, Tag};
 
 use super::contraption::{self as engine, CONTRAPTION, Moving, RUNNING};
+use super::minecart_contraption::carrier_of_key;
+use super::{minecart_run, trains};
 use crate::util;
 
 /// Where a Toolbox saves what each compartment is for.
@@ -34,25 +36,43 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Shared)
 }
 
-/// The structure of the controller at `controller`, if it is running one.
+/// The structure of the controller at `controller`, if it is running one: a block's, a cart's
+/// (`minecart_contraption::key_of`) or a train carriage's (`trains::seat_key`).
 pub(crate) fn load(host: &dyn Host, controller: Pos) -> Option<Moving> {
-    let entity = host.mod_block_entity(controller)?;
+    let dimension = host.dimension();
+    if carrier_of_key(controller).is_some() {
+        let nbt = minecart_run::saved(controller)?;
+        return engine::live(dimension, controller, &nbt).map(|live| live.moving.clone());
+    }
+    let at = if trains::is_carriage_key(controller) { trains::anchor_of(dimension, controller)? } else { controller };
+    let entity = host.mod_block_entity(at)?;
     if !util::boolean(&entity.nbt, RUNNING) {
         return None;
     }
-    let live = engine::live(host.dimension(), controller, &entity.nbt)?;
+    let live = engine::live(dimension, at, &entity.nbt)?;
     Some(live.moving.clone())
 }
 
 /// Puts a structure back in its controller: its saved layout, and the cached copy the set-down
 /// places from.
 pub(crate) fn save(host: &mut dyn Host, controller: Pos, moving: Moving) {
+    let dimension = host.dimension();
+    WRITES.fetch_add(1, Ordering::Relaxed);
+    if carrier_of_key(controller).is_some() {
+        minecart_run::replace(dimension, controller, moving);
+        return;
+    }
+    let mut at = controller;
+    if trains::is_carriage_key(controller) {
+        let Some(anchor) = trains::anchor_of(dimension, controller) else { return };
+        trains::keep_structure(dimension, anchor, &moving);
+        at = anchor;
+    }
     let tag = Tag::Compound(moving.to_nbt(false));
-    host.change_mod_block_entity(controller, &mut |entity| {
+    host.change_mod_block_entity(at, &mut |entity| {
         entity.nbt.insert(CONTRAPTION.into(), tag.clone());
     });
-    engine::set_live(host.dimension(), controller, moving);
-    WRITES.fetch_add(1, Ordering::Relaxed);
+    engine::set_live(dimension, at, moving);
 }
 
 /// How often a structure's storage was written, for whoever keeps a reading of one.
@@ -63,12 +83,19 @@ pub(crate) fn writes() -> u64 {
 }
 
 /// [`save`] inside a transaction that may yet be undone: the cached copy isn't replaced but left alone for the rest of the
-/// tick (`contraption::doubt`). Whether it was written.
+/// tick (`contraption::doubt`), and a carriage learns of it when it's settled (`portable_interface_items.rs`). Whether it was
+/// written: a cart's structure isn't in the world's data, so nothing would undo it, and hoppers don't reach it.
 pub(crate) fn save_in_doubt(host: &mut dyn Host, controller: Pos, moving: &Moving) -> bool {
+    if carrier_of_key(controller).is_some() {
+        return false;
+    }
+    let dimension = host.dimension();
+    let at = if trains::is_carriage_key(controller) { trains::anchor_of(dimension, controller) } else { Some(controller) };
+    let Some(at) = at else { return false };
     let tag = Tag::Compound(moving.to_nbt(false));
-    engine::doubt(host.dimension(), controller);
+    engine::doubt(dimension, at);
     WRITES.fetch_add(1, Ordering::Relaxed);
-    host.change_mod_block_entity(controller, &mut |entity| {
+    host.change_mod_block_entity(at, &mut |entity| {
         entity.nbt.insert(CONTRAPTION.into(), tag.clone());
     })
 }

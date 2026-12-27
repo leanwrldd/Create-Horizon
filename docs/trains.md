@@ -110,8 +110,7 @@ as in Java.
 ## Left out of part 4
 
 - **Cargo**: the Depot, Toolbox, Creative Crate and fallback (other mods') storages (`MountedItemStorageType`s other than the
-  chest / simple / vault types), the Creative Fluid Tank, `SyncedMountedStorage` packets to clients, the storage's contents
-  changing by anything but fuel burning and clicks (no Portable Storage Interface on trains, no Packager at a station), mail
+  chest / simple / vault types), the Creative Fluid Tank, `SyncedMountedStorage` packets to clients, a Packager at a station, mail
   transfer (`runMailTransfer`). `changeDetected` is a diff of the contents every 20 ticks, not a call on each move.
 - **Passengers**: seating by lead (`SeatBlock.getLeashed`), seating when a mob walks onto a seat in the world, the
   `#c:capturing_not_supported` tag (NeoForge's, not in the data), `seatHostileMobs` (on), `TamableAnimal` sitting, a rider's
@@ -204,7 +203,7 @@ Content (`tools/content/train_controls.py`): the Train Controls (`create:control
   down by `place_in_world` turned by `-yaw + initialYaw`; the station remembers the name for the next assembly; the schedule goes back
   to the player or the station (`dropSchedule`).
 - **Running**: `Railways::tick` from `level_tick_post`; `train_net.rs` no longer ticks the points. `updateContraptionAnchors` and the
-  pose (`alignEntity`) are worked out each tick from the wheels. A crash's explosion is a flash and a sound (Horizon has no `explode`).
+  pose (`alignEntity`) are worked out each tick from the wheels.
   Status lines (`TrainStatus`) go to the owner in chat.
 - **Drawing** (why a block entity in an invisible block): Horizon has no entity a mod can draw (a general entity type, declared with
   `declare_general_entity`, has a record, a payload and a tick, and no renderer), so each carriage has an anchor
@@ -373,8 +372,8 @@ Differences and what is left out:
 
 - **Cargo**: a Depot (its slot 0), a Toolbox (`Inventory.Items`, 32 slots) and a Creative Crate (two slots; a burn leaves it whole and
   the fuel's bucket is voided) on a carriage are cargo and fuel (`train_cargo::cargo_slots` / `items_path` / `is_bottomless`;
-  `portable_interface_storage::items_of_with` / `apply_items_with`, which keep a Depot's output slots). The Portable Storage Interface
-  still sees only chests, barrels, shulker boxes and vaults. Other mods' inventories (`FallbackMountedStorageType`) have no copy.
+  `portable_interface_storage::items_of_with` / `apply_items_with`, which keep a Depot's output slots). A Portable Storage Interface
+  on a carriage reaches the same blocks. Other mods' inventories (`FallbackMountedStorageType`) have no copy.
 - **Mail** (`machines/train_mail.rs`, `postbox.rs`): Create has it (`runMailTransfer`). Only a Postbox links to a station
   (`TrainStationFrogportTarget.canSupport`); a Frogport links to a chain. Right-click a Track Station with a Postbox in hand to pick it,
   then place the Postbox within 5 blocks: its `Target` is `{type: "create:train_station", relative_pos}`. The Postbox's tick registers it
