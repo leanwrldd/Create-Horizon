@@ -26,7 +26,7 @@
 //!   (`Items`); the held item is slot 0 (and is saved as `HeldItem` too, as Create does, for
 //!   clients). `Inventory` (the fake player's own inventory) and `Owner` are not saved: there is
 //!   no fake player, and nothing reads the owner.
-//! - No particles (`player.spawnedItemEffects`, `SandPaperItem.spawnParticles`) and no comparator.
+//! - No comparator.
 //! - A placed Deployer isn't lined up with a shaft beside it (`prefersConnectionTo`) and isn't set
 //!   facing down over a belt or a depot (`AssemblyOperatorBlockItem`).
 //! - The hit of a click on the hand is found from the player's eye ray (the hook doesn't give it),
@@ -36,6 +36,9 @@
 //!   click.
 //! - `rules/deployer.rs` and `deployer_use.rs` list the differences of the click, the mining and
 //!   the attack; `deployer_apply.rs` the recipes'.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::belt::Processing;
 use create_kinetics::rules::deployer::{self as rules, BeltView, Mode, Pose, State, Stroke};
@@ -361,6 +364,13 @@ fn waiting(
     true
 }
 
+/// The entity each Deployer hit last, whose drops are still to come.
+static HITS: LazyLock<Mutex<HashMap<(String, Pos), u32>>> = LazyLock::new(Mutex::default);
+
+fn hits() -> MutexGuard<'static, HashMap<(String, Pos), u32>> {
+    HITS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// `activate`: the world's work of the stroke, at the top of the hand's reach.
 fn activate(
     host: &mut dyn Host,
@@ -378,7 +388,12 @@ fn activate(
         apply_on_belt(host, pos, clicked, &mut entity.items);
         return;
     }
-    work::activate(host, pos, facing, saved.mode, &mut entity.items, &mut saved.crack);
+    let key = (host.dimension().to_owned(), pos);
+    let mut hit = hits().get(&key).copied();
+    work::activate(host, pos, facing, saved.mode, &mut entity.items, &mut saved.crack, &mut hit);
+    if let Some(hit) = hit {
+        hits().insert(key, hit);
+    }
     advancements::award(host, pos, DEPLOYER);
 }
 
@@ -389,12 +404,12 @@ fn apply_on_belt(host: &mut dyn Host, pos: Pos, clicked: Pos, items: &mut Items)
         return;
     };
     let mut keep = false;
-    let mut polishing = false;
+    let mut polishing = None;
     let mut casing = None;
     let mut recipe = |host: &mut dyn Host, probe: &ItemStack| -> Option<Vec<ItemStack>> {
         let done = apply::apply(host, probe, &held)?;
         keep = done.keep_held;
-        polishing = done.polishing;
+        polishing = done.polishing.then(|| probe.clone());
         casing = done.results.iter().find_map(|stack| casing_award(&stack.item));
         Some(done.results)
     };
@@ -418,7 +433,9 @@ fn apply_on_belt(host: &mut dyn Host, pos: Pos, clicked: Pos, items: &mut Items)
     }
     let (sound, volume, pitch) = rules::PICKUP_SOUND;
     host.play_sound(sound, at, BLOCKS, volume, pitch);
-    if polishing {
+    if let Some(polished) = polishing {
+        // `player.spawnedItemEffects`: crumbs where the hand is.
+        util::crumbs(host, util::centre(clicked), &polished);
         // `AllSoundEvents.SANDING_SHORT.playOnServer(world, pos, .35f, 1f)`.
         util::create_sound(host, "sanding_short", at, 0.35, 1.0);
     }
@@ -717,6 +734,15 @@ impl Hooks for Deployers {
             if util::differs(&event.entity.nbt, HELD_ITEM, &wanted) {
                 event.entity.nbt.insert(HELD_ITEM.into(), wanted);
                 sync = true;
+            }
+        }
+
+        let key = (host.dimension().to_owned(), pos);
+        let mut hit = hits().remove(&key);
+        if hit.is_some() {
+            sync |= work::collect_kill(host, pos, &mut event.entity.items, &mut hit);
+            if let Some(hit) = hit {
+                hits().insert(key, hit);
             }
         }
 

@@ -7,34 +7,33 @@
 //! (`Player.interactOn` through `Host::use_as_player`), or the block there (a manual
 //! `create:item_application` recipe first, then `useItemOn`: the block reacts, else the held item
 //! is placed or used, else used in the air). In `PUNCH` mode (a left click): the entity is
-//! attacked (`hurt_entity`), or the block mined a stage at a time by the held tool's speed.
+//! attacked (`Player.attack`, the fake player's), or the block mined a stage at a time by the held tool's
+//! speed. Food and drink used on a player feed them (`deployer_feed.rs`).
 //!
 //! Known differences from Create:
-//! - Horizon has no fake player entity. The Deployer's hand is a stack that `use_as_player`
-//!   borrows for a click, so there is no real inventory (just the held stack and an overflow of
-//!   stacks that didn't fit), no `FakePlayer` attributes and no protection by `mayInteract` or by
-//!   the owner. A mob attacked doesn't retaliate (`ignoreDeployerAttacks`) because no entity
-//!   attacks it.
-//! - An attack deals `1 +` the held item's attack damage (`attack`) and no more (no enchantment,
-//!   sweep, critical hit or knockback), as `damage_type` `create:deployer` with no attacker. A
-//!   kill's drops are taken into the hand from the items that appear next to the mob in the same
-//!   tick (`LivingDropsEvent`), and none of its experience drops.
-//! - Mining speed is the tool's rules and the block's hardness, with no enchantment and no `/ 5`
-//!   for being off the ground. `LeftClickBlock` and `BlockState.attack` (a note block's note, a
-//!   dragon egg's hop) are not run, and the hit sound (`SoundType.getHitSound`) isn't played.
-//! - The villager and player food handling of `activateInner` and food or drink taken by nobody
-//!   (`finishUsingItem`) are not ported. A bucket with a mob in it uses the real ray, so it may be
-//!   emptied a few blocks beyond the cell. A boat isn't put down: Horizon counts the body of the
+//! - One fake player acts for every Deployer, holding the hand's stack for a click (`use_as_player`), so there is no real
+//!   inventory (just the held stack and an overflow of stacks that didn't fit) and no owner. No mob attacked by it
+//!   retaliates (Horizon's; in Create only Creepers don't, `ignoreDeployerAttacks`), and who it kills was slain by
+//!   "Deployer".
+//! - A kill's drops go to the hand ([`living_drops`]) the tick after: Horizon drops them when the mob's own turn comes.
+//! - `LeftClickBlock` and `BlockState.attack` (a note block's note, a dragon egg's hop) are not run, and the hit sound
+//!   (`SoundType.getHitSound`) isn't played.
+//! - Food or drink taken by nobody (`finishUsingItem` for the fake player) is not ported. A bucket with a mob in it uses
+//!   the real ray, so it may be emptied a few blocks beyond the cell. A boat isn't put down: Horizon counts the body of the
 //!   player who places it as in its way, and this one's is in the cell. An ender pearl is not thrown (`item == ENDER_PEARL`
 //!   returns after `useOn`).
 //! - Create's Deployer clicks on the face the ray meets, and so does this one, but the ray is
 //!   made from the block's collision boxes (`block_collision`), not its outline.
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
 use create_kinetics::rules::deployer::{self as rules, BucketUse, Mode, Punch};
 use create_kinetics::rules::drill;
 use create_kinetics::rules::filter_items::bucket_fluid;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Hooks, Host, ItemStack, NativeFakeUse, NativeUseTarget, RandomSource};
+use crate::compat::events::stack_old;
+use crate::compat::{FAKE_PLAYER, Flow, Hooks, Host, ItemStack, NativeFakeUse, NativeUseTarget, RandomSource};
 
 use super::deployer_apply as apply;
 use crate::util;
@@ -48,14 +47,30 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Shared)
 }
 
-/// The damage type of a Deployer's attacks (Create's fake player attacks as a player;
-/// `data/create/damage_type/deployer.json` is written by `tools/content/deployer.py`).
-pub(super) const DAMAGE_TYPE: &str = "create:deployer";
 /// The held stack, then the overflow (`DeployerBlockEntity.overflowItems`, up to eleven stacks).
 pub(super) type Items = Vec<Option<ItemStack>>;
 pub(super) const SLOTS: usize = 1 + rules::OVERFLOW;
 /// `SoundSource` ordinals.
 const BLOCKS: usize = 4;
+
+/// The entities Deployers hit last, with what each dropped when it died of it. A hand asks by the entity it hit.
+static KILLS: LazyLock<Mutex<HashMap<u32, Vec<ItemStack>>>> = LazyLock::new(Mutex::default);
+
+fn kills() -> MutexGuard<'static, HashMap<u32, Vec<ItemStack>>> {
+    KILLS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// More entities than this waited for are looked through for those that are gone.
+const KILLS_KEPT: usize = 256;
+
+/// Keeps what `id` drops when a Deployer's hit kills it. One that got away and is gone is forgotten.
+fn expect_drops(host: &dyn Host, id: u32) {
+    let mut kills = kills();
+    if kills.len() >= KILLS_KEPT {
+        kills.retain(|&id, caught| !caught.is_empty() || host.entity(id).is_some());
+    }
+    kills.entry(id).or_default();
+}
 
 /// `blockBreakingProgress`: the block being mined and how far the punches have got.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,7 +117,12 @@ pub(super) fn place_back(host: &mut dyn Host, pos: Pos, items: &mut Items, mut s
     util::spawn_item(host, util::centre(pos), &stack, [0.0; 3], 10);
 }
 
-/// `heldItem.hurtAndBreak(amount, player, MAINHAND)`: the held item wears, and breaks when it is
+/// The level of an enchantment on a stack, 0 without it.
+fn enchanted(stack: &ItemStack, enchantment: &str) -> u32 {
+    stack.enchantments().iter().find(|(id, _)| &**id == enchantment).map_or(0, |(_, level)| *level)
+}
+
+/// `heldItem.hurtAndBreak(amount, player, MAINHAND)`: the held item wears, less with Unbreaking, and breaks when it is
 /// worn out. An item with no durability doesn't wear.
 pub(super) fn wear_held(host: &mut dyn Host, pos: Pos, items: &mut Items, amount: u32) {
     if amount == 0 {
@@ -115,6 +135,7 @@ pub(super) fn wear_held(host: &mut dyn Host, pos: Pos, items: &mut Items, amount
     if max == 0 {
         return;
     }
+    let amount = rules::wear_left(amount, enchanted(stack, "minecraft:unbreaking"), |n| (util::random() % u64::from(n)) as u32);
     match rules::worn(stack.damage, max, amount) {
         Some(damage) => stack.damage = damage,
         None => {
@@ -159,6 +180,7 @@ fn take_back(host: &mut dyn Host, pos: Pos, items: &mut Items, used: NativeFakeU
 // --- the stroke's work ----------------------------------------------------------------------------
 
 /// `DeployerHandler.activate` for the Deployer at `pos` facing `facing`, whose hand is `items`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn activate(
     host: &mut dyn Host,
     pos: Pos,
@@ -166,6 +188,7 @@ pub(super) fn activate(
     mode: Mode,
     items: &mut Items,
     crack: &mut Option<Crack>,
+    hit: &mut Option<u32>,
 ) {
     let normal = facing.normal();
     let clicked = add(pos, normal, 2);
@@ -186,9 +209,14 @@ pub(super) fn activate(
             .unwrap_or(0) as usize;
         let (id, bounds) = cell[at];
         let success = match mode {
-            Mode::Use => use_on_entity(host, pos, items, id, bounds, origin, yaw, pitch),
+            Mode::Use => {
+                use_on_entity(host, pos, items, id, bounds, origin, yaw, pitch) || feed_player(host, pos, clicked, items, id)
+            }
             Mode::Punch => {
-                attack(host, pos, items, id, bounds);
+                collect_kill(host, pos, items, hit);
+                expect_drops(host, id);
+                *hit = Some(id);
+                attack(host, pos, items, id, bounds, origin, yaw, pitch);
                 true
             }
         };
@@ -258,20 +286,87 @@ fn use_on_entity(
     consumed
 }
 
-/// `player.attack(entity)`: what the held item deals, its wear, and the drops of a kill taken
-/// into the hand. Always counts as a success, as in Create.
-fn attack(host: &mut dyn Host, pos: Pos, items: &mut Items, id: u32, bounds: [[f64; 3]; 2]) {
-    let dimension = host.dimension();
+/// Food or drink for the player in front, with its crumbs (`player.spawnedItemEffects`).
+fn feed_player(host: &mut dyn Host, pos: Pos, clicked: Pos, items: &mut Items, id: u32) -> bool {
+    let Some(fed) = super::deployer_feed::feed(host, items, id) else {
+        return false;
+    };
+    if let Some(left) = fed.left {
+        place_back(host, pos, items, left);
+    }
+    util::crumbs(host, util::centre(clicked), &fed.eaten);
+    true
+}
+
+/// `player.attack(entity)` with the held item, its enchantments and its wear; the drops of a kill are taken into the hand.
+/// Always counts as a success, as in Create.
+#[allow(clippy::too_many_arguments)]
+fn attack(
+    host: &mut dyn Host,
+    pos: Pos,
+    items: &mut Items,
+    id: u32,
+    bounds: [[f64; 3]; 2],
+    origin: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+) {
+    let kind = host.entity(id).and_then(|entity| host.entity_kind(entity));
+    if !kind.is_some_and(|kind| rules::attackable(&kind)) {
+        return;
+    }
     let held = items.first().cloned().flatten();
-    let damage = rules::attack_damage(held.as_ref().map(|stack| &*stack.item));
     let (lo, hi) = (bounds[0].map(|v| v - 2.0), bounds[1].map(|v| v + 2.0));
     let before = items_near(host, lo, hi);
-    let hurt = host.hurt_entity(dimension, id, damage, DAMAGE_TYPE, None);
-    if hurt && let Some(held) = &held {
-        wear_held(host, pos, items, rules::wear_per_attack(&held.item));
-    }
-    // `LivingDropsEvent`: what the kill dropped goes into the hand's inventory instead.
+    let target = NativeUseTarget::Attack { id: id as i32 };
+    let Some(used) = host.use_as_player(held.unwrap_or_else(empty_stack), origin, yaw, pitch, target, false) else {
+        return;
+    };
+    take_back(host, pos, items, used);
+    // `entity.captureDrops`: a broken boat or minecart. What a mob drops comes by `living_drops`.
     capture_drops(host, pos, items, lo, hi, &before);
+}
+
+/// `DeployerFakePlayer.deployerCollectsDropsFromKilledEntities`: what a Deployer's kill drops is kept for its hand.
+pub fn living_drops(host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LivingDropsEvent<'_>) {
+    let host = &*host;
+    let killer = u32::try_from(event.source.causing).ok().and_then(|id| host.entity(id)).and_then(|entity| entity.known_uuid(host));
+    if killer != Some(FAKE_PLAYER) {
+        return;
+    }
+    if let Some(caught) = kills().get_mut(&event.entity) {
+        caught.extend(event.drops.drain(..).filter_map(|drop| stack_old(host, &drop.stack)));
+    }
+}
+
+/// Puts what the entity the hand hit last has dropped into the hand's inventory. True when there was any.
+pub(super) fn collect_kill(host: &mut dyn Host, pos: Pos, items: &mut Items, hit: &mut Option<u32>) -> bool {
+    let Some(id) = *hit else { return false };
+    let caught = {
+        let mut kills = kills();
+        match kills.get(&id) {
+            // Still alive, or it left nothing.
+            Some(caught) if caught.is_empty() => {
+                if host.entity(id).is_some() {
+                    return false;
+                }
+                kills.remove(&id);
+                Vec::new()
+            }
+            _ => kills.remove(&id).unwrap_or_default(),
+        }
+    };
+    *hit = None;
+    let any = !caught.is_empty();
+    for stack in caught {
+        place_back(host, pos, items, stack);
+    }
+    any
+}
+
+/// `DeployerFakePlayer.deployerKillsDoNotSpawnXP`.
+pub fn living_experience_drop(event: &mod_api::LivingExperienceDropEvent<'_>) -> Flow {
+    if event.attacking_player == Some(FAKE_PLAYER) { Flow::Cancel } else { Flow::Continue }
 }
 
 /// The ids of the item entities in the box.
@@ -452,6 +547,7 @@ fn punch_block(
     let hardness = drill::hardness(&block);
     let in_tag = |tag: &str| host.block_name_in_tag(&block, tag).unwrap_or(false);
     let speed = rules::mining_speed(Some(&*held.item), &block, in_tag);
+    let speed = rules::dig_speed(speed, enchanted(&held, "minecraft:efficiency"));
     let harvests = rules::has_correct_tool(Some(&*held.item), &block, in_tag);
     let destroy = rules::destroy_progress(speed, hardness, harvests);
     let before = crack.map_or(0.0, |crack| crack.progress);

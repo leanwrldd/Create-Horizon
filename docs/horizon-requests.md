@@ -153,7 +153,7 @@ The type is a registered one, in `#minecraft:is_explosion`, and `/damage @s 4 cr
 
 ## Already in Horizon (for the port to use; not asks)
 
-- `fake_player` (at our pin): the Deployer uses items through it; its hits and mining could too (enchantments). It answers nothing for a
+- `fake_player` (at our pin): the Deployer uses items and hits through it. It answers nothing for a
   name that isn't a player's (1 to 16 characters, no space).
 - `block_highlight` (at our pin): hide the vanilla outline over track while placing it.
 - Key mappings with their bound key (at our pin): Linked Controller and train controls can follow rebound keys.

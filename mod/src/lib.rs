@@ -1125,6 +1125,19 @@ impl mod_api::Hooks for Mod {
         compat::world::living_incoming_damage(event)
     }
 
+    fn living_drops(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LivingDropsEvent<'_>) -> mod_api::Flow {
+        machines::deployer_use::living_drops(host, event);
+        mod_api::Flow::Continue
+    }
+
+    fn living_experience_drop(
+        &self,
+        _: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::LivingExperienceDropEvent<'_>,
+    ) -> mod_api::Flow {
+        machines::deployer_use::living_experience_drop(event)
+    }
+
     fn living_knockback(
         &self,
         _: &mut dyn mod_api::LevelRandomHost,

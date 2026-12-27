@@ -44,7 +44,7 @@ impl Adapter<'_> {
 /// The new API issues a particle key at registration only; `register_particles` asks for the ones the glue uses.
 static PARTICLE_KEYS: LazyLock<Mutex<HashMap<&'static str, mod_api::ParticleKey>>> = LazyLock::new(Mutex::default);
 
-const PARTICLE_IDS: [(ParticleType, &str); 17] = [
+const PARTICLE_IDS: [(ParticleType, &str); 18] = [
     (ParticleType::LargeSmoke, "minecraft:large_smoke"),
     (ParticleType::HappyVillager, "minecraft:happy_villager"),
     (ParticleType::Dust, "minecraft:dust"),
@@ -62,6 +62,7 @@ const PARTICLE_IDS: [(ParticleType, &str); 17] = [
     (ParticleType::Lava, "minecraft:lava"),
     (ParticleType::EndRod, "minecraft:end_rod"),
     (ParticleType::ItemSlime, "minecraft:item_slime"),
+    (ParticleType::Item, "minecraft:item"),
 ];
 
 /// Called from `Hooks::register`.
@@ -82,6 +83,12 @@ pub(super) fn particle_new(options: &ParticleOptions) -> Option<mod_api::Particl
         ParticleType::Dust => mod_api::ParticleOptions::dust(key, [options.color[0], options.color[1], options.color[2]], options.scale),
         _ => mod_api::ParticleOptions::simple(key),
     })
+}
+
+/// `ItemParticleOption` of the stack, for a server to send; each client finds the item's texture itself.
+pub fn item_crumbs(stack: mod_api::ItemStack) -> Option<mod_api::ParticleOptions> {
+    let key = lock(&PARTICLE_KEYS).get("minecraft:item").copied()?;
+    Some(mod_api::ParticleOptions::item_stack(key, stack))
 }
 
 /// `ClientLevel.addParticle` of one block-crack particle with the texture `sprite`.

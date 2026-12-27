@@ -379,6 +379,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Deployers hit, mine and feed** (2026-12-27, played on `native-fe2aeab-a29d04e39465` to `-3f91d3483576`).
+- **A hit is the game's own player attack** (`NativeUseTarget::Attack`), so the sword's damage, Sharpness, Looting, Fire Aspect and wear count. What it
+  kills drops nothing on the floor and no experience: `deployer_use::living_drops` keeps the drops, and the hand takes them on its next tick
+  (`collect_kill`), because Horizon drops them only when the mob's own turn comes. Played: a blaze with Looting, pigs with and without Sharpness,
+  a chicken, and a pig in front of a moving train (the porkchop went into its chest).
+- **Never attack an item, an orb or an arrow with the fake player** (`rules::attackable`): the game throws out a player who does.
+- **Mining has the tool's speed, Efficiency, Unbreaking and Fortune,** a fifth as fast as a standing player's: Create's fake player is never on the ground.
+  An iron pickaxe takes stone in three strokes. An ore gives its experience, as in Create.
+- **Food, drinks and potions feed the player in the cell** (`deployer_feed.rs`, table `rules/player_foods.rs` from
+  `tools/content/_player_foods_gen.py`): hunger, saturation, effects, bowl or bottle back. Not given: a suspicious stew's and a custom potion's effects.
+- Polishing with Sand Paper, by hand or Deployer, throws crumbs of the item.
+- For test rigs: `data merge` of `Items` with an empty `components:{}` left Deployers acting as if the hand were empty (they mined and fed
+  nothing). Leave the key out.
+
 **Working blocks on trains, Deployers, explosions, `/create`** (2026-12-27, played on `native-fe2aeab-2240f5cbfa86` to `-c5c84ada9294`).
 - **A carriage's blocks work** (`actor::tick_carriage`, called from `trains.rs` `work`): drills, saws, harvesters, ploughs, Deployers, funnels,
   Contacts and Rollers, with the carriage's own storage. Contraption Controls switch them, and a stalled actor holds the train. Played: each of

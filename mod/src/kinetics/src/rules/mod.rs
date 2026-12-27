@@ -150,6 +150,7 @@ pub mod pipe_flow;
 pub mod piston;
 pub mod placard;
 pub mod placement_helpers;
+pub mod player_foods;
 pub mod plough;
 pub mod ponder_anim;
 pub mod ponder_arm;

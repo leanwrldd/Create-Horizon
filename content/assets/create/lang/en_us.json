@@ -112,7 +112,6 @@
   "block.create.cuckoo_clock": "Cuckoo Clock",
   "block.create.mysterious_cuckoo_clock": "Cuckoo Clock",
   "block.create.deployer": "Deployer",
-  "death.attack.create.deployer": "%1$s was slain by a rogue Deployer",
   "block.create.desk_bell": "Desk Bell",
   "create.subtitle.desk_bell": "Reception bell dings",
   "block.create.pulse_repeater": "Pulse Repeater",

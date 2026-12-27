@@ -11,15 +11,12 @@
 //! `deployer_items.rs` from the game's own data.
 //!
 //! Known differences from Create (the glue, `machines/deployer*.rs`, lists the rest):
-//! - No fake player entity: its work goes through `Host::use_as_player` (use), `hurt_entity`
-//!   (attack) and `destroy_block` (break). It has no inventory beyond the held stack and the
-//!   overflow, no attributes, and mobs don't retaliate against it.
-//! - Mining speed is the tool's `Tool` component and the block's hardness, with no enchantments,
-//!   no Haste, and no `/ 5` for a player off the ground (a fake player never lands: Create's
-//!   own value there is not checked here).
-//! - Attacks deal `1 + the item's mainhand attack_damage` and wear a weapon by its
-//!   `item_damage_per_attack`: no enchantment damage, sweep, critical hit or knockback.
+//! - Its work goes through Horizon's fake player for a click at a time (`Host::use_as_player`: use and attack) and
+//!   `destroy_block` (break). It has no inventory beyond the held stack and the overflow, and mobs don't retaliate
+//!   against it.
+//! - Mining speed is the tool's `Tool` component, Efficiency and the block's hardness: no attribute another mod's item adds.
 
+use super::player_foods::{FOODS, Food};
 use super::sandpaper;
 use crate::belt::Processing;
 use crate::{Axis, Dir};
@@ -595,19 +592,39 @@ pub fn item(id: &str) -> Option<&'static Item> {
         .map(|i| &facts::ITEMS[i])
 }
 
-/// A player's own attack damage, before what the item adds (`Attributes.ATTACK_DAMAGE` base).
-pub const FIST_DAMAGE: f32 = 1.0;
-
-/// What `player.attack` deals with `held` in the main hand: the base 1 plus the item's mainhand
-/// attack damage modifier, at full strength (`getCurrentItemAttackStrengthDelay` is 1/64).
-pub fn attack_damage(held: Option<&str>) -> f32 {
-    FIST_DAMAGE + held.and_then(item).map_or(0.0, |item| item.attack)
+/// `Entity.isAttackable`: false for what a player's attack does nothing to. The game drops a player who attacks one of
+/// these, its fake one too.
+pub fn attackable(kind: &str) -> bool {
+    !matches!(
+        kind,
+        "minecraft:item" | "minecraft:experience_orb" | "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
+    )
 }
 
-/// What an attack costs the held item (`Item.hurtEnemy` through `Weapon.itemDamagePerAttack`),
-/// 0 for an item that isn't a weapon.
-pub fn wear_per_attack(held: &str) -> u32 {
-    item(held).filter(|item| item.weapon).map_or(0, |item| item.damage_per_attack)
+/// What a player gets of the item when a Deployer uses it on them. `can_eat` is `Player.canEat`, asked with whether the
+/// food can always be eaten; a drink is drunk whenever.
+pub fn feeds(held: &str, can_eat: impl FnOnce(bool) -> bool) -> Option<&'static Food> {
+    let food = FOODS.binary_search_by(|food| food.id.cmp(held)).ok().map(|at| &FOODS[at])?;
+    let drink = food.nutrition == 0;
+    (drink || can_eat(food.always)).then_some(food)
+}
+
+/// `FoodConstants.MAX_FOOD`.
+const MAX_FOOD: i32 = 20;
+
+/// `FoodData.eat`: the food level and the saturation after it.
+pub fn eaten(food: &Food, level: i32, saturation: f32) -> (i32, f32) {
+    let level = (level + food.nutrition).clamp(0, MAX_FOOD);
+    (level, (saturation + food.saturation).clamp(0.0, level as f32))
+}
+
+/// What Unbreaking leaves of a tool's wear (`minecraft:unbreaking`'s `item_damage`): each point is spared with a chance of
+/// `level / (level + 1)`. `random(n)` is a number below `n`.
+pub fn wear_left(amount: u32, unbreaking: u32, mut random: impl FnMut(u32) -> u32) -> u32 {
+    if unbreaking == 0 {
+        return amount;
+    }
+    (0..amount).filter(|_| random(unbreaking + 1) == 0).count() as u32
 }
 
 /// What breaking a block costs the held item (`ItemStack.mineBlock`: `Tool.damagePerBlock` unless
@@ -687,6 +704,14 @@ pub fn destroy_progress(speed: f32, hardness: f32, correct_tool: bool) -> f32 {
         return 0.0;
     }
     speed / hardness / if correct_tool { 30.0 } else { 100.0 }
+}
+
+/// `Player.getDigSpeed` for a Deployer's fake player: Efficiency adds its square and one (`MINING_EFFICIENCY`) where the
+/// tool is of use, and a player who isn't on the ground digs at a fifth. Create's fake player is only ever put in its
+/// place (`setPos`), so it never is.
+pub fn dig_speed(tool: f32, efficiency: u32) -> f32 {
+    let speed = if tool > 1.0 && efficiency > 0 { tool + (efficiency * efficiency + 1) as f32 } else { tool };
+    speed / 5.0
 }
 
 /// `activateInner`'s multiplier: a punch counts for sixteen ticks of mining.
@@ -1031,17 +1056,52 @@ mod tests {
     }
 
     #[test]
-    fn attacks_are_one_plus_the_weapon() {
-        // `minecraft:attribute_modifiers` of the game's own data.
-        assert_eq!(attack_damage(None), 1.0);
-        assert_eq!(attack_damage(Some("minecraft:stick")), 1.0);
-        assert_eq!(attack_damage(Some("minecraft:iron_sword")), 6.0);
-        assert_eq!(attack_damage(Some("minecraft:diamond_sword")), 7.0);
-        assert_eq!(attack_damage(Some("minecraft:wooden_sword")), 4.0);
-        assert_eq!(attack_damage(Some("minecraft:iron_axe")), 9.0);
-        assert_eq!(wear_per_attack("minecraft:iron_sword"), 1);
-        assert_eq!(wear_per_attack("minecraft:iron_axe"), 2);
-        assert_eq!(wear_per_attack("minecraft:stick"), 0);
+    fn a_dropped_item_is_not_attacked() {
+        assert!(attackable("minecraft:pig"));
+        assert!(attackable("minecraft:minecart"));
+        assert!(!attackable("minecraft:item"));
+        assert!(!attackable("minecraft:experience_orb"));
+    }
+
+    #[test]
+    fn a_hungry_player_is_fed_and_a_full_one_only_what_can_always_be_eaten() {
+        assert!(FOODS.windows(2).all(|w| w[0].id < w[1].id));
+        let full = |always: bool| always;
+        let hungry = |_: bool| true;
+        assert!(feeds("minecraft:bread", full).is_none());
+        assert!(feeds("minecraft:golden_apple", full).is_some());
+        assert!(feeds("minecraft:potion", full).is_some());
+        assert!(feeds("minecraft:stone", hungry).is_none());
+        let stew = feeds("minecraft:mushroom_stew", hungry).expect("a stew");
+        assert_eq!(stew.leaves, Some("minecraft:bowl"));
+        let bread = feeds("minecraft:bread", hungry).expect("bread");
+        assert_eq!(eaten(bread, 10, 0.0), (15, 6.0));
+        // The saturation is never above the food level, nor that above 20.
+        let roll = feeds("create:sweet_roll", hungry).expect("a roll");
+        assert_eq!(eaten(roll, 19, 15.0), (20, 20.0));
+    }
+
+    #[test]
+    fn unbreaking_spares_a_tool() {
+        assert_eq!(wear_left(2, 0, |_| 1), 2);
+        assert_eq!(wear_left(2, 3, |_| 1), 0);
+        assert_eq!(wear_left(2, 3, |_| 0), 2);
+        // Every point has its own chance, one in four wearing at Unbreaking III.
+        let mut rolls = [0, 1, 2, 3].into_iter();
+        assert_eq!(wear_left(4, 3, |n| { assert_eq!(n, 4); rolls.next().expect("a roll") }), 1);
+    }
+
+    #[test]
+    fn a_fake_player_digs_off_the_ground() {
+        assert_eq!(dig_speed(1.0, 0), 0.2);
+        // Efficiency does nothing for a tool of no use.
+        assert_eq!(dig_speed(1.0, 5), 0.2);
+        assert_eq!(dig_speed(8.0, 5), 34.0 / 5.0);
+        // Stone by an iron pickaxe takes three punches (0.43 each).
+        let per_tick = destroy_progress(dig_speed(6.0, 0), 1.5, true);
+        let Punch::Crack { progress, .. } = punch(per_tick, 0.0) else { panic!("a crack") };
+        let Punch::Crack { progress, .. } = punch(per_tick, progress) else { panic!("a crack") };
+        assert_eq!(punch(per_tick, progress), Punch::Break);
     }
 
     #[test]

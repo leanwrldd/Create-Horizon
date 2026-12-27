@@ -73,6 +73,8 @@ pub(super) enum Extra {
 pub(super) struct Hand {
     items: Items,
     crack: Option<Crack>,
+    /// The entity it hit last, whose drops are still to come.
+    hit: Option<u32>,
     timer: i32,
     /// The deployed Schematic's blocks, with what they were loaded for (file, turn, mirror).
     print: Option<(String, Layout)>,
@@ -543,7 +545,7 @@ pub(super) fn write_hand(data: &mut Compound, items: &Items) {
 
 fn hand_mut(actor: &mut Actor) -> &mut Hand {
     if !matches!(actor.extra, Extra::Deployer(_)) {
-        actor.extra = Extra::Deployer(Box::new(Hand { items: hand_of(&actor.data), crack: None, timer: 0, print: None }));
+        actor.extra = Extra::Deployer(Box::new(Hand { items: hand_of(&actor.data), crack: None, hit: None, timer: 0, print: None }));
     }
     match &mut actor.extra {
         Extra::Deployer(hand) => hand,
@@ -623,7 +625,7 @@ fn activate(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     let lays_track = matches!(cx.carrier, Carrier::Minecart | Carrier::Carriage)
         && hand.items.first().and_then(Option::as_ref).is_some_and(|held| is_track(&held.item))
         && !is_track(&cx.host.block(cell));
-    hand::activate(cx.host, at, turned, mode, &mut hand.items, &mut hand.crack);
+    hand::activate(cx.host, at, turned, mode, &mut hand.items, &mut hand.crack, &mut hand.hit);
     // `checkForTrackPlacementAdvancement`.
     if lays_track
         && is_track(&cx.host.block(cell))
@@ -727,6 +729,14 @@ fn should_activate(host: &dyn Host, cell: Pos, facing: Dir, held: Option<&ItemSt
 
 /// `DeployerMovementBehaviour.tick`: a block being mined is punched again every 20 ticks.
 fn deployer_tick(cx: &mut Cx<'_>, actor: &mut Actor) {
+    let at = actor.ctx.position.map(|p| p.map(|v| v.floor() as i32));
+    let hand = hand_mut(actor);
+    if let Some(at) = at
+        && hand::collect_kill(cx.host, at, &mut hand.items, &mut hand.hit)
+    {
+        dispose_excess(cx, actor);
+        save_hand(cx, actor);
+    }
     if !actor.ctx.stall {
         return;
     }

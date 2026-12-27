@@ -22,7 +22,7 @@ include!("types_names.rs");
 
 pub mod adapter;
 mod host_services;
-pub use host_services::{add_client_block_particle, add_client_tinted_particle, add_client_options, add_client_particle, register_particles};
+pub use host_services::{item_crumbs, add_client_block_particle, add_client_tinted_particle, add_client_options, add_client_particle, register_particles};
 pub mod events;
 pub mod items;
 pub mod client;
@@ -32,6 +32,9 @@ pub mod world;
 pub mod menu_input;
 pub mod recipe_lookup;
 pub use adapter::Adapter;
+
+/// The uuid of the fake player every Deployer and Arm acts through: `create:deployer`, in letters.
+pub const FAKE_PLAYER: u128 = 0x6372_6561_7465_3a64_6570_6c6f_7965_7231;
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};

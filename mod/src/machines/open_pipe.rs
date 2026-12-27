@@ -261,7 +261,8 @@ fn expose(host: &mut dyn Host, at: &Endpoint, fluid: &str) {
     }
 }
 
-fn give(host: &mut dyn Host, dimension: &str, id: u32, effect: &Effect) {
+/// Gives the entity `id` the effect; an instant one heals or hurts it.
+pub(super) fn give(host: &mut dyn Host, dimension: &str, id: u32, effect: &Effect) {
     let Some(entity) = host.entity(id) else { return };
     let Some(living) = host.living(entity) else { return };
     if !effect.instant {

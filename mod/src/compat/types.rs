@@ -563,6 +563,8 @@ pub enum NativeUseTarget {
     Block { pos: [i32; 3], face: Direction, point: [f64; 3] },
     Item,
     Entity { id: i32, location: [f64; 3] },
+    /// `Player.attack`, at full strength.
+    Attack { id: i32 },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -995,6 +997,8 @@ pub enum ParticleType {
     EndRod,
     /// `ITEM_SLIME`: Super Glue taken off.
     ItemSlime,
+    /// `ITEM`: crumbs of a stack, sent by [`item_crumbs`](super::item_crumbs).
+    Item,
 }
 
 /// The old particle options: only what the glue builds (`simple`, `dust`).
