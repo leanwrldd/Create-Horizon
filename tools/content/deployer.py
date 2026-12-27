@@ -67,9 +67,6 @@ TAB = ["deployer"]
 
 NAMES = {
     "block.create.deployer": "Deployer",
-    # `create.block.deployer.damage_source_name` is "a rogue Deployer": what the fake player is
-    # called in the death message of a player attack, `death.attack.player`.
-    "death.attack.create.deployer": "%1$s was slain by a rogue Deployer",
 }
 
 RECIPES = {
@@ -98,13 +95,4 @@ _WOODS = ["acacia_wood", "birch_wood", "cherry_wood", "crimson_hyphae", "dark_oa
 TAGS = {
     "c:item/stripped_logs": [f"minecraft:stripped_{name}" for name in _LOGS],
     "c:item/stripped_woods": [f"minecraft:stripped_{name}" for name in _WOODS],
-}
-
-# The damage type of a Deployer's attack. Create has no file for it (its fake player attacks as a
-# player: `DamageSource` `minecraft:player_attack`, which names an attacker the Deployer here has
-# not got); this is `player_attack` with a death message of its own, `death.attack.create.deployer`.
-FILES = {
-    "data/create/damage_type/deployer.json": {
-        "exhaustion": 0.1, "message_id": "create.deployer",
-        "scaling": "when_caused_by_living_non_player"},
 }

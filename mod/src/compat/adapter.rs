@@ -1305,14 +1305,12 @@ impl Host for Adapter<'_> {
         target: NativeUseTarget,
         sneaking: bool,
     ) -> Option<NativeFakeUse> {
-        /// One fake for every deployer: `create:deployer` in a uuid.
-        const FAKE: u128 = 0x6372_6561_7465_3a64_6570_6c6f_7965_7231;
         /// `DeployerFakePlayer`'s name. Horizon makes no player with a name that isn't a player's (16 letters, no space).
         const FAKE_NAME: &str = "Deployer";
         const { assert!(FAKE_NAME.len() <= 16) };
         let host = self.server_mut()?;
         let level = host.level(host.dimension())?;
-        let fake = host.fake_player(level, FAKE, FAKE_NAME)?;
+        let fake = host.fake_player(level, super::FAKE_PLAYER, FAKE_NAME)?;
         let action = match target {
             NativeUseTarget::Block { pos, face, point } => {
                 mod_api::PlayerAction::UseOn { hand: mod_api::Hand::Main, pos, hit: mod_api::BlockHit::new(point, face.normal(), false) }
@@ -1323,6 +1321,7 @@ impl Host for Adapter<'_> {
                 target: host.entity(u32::try_from(id).ok()?)?,
                 location,
             },
+            NativeUseTarget::Attack { id } => mod_api::PlayerAction::Attack { target: host.entity(u32::try_from(id).ok()?)? },
         };
         let held = events::stack_new(&*host, &stack);
         let setup = mod_api::PlayerActionSetup::new(held, eye, yaw, pitch, sneaking);

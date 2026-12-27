@@ -17,8 +17,7 @@
 //! - The use starts only when there is something to polish (`use_item` claims the click
 //!   otherwise, as `FAIL`), but a client predicts the eating pose for the click and shows it until
 //!   the server's answer; the pose may run its 32 ticks with nothing to polish.
-//! - No item particles (Horizon has no item particle for a mod to send) and no
-//!   `AllSoundEvents.SANDING_SHORT` through the item's own eating sound: the tick plays
+//! - No `AllSoundEvents.SANDING_SHORT` through the item's own eating sound: the tick plays
 //!   `create:sanding_short` on the schedule `triggerUseEffects` has.
 //! - On a block the paper scrapes weathered copper back a stage and takes the wax off waxed copper (`useOn`,
 //!   `ItemAbilities.AXE_SCRAPE` then `AXE_WAX_OFF`, with `sanding_long`): Horizon can't ask a block for its
@@ -32,6 +31,7 @@ use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::copper_weathering as copper;
 use create_kinetics::rules::drill::is_air;
+use create_kinetics::rules::nixie_tube::look_vector;
 use create_kinetics::rules::sandpaper::{self as rules, Wear};
 use crate::compat::{
     EquipmentSlot, Flow, Hand, Hooks, Host, ItemStack, LivingEntityUseItemFinishEvent,
@@ -243,6 +243,11 @@ impl Hooks for SandPaper {
         let Some(made) = polished(&*host, target.stack()) else {
             return;
         };
+        // `spawnParticles(getEyePosition(1) + getLookAngle() * .5)`.
+        let look = look_vector(player.yaw, player.pitch);
+        let mut at: [f64; 3] = std::array::from_fn(|i| player.position[i] + look[i] * 0.5);
+        at[1] += f64::from(player.eye_height);
+        util::crumbs(host, at, target.stack());
         // Take one of it.
         let taken = match &target {
             Target::Hand(stack) => {

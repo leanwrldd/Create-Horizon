@@ -405,6 +405,17 @@ pub fn create_sound_at(host: &mut dyn Host, name: &str, pos: Pos, volume: f32, p
     create_sound(host, name, centre(pos), volume, pitch);
 }
 
+/// `SandPaperItem.spawnParticles`: twenty crumbs of the item, flying apart. The server sends them.
+pub fn crumbs(host: &mut dyn Host, at: [f64; 3], stack: &ItemStack) {
+    /// About as wide as `VecHelper.offsetRandomly(ZERO, random, 1 / 8f)` spreads them.
+    const SPEED: f64 = 0.07;
+    let dimension = host.dimension();
+    let Some(level) = host.level(dimension) else { return };
+    let host = host.new_server();
+    let Some(options) = crate::compat::events::stack_new(&*host, stack).and_then(crate::compat::item_crumbs) else { return };
+    level.send_particles(host, &options, None, at, [0.0; 3], SPEED, 20);
+}
+
 /// `Level.explode(null, damageSource, null, x, y, z, radius, false, interaction)`: nothing set it off, `damage_type` names
 /// what it kills by (vanilla's explosion without one).
 pub fn explode(host: &mut dyn Host, at: [f64; 3], radius: f32, interaction: ExplosionInteraction, damage_type: Option<&str>) {
