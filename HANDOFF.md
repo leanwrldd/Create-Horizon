@@ -388,7 +388,12 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - **Played**, a Deployer above each: Toolbox (dyed, also waterlogged and while its screen is open), Millstone, Basin, Depot, Item Drain, Smart Fluid Pipe (a Filter
   item is used up and the old one comes back), Redstone Link, Blaze Burner (goggles, coal), Contraption Controls, Placard, Table Cloth, Nixie Tube,
   Copycat, Seat, Pulse Repeater, Valve Handle, Item Hatch, Desk Bell, Analog Lever, Redstone Requester, Postbox.
-- **Not played:** a Deployer from the side (funnels, tunnels), one on a moving structure, a Factory Gauge clicked by one.
+- **Punching** (played on `-4dd41aab9abf`) runs `BlockState.attack` for the blocks that have one: a note block sounds, a Dragon Egg hops away, redstone ore lights up,
+  a Placard's item goes to the hand. With a tool or anything else in hand each stroke makes the block's hit sound.
+- **With a Clipboard in hand** a using Deployer copies a block's settings and a punching one pastes them (`clipboard_values::PUNCHED`: Horizon has no
+  fake player's left click on a block, so the paste is a right click with that flag up).
+- Also played: from the side (Brass and Andesite Funnel, Redstone Link, Mechanical Crafter, a Smart Fluid Pipe on a wall) and from a moving train (Toolbox, Nixie Tube, Millstone, Seat).
+- **Not played:** a Factory Gauge or a Brass Tunnel clicked by one. Other mods don't hear of a Deployer's left click (`LeftClickBlock`).
 - **A click puts a placed Backtank on** (`BacktankBlock.useItemOn`: nothing on the chest, no block in hand), with its air, name and enchantments. It was missing.
 
 **Outlines stay while a screen is open** (2026-12-27, played on `native-fe2aeab-6e43283f7ffa`).

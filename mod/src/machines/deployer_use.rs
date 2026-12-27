@@ -16,8 +16,8 @@
 //!   retaliates (Horizon's; in Create only Creepers don't, `ignoreDeployerAttacks`), and who it kills was slain by
 //!   "Deployer".
 //! - A kill's drops go to the hand ([`living_drops`]) the tick after: Horizon drops them when the mob's own turn comes.
-//! - `LeftClickBlock` and `BlockState.attack` (a note block's note, a dragon egg's hop) are not run, and the hit sound
-//!   (`SoundType.getHitSound`) isn't played.
+//! - A punch runs `BlockState.attack` for the blocks that have one (note block, dragon egg, redstone ore, Placard) and
+//!   pastes a Clipboard's settings; other mods don't hear of it (`LeftClickBlock`).
 //! - Food or drink taken by nobody (`finishUsingItem` for the fake player) is not ported. A bucket with a mob in it uses
 //!   the real ray, so it may be emptied a few blocks beyond the cell. A boat isn't put down: Horizon counts the body of the
 //!   player who places it as in its way, and this one's is in the cell. An ender pearl is not thrown (`item == ENDER_PEARL`
@@ -26,6 +26,7 @@
 //!   made from the block's collision boxes (`block_collision`), not its outline.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::deployer::{self as rules, BucketUse, Mode, Punch};
@@ -52,6 +53,7 @@ pub(super) type Items = Vec<Option<ItemStack>>;
 pub(super) const SLOTS: usize = 1 + rules::OVERFLOW;
 /// `SoundSource` ordinals.
 const BLOCKS: usize = 4;
+const NEUTRAL: usize = 6;
 
 /// The entities Deployers hit last, with what each dropped when it died of it. A hand asks by the entity it hit.
 static KILLS: LazyLock<Mutex<HashMap<u32, Vec<ItemStack>>>> = LazyLock::new(Mutex::default);
@@ -226,7 +228,7 @@ pub(super) fn activate(
     }
 
     match mode {
-        Mode::Punch => punch_block(host, pos, facing, clicked, items, crack),
+        Mode::Punch => punch_block(host, pos, facing, clicked, items, crack, origin, yaw, pitch),
         Mode::Use => use_block(host, pos, facing, clicked, items, origin, yaw, pitch),
     }
 }
@@ -515,7 +517,65 @@ fn use_in_air(
     }
 }
 
+/// `SoundType.getHitSound` of the block at `pos`.
+fn hit_sound(host: &dyn Host, pos: Pos) -> Option<String> {
+    let new = host.new_host();
+    let state = new.level(new.dimension())?.block_state(new, pos)?;
+    Some(mod_api::HostBlockStates::block_states(new).sound(state)?.hit.to_string())
+}
+
+/// `level.blockEvent(pos, block, 0, 0)`.
+fn block_event(host: &mut dyn Host, pos: Pos, block: &str) {
+    let host = host.new_server();
+    let key = host.block_key(block);
+    if let (Some(level), Some(key)) = (host.level(host.dimension()), key) {
+        level.block_event(host, pos, key, 0, 0);
+    }
+}
+
+/// `clickedState.attack(level, clickedPos, player)`.
+fn strike(host: &mut dyn Host, pos: Pos, clicked: Pos, block: &str, items: &mut Items) {
+    if block == super::placard::ID {
+        if let Some(stack) = super::placard::take(host, clicked) {
+            place_back(host, pos, items, stack);
+        }
+        return;
+    }
+    let dimension = host.dimension();
+    match rules::struck(block) {
+        Some(rules::Struck::Note) => {
+            let above = drill::is_air(&host.block(add(clicked, Dir::Up.normal(), 1)));
+            let instrument = host.block_property(clicked, "instrument").unwrap_or_default();
+            if rules::note_sounds(&instrument, above) {
+                block_event(host, clicked, block);
+            }
+        }
+        Some(rules::Struck::Ore) => {
+            if host.block_property(clicked, "lit").as_deref() == Some("false") {
+                host.set_block_property(clicked, "lit", "true");
+            }
+        }
+        Some(rules::Struck::Egg) => {
+            let (Some(egg), Some(air)) = (host.default_state(block), host.default_state("minecraft:air")) else {
+                return;
+            };
+            for _ in 0..rules::EGG_TRIES {
+                let to = rules::egg_hop(clicked, |n| (util::random() % n.unsigned_abs() as u64) as i32);
+                if host.chunk_is_loaded(dimension, [to[0] >> 4, to[2] >> 4])
+                    && drill::is_air(&host.block(to))
+                    && host.set_block(dimension, to, egg, util::UPDATE_ALL)
+                {
+                    host.set_block(dimension, clicked, air, util::UPDATE_ALL);
+                    return;
+                }
+            }
+        }
+        None => {}
+    }
+}
+
 /// The left click on a block: put out a fire in front, then mine with the held tool.
+#[allow(clippy::too_many_arguments)]
 fn punch_block(
     host: &mut dyn Host,
     pos: Pos,
@@ -523,12 +583,31 @@ fn punch_block(
     clicked: Pos,
     items: &mut Items,
     crack: &mut Option<Crack>,
+    origin: [f64; 3],
+    yaw: f32,
+    pitch: f32,
 ) {
     let dimension = host.dimension();
     let block = host.block(clicked);
     // `clickedState.getShape().isEmpty()`: air and fluids have no shape.
     if drill::is_air(&block) || drill::is_liquid(&block) {
         *crack = None;
+        return;
+    }
+    let hit_sound = hit_sound(&*host, clicked);
+    // `leftClickToPaste`.
+    if let Some(clipboard) = items.first().cloned().flatten().filter(super::clipboard::is_clipboard_item)
+        && super::clipboard_values::takes(&block)
+    {
+        let face = facing.opposite();
+        let point = [0, 1, 2].map(|i| util::centre(clicked)[i] + f64::from(face.normal()[i]) * 0.5);
+        let target = NativeUseTarget::Block { pos: clicked, face: util::direction(face), point };
+        super::clipboard_values::PUNCHED.store(true, Ordering::Relaxed);
+        let used = host.use_as_player(clipboard, rules::clear_eyes(facing, origin), yaw, pitch, target, false);
+        super::clipboard_values::PUNCHED.store(false, Ordering::Relaxed);
+        if let Some(used) = used {
+            take_back(host, pos, items, used);
+        }
         return;
     }
     // `BlockHelper.extinguishFire`: fire on the face the ray met.
@@ -540,9 +619,14 @@ fn punch_block(
         host.play_sound("minecraft:block.fire.extinguish", util::centre(beside), BLOCKS, 0.5, 2.6);
         return;
     }
+    strike(host, pos, clicked, &block, items);
     let Some(held) = items.first().cloned().flatten() else {
         return;
     };
+    // `clickedState.getSoundType().getHitSound()`, of the state it was.
+    if let Some(sound) = hit_sound {
+        host.play_sound(&sound, util::centre(clicked), NEUTRAL, 0.25, 1.0);
+    }
     let id = drill::breaker_id(pos);
     let hardness = drill::hardness(&block);
     let in_tag = |tag: &str| host.block_name_in_tag(&block, tag).unwrap_or(false);

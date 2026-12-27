@@ -749,6 +749,43 @@ pub const PICKUP_SOUND: (&str, f32, f32) = ("minecraft:entity.item.pickup", 0.25
 /// `ManualApplicationRecipe`: `SoundEvents.COPPER_BREAK`, volume 1, pitch 1.45.
 pub const MANUAL_SOUND: (&str, f32, f32) = ("minecraft:block.copper.break", 1.0, 1.45);
 
+// --- what a block does when it is hit (`BlockState.attack`) ------------------------------------------
+
+/// The blocks of the game that answer a left click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
+    /// `NoteBlock.attack`: its note.
+    Note,
+    /// `DragonEggBlock.attack`: it hops away.
+    Egg,
+    /// `RedStoneOreBlock.attack`: it lights up.
+    Ore,
+}
+
+pub fn struck(block: &str) -> Option<Struck> {
+    match block {
+        "minecraft:note_block" => Some(Struck::Note),
+        "minecraft:dragon_egg" => Some(Struck::Egg),
+        "minecraft:redstone_ore" | "minecraft:deepslate_redstone_ore" => Some(Struck::Ore),
+        _ => None,
+    }
+}
+
+/// `NoteBlock.playNote`: air above, or the head that makes the sound stands there (`worksAboveNoteBlock`).
+pub fn note_sounds(instrument: &str, air_above: bool) -> bool {
+    air_above
+        || matches!(instrument, "zombie" | "skeleton" | "creeper" | "dragon" | "wither_skeleton" | "piglin" | "custom_head")
+}
+
+/// The places a Dragon Egg tries to hop to (`DragonEggBlock.teleport`).
+pub const EGG_TRIES: usize = 1000;
+
+/// One of them: up to 15 blocks away, 7 up or down. `random(n)` is under `n`.
+pub fn egg_hop(pos: crate::Pos, mut random: impl FnMut(i32) -> i32) -> crate::Pos {
+    let mut off = |n| random(n) - random(n);
+    [pos[0] + off(16), pos[1] + off(8), pos[2] + off(16)]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1161,5 +1198,14 @@ mod tests {
         assert_eq!(worn(0, 250, 1), Some(1));
         assert_eq!(worn(249, 250, 1), None);
         assert_eq!(worn(248, 250, 1), Some(249));
+    }
+
+    #[test]
+    fn some_blocks_answer_a_punch() {
+        assert_eq!(struck("minecraft:deepslate_redstone_ore"), Some(Struck::Ore));
+        assert_eq!(struck("minecraft:stone"), None);
+        assert!(note_sounds("harp", true) && !note_sounds("harp", false) && note_sounds("piglin", false));
+        let mut draws = [15, 0, 0, 7, 3, 3].into_iter();
+        assert_eq!(egg_hop([0, 64, 0], |_| draws.next().unwrap()), [15, 57, 0]);
     }
 }

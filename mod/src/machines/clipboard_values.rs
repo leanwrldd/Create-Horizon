@@ -7,6 +7,7 @@
 //! asked for. A left click never reaches the server as one (the client would start to break the block); the client sends a
 //! message of its own.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::clipboard as pages;
@@ -54,20 +55,30 @@ fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Set while a punching Deployer clicks with a Clipboard: `leftClickToPaste`, for which Horizon has no fake player's action.
+pub(super) static PUNCHED: AtomicBool = AtomicBool::new(false);
+
 /// Whether a click with a Clipboard on `block` is the clipboard's.
-fn takes(block: &str) -> bool {
+pub(super) fn takes(block: &str) -> bool {
     block == clipboard::ID || rules::takes_clicks(block)
 }
 
 // --- the server's half ---------------------------------------------------------------------------------------
 
 /// `rightClickToCopy`; the caller has seen the Clipboard in the main hand. Whether it takes the click.
-pub(super) fn right_click(host: &dyn Host, player: &NativeServerPlayer, pos: Pos, face: Pos) -> bool {
+pub(super) fn right_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, face: Pos) -> bool {
     if player.sneaking || player.game_mode == util::SPECTATOR || !takes(&host.block(pos)) {
         return false;
     }
+    if player.fake {
+        // A Deployer's hand is there for this click only.
+        if let Some(side) = Dir::from_normal(face) {
+            answer(host, player, &Ask { player: player.uuid, pos, side, paste: PUNCHED.load(Ordering::Relaxed) });
+        }
+        return true;
+    }
     if let Some(side) = Dir::from_normal(face)
-        && util::first_click(host, player.uuid, pos)
+        && util::first_click(&*host, player.uuid, pos)
     {
         lock(&ASKED).push(Ask { player: player.uuid, pos, side, paste: false });
     }

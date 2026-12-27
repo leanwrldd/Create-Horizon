@@ -345,17 +345,23 @@ impl Hooks for Placard {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        let Some(inside) = host.mod_block_entity(pos).and_then(|entity| held(&entity.nbt)) else {
+        let Some(inside) = take(host, pos) else {
             return Flow::Continue;
         };
-        host.change_mod_block_entity(pos, &mut |entity| set_held(&mut entity.nbt, None));
-        host.block_entity_sync(pos);
         if let Some(rest) = host.give_stack(player.uuid, inside) {
             util::spawn_item(host, util::centre(pos), &rest, [0.0; 3], 10);
         }
-        play(host, "minecraft:entity.item_frame.remove_item", pos);
         Flow::Continue
     }
+}
+
+/// `PlacardBlock.attack`: what the placard holds comes out.
+pub(super) fn take(host: &mut dyn Host, pos: Pos) -> Option<ItemStack> {
+    let inside = held(&host.mod_block_entity(pos)?.nbt)?;
+    host.change_mod_block_entity(pos, &mut |entity| set_held(&mut entity.nbt, None));
+    host.block_entity_sync(pos);
+    play(host, "minecraft:entity.item_frame.remove_item", pos);
+    Some(inside)
 }
 
 impl Placard {

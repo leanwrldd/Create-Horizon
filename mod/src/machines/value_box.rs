@@ -469,7 +469,7 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     };
     // The boxes leave a Clipboard's click alone: it copies the block's settings.
     if host.held_stack(player.uuid).is_some_and(|held| super::clipboard::is_clipboard_item(&held)) {
-        let taken = super::clipboard_values::right_click(&*host, &player, pos, event.face);
+        let taken = super::clipboard_values::right_click(host, &player, pos, event.face);
         return if taken { Flow::Cancel } else { Flow::Continue };
     }
     let block = host.block(pos);
