@@ -825,7 +825,12 @@ impl Host for Adapter<'_> {
         let Some(host) = self.server_mut() else { return false };
         let Some(level) = host.level(dimension) else { return false };
         let Some(entity) = host.block_entity(level, pos) else { return false };
-        entity.replace_data(host, data).unwrap_or(false)
+        let copycat = crate::machines::copycat_props::has_material(&data);
+        let done = entity.replace_data(host, data).unwrap_or(false);
+        if copycat {
+            crate::machines::copycat_props::relight(host, dimension, pos);
+        }
+        done
     }
     fn block_entity_nbt(&mut self, dimension: &str, pos: [i32; 3]) -> Option<String> {
         let tag = self.block_entity_tag(dimension, pos)?;

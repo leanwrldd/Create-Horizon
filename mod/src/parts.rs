@@ -88,12 +88,47 @@ impl BlockPart for CreateBlock {
     fn fall_on(&self, level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::FallOnEvent<'_>) {
         crate::machines::seat::fall_on(event);
         crate::machines::bounce::fall_on(&*level, event);
+        crate::machines::copycat_props::fall_on(event);
     }
     fn bounce_restitution(&self, level: mod_api::LevelSide<'_>, event: &mut mod_api::BounceRestitutionEvent<'_>) {
         crate::machines::bounce::restitution(&level, event);
     }
     fn block_path_type(&self, _host: &dyn Host, event: &mut mod_api::BlockPathTypeEvent) -> Option<mod_api::PathType> {
         crate::machines::seat::path_type(event)
+    }
+    // --- a Copycat answers for its material (`machines/copycat_props.rs`) ---
+    fn light_emission(&self, host: &dyn Host, event: &mut mod_api::LightEmissionEvent) -> Option<u8> {
+        crate::machines::copycat_props::light_emission(host, event)
+    }
+    fn friction(&self, context: &dyn mod_api::LoopContext, event: &mut mod_api::FrictionEvent<'_>) {
+        crate::machines::copycat_props::friction(context, event);
+    }
+    fn sound_type_v2(&self, level: LevelSide, event: &mut mod_api::SoundTypeV2Event<'_>) {
+        crate::machines::copycat_props::sound_type(&level, event);
+    }
+    fn play_hit_sound(&self, host: &mut dyn ClientHost, event: &mut mod_api::PlayHitSoundEvent) -> Flow {
+        crate::machines::copycat_props::hit_sound(host, event)
+    }
+    fn add_destroy_effects(&self, host: &mut dyn ClientHost, event: &mut mod_api::AddDestroyEffectsEvent<'_>) {
+        crate::machines::copycat_props::crumbs(&*host, event.state, event.pos, event.material);
+    }
+    fn add_hit_effects(&self, host: &mut dyn ClientHost, event: &mut mod_api::AddHitEffectsEvent<'_>) {
+        crate::machines::copycat_props::crumbs(&*host, event.state, event.pos, event.material);
+    }
+    fn destroy_progress(&self, host: HostSide, event: &mut mod_api::DestroyProgressEvent) -> Option<f32> {
+        crate::machines::copycat_props::destroy_progress(&host, event)
+    }
+    fn can_harvest_block(&self, host: HostSide, event: &mut mod_api::CanHarvestBlockEvent) {
+        crate::machines::copycat_props::can_harvest(&host, event);
+    }
+    fn explosion_resistance(&self, level: &dyn LevelHost, event: &mut mod_api::ExplosionResistanceEvent<'_>) -> Option<f32> {
+        crate::machines::copycat_props::explosion_resistance(level, event)
+    }
+    fn can_entity_destroy(&self, host: &dyn Host, event: &mut mod_api::CanEntityDestroyEvent) -> Option<bool> {
+        crate::machines::copycat_props::can_entity_destroy(host, event)
+    }
+    fn enchant_power_bonus(&self, host: &dyn Host, event: &mut mod_api::EnchantPowerBonusEvent) {
+        crate::machines::copycat_props::enchant_power(host, event);
     }
     /// Copper shingles and tiles weather (`machines/copper_weathering.rs`).
     fn random_tick(&self, level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) -> Flow {
@@ -114,6 +149,7 @@ impl BlockPart for CreateBlock {
     /// `getCloneItemStack`: a Toolbox is picked with its contents (`machines/toolbox.rs`).
     fn clone_item_stack(&self, host: &dyn Host, event: &mut mod_api::CloneItemStackEvent<'_>) -> Option<mod_api::ItemStack> {
         crate::machines::toolbox::clone_item_stack(host, event)
+            .or_else(|| crate::machines::copycat_props::clone_item_stack(host, event))
     }
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
         events::use_item_on(host, event)

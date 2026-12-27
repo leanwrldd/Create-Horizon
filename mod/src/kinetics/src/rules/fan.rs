@@ -11,7 +11,6 @@
 //! Known differences from Create (for the README):
 //! - the air current is rebuilt every [`BLOCK_CHECK_RATE`] ticks and when the speed changes, not
 //!   also when a neighbour changes (Horizon's neighbour hook can't reach a block entity);
-//! - copycat blocks are not looked through (there are none yet);
 //! - `fallDistance` isn't reset for entities in the current (the Host can't set it);
 //! - the wind sound is left out; the particles are `fan_particles`.
 

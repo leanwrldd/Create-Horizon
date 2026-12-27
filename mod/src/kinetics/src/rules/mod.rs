@@ -61,6 +61,8 @@ pub mod controller_rail;
 pub mod copper_weathering;
 pub mod copycat;
 pub mod copycat_facts;
+pub mod copycat_material;
+pub mod copycat_particles;
 pub mod coupling;
 pub mod coupling_draw;
 pub mod crafter;

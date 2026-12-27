@@ -809,6 +809,7 @@ impl mod_api::Hooks for Mod {
         // Create's `ContraptionHandler.tick`: the entities near each moving structure, at the end of the level tick.
         if let mod_api::HostSide::Server(server) = &mut host {
             solid::server::level_tick(&mut **server, event.level);
+            machines::copycat_props::level_tick(&mut **server, event.level);
             machines::structure_click::level_tick(&mut **server);
         }
         compat::events::level_tick_post(host)

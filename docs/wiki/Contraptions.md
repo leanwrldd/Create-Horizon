@@ -35,7 +35,7 @@ differences. The ones worth knowing:
   corners come from the block clicked; no glue in the off
   hand placing with a block; only the glue in the main hand is charged.
 - **Windmill**: the structure turns at the network's speed, which is its own output unless a faster source drives
-  the network; a Copycat Panel doesn't count as a sail.
+  the network. A Copycat Panel counts as a sail when its material does.
 - **Gantry**: the structure is kept by the gantry shaft the carriage started on (Create keeps an entity), so
   that shaft can't be moved and a shaft runs one carriage at a time; the carriage's wheels aren't drawn;
   powering and a carriage losing its shaft are polled.

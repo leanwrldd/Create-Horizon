@@ -180,10 +180,17 @@ fn assemble(
         bearing_rules::assemble(&world, pos, facing)
     };
     let windmill = entity.id == WINDMILL;
+    let sails = match &assembled {
+        Ok((_, found)) => {
+            let states: Vec<_> = found.blocks.iter().map(|(p, s)| super::copycat::sail_block(&*host, *p, s)).collect();
+            windmill_rules::count_sails(&states)
+        }
+        Err(_) => 0,
+    };
     let assembled = assembled.and_then(|(anchor, found)| {
         // `BearingContraption.assemble`: a windmill needs its sails.
         if windmill && !found.blocks.is_empty() {
-            windmill_rules::check_sails(windmill_rules::count_sails(found.blocks.iter().map(|(_, s)| s)))?;
+            windmill_rules::check_sails(sails)?;
         }
         Ok((anchor, found))
     });
@@ -206,7 +213,7 @@ fn assemble(
     let mut moving = engine::capture(host, anchor, &found.blocks, &[], &|p| {
         [p[0] - anchor[0], p[1] - anchor[1], p[2] - anchor[2]]
     });
-    moving.sails = windmill_rules::count_sails(found.blocks.iter().map(|(_, s)| s));
+    moving.sails = sails;
     if windmill {
         advancements::award(host, pos, WINDMILL_AWARD);
     }

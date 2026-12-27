@@ -8,7 +8,8 @@
     "sounds": "minecraft:gold_block",
     "map_color": 0,
     "render_shape": "ENTITYBLOCK_ANIMATED",
-    "occludes": false
+    "occludes": false,
+    "dynamic_light": true
   },
   "state_properties": {
     "facing": {

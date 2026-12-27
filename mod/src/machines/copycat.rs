@@ -9,17 +9,15 @@
 //! Known differences from Create, for the README:
 //! - The material is drawn whole, scaled into the shape, not cropped from its model, and a bars
 //!   material shows the Copycat Bars model with its own texture (see the rules' header).
-//! - Which blocks are taken is a baked list, and light, sound, friction, hardness, explosion
-//!   resistance, the pick-block item and the connected textures of the material
-//!   (`getSoundType`, `getLightEmission`, `getDestroyProgress`, `getCloneItemStack`, `getAppearance`...)
-//!   are the Copycat's own: a lit lamp as material gives no light.
-//! - The sound of a material being set is a stone block's place sound, not the material's.
-//! - Neighbouring Copycats don't share a material and don't hide each other's faces
-//!   (`CopycatBlockEntity.setMaterial`, `hidesNeighborFace`).
+//! - Which blocks are taken is a baked list, and the material's connected textures (`getAppearance`) aren't joined. Its
+//!   light, sounds, hardness and the rest are `copycat_props.rs`.
+//! - Neighbouring Copycats don't hide each other's faces (`hidesNeighborFace`).
 //! - The item is returned when a player breaks the Copycat (not in
 //!   Creative) or an explosion does; a block removed another way keeps it.
 
+use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::copycat::{self as rules, Click, Material, PANEL, STEP};
+use create_kinetics::rules::copycat_material as material_rules;
 use create_kinetics::rules::girder::hit_from_centre;
 use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
@@ -58,7 +56,7 @@ fn material_tag(material: &Material) -> Tag {
     Tag::Compound(tag)
 }
 
-fn material_of(nbt: &Compound) -> Material {
+pub(super) fn material_of(nbt: &Compound) -> Material {
     let Some(Tag::Compound(tag)) = util::get(nbt, MATERIAL) else {
         return Material::base();
     };
@@ -90,6 +88,28 @@ fn read(host: &dyn Host, pos: Pos) -> (Material, Option<ItemStack>) {
     (material_of(&entity.nbt), item)
 }
 
+/// `setMaterial`: a new kind of material lies as the first Copycat beside it does that has it and is in the same state.
+fn joined(host: &dyn Host, pos: Pos, material: Material) -> Material {
+    let look = |at| (host.block(at), ["facing", "half", "waterlogged"].map(|key| host.block_property(at, key).map(|v| v.to_string())));
+    let state = look(pos);
+    let beside = |[x, y, z]: Pos| {
+        let at = [pos[0] + x, pos[1] + y, pos[2] + z];
+        (look(at) == state).then(|| read(host, at).0)
+    };
+    let neighbours: Vec<Material> = material_rules::NEIGHBOURS.into_iter().filter_map(beside).collect();
+    material_rules::joined(&read(host, pos).0, material, &neighbours)
+}
+
+/// The block whose fan tags count for `block` at `pos`: a Copycat's is its material's (`AirCurrent.getFlowLimit`).
+pub(super) fn seen_as(host: &dyn Host, pos: Pos, block: String) -> String {
+    if is_mine(&block) { read(host, pos).0.block } else { block }
+}
+
+/// `BearingContraption.getSailBlock`: a Copycat Panel in a windmill is its material.
+pub(super) fn sail_block(host: &dyn Host, pos: Pos, state: &State) -> State {
+    if state.name == PANEL { State::new(&read(host, pos).0.block) } else { state.clone() }
+}
+
 fn write(host: &mut dyn Host, pos: Pos, material: &Material, item: Option<&ItemStack>) {
     host.change_mod_block_entity(pos, &mut |entity| {
         if material.is_custom() {
@@ -110,6 +130,12 @@ fn write(host: &mut dyn Host, pos: Pos, material: &Material, item: Option<&ItemS
         }
     });
     host.block_entity_sync(pos);
+    relight(host, pos);
+}
+
+fn relight(host: &mut dyn Host, pos: Pos) {
+    let dimension = host.dimension().to_owned();
+    super::copycat_props::relight(host.new_server(), &dimension, pos);
 }
 
 // --- the hooks ---------------------------------------------------------------------------------
@@ -148,6 +174,7 @@ impl Hooks for Copycats {
             (None, rules::step_box(facing, host.block_state_property(state, "half") == Some("top")))
         };
         let material = material_of(&event.entity.nbt);
+        super::copycat_props::drawn(host.new_host(), event.pos, &material);
         for part in rules::draw_plan(panel, shape, &material) {
             let props: Vec<(&str, &str)> = part.props.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             event.draw.push();
@@ -202,6 +229,7 @@ impl Hooks for Copycats {
         if read(&*host, event.pos).0.is_custom() {
             return;
         }
+        let material = joined(&*host, event.pos, material);
         let used = ItemStack::new(&offhand.item, 1);
         write(host, event.pos, &material, Some(&used));
         if player.game_mode != util::CREATIVE {
@@ -240,6 +268,7 @@ impl Hooks for Copycats {
                 util::remove(&mut entity.nbt, ITEM);
             });
             host.block_entity_sync(pos);
+            relight(host, pos);
             return Flow::Cancel;
         }
         if player.sneaking {
@@ -264,8 +293,10 @@ impl Hooks for Copycats {
                 Flow::Cancel
             }
             Click::Set(material) => {
+                let material = joined(&*host, pos, material);
                 write(host, pos, &material, Some(&ItemStack::new(&item, 1)));
-                host.play_sound("minecraft:block.stone.place", util::centre(pos), BLOCKS, 1.0, 0.75);
+                let sound = super::copycat_props::place_sound(host.new_host(), &material);
+                host.play_sound(sound.as_deref().unwrap_or("minecraft:block.stone.place"), util::centre(pos), BLOCKS, 1.0, 0.75);
                 if player.game_mode != util::CREATIVE {
                     host.take_items(&item, 1);
                 }

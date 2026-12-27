@@ -11,7 +11,6 @@
 //! Known differences from Create:
 //! - The structure turns at the network's speed at the bearing, which is the windmill's own
 //!   output unless a faster source drives the network (Create always turns it at its own).
-//! - A Copycat Panel counts as a sail by its material in Create (`getSailBlock`); here it doesn't.
 
 use std::collections::HashSet;
 
