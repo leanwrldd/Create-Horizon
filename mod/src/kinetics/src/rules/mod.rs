@@ -27,6 +27,7 @@ pub mod block_data;
 pub mod block_transform;
 pub mod blueprint;
 pub mod blueprint_screen;
+pub mod bounce;
 pub mod bracket;
 pub mod burner;
 pub mod burner_effects;

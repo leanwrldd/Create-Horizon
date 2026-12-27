@@ -12,8 +12,8 @@
 //! - A mob on a free seat sits down (`updateEntityAfterFallOn`: [`step_on`]) a tick after it stood there. Tamed animals
 //!   don't take their sitting pose. A player's click seats the player, or a mob they lead (`SeatBlock.getLeashed`:
 //!   [`leashed_by`]).
-//! - A mob that lands on a taken seat, and an item, don't bounce (`updateEntityAfterFallOn`). A player doesn't in Create
-//!   either, nor is their fall softened: they stand 3/16 up, and the game asks the block 0.2 below their feet, which is
+//! - A dropped item doesn't bounce off a seat; a mob does off a taken one (`bounce.rs`). A player doesn't in Create, nor is
+//!   their fall softened: they stand 3/16 up, and the game asks the block 0.2 below their feet, which is
 //!   the one under the seat.
 //! - A mob seated on a moving structure sits without `getCustomEntitySeatOffset`.
 //! - A rider is taken off a seat that was broken or recoloured to nothing within a few ticks; a
@@ -341,6 +341,14 @@ fn seat_landed(host: &mut dyn Host, dimension: &str) {
             book.pending.push(Request { dimension: dimension.to_owned(), pos, player: uuid, mob: Some(id), moving: None });
         }
     }
+}
+
+/// `updateEntityAfterFallOn`: whether a mob of `kind` that lands on the seat at `pos` is thrown back, since someone sits
+/// there (`isSeatOccupied`) or no seat takes one of its kind. The question names no dimension: a taken seat at the same
+/// place in another counts.
+pub(crate) fn turns_away(pos: Pos, kind: &str) -> bool {
+    let candidate = Candidate { kind, player: kind == "minecraft:player", living: true, ignored: false };
+    !can_be_picked_up(&candidate) || BOOK.lock().is_ok_and(|book| book.seats.iter().any(|seat| seat.pos == pos))
 }
 
 /// Where the marker of a rider stands on the seat block at `pos`; `mob` is the rider's entity id if it is one.

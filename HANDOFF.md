@@ -379,6 +379,15 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Depots on structures, and blocks that bounce** (2026-12-27, played on `native-fe2aeab-b363a77fb074` and `-ec40b40c6ce8`).
+- **A Depot on a moving structure swaps with the hand** (`structure_click.rs` `depot`) and shows what lies on it. Played on a train: apples on, off
+  and swapped for ingots; a diamond a drill mined; the item still there once set down. On a piston, seven ingots through an interface.
+- **Clients see a carried Depot or Fluid Tank change** (`portable_interface_storage::shown`): the controller syncs only when what is drawn changes.
+  The tank's level was not looked at in the game, nor was a Depot on a cart's structure.
+- A drill's planks on a train go into its fuel and not onto the Depot. That is Create's: test with ore.
+- **Sails, upright Stickers and taken seats bounce** (`rules/bounce.rs`, `bounce_restitution` in `parts.rs`), and a sail stops the fall from hurting.
+  Played with a player and a pig. Dropped items don't bounce, since Horizon asks blocks only for players and mobs.
+
 **Deployers hit, mine and feed** (2026-12-27, played on `native-fe2aeab-a29d04e39465` to `-3f91d3483576`).
 - **A hit is the game's own player attack** (`NativeUseTarget::Attack`), so the sword's damage, Sharpness, Looting, Fire Aspect and wear count. What it
   kills drops nothing on the floor and no experience: `deployer_use::living_drops` keeps the drops, and the hand takes them on its next tick

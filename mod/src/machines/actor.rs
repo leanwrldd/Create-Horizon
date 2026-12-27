@@ -329,6 +329,7 @@ impl Store {
         if let Some(items) = &self.items {
             storage::apply_items(&mut moving, items);
         }
+        let seen = seen || storage::shown(&moving) != storage::shown(&self.live.moving);
         Some(Changed { moving, seen })
     }
 
@@ -342,10 +343,14 @@ impl Store {
 
     /// Writes what changed into the controller's saved structure and the cached copy the set-down
     /// places from.
-    fn commit(self, controller: Pos, dimension: &str, entity: &mut ModBlockEntity) {
-        let Some(Changed { moving, .. }) = self.finish() else { return };
+    fn commit(self, host: &mut dyn Host, controller: Pos, dimension: &str, entity: &mut ModBlockEntity) {
+        let Some(Changed { moving, seen }) = self.finish() else { return };
         entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
         engine::set_live(dimension, controller, moving);
+        // A structure on a cart is sent by its cart's tick (`minecart_run`).
+        if seen && super::minecart_contraption::carrier_of_key(controller).is_none() {
+            host.block_entity_sync(controller);
+        }
     }
 }
 
@@ -456,7 +461,7 @@ pub fn tick(
         None
     };
     let stalled = act(host, &mut run, &mut store, pose, now, carrier, controller, structure, elevator_arrived, None);
-    store.commit(controller, dimension, entity);
+    store.commit(host, controller, dimension, entity);
     put_run(key, run, now);
     stalled
 }
@@ -595,7 +600,7 @@ pub fn take_one(host: &mut dyn Host, controller: Pos, entity: &mut ModBlockEntit
     let mut store = Store::new(live);
     let test = |stack: &ItemStack| items.contains(&&*stack.item);
     let taken = store.extract(&*host, &test, 1, true).is_some();
-    store.commit(controller, dimension, entity);
+    store.commit(host, controller, dimension, entity);
     taken
 }
 

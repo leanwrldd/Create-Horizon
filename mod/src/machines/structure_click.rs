@@ -1,8 +1,8 @@
 //! Clicking blocks on a moving structure (`ContraptionHandlerClient.rightClickingOnContraptionsGetsHandledLocally`,
 //! `AbstractContraptionEntity.handlePlayerInteraction`, `ContraptionInteractionPacket`): a right click whose
 //! ray meets a block of a structure before any real block opens that block's behaviour: levers switch,
-//! wooden doors, trapdoors and fence gates open, seats seat, Deployers swap the held item (or turn their mode
-//! for the Wrench), Contraption Controls switch actors (or, on an elevator's cabin, call the chosen floor).
+//! wooden doors, trapdoors and fence gates open, seats seat, Depots and Deployers swap the held item (a Deployer turns its
+//! mode for the Wrench), Contraption Controls switch actors (or, on an elevator's cabin, call the chosen floor).
 //! The rules are `create_kinetics::rules::contraption_click`; this reads the structure and writes what they say.
 //!
 //! # Where the click is heard
@@ -44,9 +44,7 @@
 //!   client's is what the Controls show (`contraption_controls.rs`), the server's is what a click calls
 //!   (`ElevatorTargetFloorPacket.handle`'s checks). Create keeps it on the client only.
 //! - `handlePlayerStorageInteraction`: a chest, barrel or shulker box on a structure opens a chest view of its own
-//!   slots (`open_storage`; a double chest only the clicked half, an Item Vault nothing). The Depot's
-//!   `MountedDepotInteractionBehaviour` is not here: a click on such a block is taken (cancelled) and does nothing. The
-//!   Train Doors (`DoorMovingInteraction` on a `SlidingDoorBlock`), the Conductor's Blaze Burner
+//!   slots (`open_storage`; a double chest only the clicked half, an Item Vault nothing). The Train Doors (`DoorMovingInteraction` on a `SlidingDoorBlock`), the Conductor's Blaze Burner
 //!   (`ConductorBlockInteractionBehavior`) and the train controls are (`rules::trains::{train_doors, schedule_hand}`).
 //! - A Deployer's fake player is not made for the swap: the hand is this port's own (`actor_tools`).
 
@@ -666,6 +664,7 @@ fn behave(
             !wrench && super::train_riders::burner_click(&mut Adapter::Server(host), found.controller, local, who)
         }
         Interaction::Deployer => deployer(host, dimension, found, moving, who, held, wrench),
+        Interaction::Depot => depot(host, dimension, found, moving, who, held),
         Interaction::Controls => controls(host, dimension, found, moving, who),
         // `ControlsInteractionBehaviour.handlePlayerInteraction` (a wrench click is the Wrench's).
         Interaction::TrainControls => !wrench && super::trains::click_controls(&mut Adapter::Server(host), dimension, found.controller, local, who),
@@ -821,6 +820,35 @@ fn elevator_controls(host: &mut dyn mod_api::ServerHost, dimension: &str, found:
         // The Controls say so.
         FloorClick::Unreachable | FloorClick::AlreadyTarget | FloorClick::NoFloors => {}
     }
+    true
+}
+
+// --- the Depot ---------------------------------------------------------------------------------------------------
+
+/// `MountedDepotInteractionBehaviour.handlePlayerInteraction`: the hand and the Depot swap what they hold.
+fn depot(
+    host: &mut dyn mod_api::ServerHost,
+    dimension: &str,
+    found: &Found,
+    mut moving: Moving,
+    who: u128,
+    held: Option<ItemStack>,
+) -> bool {
+    use crate::compat::NativeInventoryKind;
+    let Some(block) = moving.blocks.iter_mut().find(|b| b.local == found.hit.local) else { return false };
+    let on_depot = crate::depot::carried(block.data.as_ref());
+    if held.is_none() && on_depot.is_none() {
+        return true;
+    }
+    let mut adapter = Adapter::Server(&mut *host);
+    let slot = Host::server_players(&adapter).iter().find(|p| p.uuid == who).map(|p| usize::from(p.selected_slot));
+    let Some(slot) = slot else { return false };
+    if Host::set_inventory_slot_typed(&mut adapter, who, NativeInventoryKind::Player, slot, held.as_ref(), on_depot).is_err() {
+        return false;
+    }
+    crate::depot::carry(block.data.get_or_insert_with(Compound::new), held.as_ref());
+    write(host, dimension, found.controller, moving);
+    util::create_sound(&mut Adapter::Server(host), "depot_plop", found.world, 1.0, 1.0);
     true
 }
 
