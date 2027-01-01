@@ -225,6 +225,10 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
     // SAFETY: `draw` is dropped before this function returns, inside the borrow of `event.draw`.
     let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };
     let adapter = Adapter::Client(host);
+    if let Some(at) = host.entity(event.entity.id).and_then(|entity| entity.position_at(host, event.entity.partial)) {
+        draw.stands_at(at);
+        draw.turned(-event.entity.body_yaw);
+    }
     draw.push();
     draw.translate([0.0, -CARRIER_LIFT, 0.0]);
     draw.rotate_about([0.0, 1.0, 0.0], outer, [0.0; 3]);

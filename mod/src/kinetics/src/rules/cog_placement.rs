@@ -536,6 +536,11 @@ pub fn axis_for_placement(
 
 /// `TransparentGhostBlockRenderer`: `ms.scale(.85f, .85f, .85f)` about the block's centre.
 pub const GHOST_SCALE: f64 = 0.85;
+/// The same about the block's middle, by the rows of a 3 by 4 matrix.
+pub const GHOST_POSE: [f32; 12] = {
+    let (scale, rest) = (GHOST_SCALE as f32, 0.5 * (1.0 - GHOST_SCALE as f32));
+    [scale, 0.0, 0.0, rest, 0.0, scale, 0.0, rest, 0.0, 0.0, scale, rest]
+};
 /// `TransparentGhostBlockRenderer`: `params.alphaSupplier.get() * .75f * PlacementHelpers.getCurrentAlpha()`.
 pub const GHOST_ALPHA: f32 = 0.75;
 

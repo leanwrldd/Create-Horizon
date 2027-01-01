@@ -245,6 +245,7 @@ pub mod stock_link;
 pub mod stock_screen;
 pub mod stock_ticker;
 pub mod stockpile_switch;
+pub mod structure_light;
 pub mod super_glue;
 pub mod symmetry_wand;
 pub mod symmetry_wand_state;

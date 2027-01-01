@@ -391,8 +391,8 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
     let offset2 = (phase + std::f32::consts::FRAC_PI_2).sin() / offset_mult;
     let head_y = offset - animation * 0.75;
     let angle = angle.unwrap_or((horizontal_angle(facing) + 180.0) % 360.0);
-    let light = draw.light;
-    draw.light = FULL_BRIGHT;
+    let light = draw.light();
+    draw.set_light(FULL_BRIGHT);
     draw.push();
     draw.translate([0.0, head_y, 0.0]);
     draw.rotate_about([0.0, 1.0, 0.0], angle, CENTRE);
@@ -441,7 +441,7 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
             draw.pop();
         }
     }
-    draw.light = light;
+    draw.set_light(light);
 }
 
 /// How a moving structure's burners find where to look (`BlazeBurnerMovementBehaviour.getTargetAngle`): the camera in the

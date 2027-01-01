@@ -17,7 +17,6 @@
 //!   the power (`scheduleTick(pos, this, 4)`) is a countdown in `PowerOff`.
 //! - A signal placed against redstone starts unpowered until its first tick reads it (`getStateForPlacement`'s
 //!   `hasNeighborSignal`).
-//! - The red light is full bright in Create (`LightTexture.FULL_BLOCK`); here it is the indicator model's own lighting.
 
 use create_kinetics::rules::trains::edge_blocks::{self as rules, SignalLights};
 use create_kinetics::rules::trains::graph::EdgePointType;
@@ -186,8 +185,14 @@ impl Hooks for Signals {
         let state = SignalState::from_nbt_name(&text(&event.entity.nbt, STATE));
         let state = if util::has(&event.entity.nbt, STATE) { state } else { SignalState::Invalid };
         let time = util::game_time(host) as f32;
-        let model = if state.is_red_light(time) { INDICATOR_ON } else { INDICATOR_OFF };
-        host.draw_model(&mut *event.draw, model, 0xFF_FFFF);
+        let red = state.is_red_light(time);
+        let light = event.draw.light();
+        if red {
+            // `LightTexture.FULL_BLOCK`, whatever the sky.
+            event.draw.set_light(light & 0xFF | 0xF000);
+        }
+        host.draw_model(&mut *event.draw, if red { INDICATOR_ON } else { INDICATOR_OFF }, 0xFF_FFFF);
+        event.draw.set_light(light);
         // Only an invalid signal changes by itself (it blinks).
         if state != SignalState::Invalid {
             event.draw.keep();

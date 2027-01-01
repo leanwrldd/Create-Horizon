@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use create_kinetics::rules::structure_light::Place;
+
 use super::*;
 
 // --- item stacks ---------------------------------------------------------------------------------------
@@ -239,7 +241,7 @@ pub struct BlockEntityDraw {
     pub game_time: i64,
     /// The client's own clock, which turns what `spin` marks. It has nothing to do with the game time.
     pub animation: f64,
-    pub light: u32,
+    light: u32,
     // The old handle had no lifetime, so this holds the borrowed context as a pointer. A `BlockEntityDraw` is made
     // by `events.rs` for one `block_entity_submit` call and dropped before it returns; nothing keeps it.
     pub(crate) ctx: std::ptr::NonNull<dyn BlockEntityDrawContext>,
@@ -252,6 +254,12 @@ pub struct BlockEntityDraw {
     pub carried: bool,
     /// Where the scene moved the block (`ponder::submit`), which a spin's pivot has to follow.
     pub scene_pose: Option<create_kinetics::rules::ponder_pose::Pose>,
+    /// Where the poses in force stand in the world, the innermost last; empty when nobody said where the draw is.
+    places: Vec<Place>,
+    /// What turns what is drawn next (`spin`): its axis and a point of it, in the world.
+    turning: Option<([f64; 3], [f64; 3])>,
+    /// Something of it isn't known yet: [`keep`](Self::keep) doesn't.
+    unsure: bool,
 }
 
 impl BlockEntityDraw {
@@ -262,29 +270,64 @@ impl BlockEntityDraw {
         let animation = ctx.animation_time();
         // SAFETY: only the trait object's lifetime bound is erased; the caller keeps the borrow alive.
         let ctx: &mut (dyn BlockEntityDrawContext + 'static) = unsafe { std::mem::transmute(ctx) };
-        Self { partial, game_time, animation, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, carried: false, scene_pose: None }
+        Self { partial, game_time, animation, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, carried: false, scene_pose: None, places: Vec::new(), turning: None, unsure: false }
     }
     pub(crate) fn ctx(&mut self) -> &mut dyn BlockEntityDrawContext {
         // SAFETY: see `new`.
         unsafe { self.ctx.as_mut() }
     }
+    /// Says where the draw's own corner is in the world, for [`place`](Self::place).
+    pub fn stands_at(&mut self, corner: [f64; 3]) {
+        self.places = vec![Place::at(corner)];
+    }
+    /// The draw came turned about its corner: [`stands_at`](Self::stands_at)'s other half, for a mob's.
+    pub fn turned(&mut self, yaw: f32) {
+        if let Some(place) = self.places.last_mut() {
+            place.rotate_about([0.0, 1.0, 0.0], yaw, [0.0; 3]);
+        }
+    }
+    /// Where a point of the pose in force is in the world, and the axis and the point of it that the game turns it about.
+    pub fn place(&self, point: [f32; 3]) -> Option<([f64; 3], Option<([f64; 3], [f64; 3])>)> {
+        Some((self.places.last()?.point(point), self.turning))
+    }
     pub fn push(&mut self) {
+        if let Some(place) = self.places.last().copied() {
+            self.places.push(place);
+        }
         self.ctx().push();
     }
     pub fn pop(&mut self) {
+        if self.places.len() > 1 {
+            self.places.pop();
+        }
         self.ctx().pop();
     }
     pub fn translate(&mut self, by: [f32; 3]) {
+        if let Some(place) = self.places.last_mut() {
+            place.translate(by);
+        }
         self.ctx().translate(by);
     }
     pub fn rotate_about(&mut self, axis: [f32; 3], degrees: f32, pivot: [f32; 3]) {
+        if let Some(place) = self.places.last_mut() {
+            place.rotate_about(axis, degrees, pivot);
+        }
         self.ctx().rotate_about(axis, degrees, pivot);
     }
     pub fn scale(&mut self, by: [f32; 3]) {
+        if let Some(place) = self.places.last_mut() {
+            place.scale(by);
+        }
         self.ctx().scale(by);
     }
     pub fn keep(&mut self) {
-        self.ctx().keep();
+        if !self.unsure {
+            self.ctx().keep();
+        }
+    }
+    /// This draw is asked for again, whoever wants to [`keep`](Self::keep) it.
+    pub fn keep_nothing(&mut self) {
+        self.unsure = true;
     }
     /// What is drawn next stands still. Once something has turned in this draw, a zero-rate spin
     /// does it instead of the game's `still`: on 0b14f8a a model drawn after `still` is deferred
@@ -293,6 +336,7 @@ impl BlockEntityDraw {
     /// mixer pole swung around with the shaft and the cog). A model drawn while a spin is active is
     /// not deferred, so it lands in order.
     pub fn still(&mut self) {
+        self.turning = None;
         if self.spun {
             self.ctx().spin([0.0, 1.0, 0.0], [0.0; 3], 0.0, 0.0);
         } else {
@@ -301,10 +345,17 @@ impl BlockEntityDraw {
     }
     pub fn spin(&mut self, axis: [f32; 3], pivot: [f32; 3], degrees_per_tick: f32, phase: f32) {
         self.spun = true;
+        // The axis and the pivot count from the draw's own corner, whatever the pose.
+        self.turning = self.places.first().map(|place| (place.direction(axis), place.point(pivot)));
         // The game turns the finished geometry, whatever pose it was drawn under.
         let (axis, pivot) = self.scene_pose.map_or((axis, pivot), |pose| (pose.direction(axis), pose.point(pivot)));
         self.ctx().spin(axis, pivot, degrees_per_tick, phase);
     }
+    /// The light in force, as [`set_light`](Self::set_light) takes it.
+    pub fn light(&self) -> u32 {
+        self.light
+    }
+    /// Lights what is drawn next: 16 times the sky's light in the low byte, 16 times the blocks' in the next.
     pub fn set_light(&mut self, light: u32) {
         self.light = light;
         self.ctx().set_light(light);

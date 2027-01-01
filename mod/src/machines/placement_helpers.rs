@@ -95,12 +95,11 @@ pub(crate) fn right_click_block(
     mod_api::Flow::Cancel
 }
 
-/// Where the held `item` would go for the block looked at, and the boxes to show there.
-pub(super) fn ghost(host: &dyn mod_api::Host, item: &str, at: &Click, entity: mod_api::EntityRef) -> Option<(Pos, Vec<[f64; 6]>)> {
+/// Where the held `item` would go for the block looked at, and as what.
+pub(super) fn ghost(host: &dyn mod_api::Host, item: &str, at: &Click, entity: mod_api::EntityRef) -> Option<(Pos, State)> {
     let reader = Reader::new(host)?;
     let [yaw, pitch] = look(host, entity);
-    let (pos, state) = rules::ghost(item, at, yaw, pitch, &reader)?;
-    Some((pos, rules::ghost_boxes(&state)))
+    rules::ghost(item, at, yaw, pitch, &reader)
 }
 
 /// `Block.isFaceFull(state.getCollisionShape(level, pos), Direction.UP)`.

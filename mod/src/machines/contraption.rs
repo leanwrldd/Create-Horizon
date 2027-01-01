@@ -73,7 +73,7 @@
 //!
 //! # Known differences from Create
 //!
-//! - Blocks inside a structure are lit by the controller's light, not each block's. What their block
+//! - Each block has one light, its middle's (`rules::structure_light`). What their block
 //!   entities draw is drawn at rest (`rules::carried_block`), as in Create.
 //! - Actors (`MovementBehaviour`: drills, saws, harvesters, ploughs, deployers, funnels) act on the
 //!   structures of pistons, bearings, windmills, gantries, rope pulleys and elevators through one
@@ -948,11 +948,15 @@ pub struct Parsed {
     entities: OnceLock<Vec<Option<(BlockStateId, crate::compat::SceneBlockEntity)>>>,
     /// What the blocks whose textures join draw instead of their model, the same way.
     joined: OnceLock<Vec<Option<Vec<Drawn>>>>,
+    /// What its own lamps give each block, the same way.
+    glow: OnceLock<Vec<u8>>,
+    /// The world's light at each, as last read.
+    lights: Mutex<Vec<Option<create_kinetics::rules::structure_light::Read>>>,
 }
 
 impl Parsed {
     pub fn new(moving: Moving) -> Self {
-        Parsed { extent: moving.extent(), moving, entities: OnceLock::new(), joined: OnceLock::new() }
+        Parsed { extent: moving.extent(), moving, entities: OnceLock::new(), joined: OnceLock::new(), glow: OnceLock::new(), lights: Mutex::default() }
     }
 
     /// Whether a part of it turns on its own while it moves (a Drill's head).
@@ -963,6 +967,15 @@ impl Parsed {
     /// Whether it carries one of Create's sliding doors, which move on their own (`sliding_door.rs`).
     pub fn has_sliding_door(&self) -> bool {
         self.moving.blocks.iter().any(|block| is_sliding_door(&block.state.name))
+    }
+
+    /// Lights what is drawn next, the block at `index` under its own pose.
+    pub fn light(&self, host: &dyn Host, draw: &mut BlockEntityDraw, index: usize) {
+        let glow = self.glow.get_or_init(|| super::structure_light::glow(host, self));
+        let mut lights = self.lights.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        lights.resize(self.moving.blocks.len(), None);
+        let Some(last) = lights.get_mut(index) else { return };
+        super::structure_light::remembered(host, draw, [0.5; 3], glow.get(index).copied().unwrap_or(0), last);
     }
 
     fn entity(&self, host: &dyn Host, index: usize) -> Option<&(BlockStateId, crate::compat::SceneBlockEntity)> {
@@ -1140,6 +1153,7 @@ fn draw_each(
         let camera = [0, 1, 2].map(|i| eye[i] - f64::from(pos[i]) - f64::from(base[i]));
         Some(super::burner::Aim { camera: Some(camera), motion: None, initial_along_x: false, owner: pos })
     });
+    let light = draw.light();
     for (index, block) in parsed.moving.blocks.iter().enumerate() {
         draw.push();
         draw.translate([
@@ -1147,6 +1161,7 @@ fn draw_each(
             base[1] + block.local[1] as f32,
             base[2] + block.local[2] as f32,
         ]);
+        parsed.light(host, draw, index);
         super::portable_interface_motion::at_block(block.local);
         super::sliding_door::on_structure(doors, block.local);
         draw_carried(host, draw, parsed, index, &block.state);
@@ -1156,6 +1171,7 @@ fn draw_each(
         super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
         draw.pop();
     }
+    draw.set_light(light);
     super::portable_interface_motion::end_reach();
     super::sliding_door::off_structure();
 }

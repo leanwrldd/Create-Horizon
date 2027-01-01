@@ -13,7 +13,7 @@
 //! - The sources that are in this port only (see the rules' header); a link reading a redstone
 //!   power or a nixie tube notices a change on the tick after, not at once.
 //! - The remembered first lines of sign and lectern runs are kept in memory, not saved.
-//! - Text is plain, the bulb is lit by a plain model (no additive glow), and Create's
+//! - Text is plain, the bulb's glow is see-through, not added (`draw::draw_glow`), and Create's
 //!   `StructureTransform` (moving the link on a contraption) is not here.
 //! - The link looks at the neighbouring block's redstone as `read_sides` gives it, which
 //!   counts a redstone wire beside it whichever way the wire points.
@@ -499,8 +499,11 @@ impl Hooks for DisplayLink {
             [11.0 / 16.0, 7.0 / 16.0, 5.0 / 16.0]
         };
         draw.translate(offset);
+        let light = draw.light();
+        draw.set_light(super::burner::FULL_BRIGHT);
         host.draw_model(draw, TUBE, 0xFF_FFFF);
-        host.draw_model(draw, GLOW, u32::from(brightness) * 0x01_0101);
+        draw.set_light(light);
+        crate::draw::draw_glow(host, draw, GLOW, brightness);
         draw.pop();
     }
 
