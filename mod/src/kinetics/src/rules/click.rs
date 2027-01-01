@@ -87,8 +87,8 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         door if train_doors::is_sliding_door(door) => true,
         // `FactoryPanelBlock.useItemOn`: a click beside the panels' boxes is taken too.
         "create:factory_gauge" | "create:item_hatch" => true,
-        // `ContraptionControlsBlock.useWithoutItem`.
-        "create:contraption_controls" => item != "create:wrench",
+        // `ContraptionControlsBlock.useWithoutItem` and `DisplayLinkBlock.useWithoutItem`.
+        "create:contraption_controls" | "create:display_link" => item != "create:wrench",
         "create:packager" | "create:repackager" => {
             !matches!(item, "create:stock_link" | "create:factory_gauge" | "create:package_frogport")
         }

@@ -7,16 +7,13 @@
 //!
 //! A hopper, a dropper or a chute puts an item in through the drain's item handler
 //! (`ItemDrainItemHandler`): a hopper through its container slot (taken into the held item on the
-//! drain's next tick), a chute through `chute_inv::insert`. A belt funnel above the drain, pulling
+//! drain's next tick), a chute through `chute_inv::insert`. A funnel on a side takes the item out again wherever it is on its
+//! way (`handler_extract`). A belt funnel above the drain, pulling
 //! and facing the way the item came from, takes its output (`tryExportingToBeltFunnel`).
 //!
 //! Known differences from Create: see `rules/item_drain.rs` and `spout_fill.rs`. Also:
 //! - Create's item handler exists on the four horizontal sides only; here the top takes items too (the
 //!   natural place for a chute to end), the item moving north as one that falls straight onto the drain does.
-//! - A hopper beside the drain can't take its item (`ItemDrainItemHandler.extractItem`).
-//! - There are no advancements.
-//! - The block drops what it holds when a player breaks it; an explosion or a piston doesn't.
-
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -221,7 +218,7 @@ fn try_inserting(
     let mut inserted = whole;
     inserted.count = taken;
     let held = Held::entering(inserted, side, item.side, item.angle);
-    put_held(host, pos, &held);
+    put_held(host, pos, Some(&held));
     rest
 }
 
@@ -242,6 +239,22 @@ static FACES: LazyLock<Mutex<HashMap<(u8, Pos), Dir>>> = LazyLock::new(Default::
 
 /// `ItemDrainItemHandler.getSlots() == 1`: the one slot a hopper fills through the four sides and the top, never
 /// taking from it (outputs are the drain's own business).
+/// `ItemDrainItemHandler.extractItem` through the side `face`: up to `count` of the held stack, wherever it is.
+pub(crate) fn handler_extract(host: &mut dyn Host, pos: Pos, face: Dir, count: u32) -> Option<ItemStack> {
+    if face.axis() == Axis::Y {
+        return None;
+    }
+    let mut held = Held::read(&host.mod_block_entity(pos)?.nbt)?;
+    let mut out = held.stack.clone();
+    out.count = held.stack.count.min(count);
+    if out.count == 0 {
+        return None;
+    }
+    held.stack.count -= out.count;
+    put_held(host, pos, (held.stack.count > 0).then_some(&held));
+    Some(out)
+}
+
 fn container() -> ModContainer {
     let mut faces: [Vec<usize>; 6] = [(); 6].map(|()| vec![0]);
     // Down is the first face.
@@ -275,9 +288,9 @@ fn take_from_slot(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) ->
     true
 }
 
-fn put_held(host: &mut dyn Host, pos: Pos, held: &Held) {
+fn put_held(host: &mut dyn Host, pos: Pos, held: Option<&Held>) {
     let mut nbt = Compound::new();
-    write_held(&*host, &mut nbt, Some(held));
+    write_held(&*host, &mut nbt, held);
     host.change_mod_block_entity(pos, &mut |entity| {
         for key in [HELD_ITEM, HELD_FLUID] {
             match util::get(&nbt, key) {

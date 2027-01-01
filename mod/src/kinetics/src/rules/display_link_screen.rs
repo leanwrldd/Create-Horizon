@@ -4,11 +4,10 @@
 //! block really offers. Drawing and the host are `machines/display_link_screen.rs`.
 //!
 //! Differences from Create, for the README:
-//! - The station summary's two column scroll inputs are one list of layouts (as in the Wrench stand-in, `trains::display::LAYOUTS`),
-//!   and a source's settings are the ones this port has (`display_link::Source::option`).
+//! - A source's settings are the ones this port has (`display_link::Source::option`).
 //! - The icons beside source and target are the blocks' items; clicking them does not open Ponder (their tags have no scene).
 
-use super::display_link::{Config, Source, Target};
+use super::display_link::{Columns, Config, Source, Target};
 use super::trains::station_screen::{Rect, TextField};
 
 pub const WIDTH: i32 = 235;
@@ -70,13 +69,15 @@ impl View {
             self.config.option.to_string(),
             self.config.filter.as_deref().map_or("-".to_owned(), |f| format!("={}", flag(f))),
             self.line.to_string(),
+            self.config.columns.name.to_string(),
+            self.config.columns.platform.to_string(),
         ];
         parts.join(&SEP.to_string())
     }
 
     pub fn decode(text: &str) -> Option<View> {
         let p: Vec<&str> = text.split(SEP).collect();
-        if p.len() != 13 {
+        if p.len() != 15 {
             return None;
         }
         let mut at = p[0].split(' ').map(|n| n.parse::<i32>());
@@ -96,6 +97,7 @@ impl View {
                 label: p[9].to_owned(),
                 option: p[10].parse().ok()?,
                 filter: p[11].strip_prefix('=').map(str::to_owned),
+                columns: Columns { name: p[13].parse().ok()?, platform: p[14].parse().ok()? },
                 ..Config::default()
             },
             line: p[12].parse().ok()?,
@@ -111,6 +113,7 @@ pub struct Edit {
     pub label: String,
     pub option: i32,
     pub filter: Option<String>,
+    pub columns: Columns,
     pub line: usize,
 }
 
@@ -123,13 +126,15 @@ impl Edit {
             self.option.to_string(),
             self.filter.as_deref().map_or("-".to_owned(), |f| format!("={}", flag(f))),
             self.line.to_string(),
+            self.columns.name.to_string(),
+            self.columns.platform.to_string(),
         ]
         .join(&SEP.to_string())
     }
 
     pub fn decode(text: &str) -> Option<Edit> {
         let p: Vec<&str> = text.split(SEP).collect();
-        if p.len() != 6 {
+        if p.len() != 8 {
             return None;
         }
         let mut at = p[0].split(' ').map(|n| n.parse::<i32>());
@@ -141,6 +146,7 @@ impl Edit {
             option: p[3].parse().ok()?,
             filter: p[4].strip_prefix('=').map(|f| f.chars().take(LABEL_LENGTH).collect()),
             line: p[5].parse().ok()?,
+            columns: Columns { name: p[6].parse().ok()?, platform: p[7].parse().ok()? },
         })
     }
 }
@@ -156,6 +162,7 @@ pub fn checked(edit: &Edit, offered: &[Source], rows: usize) -> (Option<(Source,
             label: if s.is_single_line() { edit.label.clone() } else { String::new() },
             option,
             filter: if s.text_is_filter() { edit.filter.clone() } else { None },
+            columns: if s == Source::StationSummary { edit.columns.clamped() } else { Columns::default() },
             ..Config::default()
         };
         (s, config)
@@ -180,7 +187,6 @@ pub fn option_width(s: Source) -> i32 {
         Source::TimeOfDay => 60,
         Source::ItemThroughput => 80,
         Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::Scoreboard => 75,
-        Source::StationSummary => 137,
         _ => 120,
     }
 }
@@ -196,17 +202,24 @@ pub enum Setting {
     Text,
     /// The option select.
     Option,
+    /// A station summary's `NameColumn` and `PlatformColumn`, which the wheel counts up and down.
+    NameColumn,
+    PlatformColumn,
 }
 
-/// The widgets a source has: `(row, setting, width)`.
-pub fn settings(source: Source, target: Option<Target>) -> Vec<(Row, Setting, i32)> {
+/// The widgets a source has: `(row, setting, x along the row, width)`.
+pub fn settings(source: Source, target: Option<Target>) -> Vec<(Row, Setting, i32, i32)> {
     let mut out = Vec::new();
     let labels = source.text_is_filter() || target.is_some_and(|t| source.allows_labeling(t)) && source.is_single_line();
     if labels {
-        out.push((Row::First, Setting::Text, 137));
+        out.push((Row::First, Setting::Text, 0, 137));
     }
     if source.option().is_some() {
-        out.push((option_row(source), Setting::Option, option_width(source)));
+        out.push((option_row(source), Setting::Option, 0, option_width(source)));
+    }
+    if source == Source::StationSummary {
+        out.push((Row::Second, Setting::NameColumn, 0, 32));
+        out.push((Row::Second, Setting::PlatformColumn, 36, 22));
     }
     out
 }
@@ -215,6 +228,7 @@ pub struct DisplayLinkScreen {
     pub view: View,
     pub source_index: usize,
     pub option: i32,
+    pub columns: Columns,
     pub line: usize,
     pub text: TextField,
     pub closed: bool,
@@ -227,6 +241,8 @@ pub enum Hit {
     TargetSelect,
     Text,
     Option,
+    NameColumn,
+    PlatformColumn,
 }
 
 impl DisplayLinkScreen {
@@ -238,14 +254,14 @@ impl DisplayLinkScreen {
             Some(s) if s.text_is_filter() => view.config.filter.clone().unwrap_or_default(),
             _ => view.config.label.clone(),
         });
-        DisplayLinkScreen { option: view.config.option, line: view.line.min(view.rows.saturating_sub(1)), source_index, text, view, closed: false }
+        DisplayLinkScreen { option: view.config.option, columns: view.config.columns, line: view.line.min(view.rows.saturating_sub(1)), source_index, text, view, closed: false }
     }
 
     pub fn source(&self) -> Option<Source> {
         self.view.sources.get(self.source_index).copied()
     }
 
-    pub fn settings(&self) -> Vec<(Row, Setting, i32)> {
+    pub fn settings(&self) -> Vec<(Row, Setting, i32, i32)> {
         self.source().map_or(Vec::new(), |s| settings(s, self.view.target))
     }
 
@@ -273,9 +289,14 @@ impl DisplayLinkScreen {
         if at(CONFIRM) {
             return Some(Hit::Confirm);
         }
-        for (row, kind, w) in self.settings() {
-            if at(DisplayLinkScreen::setting_rect(row, w, 0)) {
-                return Some(if kind == Setting::Text { Hit::Text } else { Hit::Option });
+        for (row, kind, x, w) in self.settings() {
+            if at(DisplayLinkScreen::setting_rect(row, w, x)) {
+                return Some(match kind {
+                    Setting::Text => Hit::Text,
+                    Setting::Option => Hit::Option,
+                    Setting::NameColumn => Hit::NameColumn,
+                    Setting::PlatformColumn => Hit::PlatformColumn,
+                });
             }
         }
         if self.view.sources.len() > 1 && at(SOURCE_SELECT) {
@@ -331,15 +352,18 @@ impl DisplayLinkScreen {
         }
     }
 
-    /// The wheel: the selects step (the target line is `inverted`).
-    pub fn scrolled(&mut self, rel: (i32, i32), dy: f32) {
+    /// The wheel: the selects step (the target line is `inverted`) and a column counts, by 12 percent or 4 characters with Shift.
+    pub fn scrolled(&mut self, rel: (i32, i32), dy: f32, shift: bool) {
         let delta = if dy > 0.0 { 1 } else { -1 };
         match self.hit(rel) {
             Some(Hit::SourceSelect) => self.step_source(delta),
             Some(Hit::TargetSelect) => self.step_line(-delta),
             Some(Hit::Option) => self.step_option(delta),
+            Some(Hit::NameColumn) => self.columns.name = counted(self.columns.name, delta, shift.then_some(12)),
+            Some(Hit::PlatformColumn) => self.columns.platform = counted(self.columns.platform, delta, shift.then_some(4)),
             _ => {}
         }
+        self.columns = self.columns.clamped();
     }
 
     pub fn typed(&mut self, c: char) -> bool {
@@ -370,8 +394,20 @@ impl DisplayLinkScreen {
             label: if summary { self.view.config.label.clone() } else { text.clone() },
             option: self.option,
             filter: if summary { Some(text) } else { self.view.config.filter.clone() },
+            columns: self.columns,
             line: self.line,
         }
+    }
+}
+
+/// `ScrollInput.mouseScrolled` before its range: one notch, or a whole `shift_step` landing on a multiple of it.
+fn counted(state: i32, delta: i32, shift_step: Option<i32>) -> i32 {
+    match shift_step {
+        Some(step) => {
+            let state = state + delta * step;
+            state - state % step
+        }
+        None => state + delta,
     }
 }
 
@@ -403,7 +439,7 @@ mod tests {
         v2.config.filter = Some("Home *".into());
         v2.active = None;
         assert_eq!(View::decode(&v2.encode()), Some(v2));
-        let e = Edit { pos: [-1, 64, 9], source: Some(Source::StationSummary), label: String::new(), option: 2, filter: Some("A*".into()), line: 1 };
+        let e = Edit { pos: [-1, 64, 9], source: Some(Source::StationSummary), label: String::new(), option: 2, filter: Some("A*".into()), columns: Columns { name: 20, platform: 7 }, line: 1 };
         assert_eq!(Edit::decode(&e.encode()), Some(e));
         assert_eq!(Edit::decode("junk"), None);
         assert_eq!(View::decode("junk"), None);
@@ -416,7 +452,7 @@ mod tests {
         assert_eq!(s.line_label(), "Line 3");
         assert_eq!(s.text.value(), "Time");
         // A stopwatch has a label and no option.
-        assert_eq!(s.settings(), vec![(Row::First, Setting::Text, 137)]);
+        assert_eq!(s.settings(), vec![(Row::First, Setting::Text, 0, 137)]);
     }
 
     #[test]
@@ -424,7 +460,7 @@ mod tests {
         let mut s = DisplayLinkScreen::new(view());
         s.step_source(1);
         assert_eq!(s.source(), Some(Source::TimeOfDay));
-        assert_eq!(s.settings(), vec![(Row::First, Setting::Text, 137), (Row::Second, Setting::Option, 60)]);
+        assert_eq!(s.settings(), vec![(Row::First, Setting::Text, 0, 137), (Row::Second, Setting::Option, 0, 60)]);
         s.step_option(1);
         assert_eq!(s.option_label(), "24-hour");
         s.step_option(1);
@@ -476,12 +512,25 @@ mod tests {
         s.typed('2');
         let e = s.edit();
         assert_eq!(e.filter.as_deref(), Some("2"));
-        assert_eq!(s.settings().len(), 2);
+        // Its two columns are beside each other on the second row; Shift goes to the next multiple.
+        assert_eq!(s.settings().len(), 3);
+        let (name, platform) = ((LINE_X + 4, LINE_Y[1]), (LINE_X + 40, LINE_Y[1]));
+        s.scrolled(name, 1.0, false);
+        s.scrolled(platform, -1.0, false);
+        assert_eq!(s.columns, Columns { name: 51, platform: 2 });
+        s.scrolled(name, 1.0, true);
+        s.scrolled(platform, -1.0, true);
+        assert_eq!(s.columns, Columns { name: 60, platform: 0 });
+        for _ in 0..9 {
+            s.scrolled(name, 1.0, true);
+            s.scrolled(platform, 1.0, true);
+        }
+        assert_eq!(s.edit().columns, Columns { name: 72, platform: 15 });
     }
 
     #[test]
     fn an_edit_is_held_to_what_the_block_offers() {
-        let e = Edit { pos: [0; 3], source: Some(Source::KineticStress), label: "L".into(), option: 9, filter: Some("f".into()), line: 7 };
+        let e = Edit { pos: [0; 3], source: Some(Source::KineticStress), label: "L".into(), option: 9, filter: Some("f".into()), columns: Columns::default(), line: 7 };
         let (source, line) = checked(&e, &[Source::KineticStress], 4);
         let (src, cfg) = source.unwrap();
         assert_eq!(src, Source::KineticStress);

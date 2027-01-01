@@ -269,7 +269,11 @@ pub fn is_inventory(host: &mut dyn Host, pos: Pos) -> bool {
 /// The slots of the container at `pos` as `ItemHelper.extract` sees them: each stack's item
 /// (count 1) as its key.
 fn slots(host: &mut dyn Host, pos: Pos) -> Vec<Slot<ItemStack>> {
-    let Some(mut items) = items_of(host, pos) else {
+    // `ItemDrainItemHandler.getStackInSlot`. ([`is_inventory`] doesn't count a drain: it has no handler for who asks no side.)
+    let drain = host.block(pos) == super::item_drain::ID;
+    let held = |entity: crate::compat::ModBlockEntity| super::item_drain::held(&entity.nbt).map(|stack| vec![(0, stack)]);
+    let found = if drain { host.mod_block_entity(pos).and_then(held) } else { items_of(host, pos) };
+    let Some(mut items) = found else {
         return Vec::new();
     };
     items.sort_by_key(|(slot, _)| *slot);
@@ -319,6 +323,9 @@ pub fn plan(
 pub fn take(host: &mut dyn Host, pos: Pos, face: Dir, plan: &Plan<ItemStack>) -> Option<ItemStack> {
     let dimension = host.dimension();
     let mut taken: Option<ItemStack> = None;
+    if host.block(pos) == super::item_drain::ID {
+        return super::item_drain::handler_extract(host, pos, face, plan.count);
+    }
     let interface = host.block(pos) == super::portable_interface::ITEMS;
     let mut takes = plan.takes.clone();
     // A Toolbox (a structure's too) closes the gaps in a compartment: the last slot first, so none planned for moves.

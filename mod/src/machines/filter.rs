@@ -2,42 +2,28 @@
 //! (`FilterItem`, `ListFilterItem`, `AttributeFilterItem`, `FilterItemStack`): items that stand in
 //! a filter slot and filter by what they hold. The matching and the attributes are
 //! `create_kinetics::rules::filter`; this reads a filter's components into those types, answers
-//! the questions an attribute asks of an item, and edits a filter with clicks.
+//! the questions an attribute asks of an item, and opens its screen (`item_screen.rs`) on a click.
 //!
 //! Where a filter is used: every place that takes an item as a filter asks
 //! [`matches`] (`chute_inv::Filter::test`: the Smart Chute, Brass Funnels and Brass Belt Funnels,
 //! the Deployer, the Smart Observer and the Threshold Switch, the Mechanical Arm's funnel check;
 //! the Brass Tunnel's sides; the Placard; the Smart Fluid Pipe through [`matches_fluid`]).
 //!
-//! Editing (stand-in for Create's screens, which Horizon's mod API has no menu for; the lines of
-//! the filter show on the action bar). With the filter in the main hand, on a block that doesn't
-//! take a filter or in the air, and the other hand holding a reference item:
-//! - List Filter: the reference item is added to the list (up to 18), or taken out if it is in it.
-//! - Attribute Filter: the first attribute of the reference item that isn't in the list yet is
-//!   added; sneaking adds its opposite ("is not ...").
-//!
-//! With the other hand empty: a click cycles the mode (List Filter: allow, allow and respect
-//! data, deny, deny and respect data; Attribute Filter: any, all, deny); sneaking clears the filter.
-//! The edited filter replaces the one in the hand on the next tick (a player's own hook can't
-//! change the stack in a hand).
-//!
 //! Known differences from Create: see `rules/filter.rs`. One more here: the components are
 //! registered Horizon components (`Hooks::component_types`), saved as plain NBT (the container
 //! contents as a list of `{slot, item}`, the attributes as `{attribute: {type, value}, inverted}`),
 //! not NeoForge data components, so a filter is not interchangeable with one made in Create.
 
-use std::sync::{LazyLock, Mutex};
-
 use create_kinetics::rules::arm_items;
 use create_kinetics::rules::filter::{
     self as rules, Attribute, AttributeFilter, Env, Facts, Fill, Filter, ListFilter, Mode,
-    Singleton, Toggle,
+    Singleton,
 };
 use create_kinetics::rules::filter_items as tables;
 use create_kinetics::rules::fluids;
 use crate::compat::{
-    ComponentTypesEvent, Compound, EquipmentSlot, Flow, Hooks, Host, ItemStack,
-    LevelTickPostEvent, NativeInventoryKind, Tag, Text, TooltipEvent, UseItemEvent, UseItemOnEvent,
+    ComponentTypesEvent, Compound, Flow, Hooks, Host, ItemStack,
+    Tag, Text, TooltipEvent, UseItemEvent, UseItemOnEvent,
 };
 
 use crate::{recipes, util};
@@ -70,11 +56,6 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 pub fn is_filter_item(item: &str) -> bool {
     item == LIST || item == ATTRIBUTE || item == PACKAGE
-}
-
-/// The filters that are edited by clicking with them (the Package Filter is set by command).
-fn is_editable(item: &str) -> bool {
-    item == LIST || item == ATTRIBUTE
 }
 
 // --- reading a filter ---------------------------------------------------------------------------
@@ -177,23 +158,6 @@ pub(super) fn attribute_list(stack: &ItemStack) -> Vec<(Attribute, bool)> {
         .collect()
 }
 
-// --- writing a filter ---------------------------------------------------------------------------
-
-fn items_tag(items: &[ItemStack]) -> Tag {
-    Tag::List(
-        items
-            .iter()
-            .enumerate()
-            .map(|(slot, item)| {
-                let mut entry = Compound::new();
-                entry.insert("slot".into(), Tag::Int(slot as i32));
-                entry.insert("item".into(), util::stack_tag(item));
-                Tag::Compound(entry)
-            })
-            .collect(),
-    )
-}
-
 fn attributes_tag(tests: &[(Attribute, bool)]) -> Tag {
     Tag::List(
         tests
@@ -211,12 +175,6 @@ fn attributes_tag(tests: &[(Attribute, bool)]) -> Tag {
             })
             .collect(),
     )
-}
-
-fn write_list(host: &dyn Host, stack: &mut ItemStack, items: &[ItemStack], blacklist: bool, respect: bool) {
-    let _ = host.set_component(stack, rules::FILTER_ITEMS, items_tag(items));
-    let _ = host.set_component(stack, rules::FILTER_ITEMS_BLACKLIST, Tag::Byte(i8::from(blacklist)));
-    let _ = host.set_component(stack, rules::FILTER_ITEMS_RESPECT_NBT, Tag::Byte(i8::from(respect)));
 }
 
 pub(super) fn write_attributes(host: &dyn Host, stack: &mut ItemStack, mode: Mode, tests: &[(Attribute, bool)]) {
@@ -417,11 +375,6 @@ impl Facts for ItemFacts<'_> {
     }
 }
 
-// --- editing -------------------------------------------------------------------------------------
-
-/// Edits waiting for the next tick: the player, the hotbar slot and the filter it becomes.
-static EDITS: LazyLock<Mutex<Vec<(u128, usize, ItemStack)>>> = LazyLock::new(Default::default);
-
 /// The reference item's name for a line of text.
 fn name_of(stack: &ItemStack) -> String {
     stack
@@ -430,110 +383,15 @@ fn name_of(stack: &ItemStack) -> String {
         .unwrap_or_else(|| rules::display_name(&stack.item))
 }
 
-/// What a click with the filter `filter` does, given the item in the other hand: the edited
-/// filter (if it changed) and the line to show.
-fn edit(
-    host: &dyn Host,
-    filter: &ItemStack,
-    reference: Option<&ItemStack>,
-    sneaking: bool,
-) -> (Option<ItemStack>, String) {
-    let mut edited = filter.clone();
-    if &*filter.item == LIST {
-        let mut items = list_items(filter);
-        let (blacklist, respect) = (flag(filter, rules::FILTER_ITEMS_BLACKLIST), flag(filter, rules::FILTER_ITEMS_RESPECT_NBT));
-        let (mut blacklist_now, mut respect_now) = (blacklist, respect);
-        let line = match reference {
-            Some(reference) => {
-                let mut one = reference.clone();
-                one.count = 1;
-                // `ghost` entries of a list are single items; the same item with other components is another entry.
-                match rules::toggle_item(&mut items, one, |a, b| util::same_item(a, b)) {
-                    Toggle::Added => format!("Added {}", name_of(reference)),
-                    Toggle::Removed => format!("Removed {}", name_of(reference)),
-                    Toggle::Full => format!("The filter is full ({} items)", rules::LIST_SLOTS),
-                }
-            }
-            None if sneaking => {
-                items.clear();
-                "Filter cleared".to_owned()
-            }
-            None => {
-                (blacklist_now, respect_now) = rules::next_list_mode(blacklist, respect);
-                format!(
-                    "{}, {}",
-                    if blacklist_now { "Deny-List" } else { "Allow-List" },
-                    if respect_now { "Respect Data" } else { "Ignore Data" }
-                )
-            }
-        };
-        write_list(host, &mut edited, &items, blacklist_now, respect_now);
-        return (Some(edited), line);
-    }
-    // The Attribute Filter.
-    let mut tests = attribute_list(filter);
-    let mut mode = read_attributes(filter).mode;
-    let line = match reference {
-        Some(reference) => {
-            let facts = ItemFacts { host: Some(host), stack: reference };
-            let candidates = rules::all_attributes(&facts);
-            match rules::next_attribute(&candidates, &tests, sneaking) {
-                Some(attribute) => {
-                    let line = format!("Added: {}", attribute.describe(sneaking));
-                    tests.push((attribute, sneaking));
-                    line
-                }
-                None if candidates.is_empty() => format!("{} has no attributes", name_of(reference)),
-                None => "Every attribute of that item is in the filter already".to_owned(),
-            }
-        }
-        None if sneaking => {
-            tests.clear();
-            "Filter cleared".to_owned()
-        }
-        None => {
-            mode = mode.next();
-            mode.label().to_owned()
-        }
-    };
-    write_attributes(host, &mut edited, mode, &tests);
-    (Some(edited), line)
-}
-
-/// A click with a filter in the main hand: queues the edit and shows the line.
+/// `FilterItem.use`: the main hand's filter opens its screen; a sneaking click does nothing.
 fn click(host: &mut dyn Host, stack: &ItemStack) -> Flow {
-    if !is_filter_item(&stack.item) {
-        return Flow::Continue;
-    }
     let Some(player) = host.acting_player() else {
         return Flow::Continue;
     };
-    if player.game_mode == util::SPECTATOR {
+    if player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).as_ref() != Some(stack) {
         return Flow::Continue;
     }
-    // Only the filter in the main hand is edited.
-    if host.held_stack(player.uuid).as_ref() != Some(stack) {
-        return Flow::Continue;
-    }
-    let reference = host.player_equipment(player.uuid, EquipmentSlot::OffHand);
-    // `FilterItem.use`: a click without sneaking opens the screen (a reference item in the other hand edits as before).
-    if reference.is_none() && !player.sneaking {
-        super::item_screen::open(host, player.uuid, usize::from(player.selected_slot), stack);
-        return Flow::Cancel;
-    }
-    if !is_editable(&stack.item) {
-        return Flow::Continue;
-    }
-    let (edited, line) = edit(host, stack, reference.as_ref(), player.sneaking);
-    if let Some(edited) = edited
-        && edited != *stack
-    {
-        if let Ok(mut queue) = EDITS.lock() {
-            queue.retain(|(uuid, _, _)| *uuid != player.uuid);
-            queue.push((player.uuid, usize::from(player.selected_slot), edited));
-        }
-    }
-    host.action_bar(player.uuid, Text::literal(line));
+    super::item_screen::open(host, player.uuid, usize::from(player.selected_slot), stack);
     Flow::Cancel
 }
 
@@ -608,20 +466,6 @@ impl Hooks for FilterItems {
         util::click_taken(host, player.uuid, at);
         click(host, event.stack)
     }
-
-    /// Applies the edits made this tick, where the inventory can be changed.
-    fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
-        let waiting: Vec<(u128, usize, ItemStack)> = match EDITS.lock() {
-            Ok(mut queue) => std::mem::take(&mut *queue),
-            Err(_) => return,
-        };
-        for (uuid, slot, edited) in waiting {
-            let Some(held) = host.held_stack(uuid).filter(|held| is_filter_item(&held.item)) else {
-                continue;
-            };
-            let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&held), Some(edited));
-        }
-    }
 }
 
 /// The names of a List Filter's items for its tooltip.
@@ -638,7 +482,6 @@ mod tests {
         assert!(is_filter_item("create:filter"));
         assert!(is_filter_item("create:attribute_filter"));
         assert!(is_filter_item("create:package_filter"));
-        assert!(!is_editable("create:package_filter"));
         assert!(!is_filter_item("minecraft:stick"));
     }
 

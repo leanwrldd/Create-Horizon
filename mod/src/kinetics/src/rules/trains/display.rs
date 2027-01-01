@@ -12,8 +12,6 @@
 //! - The table is a `BTreeMap` by destination where Java has a `HashMap`: predictions with the same ticks and train name
 //!   (the full sort key) keep the order of their destinations, which Java leaves to the hash.
 //! - The tie break between trains of the same ticks is `String.compareTo`'s order of UTF-16 units.
-//! - A station summary's two column scroll inputs (`NameColumn` 0 to 73, `PlatformColumn` 0 to 16) are [`LAYOUTS`], a short
-//!   list of pairs the Wrench steps through (see `display_link.rs`'s header).
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -36,12 +34,10 @@ pub const REFRESH_EVERY: i64 = 100;
 pub const DEFAULT_PLATFORM_COLUMN: i32 = 3;
 pub const DEFAULT_NAME_COLUMN: i32 = 50;
 
-/// The `(NameColumn, PlatformColumn)` pairs the Wrench offers for a station summary, the defaults first (a stand-in for the
-/// two scroll inputs: ranges 0 to 73 and 0 to 16 in Create).
-pub const LAYOUTS: [(i32, i32); 6] = [(50, 3), (25, 3), (73, 3), (50, 0), (50, 6), (0, 3)];
-
-/// `(NameColumn, PlatformColumn)` of layout `index` (wrapped).
-pub fn layout_columns(index: i32) -> (i32, i32) {
+/// The `(NameColumn, PlatformColumn)` of a link saved before the two had inputs of their own, when it kept the number of one of
+/// these pairs (`Layout`).
+pub fn old_layout(index: i32) -> (i32, i32) {
+    const LAYOUTS: [(i32, i32); 6] = [(50, 3), (25, 3), (73, 3), (50, 0), (50, 6), (0, 3)];
     LAYOUTS[index.rem_euclid(LAYOUTS.len() as i32) as usize]
 }
 
@@ -511,10 +507,9 @@ mod tests {
     }
 
     #[test]
-    fn the_layouts_start_at_the_defaults() {
-        assert_eq!(layout_columns(0), (DEFAULT_NAME_COLUMN, DEFAULT_PLATFORM_COLUMN));
-        assert_eq!(layout_columns(LAYOUTS.len() as i32), LAYOUTS[0]);
-        assert_eq!(layout_columns(-1), LAYOUTS[LAYOUTS.len() - 1]);
+    fn an_old_link_keeps_its_columns() {
+        assert_eq!(old_layout(0), (DEFAULT_NAME_COLUMN, DEFAULT_PLATFORM_COLUMN));
+        assert_eq!(old_layout(4), (50, 6));
     }
 
     fn runtime_with(entries: Vec<ScheduleEntry>, cyclic: bool, current: i32, condition: WaitCondition) -> (ScheduleRuntime, ConditionContext) {
