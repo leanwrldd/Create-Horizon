@@ -50,7 +50,7 @@ Differences from Create (a real in-game check of the boxes is still to do):
 Create's own screens, ported with its textures: the List, Attribute and Package Filters and the Linked Controller (a right
 click with the item, sneaking for the controller), the Sequenced Gearshift and the Display Link (any item but the Wrench), the
 Elevator Contact, the Threshold Switch (any item but the Wrench), the Clipboard, the Schedule, the Station, the Stock Ticker and Redstone Requester, the Schematic Table and
-Schematicannon (a sneaking empty hand; a plain click opens their item slots), and the Wand of Symmetry. The
+Schematicannon (whatever is held), and the Wand of Symmetry. The
 clicks and commands below that did the same before still work, but those of the Filters, the Sequenced Gearshift and the Display
 Link are gone: a click is what it is in Create.
 
@@ -71,9 +71,8 @@ Clicks that do what a screen also does, or stand in for one:
 - **Contraption Controls** (its filter slot): an item in `create:contraption_controlled` (a drill, saw, deployer, funnel,
   door, bell, campfire, dispenser, dropper) right-clicked on the slot sets the filter, an empty hand clears it; the
   Wrench turns the block a quarter turn. A click beside the slot toggles it, as in Create.
-- **Schematic And Quill, Schematic, Schematic Table and Schematicannon** (their name screen, tool belt, upload screen and
-  cannon screen): see the [Schematics](Schematics.md) table. In short: three clicks with the Quill save a box (`/schematic save
+- **Schematic And Quill and Schematic** (their name screen and tool belt): see the [Schematics](Schematics.md) table. In short: three clicks with the Quill save a box (`/schematic save
   <name>` to name it, `/schematic expand <n>` to resize); a Schematic is positioned by right-clicking a block and turned
-  by sneak-right-clicking or `/schematic rotate|flip|move|undeploy|info|print`; the table is its menu plus
-  `/schematic list` and `/schematic write <n>`; the cannon is its menu, the Wrench (play and pause) and
-  `/schematicannon status|checklist|play|pause|stop|replace|skip|protect`.
+  by sneak-right-clicking or `/schematic rotate|flip|move|undeploy|info|print`. `/schematic list`,
+  `/schematic write <n>` and `/schematicannon status|checklist|play|pause|stop|replace|skip|protect` do what the screens of
+  the Schematic Table and the Schematicannon do.

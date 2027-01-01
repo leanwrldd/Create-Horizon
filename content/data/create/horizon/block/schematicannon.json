@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:crafting_table",
+  "template": "minecraft:stone",
   "item": true,
   "properties": {
     "hardness": 3.5,

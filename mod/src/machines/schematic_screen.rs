@@ -1,38 +1,45 @@
-//! The Schematic Table's and the Schematicannon's screens (`SchematicTableScreen`, `SchematicannonScreen`,
-//! `ConfigureSchematicannonPacket`, `ClientSchematicLoader`): a sneaking right click with an empty hand opens the screen on
-//! `create:schematic_open`; the server keeps the open screen's view up to date (`create:schematic_view`), the screen says its
-//! buttons on `create:schematic_edit` and the answer to an upload comes back on `create:schematic_msg`. The layout, the wire and
-//! the picker are `rules::schematic_screen`. A plain right click still opens the hopper-shaped menu (the item slots): see the rules'
-//! header for what the screens leave out.
+//! The Schematic Table's and the Schematicannon's menus (`SchematicTableMenu`, `SchematicannonMenu` and their screens,
+//! `ConfigureSchematicannonPacket`, `ClientSchematicLoader`). The layout, the buttons, the tooltips, the wire and the picker are
+//! `create_kinetics::rules::schematic_screen`, this is the glue.
+//!
+//! - **Server**: a click opens the block's menu, whatever is held. A click in it is worked out on the slots as they are then,
+//!   so the cannon works on while somebody looks into it. Whoever looks is sent the slots when they change, and the screen's
+//!   view (what the block does).
+//! - **Client**: Horizon draws the slots' items and tooltips, the menus' part Create's sheets under them, [`foreground`] the
+//!   buttons, the lamps and the tooltips.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use create_kinetics::rules::gui_textures as tex;
 use create_kinetics::rules::gui_textures_logistics as gui;
-use create_kinetics::rules::schematic_cannon::status_text;
+use create_kinetics::rules::gui_textures_screens::PLAYER_INVENTORY;
+use create_kinetics::rules::menu_input::Drag;
 use create_kinetics::rules::schematic_screen::{
-    self as rules, cannon_at, run_buttons, table_at, Action, CannonView, Picker, TableView, View,
+    self as rules, action_of, button, cannon_at, table_at, CannonView, Layout, Screen, TableView, View,
 };
+
+use crate::compat::client::with_batch;
 use crate::compat::{
-    Flow, Hooks, Host, LevelTickPostEvent, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent, RightClickBlockEvent, Text,
+    Flow, Hooks, Host, ItemStack, LevelTickPostEvent, MenuClickedEvent, MenuClosedEvent, NetFromClientEvent, NetFromServerEvent,
+    RightClickBlockEvent, ScreenClosingEvent, ScreenMouseScrolledPreEvent, Text,
 };
+use crate::util;
 
 use super::schematic_cannon as cannon;
 use super::schematic_table as table;
-use super::screen_kit::{self as kit, Ctx, ModScreen};
-use crate::util;
+use super::screen_kit::{self as kit, Ctx};
 
+/// The view a menu opens with, and the newer ones after it.
 const OPEN: &str = "create:schematic_open";
 const VIEW: &str = "create:schematic_view";
-const MESSAGE: &str = "create:schematic_msg";
+/// The table's upload button, with the file.
 const EDIT: &str = "create:schematic_edit";
 const TABLE: &str = "create:schematic_table";
 const CANNON: &str = "create:schematicannon";
-/// How often (in ticks) an open screen's view is looked at again.
+/// How often (in ticks) an open screen's view is looked at again. What a click did is shown at once.
 const VIEW_EVERY: i64 = 5;
-/// `canInteractWithBlock`-like reach for the buttons.
-const REACH: f64 = 12.0;
+/// Presses and uploads of one player that may wait for the next tick.
+const WAITING: usize = 16;
 
 struct Screens;
 
@@ -40,415 +47,433 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Screens)
 }
 
-struct Viewer {
-    dimension: &'static str,
-    pos: [i32; 3],
-    sent: String,
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-static VIEWERS: Mutex<Option<HashMap<u128, Viewer>>> = Mutex::new(None);
-static INBOX: Mutex<Option<HashMap<u128, Vec<([i32; 3], Action)>>>> = Mutex::new(None);
+/// How many slots the block has, for the two blocks.
+fn size_of(block: &str) -> Option<usize> {
+    match block {
+        TABLE => Some(table::SLOTS),
+        CANNON => Some(cannon::SLOTS),
+        _ => None,
+    }
+}
 
-fn view_of(host: &mut dyn Host, pos: [i32; 3]) -> Option<View> {
+// ---- the server ---------------------------------------------------------------------------------------------------
+
+/// A player looking into a table or a cannon.
+struct Viewer {
+    window: i32,
+    pos: [i32; 3],
+    dimension: &'static str,
+    block: String,
+    drag: Drag,
+    /// The slots and the view as the player was last sent them.
+    shown: Vec<Option<ItemStack>>,
+    sent: String,
+    /// The table's files, listed when the screen opens and by its refresh button.
+    files: Vec<String>,
+    /// The buttons pressed and the files to upload, for the level's tick.
+    presses: Vec<i32>,
+    uploads: Vec<String>,
+}
+
+static VIEWERS: Mutex<BTreeMap<u128, Viewer>> = Mutex::new(BTreeMap::new());
+
+fn slots(host: &dyn Host, pos: [i32; 3]) -> Option<Vec<Option<ItemStack>>> {
+    let entity = host.mod_block_entity(pos)?;
+    let size = size_of(&entity.id)?;
+    let mut items = entity.items.clone();
+    items.resize(size, None);
+    Some(items)
+}
+
+fn view_of(host: &mut dyn Host, pos: [i32; 3], files: &[String]) -> Option<View> {
     let block = host.block(pos);
     match &*block {
-        TABLE => table::screen_view(&*host, pos).map(View::Table),
+        TABLE => table::screen_view(&*host, pos, files).map(View::Table),
         CANNON => cannon::screen_view(host, pos).map(View::Cannon),
         _ => None,
     }
 }
 
+/// Opens the block's menu for a player.
+fn open(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
+    let block = host.block(pos);
+    let files = if block == TABLE {
+        table::opened(&*host, uuid, pos);
+        super::schematic_files::list(&*host)
+    } else {
+        cannon::opened(uuid, pos);
+        Vec::new()
+    };
+    let (Some(shown), Some(view)) = (slots(&*host, pos), view_of(host, pos, &files)) else { return };
+    // Whatever was open closes first, which ends an older view here too. The screen writes its own title.
+    let Some(window) = host.open_mod_menu(uuid, &block, Text::literal(String::new()), pos) else { return };
+    let sent = rules::encode_view(pos, &view);
+    let _ = host.net_send_to_player(uuid, OPEN, sent.as_bytes());
+    host.menu_set_items(uuid, window, shown.clone());
+    let viewer = Viewer {
+        window,
+        pos,
+        dimension: host.dimension(),
+        block,
+        drag: Drag::default(),
+        shown,
+        sent,
+        files,
+        presses: Vec::new(),
+        uploads: Vec::new(),
+    };
+    lock(&VIEWERS).insert(uuid, viewer);
+}
+
+/// Sends a player what the block holds now.
+fn show(host: &mut dyn Host, uuid: u128, window: i32, pos: [i32; 3]) {
+    let Some(now) = slots(&*host, pos) else { return };
+    host.menu_set_items(uuid, window, now.clone());
+    if let Some(viewer) = lock(&VIEWERS).get_mut(&uuid) {
+        viewer.shown = now;
+    }
+}
+
+/// Sends a player the view if it changed.
+fn show_view(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
+    let files = lock(&VIEWERS).get(&uuid).map(|viewer| viewer.files.clone()).unwrap_or_default();
+    let Some(view) = view_of(host, pos, &files) else { return };
+    let text = rules::encode_view(pos, &view);
+    if lock(&VIEWERS).get(&uuid).is_some_and(|viewer| viewer.sent != text)
+        && host.net_send_to_player(uuid, VIEW, text.as_bytes()).is_ok()
+        && let Some(viewer) = lock(&VIEWERS).get_mut(&uuid)
+    {
+        viewer.sent = text;
+    }
+}
+
+/// One button of the open screen, on the server. True when it closes the menu.
+fn pressed(host: &mut dyn Host, uuid: u128, pos: [i32; 3], id: i32) -> bool {
+    let block = host.block(pos);
+    if block == CANNON {
+        if id == button::CONFIRM {
+            return true;
+        }
+        if let Some(action) = cannon::screen_view(host, pos).and_then(|view| action_of(id, &view)) {
+            cannon::screen_act(host, pos, action);
+        }
+    } else if block == TABLE && id == button::REFRESH {
+        let files = super::schematic_files::list(&*host);
+        if let Some(viewer) = lock(&VIEWERS).get_mut(&uuid) {
+            viewer.files = files;
+        }
+    }
+    false
+}
+
 impl Hooks for Screens {
-    /// The server: a sneaking click with an empty hand opens the screen.
+    /// `SchematicTableBlock.useWithoutItem`, `SchematicannonBlock.useWithoutItem`: a sneaking player's item skips them.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        let block = host.block(event.pos);
-        if block != TABLE && block != CANNON {
+        if size_of(&host.block(event.pos)).is_none() {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else { return Flow::Continue };
-        if !player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
+        if player.fake || player.game_mode == util::SPECTATOR || player.sneaking && host.held_stack(player.uuid).is_some() {
             return Flow::Continue;
         }
-        if !util::first_click(&*host, player.uuid, event.pos) {
-            return Flow::Cancel;
+        if util::first_click(&*host, player.uuid, event.pos) {
+            open(host, player.uuid, event.pos);
         }
-        let Some(view) = view_of(host, event.pos) else { return Flow::Continue };
-        let text = rules::encode_view(event.pos, &view);
-        if host.net_send_to_player(player.uuid, OPEN, text.as_bytes()).is_err() {
-            return Flow::Continue;
-        }
-        VIEWERS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_or_insert_with(HashMap::new)
-            .insert(player.uuid, Viewer { dimension: host.dimension(), pos: event.pos, sent: text });
         Flow::Cancel
     }
 
+    fn menu_clicked(&self, host: &mut dyn Host, event: &mut MenuClickedEvent) {
+        let (pos, layout, mut drag) = match lock(&VIEWERS).get(&event.uuid) {
+            Some(viewer) if viewer.window == event.window => (viewer.pos, Layout::of(&viewer.block), viewer.drag.clone()),
+            _ => return,
+        };
+        let (Some(layout), Some(held)) = (layout, slots(&*host, pos)) else { return };
+        let now = kit::menu_click(host, event, &held, &mut drag, |view, hands, click| layout.click(view, hands, click));
+        if let Some(viewer) = lock(&VIEWERS).get_mut(&event.uuid) {
+            viewer.drag = drag;
+        }
+        if let Some(now) = now {
+            host.change_mod_block_entity(pos, &mut |entity| entity.items = now.clone());
+            host.block_entity_sync(pos);
+        }
+        // The client guessed at the click, and the game has answered it with the menu as it was.
+        show(host, event.uuid, event.window, pos);
+        show_view(host, event.uuid, pos);
+    }
+
+    fn menu_closed(&self, _: &mut dyn Host, event: &mut MenuClosedEvent) {
+        let mut viewers = lock(&VIEWERS);
+        if viewers.get(&event.uuid).is_some_and(|viewer| viewer.window == event.window) {
+            viewers.remove(&event.uuid);
+        }
+    }
+
     fn net_from_client(&self, _: &mut dyn Host, event: &mut NetFromClientEvent<'_>) {
-        if event.channel != EDIT {
+        if event.channel != EDIT || event.data.len() > 1_000 {
             return;
         }
-        let Some(message) = std::str::from_utf8(event.data).ok().and_then(rules::decode_action) else { return };
-        let mut inbox = INBOX.lock().unwrap_or_else(PoisonError::into_inner);
-        let queue = inbox.get_or_insert_with(HashMap::new).entry(event.player).or_default();
-        if queue.len() < 16 {
-            queue.push(message);
+        let Some((pos, file)) = std::str::from_utf8(event.data).ok().and_then(rules::decode_upload) else { return };
+        if let Some(viewer) = lock(&VIEWERS).get_mut(&event.player)
+            && viewer.pos == pos
+            && viewer.uploads.len() < WAITING
+        {
+            viewer.uploads.push(file);
         }
     }
 
-    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        let Some(player) = host.acting_player() else { return };
-        let messages = {
-            let mut inbox = INBOX.lock().unwrap_or_else(PoisonError::into_inner);
-            match inbox.as_mut() {
-                Some(map) => map.remove(&player.uuid).unwrap_or_default(),
-                None => return,
-            }
-        };
-        for (pos, action) in messages {
-            let watching = VIEWERS
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
-                .and_then(|m| m.get(&player.uuid))
-                .is_some_and(|v| v.pos == pos && v.dimension == host.dimension());
-            let d: f64 = (0..3).map(|i| (player.position[i] - f64::from(pos[i]) - 0.5).powi(2)).sum::<f64>().sqrt();
-            if !watching || d > REACH + 8.0 {
-                continue;
-            }
-            match &action {
-                Action::Upload(file) => {
-                    let reply = table::screen_upload(host, player.uuid, pos, file);
-                    if !reply.is_empty() {
-                        let _ = host.net_send_to_player(player.uuid, MESSAGE, reply.as_bytes());
-                        host.tell(player.uuid, Text::literal(reply));
-                    }
-                }
-                other => cannon::screen_act(host, pos, other),
-            }
-        }
-    }
-
-    /// The server: an open screen is sent the view again when it changed.
+    /// `stillValid`, the buttons, and what changed for whoever looks.
     fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
-        if host.window() || util::game_time(&*host) % VIEW_EVERY != 0 {
+        if host.window() {
             return;
         }
         let dimension = host.dimension();
-        let watching: Vec<(u128, [i32; 3])> = VIEWERS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .map(|m| m.iter().filter(|(_, v)| v.dimension == dimension).map(|(u, v)| (*u, v.pos)).collect())
-            .unwrap_or_default();
-        for (uuid, pos) in watching {
-            let Some(view) = view_of(host, pos) else {
-                VIEWERS.lock().unwrap_or_else(PoisonError::into_inner).as_mut().map(|m| m.remove(&uuid));
-                continue;
-            };
-            let text = rules::encode_view(pos, &view);
-            let changed = VIEWERS
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
-                .and_then(|m| m.get(&uuid))
-                .is_some_and(|v| v.sent != text);
-            if !changed {
+        let here: Vec<(u128, i32, [i32; 3], Vec<i32>, Vec<String>)> = lock(&VIEWERS)
+            .iter_mut()
+            .filter(|(_, viewer)| viewer.dimension == dimension)
+            .map(|(uuid, viewer)| {
+                (*uuid, viewer.window, viewer.pos, std::mem::take(&mut viewer.presses), std::mem::take(&mut viewer.uploads))
+            })
+            .collect();
+        if here.is_empty() {
+            return;
+        }
+        let players = host.server_players();
+        let due = util::game_time(&*host) % VIEW_EVERY == 0;
+        for (uuid, window, pos, presses, uploads) in here {
+            let player = players.iter().find(|player| player.uuid == uuid);
+            let near = player.is_some_and(|player| {
+                player.dimension == dimension && create_kinetics::rules::toolbox_screen::in_reach(player.position, pos)
+            });
+            let acted = !presses.is_empty() || !uploads.is_empty();
+            let stays = near
+                && lock(&VIEWERS).get(&uuid).is_some_and(|viewer| host.block(pos) == viewer.block)
+                && !presses.into_iter().any(|id| pressed(host, uuid, pos, id));
+            if !stays {
+                if player.is_some() {
+                    host.close_menu(uuid, window);
+                }
+                // `menu_closed` has come by now, unless the player is gone.
+                lock(&VIEWERS).remove(&uuid);
                 continue;
             }
-            if host.net_send_to_player(uuid, VIEW, text.as_bytes()).is_err() {
-                VIEWERS.lock().unwrap_or_else(PoisonError::into_inner).as_mut().map(|m| m.remove(&uuid));
-                continue;
+            for file in uploads {
+                let reply = table::screen_upload(host, uuid, pos, &file);
+                if !reply.is_empty() {
+                    host.tell(uuid, Text::literal(reply));
+                }
             }
-            if let Some(v) = VIEWERS.lock().unwrap_or_else(PoisonError::into_inner).as_mut().and_then(|m| m.get_mut(&uuid)) {
-                v.sent = text;
+            let now = slots(&*host, pos);
+            let changed = now.is_some() && lock(&VIEWERS).get(&uuid).map(|viewer| &viewer.shown) != now.as_ref();
+            if changed {
+                show(host, uuid, window, pos);
+            }
+            if changed || acted || due {
+                show_view(host, uuid, pos);
             }
         }
     }
 
-    /// The client: open the screen.
+    // ---- the client -------------------------------------------------------------------------------------------------
+
     fn net_from_server(&self, host: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
-        if event.channel != OPEN || !host.window() {
+        if event.channel != OPEN && event.channel != VIEW {
             return;
         }
         let Some((pos, view)) = std::str::from_utf8(event.data).ok().and_then(rules::decode_view) else { return };
-        kit::open(host, Box::new(SchematicScreen::new(pos, view)));
-    }
-}
-
-// --- the client's screen ------------------------------------------------------------------------------------------------
-
-struct SchematicScreen {
-    pos: [i32; 3],
-    view: View,
-    picker: Picker,
-    /// The last upload's answer, and the bar's chase (`chasingProgress`).
-    message: Option<String>,
-    progress: f32,
-    close: bool,
-}
-
-impl SchematicScreen {
-    fn new(pos: [i32; 3], view: View) -> SchematicScreen {
-        SchematicScreen { pos, view, picker: Picker::default(), message: None, progress: 0.0, close: false }
-    }
-
-    fn act(&self, action: Action) {
-        kit::send(EDIT, rules::encode_action(self.pos, &action));
-    }
-
-    fn files(&self) -> &[String] {
-        match &self.view {
-            View::Table(t) => &t.files,
-            View::Cannon(_) => &[],
+        let mut screen = lock(&SCREEN);
+        if event.channel == OPEN {
+            let folder = super::schematic_files::folder(&*host).display().to_string();
+            *screen = Some(Screen::new(pos, view, folder));
+        } else if let Some(screen) = screen.as_mut().filter(|screen| screen.pos == pos) {
+            screen.update(view);
         }
     }
 
-    fn render_table(&mut self, c: &mut Ctx<'_>, t: &TableView) {
-        let (x, y) = rules::table_corner(c.size[0], c.size[1]);
-        if !c.gui(&gui::SCHEMATIC_TABLE, x, y) {
-            c.fill(x, y, rules::TABLE_SIZE.0, rules::TABLE_SIZE.1, 0xFF_D8CCB4);
+    fn screen_mouse_scrolled_pre(&self, host: &dyn Host, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if event.screen.menu != Some(rules::TABLE_MENU) {
+            return Flow::Continue;
         }
-        let title = if t.finished { "Upload Finished!" } else { "Schematic Table" };
-        let tw = c.text_width(title) as i32;
-        c.text(title, x + (rules::TABLE_SIZE.0 - 8 - tw) / 2, y + table_at::TITLE_Y, 0x505050, false);
-        let sel = table_at::SELECTION;
-        if let Some(file) = self.picker.file(&t.files) {
-            let shown = file.strip_suffix(".nbt").unwrap_or(file);
-            c.text(shown, x + table_at::LABEL.0, y + table_at::LABEL.1, if t.finished { 0xCCDDFF } else { 0xFFFFFF }, true);
-            if c.inside(x + sel.0, y + sel.1, sel.2, sel.3) {
-                c.tooltip(vec!["Available Schematics".to_owned(), format!("{} / {}", self.picker.index + 1, t.files.len())]);
-            }
-        } else {
-            c.text("No Schematics Available", x + table_at::NO_SCHEMATICS.0, y + table_at::NO_SCHEMATICS.1, 0xD3D3D3, true);
+        let at = [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]];
+        let shift = host.has_shift_down();
+        if lock(&SCREEN).as_mut().is_some_and(|screen| screen.scroll(at, event.scroll[1], shift)) {
+            return Flow::Cancel;
         }
-        // The bar chases the finished state.
-        self.progress += ((if t.finished { 1.0 } else { 0.0 }) - self.progress) * 0.5;
-        let w = rules::bar_width(84, self.progress);
-        if w > 0 {
-            c.blit(&gui::SCHEMATIC_TABLE_PROGRESS.cropped(x + table_at::PROGRESS.0, y + table_at::PROGRESS.1, w, 16));
-        }
-        let can = t.can_write && !t.files.is_empty();
-        c.icon_button(x + table_at::CONFIRM.0, y + table_at::CONFIRM.1, &gui::I_CONFIRM, can, false, "OK");
-        let folder = c.icon_button(x + table_at::FOLDER.0, y + table_at::FOLDER.1, &gui::I_OPEN_FOLDER, false, false, "F");
-        let refresh = c.icon_button(x + table_at::REFRESH.0, y + table_at::REFRESH.1, &gui::I_REFRESH, true, false, "R");
-        let _ = folder;
-        if refresh {
-            c.tooltip(vec!["Refresh Schematics".to_owned()]);
-        } else if c.inside(x + table_at::CONFIRM.0, y + table_at::CONFIRM.1, 18, 18) {
-            let tip = if !t.can_write { "Put an Empty Schematic in the table first" } else { "Upload Schematic" };
-            c.tooltip(vec![tip.to_owned()]);
-        } else if c.inside(x + table_at::FOLDER.0, y + table_at::FOLDER.1, 18, 18) {
-            c.tooltip(vec!["Open Schematics Folder (on the computer running the game)".to_owned()]);
-        }
-        if let Some(m) = &self.message {
-            let mw = c.text_width(m) as i32;
-            c.text(m, x + (rules::TABLE_SIZE.0 - mw) / 2, y + rules::TABLE_SIZE.1 + 6, 0xFFFFFF, true);
-        }
+        Flow::Continue
     }
 
-    fn render_cannon(&mut self, c: &mut Ctx<'_>, v: &CannonView) {
-        let (x, y) = rules::cannon_corner(c.size[0], c.size[1]);
-        let top = rules::CANNON_TOP.1;
-        if !c.gui(&gui::SCHEMATICANNON_TOP, x, y) {
-            c.fill(x, y, rules::CANNON_TOP.0, top + rules::CANNON_BOTTOM.1, 0xFF_D8CCB4);
-        }
-        c.gui(&gui::SCHEMATICANNON_BOTTOM, x, y + top);
-        c.gui(&gui::SCHEMATIC_TITLE, x, y - 2);
-        let title = "Schematicannon";
-        let tw = c.text_width(title) as i32;
-        c.text(title, x + (rules::CANNON_TOP.0 - 8 - tw) / 2, y + cannon_at::TITLE_Y, 0x505050, false);
-        // Progress, fuel.
-        let w = rules::bar_width(114, rules::progress_share(v.placed, v.total));
-        if w > 0 {
-            c.blit(&gui::SCHEMATICANNON_PROGRESS.cropped(x + cannon_at::PROGRESS.0, y + cannon_at::PROGRESS.1, w, 16));
-        }
-        for (slot, at) in v.slots.iter().zip(cannon_at::SLOTS) {
-            let Some((item, count)) = slot else { continue };
-            let (sx, sy) = (x + at.0, y + at.1);
-            c.item(item, sx, sy);
-            if *count > 1 {
-                let text = count.to_string();
-                let tw = c.text_width(&text) as i32;
-                c.text(&text, sx + 17 - tw, sy + 9, 0xFFFFFF, true);
-            }
-        }
-        let w = rules::bar_width(16, v.paper as f32 / 100.0);
-        if w > 0 {
-            let at = cannon_at::PAPER_PROGRESS;
-            c.blit(&gui::SCHEMATICANNON_CHECKLIST_PROGRESS.cropped(x + at.0, y + at.1, w, 14));
-        }
-        if c.inside(x + cannon_at::PAPER.0, y + cannon_at::PAPER.1, 16, 16) {
-            c.tooltip(vec!["Checklist Printer".to_owned(), "Put a Book or a Clipboard in the cannon's third slot".to_owned()]);
-        }
-        let fuel = (x + cannon_at::FUEL.0, y + cannon_at::FUEL.1);
-        if v.creative {
-            c.gui(&gui::SCHEMATICANNON_FUEL_CREATIVE, fuel.0, fuel.1);
-        } else {
-            let w = rules::bar_width(47, rules::fuel_share(v.fuel, v.shots_per_gunpowder));
-            if w > 0 {
-                c.blit(&gui::SCHEMATICANNON_FUEL.cropped(fuel.0, fuel.1, w, 16));
-            }
-        }
-        if c.inside(fuel.0, fuel.1, 47, 16) {
-            let mut lines = vec!["Gunpowder Level".to_owned()];
-            if v.creative {
-                lines.push("Unlimited".to_owned());
-            } else {
-                lines.push(format!("{}% full", (rules::fuel_share(v.fuel, v.shots_per_gunpowder) * 100.0) as i32));
-                lines.push(format!("{} shots remaining", v.fuel.max(0)));
-            }
-            c.tooltip(lines);
-        }
-        // The status line, with the item the cannon waits for.
-        let status = status_text(&v.status);
-        let mut width = c.text_width(status) as i32;
-        if let Some(item) = &v.missing_item {
-            width += 16;
-            c.item(item, x + cannon_at::MISSING_ITEM.0, y + cannon_at::MISSING_ITEM.1);
-        }
-        c.text(status, x + cannon_at::STATUS_CENTRE.0 - width / 2, y + cannon_at::STATUS_CENTRE.1, 0xDDEEFF, true);
-
-        let (play, pause, stop) = run_buttons(&v.state);
-        let mut tip: Option<&str> = None;
-        let mut button = |c: &mut Ctx<'_>, at: (i32, i32), icon: &tex::Gui, active: bool, green: bool, label: &str, name: &'static str| {
-            if c.icon_button(x + at.0, y + at.1, icon, active, green, label) {
-                tip = Some(name);
-            }
-        };
-        button(c, cannon_at::PLAY, &gui::I_PLAY, play, v.state == "RUNNING", ">", "Play");
-        button(c, cannon_at::PAUSE, &gui::I_PAUSE, pause, v.state == "PAUSED", "||", "Pause");
-        button(c, cannon_at::STOP, &gui::I_STOP, stop, false, "#", "Stop");
-        button(c, cannon_at::CONFIRM, &gui::I_CONFIRM, true, false, "OK", "Close");
-        let icons = [gui::I_DONT_REPLACE, gui::I_REPLACE_SOLID, gui::I_REPLACE_ANY, gui::I_REPLACE_EMPTY];
-        let mut replace_tip: Option<usize> = None;
-        for (i, icon) in icons.iter().enumerate() {
-            let at = (x + cannon_at::REPLACE.0 + i as i32 * cannon_at::REPLACE_STEP, y + cannon_at::REPLACE.1);
-            if c.icon_button(at.0, at.1, icon, true, v.replace_mode == i as i32, &(i + 1).to_string()) {
-                replace_tip = Some(i);
-            }
-        }
-        if c.icon_button(x + cannon_at::SKIP_MISSING.0, y + cannon_at::SKIP_MISSING.1, &gui::I_SKIP_MISSING, true, v.skip_missing, "S") {
-            tip = Some("Skip Missing Blocks");
-        }
-        if c.icon_button(
-            x + cannon_at::SKIP_BLOCK_ENTITIES.0,
-            y + cannon_at::SKIP_BLOCK_ENTITIES.1,
-            &gui::I_SKIP_BLOCK_ENTITIES,
-            true,
-            !v.replace_block_entities,
-            "B",
-        ) {
-            tip = Some("Protect Block Entities");
-        }
-        if let Some(name) = tip {
-            c.tooltip(vec![name.to_owned()]);
-        } else if let Some(i) = replace_tip {
-            c.tooltip(vec![rules::replace_tooltip(i).to_owned()]);
-        }
-    }
-
-    fn click_table(&mut self, size: [i32; 2], mouse: [f32; 2], button: i32) {
-        let View::Table(t) = &self.view else { return };
-        let (x, y) = rules::table_corner(size[0], size[1]);
-        let (mx, my) = (mouse[0] as i32, mouse[1] as i32);
-        let on = |at: (i32, i32)| mx >= x + at.0 && mx < x + at.0 + 18 && my >= y + at.1 && my < y + at.1 + 18;
-        let sel = table_at::SELECTION;
-        let len = t.files.len();
-        if on(table_at::CONFIRM) {
-            if t.can_write && let Some(file) = self.picker.file(&t.files) {
-                self.message = None;
-                let file = file.to_owned();
-                self.act(Action::Upload(file));
-            }
-        } else if on(table_at::REFRESH) {
-            // The files come with every view: asking for the next one is all a refresh can do here.
-            self.message = Some("Schematics refreshed".to_owned());
-        } else if mx >= x + sel.0 && mx < x + sel.0 + sel.2 && my >= y + sel.1 && my < y + sel.1 + sel.3 {
-            self.picker.step(if button == 1 { -1 } else { 1 }, len);
-        }
-    }
-
-    fn click_cannon(&mut self, size: [i32; 2], mouse: [f32; 2]) {
-        let View::Cannon(v) = &self.view else { return };
-        let (x, y) = rules::cannon_corner(size[0], size[1]);
-        let (mx, my) = (mouse[0] as i32, mouse[1] as i32);
-        let on = |at: (i32, i32)| mx >= x + at.0 && mx < x + at.0 + 18 && my >= y + at.1 && my < y + at.1 + 18;
-        let (play, pause, stop) = run_buttons(&v.state);
-        let (mode, skip, keep) = (v.replace_mode, v.skip_missing, !v.replace_block_entities);
-        if on(cannon_at::CONFIRM) {
-            self.close = true;
-        } else if play && on(cannon_at::PLAY) {
-            self.act(Action::Play);
-        } else if pause && on(cannon_at::PAUSE) {
-            self.act(Action::Pause);
-        } else if stop && on(cannon_at::STOP) {
-            self.act(Action::Stop);
-        } else if on(cannon_at::SKIP_MISSING) {
-            self.act(Action::SkipMissing(!skip));
-        } else if on(cannon_at::SKIP_BLOCK_ENTITIES) {
-            // `skipBlockEntities` button: green while block entities are kept; pressing flips what `replaceBlockEntities` is.
-            self.act(Action::ReplaceBlockEntities(keep));
-        } else {
-            for i in 0..4 {
-                if on((cannon_at::REPLACE.0 + i * cannon_at::REPLACE_STEP, cannon_at::REPLACE.1)) && mode != i {
-                    self.act(Action::Replace(i));
-                }
-            }
+    fn screen_closing(&self, _: &dyn Host, event: &mut ScreenClosingEvent<'_>) {
+        // The menu's name is gone by the time a container's window closes.
+        if event.screen.menu.map_or(event.screen.id == "inventory", |menu| Layout::of(menu).is_some()) {
+            *lock(&SCREEN) = None;
         }
     }
 }
 
-impl ModScreen for SchematicScreen {
-    fn render(&mut self, c: &mut Ctx<'_>) {
-        let [w, h] = c.size;
-        c.fill(0, 0, w, h, 0x60_101010);
-        match self.view.clone() {
-            View::Table(t) => self.render_table(c, &t),
-            View::Cannon(v) => self.render_cannon(c, &v),
+/// The open screen.
+static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
+
+fn draw_table(c: &mut Ctx<'_>, (x, y): (i32, i32), view: &TableView, screen: &Screen) {
+    if !c.gui(&gui::SCHEMATIC_TABLE, x, y) {
+        c.fill(x, y, rules::TABLE_SIZE.0, rules::TABLE_SIZE.1, 0xFF_D8CCB4);
+    }
+    if view.files.is_empty() {
+        let text = super::goggles::lang(c.host).tr("gui.schematicTable.noSchematics", &[]);
+        c.text(&text, x + table_at::NO_SCHEMATICS.0, y + table_at::NO_SCHEMATICS.1, 0xD3_D3D3, true);
+    } else if let Some(file) = screen.picker.file(&view.files).filter(|_| !view.finished) {
+        c.text(file, x + table_at::LABEL.0, y + table_at::LABEL.1, 0xFF_FFFF, true);
+    }
+    if view.finished {
+        c.gui(&gui::SCHEMATIC_TABLE_PROGRESS, x + table_at::PROGRESS.0, y + table_at::PROGRESS.1);
+    }
+}
+
+fn draw_cannon(c: &mut Ctx<'_>, (x, y): (i32, i32), view: &CannonView) {
+    let (top, bottom) = (rules::CANNON_TOP, rules::CANNON_BOTTOM);
+    if !c.gui(&gui::SCHEMATICANNON_TOP, x, y) {
+        c.fill(x, y, top.0, top.1 + bottom.1, 0xFF_D8CCB4);
+    }
+    c.gui(&gui::SCHEMATICANNON_BOTTOM, x, y + top.1);
+    c.gui(&gui::SCHEMATIC_TITLE, x, y - 2);
+    let mut bar = |sheet: &create_kinetics::rules::gui_textures::Gui, at: (i32, i32), share: f32| {
+        let width = rules::bar_width(sheet.w, share);
+        if width > 0 {
+            c.blit(&sheet.cropped(x + at.0, y + at.1, width, sheet.h));
+        }
+    };
+    bar(&gui::SCHEMATICANNON_PROGRESS, cannon_at::PROGRESS, rules::progress_share(view.placed, view.total));
+    if view.creative {
+        bar(&gui::SCHEMATICANNON_FUEL_CREATIVE, cannon_at::FUEL, 1.0);
+    } else {
+        bar(&gui::SCHEMATICANNON_FUEL, cannon_at::FUEL, rules::fuel_share(view.fuel, view.shots_per_gunpowder));
+    }
+    bar(&gui::SCHEMATICANNON_CHECKLIST_PROGRESS, cannon_at::PAPER_PROGRESS, view.paper as f32 / 100.0);
+    if view.slots.first().is_some_and(Option::is_some) {
+        c.gui(&gui::SCHEMATICANNON_HIGHLIGHT, x + cannon_at::HIGHLIGHT.0, y + cannon_at::HIGHLIGHT.1);
+    }
+    // The status, with the item the cannon waits for.
+    let lang = super::goggles::lang(c.host);
+    let status = rules::status_line(&view.status, &lang);
+    let mut width = c.text_width(&status) as i32;
+    if let Some(item) = &view.missing_item {
+        width += 16;
+        c.item(item, x + cannon_at::MISSING_ITEM.0, y + cannon_at::MISSING_ITEM.1);
+    }
+    let left = x + cannon_at::STATUS_CENTRE.0 - width / 2;
+    c.text(&status, left, y + cannon_at::STATUS_CENTRE.1, 0xDD_EEFF, true);
+    if view.status == "schematicErrored" {
+        c.text(&rules::status_line("schematicErroredCheckLogs", &lang), left, y + cannon_at::ERROR_Y, 0xDD_EEFF, true);
+    }
+}
+
+/// Both menu types' part (`Registrar::menu_part`).
+pub struct Part;
+
+#[mod_api::horizon_part]
+impl mod_api::MenuPart for Part {
+    fn menu_button_click(&self, _: &mut dyn mod_api::ServerHost, event: &mut mod_api::MenuButtonClickEvent<'_>) {
+        if let Some(viewer) = lock(&VIEWERS).get_mut(&event.context.player)
+            && viewer.presses.len() < WAITING
+        {
+            viewer.presses.push(event.context.id);
         }
     }
 
-    fn click(&mut self, _: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, _modifiers: u32) {
-        match self.view {
-            View::Table(_) => self.click_table(size, mouse, button),
-            View::Cannon(_) => {
-                if button == 0 {
-                    self.click_cannon(size, mouse);
+    fn menu_screen(&self, _: &dyn mod_api::ClientHost, event: &mut mod_api::MenuScreenEvent<'_>) -> Option<mod_api::Screen> {
+        let layout = Layout::of(&event.menu.to_string())?;
+        let mut screen = mod_api::Screen::default();
+        screen.width = layout.size.0 as f32;
+        screen.height = layout.size.1 as f32;
+        screen.slots = (0..layout.slots.len())
+            .map(|slot| {
+                let (x, y) = layout.slot(slot);
+                Some([x as f32, y as f32])
+            })
+            .collect();
+        let (x, y) = layout.inventory_slots();
+        screen.inventory_x = x as f32;
+        screen.inventory_y = y as f32;
+        screen.own_labels = true;
+        screen.own_background = true;
+        Some(screen)
+    }
+
+    /// `renderBg`.
+    fn menu_screen_draw(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::MenuScreenDrawEvent<'_>) {
+        let screen = lock(&SCREEN);
+        let Some(screen) = screen.as_ref() else { return };
+        let layout = screen.layout();
+        let corner = (event.origin[0] as i32 + layout.window.0, event.origin[1] as i32 + layout.window.1);
+        with_batch(host, &mut *event.draw, |host, batch| {
+            let mut c = Ctx::new(host, batch, [-1.0; 2]);
+            let lang = super::goggles::lang(host);
+            let (x, y) = (corner.0 + layout.inventory.0, corner.1 + layout.inventory.1);
+            if !c.gui(&PLAYER_INVENTORY, x, y) {
+                c.fill(x, y, PLAYER_INVENTORY.w, PLAYER_INVENTORY.h, 0xFF_C6C6C6);
+            }
+            let (right, down) = rules::INVENTORY_TITLE;
+            c.text(&lang.translate("container.inventory", &[]), x + right, y + down, rules::INVENTORY_TITLE_COLOUR, false);
+            let (width, title_y) = match &screen.view {
+                View::Table(view) => {
+                    draw_table(&mut c, corner, view, screen);
+                    (rules::TABLE_SIZE.0, table_at::TITLE_Y)
                 }
+                View::Cannon(view) => {
+                    draw_cannon(&mut c, corner, view);
+                    (rules::CANNON_TOP.0, cannon_at::TITLE_Y)
+                }
+            };
+            let title = screen.title(&lang);
+            let left = (width - 8 - c.text_width(&title) as i32) / 2;
+            c.text(&title, corner.0 + left, corner.1 + title_y, 0x50_5050, false);
+            let (x, y, size) = layout.picture;
+            c.host.item(c.batch, layout.menu, [(corner.0 + x) as f32, (corner.1 + y) as f32], size as f32);
+        });
+    }
+
+    fn menu_screen_click(&self, _: &dyn mod_api::ClientHost, event: &mut mod_api::MenuScreenClickEvent<'_>) -> Option<i32> {
+        if event.right {
+            return None;
+        }
+        let mut screen = lock(&SCREEN);
+        let screen = screen.as_mut()?;
+        let id = screen.button_at(event.at)?;
+        if let Some(file) = screen.press(id) {
+            kit::send(EDIT, rules::encode_upload(screen.pos, &file));
+        }
+        Some(id)
+    }
+}
+
+/// `screen_render_foreground`: the buttons, the lamps over them and the tooltips.
+pub fn foreground(host: &dyn mod_api::ClientHost, event: &mut mod_api::ScreenRenderForegroundEvent<'_>) {
+    if event.screen.menu.and_then(Layout::of).is_none() {
+        return;
+    }
+    let (left, top) = (event.screen.rect[0], event.screen.rect[1]);
+    let mouse = event.screen.mouse;
+    with_batch(host, &mut *event.draw, |host, batch| {
+        let screen = lock(&SCREEN);
+        let Some(screen) = screen.as_ref() else { return };
+        let mut c = Ctx::new(host, batch, mouse);
+        let window = screen.layout().window;
+        let (x, y) = (left as i32 + window.0, top as i32 + window.1);
+        for button in screen.buttons() {
+            c.icon_button(x + button.at.0, y + button.at.1, &button.icon, button.active, button.green, "");
+        }
+        if let View::Cannon(view) = &screen.view {
+            for (lamp, at) in rules::lamps(&view.state).iter().zip([cannon_at::PLAY, cannon_at::PAUSE, cannon_at::STOP]) {
+                c.gui(lamp, x + at.0, y + at.1 - cannon_at::LAMP_UP);
             }
         }
-    }
-
-    fn scroll(&mut self, _: &dyn Host, _size: [i32; 2], _mouse: [f32; 2], dy: f64, _modifiers: u32) {
-        let len = self.files().len();
-        if matches!(self.view, View::Table(_)) {
-            self.picker.step(if dy < 0.0 { 1 } else { -1 }, len);
+        let lang = super::goggles::lang(host);
+        let tips = screen.tips(&lang, [mouse[0] - left, mouse[1] - top], host.has_shift_down(), &|text| host.text_width(text));
+        if !tips.is_empty() {
+            let lines: Vec<Text> = tips.iter().map(|line| super::item_description::text(line).0).collect();
+            host.gui_tooltip(c.batch, &lines, mouse);
         }
-    }
-
-    fn net(&mut self, channel: &str, text: &str) {
-        match channel {
-            VIEW => {
-                if let Some((pos, view)) = rules::decode_view(text)
-                    && pos == self.pos
-                {
-                    if let (View::Table(old), View::Table(new)) = (&self.view, &view) {
-                        let was = self.picker.file(&old.files).map(str::to_owned);
-                        let mut picker = self.picker.clone();
-                        picker.keep(was.as_deref(), &new.files);
-                        self.picker = picker;
-                    }
-                    self.view = view;
-                }
-            }
-            MESSAGE => self.message = Some(text.to_owned()),
-            _ => {}
-        }
-    }
-
-    fn wants_close(&self) -> bool {
-        self.close
-    }
+    });
 }

@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 // --- ChatFormatting's colours -----------------------------------------------------------------
 
 pub const DARK_GREEN: u32 = 0x00AA00;
+pub const DARK_PURPLE: u32 = 0xAA00AA;
 pub const DARK_RED: u32 = 0xAA0000;
 pub const GOLD: u32 = 0xFFAA00;
 pub const GRAY: u32 = 0xAAAAAA;

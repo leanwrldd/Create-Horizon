@@ -405,6 +405,24 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### The schematic blocks' menus (2027-01-01)
+- `schematic_screen.rs` (rules and glue): `create:schematic_table` and `create:schematicannon` are mod menus with Create's look, opened by any click,
+  whatever is held (a sneaking Wrench picks the block up). The hopper-shaped menus, the sneaking click and the Wrench as play and pause are gone.
+- The slots take what Create's take (`menu_input::Takes`), and the table has Create's 2 of them. A table that had something in the old slots 3 to 5
+  loses it.
+- Table: the wheel picks the file (with Shift five at a time), the confirm button writes it, the refresh button lists the folder again (it was listed four
+  times a second before). Cannon: the lamps, the placement settings behind their button, Create's tooltips (Shift says more), the fuel bar's shots.
+- Buttons are the menu's own clicks (`menu_button_click`), worked out on the cannon as it is then; only a file name goes over the mod's channel.
+- `screen_kit::menu_click` is one click in any mod menu on a block's slots; the package port uses it too.
+- Horizon can open only a mod's own folders (`open_folder`), so the table's folder button is off and says where the folder is.
+- Beside a Creative Crate a paused or stopped cannon fires on, as in Create: its fuel is never above 0 there, and `tickPrinter` only holds a paused
+  cannon that has fuel.
+- Played on `native-fe2aeab-5f9b41f01663`: both screens opened with a block, the Quill, a Clipboard, the Wrench and an empty hand (sneaking too; a
+  sneaking block is placed, a sneaking Wrench picks up, a spectator opens nothing); the slots refuse stone, take and give back by hand and with Shift;
+  a file picked by the wheel and written; the cannon's play, pause and stop on gunpowder, its settings, list, fuel, missing item and crate; the cannon
+  removed under an open screen; the Postbox's screen still refuses stone. Not played: the refresh button with a new file, two players at one block.
+  Changed after playing: the table no longer says "Upload Finished!" in the chat as well.
+
 ### The Postbox's and Frogport's screen (2027-01-01)
 - `package_port_screen.rs` (rules and glue): `PackagePortScreen`, a mod menu with Create's look for both blocks, whatever is in the hand (the Wrench too;
   a sneaking Wrench picks the block up). 18 slots that take packages only, the address (25 letters, its tooltip), the "send and receive" or "only send"
@@ -1263,8 +1281,8 @@ a screen from its `net_from_server` with `kit::open(host, Box::new(..))`. Pieces
 | Create | Port | State |
 |---|---|---|
 | `ClipboardScreen`, `ClipboardEditPacket` | `machines/clipboard_screen.rs`, `rules/clipboard_screen.rs` (editor, wrap, hit test, wire; 18 tests) | done: pages, add / edit / tick / delete entries, page turn (arrows, wheel, Page keys), erase checked, save on close (placed: as it changes). `/clipboard` still works. |
-| `SchematicTableScreen` | `machines/schematic_screen.rs`, `rules/schematic_screen.rs` | file list picker (click, wheel), upload button, finished bar, refresh. A sneaking empty-hand click opens it; a plain click keeps the hopper menu (the slots). |
-| `SchematicannonScreen` | same | play / pause / stop, four replace modes, skip missing, protect block entities, progress, fuel bar (creative), status line with the missing item. Slots stay on the menu. |
+| `SchematicTableScreen` | `machines/schematic_screen.rs`, `rules/schematic_screen.rs` | done, see "The schematic blocks' menus (2027-01-01)" |
+| `SchematicannonScreen` | same | done, see "The schematic blocks' menus (2027-01-01)" |
 | `StockKeeperRequestScreen`, category screen | `machines/stock_screen.rs`, `stock_screen_client.rs`, `rules/stock_screen.rs`, `stock_categories.rs`, `stock_grid.rs` | done, see "Stock Ticker screens 2026-12-02" |
 | `RedstoneRequesterScreen` | `machines/requester_screen.rs`, `rules/requester_screen.rs` | done, see "Redstone Requester screen 2026-12-02" |
 | `RadialToolboxMenu`, `ToolboxHandlerClient`, `ToolboxEquipPacket`, `ToolboxDisposeAllPacket` | `machines/toolbox_radial.rs`, `rules/toolbox_radial.rs` | done, see "Toolbox radial menu 2026-12-02" |

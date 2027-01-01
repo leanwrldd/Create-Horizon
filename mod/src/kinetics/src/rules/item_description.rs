@@ -70,7 +70,7 @@ fn pairs(lang: &Lang, key: &str, first: &str, second: &str) -> Vec<(String, Stri
 }
 
 /// "Hold [Shift] for Summary": the key white while it's held.
-fn hold(lang: &Lang, text: &str, key: &str, held: bool) -> Line {
+pub(crate) fn hold(lang: &Lang, text: &str, key: &str, held: bool) -> Line {
     let key = (lang.tr(key, &[]), Some(if held { WHITE } else { GRAY }));
     Builder::new().tr_styled(lang, text, &[key]).style(DARK_GRAY).line()
 }
