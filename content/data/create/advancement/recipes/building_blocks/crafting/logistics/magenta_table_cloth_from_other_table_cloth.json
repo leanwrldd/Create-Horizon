@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_postbox": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#create:dyed_table_cloths"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "create:crafting/logistics/magenta_table_cloth_from_other_table_cloth"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_postbox"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create:crafting/logistics/magenta_table_cloth_from_other_table_cloth"
+    ]
+  }
+}

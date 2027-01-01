@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_stone_types_scorchia": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#create:stone_types/scorchia"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "create:layered_scorchia_from_stone_types_scorchia_stonecutting"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_stone_types_scorchia"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create:layered_scorchia_from_stone_types_scorchia_stonecutting"
+    ]
+  }
+}

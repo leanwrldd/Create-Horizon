@@ -102,7 +102,7 @@ MODELS = [
 
 RECIPES = {
     # `recipe/crafting/kinetics/steam_whistle`.
-    "steam_whistle": {
+    "crafting/kinetics/steam_whistle": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["P", "C"],
         "key": {"P": "#c:plates/gold", "C": "#c:ingots/copper"},

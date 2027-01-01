@@ -2,12 +2,10 @@
   "type": "minecraft:crafting_shapeless",
   "category": "misc",
   "ingredients": [
-    {
-      "item": "create:factory_gauge"
-    }
+    "create:factory_gauge"
   ],
   "result": {
-    "count": 1,
-    "id": "create:factory_gauge"
+    "id": "create:factory_gauge",
+    "count": 1
   }
 }

@@ -218,54 +218,54 @@ NAMES = {
 
 
 RECIPES = {
-    "andesite_alloy": {
+    "crafting/materials/andesite_alloy": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["NA", "AN"],
         "key": {"A": "minecraft:andesite", "N": "#c:nuggets/iron"},
         "result": {"id": "create:andesite_alloy"},
     },
-    "shaft": {
+    "crafting/kinetics/shaft": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["A", "A"], "key": {"A": "create:andesite_alloy"},
         "result": {"id": "create:shaft", "count": 8},
     },
-    "cogwheel": {
+    "crafting/kinetics/cogwheel": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:shaft", "#minecraft:planks"],
         "result": {"id": "create:cogwheel"},
     },
-    "large_cogwheel": {
+    "crafting/kinetics/large_cogwheel": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:shaft", "#minecraft:planks", "#minecraft:planks"],
         "result": {"id": "create:large_cogwheel"},
     },
     # `crafting/kinetics/gearbox`. The casing is declared in tools/content/materials.py.
-    "gearbox": {
+    "crafting/kinetics/gearbox": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": [" C ", "CAC", " C "],
         "key": {"C": "create:cogwheel", "A": "create:andesite_casing"},
         "result": {"id": "create:gearbox"},
     },
-    "wrench": {
+    "crafting/kinetics/wrench": {
         "type": "minecraft:crafting_shaped", "category": "equipment",
         "pattern": ["GG", "GC", " S"],
         "key": {"G": "#c:plates/gold", "C": "create:cogwheel", "S": "#c:rods/wooden"},
         "result": {"id": "create:wrench"},
     },
-    "hand_crank": {
+    "crafting/kinetics/hand_crank": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["PPP", "  A"],
         "key": {"P": "#minecraft:planks", "A": "create:andesite_alloy"},
         "result": {"id": "create:hand_crank"},
     },
-    "water_wheel": {
+    "crafting/kinetics/water_wheel": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["PPP", "PSP", "PPP"],
         "key": {"P": "#minecraft:planks", "S": "create:shaft"},
         "result": {"id": "create:water_wheel"},
     },
     # `crafting/kinetics/mechanical_press`.
-    "mechanical_press": {
+    "crafting/kinetics/mechanical_press": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["S", "C", "I"],
         "key": {"S": "create:shaft", "C": "create:andesite_casing",
@@ -273,13 +273,13 @@ RECIPES = {
         "result": {"id": "create:mechanical_press"},
     },
     # `crafting/kinetics/depot`.
-    "depot": {
+    "crafting/kinetics/depot": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:andesite_alloy", "create:andesite_casing"],
         "result": {"id": "create:depot"},
     },
     # `crafting/kinetics/belt_connector`.
-    "belt_connector": {
+    "crafting/kinetics/belt_connector": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["DDD", "DDD"], "key": {"D": "minecraft:dried_kelp"},
         "result": {"id": "create:belt_connector"},
@@ -444,6 +444,16 @@ def add_waterlogged(blocks):
             value["default_state"] = {**value.get("default_state", {}), "waterlogged": "false"}
 
 
+def check_unlocks(c):
+    """Every unlock in the recipe book names a recipe the mod has: one that doesn't is never learnt, without a word."""
+    recipes, unlocks = "data/create/recipe/", "data/create/advancement/recipes/"
+    have = set(c.recipes) | {path[len(recipes):-len(".json")] for path in c.files if path.startswith(recipes)}
+    named = {name.removeprefix("create:") for path, value in c.files.items() if path.startswith(unlocks)
+             for name in value["rewards"]["recipes"]}
+    if named - have:
+        raise SystemExit(f"tools/recipe_unlocks.json names no recipe: {', '.join(sorted(named - have))}")
+
+
 def collect(owner=None):
     """Everything the mod declares: this file's own tables with every plugin's merged in.
     With an `owner`, the plugins other owners are still writing (tools/wip.txt) are left out."""
@@ -493,6 +503,7 @@ def collect(owner=None):
         c.models.extend(getattr(module, "MODELS", []))
     if owner is None:
         add_waterlogged(c.blocks)
+        check_unlocks(c)
     # The wrench is the right tool for every block of the mod that needs one.
     c.items["wrench"]["components"]["minecraft:tool"]["rules"][0]["blocks"] = [
         f"create:{name}" for name, value in c.blocks.items()

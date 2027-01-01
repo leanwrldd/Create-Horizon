@@ -23,7 +23,7 @@ TAB = ["mechanical_pump"]
 MODELS = ["block/mechanical_pump/cog"]  # `AllPartialModels.MECHANICAL_PUMP_COG`
 
 RECIPES = {
-    "mechanical_pump": {
+    "crafting/kinetics/mechanical_pump": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:cogwheel", "create:fluid_pipe"],
         "result": {"id": "create:mechanical_pump"},

@@ -47,7 +47,7 @@ TAB = ["basin"]
 
 RECIPES = {
     # `recipe/crafting/kinetics/basin`.
-    "basin": {
+    "crafting/kinetics/basin": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["A A", "AAA"],
         "key": {"A": "create:andesite_alloy"},

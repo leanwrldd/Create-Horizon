@@ -35,7 +35,7 @@ MODELS = ["block/millstone/inner"]  # `AllPartialModels.MILLSTONE_COG`
 RECIPES = {
     **_data("_millstone_recipes.py", "MILLING"),
     # `recipe/crafting/kinetics/millstone`.
-    "millstone": {
+    "crafting/kinetics/millstone": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["C", "S", "I"],
         "key": {"C": "create:cogwheel", "S": "create:andesite_casing", "I": "#c:stones"},

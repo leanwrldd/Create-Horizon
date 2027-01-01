@@ -1,0 +1,1655 @@
+{
+ "building_blocks": {
+  "has_barrel minecraft:barrel": [
+   "crafting/logistics/black_postbox",
+   "crafting/logistics/blue_postbox",
+   "crafting/logistics/brown_postbox",
+   "crafting/logistics/cyan_postbox",
+   "crafting/logistics/gray_postbox",
+   "crafting/logistics/green_postbox",
+   "crafting/logistics/light_blue_postbox",
+   "crafting/logistics/light_gray_postbox",
+   "crafting/logistics/lime_postbox",
+   "crafting/logistics/magenta_postbox",
+   "crafting/logistics/orange_postbox",
+   "crafting/logistics/pink_postbox",
+   "crafting/logistics/purple_postbox",
+   "crafting/logistics/red_postbox",
+   "crafting/logistics/white_postbox",
+   "crafting/logistics/yellow_postbox"
+  ],
+  "has_copper_shingles create:copper_shingles": [
+   "copper_shingle_slab",
+   "copper_shingle_slab_from_copper_shingles_stonecutting",
+   "copper_shingle_stairs",
+   "copper_shingle_stairs_from_copper_shingles_stonecutting"
+  ],
+  "has_copper_tiles create:copper_tiles": [
+   "copper_tile_slab",
+   "copper_tile_slab_from_copper_tiles_stonecutting",
+   "copper_tile_stairs",
+   "copper_tile_stairs_from_copper_tiles_stonecutting"
+  ],
+  "has_cut_andesite create:cut_andesite": [
+   "cut_andesite_slab",
+   "cut_andesite_stairs",
+   "cut_andesite_wall"
+  ],
+  "has_cut_andesite_brick_slab create:cut_andesite_brick_slab": [
+   "cut_andesite_brick_slab_recycling"
+  ],
+  "has_cut_andesite_bricks create:cut_andesite_bricks": [
+   "cut_andesite_brick_slab",
+   "cut_andesite_brick_stairs",
+   "cut_andesite_brick_wall"
+  ],
+  "has_cut_andesite_slab create:cut_andesite_slab": [
+   "cut_andesite_slab_recycling"
+  ],
+  "has_cut_asurine create:cut_asurine": [
+   "cut_asurine_slab",
+   "cut_asurine_stairs",
+   "cut_asurine_wall"
+  ],
+  "has_cut_asurine_brick_slab create:cut_asurine_brick_slab": [
+   "cut_asurine_brick_slab_recycling"
+  ],
+  "has_cut_asurine_bricks create:cut_asurine_bricks": [
+   "cut_asurine_brick_slab",
+   "cut_asurine_brick_stairs",
+   "cut_asurine_brick_wall"
+  ],
+  "has_cut_asurine_slab create:cut_asurine_slab": [
+   "cut_asurine_slab_recycling"
+  ],
+  "has_cut_calcite create:cut_calcite": [
+   "cut_calcite_slab",
+   "cut_calcite_stairs",
+   "cut_calcite_wall"
+  ],
+  "has_cut_calcite_brick_slab create:cut_calcite_brick_slab": [
+   "cut_calcite_brick_slab_recycling"
+  ],
+  "has_cut_calcite_bricks create:cut_calcite_bricks": [
+   "cut_calcite_brick_slab",
+   "cut_calcite_brick_stairs",
+   "cut_calcite_brick_wall"
+  ],
+  "has_cut_calcite_slab create:cut_calcite_slab": [
+   "cut_calcite_slab_recycling"
+  ],
+  "has_cut_crimsite create:cut_crimsite": [
+   "cut_crimsite_slab",
+   "cut_crimsite_stairs",
+   "cut_crimsite_wall"
+  ],
+  "has_cut_crimsite_brick_slab create:cut_crimsite_brick_slab": [
+   "cut_crimsite_brick_slab_recycling"
+  ],
+  "has_cut_crimsite_bricks create:cut_crimsite_bricks": [
+   "cut_crimsite_brick_slab",
+   "cut_crimsite_brick_stairs",
+   "cut_crimsite_brick_wall"
+  ],
+  "has_cut_crimsite_slab create:cut_crimsite_slab": [
+   "cut_crimsite_slab_recycling"
+  ],
+  "has_cut_deepslate create:cut_deepslate": [
+   "cut_deepslate_slab",
+   "cut_deepslate_stairs",
+   "cut_deepslate_wall"
+  ],
+  "has_cut_deepslate_brick_slab create:cut_deepslate_brick_slab": [
+   "cut_deepslate_brick_slab_recycling"
+  ],
+  "has_cut_deepslate_bricks create:cut_deepslate_bricks": [
+   "cut_deepslate_brick_slab",
+   "cut_deepslate_brick_stairs",
+   "cut_deepslate_brick_wall"
+  ],
+  "has_cut_deepslate_slab create:cut_deepslate_slab": [
+   "cut_deepslate_slab_recycling"
+  ],
+  "has_cut_diorite create:cut_diorite": [
+   "cut_diorite_slab",
+   "cut_diorite_stairs",
+   "cut_diorite_wall"
+  ],
+  "has_cut_diorite_brick_slab create:cut_diorite_brick_slab": [
+   "cut_diorite_brick_slab_recycling"
+  ],
+  "has_cut_diorite_bricks create:cut_diorite_bricks": [
+   "cut_diorite_brick_slab",
+   "cut_diorite_brick_stairs",
+   "cut_diorite_brick_wall"
+  ],
+  "has_cut_diorite_slab create:cut_diorite_slab": [
+   "cut_diorite_slab_recycling"
+  ],
+  "has_cut_dripstone create:cut_dripstone": [
+   "cut_dripstone_slab",
+   "cut_dripstone_stairs",
+   "cut_dripstone_wall"
+  ],
+  "has_cut_dripstone_brick_slab create:cut_dripstone_brick_slab": [
+   "cut_dripstone_brick_slab_recycling"
+  ],
+  "has_cut_dripstone_bricks create:cut_dripstone_bricks": [
+   "cut_dripstone_brick_slab",
+   "cut_dripstone_brick_stairs",
+   "cut_dripstone_brick_wall"
+  ],
+  "has_cut_dripstone_slab create:cut_dripstone_slab": [
+   "cut_dripstone_slab_recycling"
+  ],
+  "has_cut_granite create:cut_granite": [
+   "cut_granite_slab",
+   "cut_granite_stairs",
+   "cut_granite_wall"
+  ],
+  "has_cut_granite_brick_slab create:cut_granite_brick_slab": [
+   "cut_granite_brick_slab_recycling"
+  ],
+  "has_cut_granite_bricks create:cut_granite_bricks": [
+   "cut_granite_brick_slab",
+   "cut_granite_brick_stairs",
+   "cut_granite_brick_wall"
+  ],
+  "has_cut_granite_slab create:cut_granite_slab": [
+   "cut_granite_slab_recycling"
+  ],
+  "has_cut_limestone create:cut_limestone": [
+   "cut_limestone_slab",
+   "cut_limestone_stairs",
+   "cut_limestone_wall"
+  ],
+  "has_cut_limestone_brick_slab create:cut_limestone_brick_slab": [
+   "cut_limestone_brick_slab_recycling"
+  ],
+  "has_cut_limestone_bricks create:cut_limestone_bricks": [
+   "cut_limestone_brick_slab",
+   "cut_limestone_brick_stairs",
+   "cut_limestone_brick_wall"
+  ],
+  "has_cut_limestone_slab create:cut_limestone_slab": [
+   "cut_limestone_slab_recycling"
+  ],
+  "has_cut_ochrum create:cut_ochrum": [
+   "cut_ochrum_slab",
+   "cut_ochrum_stairs",
+   "cut_ochrum_wall"
+  ],
+  "has_cut_ochrum_brick_slab create:cut_ochrum_brick_slab": [
+   "cut_ochrum_brick_slab_recycling"
+  ],
+  "has_cut_ochrum_bricks create:cut_ochrum_bricks": [
+   "cut_ochrum_brick_slab",
+   "cut_ochrum_brick_stairs",
+   "cut_ochrum_brick_wall"
+  ],
+  "has_cut_ochrum_slab create:cut_ochrum_slab": [
+   "cut_ochrum_slab_recycling"
+  ],
+  "has_cut_scorchia create:cut_scorchia": [
+   "cut_scorchia_slab",
+   "cut_scorchia_stairs",
+   "cut_scorchia_wall"
+  ],
+  "has_cut_scorchia_brick_slab create:cut_scorchia_brick_slab": [
+   "cut_scorchia_brick_slab_recycling"
+  ],
+  "has_cut_scorchia_bricks create:cut_scorchia_bricks": [
+   "cut_scorchia_brick_slab",
+   "cut_scorchia_brick_stairs",
+   "cut_scorchia_brick_wall"
+  ],
+  "has_cut_scorchia_slab create:cut_scorchia_slab": [
+   "cut_scorchia_slab_recycling"
+  ],
+  "has_cut_scoria create:cut_scoria": [
+   "cut_scoria_slab",
+   "cut_scoria_stairs",
+   "cut_scoria_wall"
+  ],
+  "has_cut_scoria_brick_slab create:cut_scoria_brick_slab": [
+   "cut_scoria_brick_slab_recycling"
+  ],
+  "has_cut_scoria_bricks create:cut_scoria_bricks": [
+   "cut_scoria_brick_slab",
+   "cut_scoria_brick_stairs",
+   "cut_scoria_brick_wall"
+  ],
+  "has_cut_scoria_slab create:cut_scoria_slab": [
+   "cut_scoria_slab_recycling"
+  ],
+  "has_cut_tuff create:cut_tuff": [
+   "cut_tuff_slab",
+   "cut_tuff_stairs",
+   "cut_tuff_wall"
+  ],
+  "has_cut_tuff_brick_slab create:cut_tuff_brick_slab": [
+   "cut_tuff_brick_slab_recycling"
+  ],
+  "has_cut_tuff_bricks create:cut_tuff_bricks": [
+   "cut_tuff_brick_slab",
+   "cut_tuff_brick_stairs",
+   "cut_tuff_brick_wall"
+  ],
+  "has_cut_tuff_slab create:cut_tuff_slab": [
+   "cut_tuff_slab_recycling"
+  ],
+  "has_cut_veridium create:cut_veridium": [
+   "cut_veridium_slab",
+   "cut_veridium_stairs",
+   "cut_veridium_wall"
+  ],
+  "has_cut_veridium_brick_slab create:cut_veridium_brick_slab": [
+   "cut_veridium_brick_slab_recycling"
+  ],
+  "has_cut_veridium_bricks create:cut_veridium_bricks": [
+   "cut_veridium_brick_slab",
+   "cut_veridium_brick_stairs",
+   "cut_veridium_brick_wall"
+  ],
+  "has_cut_veridium_slab create:cut_veridium_slab": [
+   "cut_veridium_slab_recycling"
+  ],
+  "has_exposed_copper_shingles create:exposed_copper_shingles": [
+   "exposed_copper_shingle_slab",
+   "exposed_copper_shingle_slab_from_exposed_copper_shingles_stonecutting",
+   "exposed_copper_shingle_stairs",
+   "exposed_copper_shingle_stairs_from_exposed_copper_shingles_stonecutting"
+  ],
+  "has_exposed_copper_tiles create:exposed_copper_tiles": [
+   "exposed_copper_tile_slab",
+   "exposed_copper_tile_slab_from_exposed_copper_tiles_stonecutting",
+   "exposed_copper_tile_stairs",
+   "exposed_copper_tile_stairs_from_exposed_copper_tiles_stonecutting"
+  ],
+  "has_glass_blocks_colorless #c:glass_blocks/colorless": [
+   "framed_glass_from_glass_blocks_colorless_stonecutting",
+   "horizontal_framed_glass_from_glass_blocks_colorless_stonecutting",
+   "tiled_glass_from_glass_blocks_colorless_stonecutting",
+   "vertical_framed_glass_from_glass_blocks_colorless_stonecutting"
+  ],
+  "has_glass_panes_colorless #c:glass_panes/colorless": [
+   "framed_glass_pane_from_glass_panes_colorless_stonecutting",
+   "horizontal_framed_glass_pane_from_glass_panes_colorless_stonecutting",
+   "tiled_glass_pane_from_glass_panes_colorless_stonecutting",
+   "vertical_framed_glass_pane_from_glass_panes_colorless_stonecutting"
+  ],
+  "has_ingots_copper #c:ingots/copper": [
+   "copper_shingles_from_ingots_copper_stonecutting",
+   "copper_tiles_from_ingots_copper_stonecutting"
+  ],
+  "has_ingots_iron #c:ingots/iron": [
+   "industrial_iron_block_from_ingots_iron_stonecutting",
+   "weathered_iron_block_from_ingots_iron_stonecutting"
+  ],
+  "has_ingots_zinc #c:ingots/zinc": [
+   "copycat_panel_from_ingots_zinc_stonecutting",
+   "copycat_step_from_ingots_zinc_stonecutting"
+  ],
+  "has_ingredient create:acacia_window": [
+   "acacia_window_pane"
+  ],
+  "has_ingredient create:bamboo_window": [
+   "bamboo_window_pane"
+  ],
+  "has_ingredient create:birch_window": [
+   "birch_window_pane"
+  ],
+  "has_ingredient create:cherry_window": [
+   "cherry_window_pane"
+  ],
+  "has_ingredient create:crimson_window": [
+   "crimson_window_pane"
+  ],
+  "has_ingredient create:dark_oak_window": [
+   "dark_oak_window_pane"
+  ],
+  "has_ingredient create:framed_glass": [
+   "framed_glass_pane"
+  ],
+  "has_ingredient create:horizontal_framed_glass": [
+   "horizontal_framed_glass_pane"
+  ],
+  "has_ingredient create:industrial_iron_block": [
+   "industrial_iron_window"
+  ],
+  "has_ingredient create:industrial_iron_window": [
+   "industrial_iron_window_pane"
+  ],
+  "has_ingredient create:jungle_window": [
+   "jungle_window_pane"
+  ],
+  "has_ingredient create:mangrove_window": [
+   "mangrove_window_pane"
+  ],
+  "has_ingredient create:oak_window": [
+   "oak_window_pane"
+  ],
+  "has_ingredient create:ornate_iron_window": [
+   "ornate_iron_window_pane"
+  ],
+  "has_ingredient create:spruce_window": [
+   "spruce_window_pane"
+  ],
+  "has_ingredient create:tiled_glass": [
+   "tiled_glass_pane"
+  ],
+  "has_ingredient create:vertical_framed_glass": [
+   "vertical_framed_glass_pane"
+  ],
+  "has_ingredient create:warped_window": [
+   "warped_window_pane"
+  ],
+  "has_ingredient create:weathered_iron_block": [
+   "weathered_iron_window"
+  ],
+  "has_ingredient create:weathered_iron_window": [
+   "weathered_iron_window_pane"
+  ],
+  "has_ingredient minecraft:acacia_planks": [
+   "acacia_window"
+  ],
+  "has_ingredient minecraft:bamboo_planks": [
+   "bamboo_window"
+  ],
+  "has_ingredient minecraft:birch_planks": [
+   "birch_window"
+  ],
+  "has_ingredient minecraft:cherry_planks": [
+   "cherry_window"
+  ],
+  "has_ingredient minecraft:crimson_planks": [
+   "crimson_window"
+  ],
+  "has_ingredient minecraft:dark_oak_planks": [
+   "dark_oak_window"
+  ],
+  "has_ingredient minecraft:iron_nugget": [
+   "ornate_iron_window"
+  ],
+  "has_ingredient minecraft:jungle_planks": [
+   "jungle_window"
+  ],
+  "has_ingredient minecraft:mangrove_planks": [
+   "mangrove_window"
+  ],
+  "has_ingredient minecraft:oak_planks": [
+   "oak_window"
+  ],
+  "has_ingredient minecraft:spruce_planks": [
+   "spruce_window"
+  ],
+  "has_ingredient minecraft:warped_planks": [
+   "warped_window"
+  ],
+  "has_oxidized_copper_shingles create:oxidized_copper_shingles": [
+   "oxidized_copper_shingle_slab",
+   "oxidized_copper_shingle_slab_from_oxidized_copper_shingles_stonecutting",
+   "oxidized_copper_shingle_stairs",
+   "oxidized_copper_shingle_stairs_from_oxidized_copper_shingles_stonecutting"
+  ],
+  "has_oxidized_copper_tiles create:oxidized_copper_tiles": [
+   "oxidized_copper_tile_slab",
+   "oxidized_copper_tile_slab_from_oxidized_copper_tiles_stonecutting",
+   "oxidized_copper_tile_stairs",
+   "oxidized_copper_tile_stairs_from_oxidized_copper_tiles_stonecutting"
+  ],
+  "has_polished_cut_andesite create:polished_cut_andesite": [
+   "polished_cut_andesite_slab",
+   "polished_cut_andesite_stairs",
+   "polished_cut_andesite_wall"
+  ],
+  "has_polished_cut_andesite_slab create:polished_cut_andesite_slab": [
+   "polished_cut_andesite_slab_recycling"
+  ],
+  "has_polished_cut_asurine create:polished_cut_asurine": [
+   "polished_cut_asurine_slab",
+   "polished_cut_asurine_stairs",
+   "polished_cut_asurine_wall"
+  ],
+  "has_polished_cut_asurine_slab create:polished_cut_asurine_slab": [
+   "polished_cut_asurine_slab_recycling"
+  ],
+  "has_polished_cut_calcite create:polished_cut_calcite": [
+   "polished_cut_calcite_slab",
+   "polished_cut_calcite_stairs",
+   "polished_cut_calcite_wall"
+  ],
+  "has_polished_cut_calcite_slab create:polished_cut_calcite_slab": [
+   "polished_cut_calcite_slab_recycling"
+  ],
+  "has_polished_cut_crimsite create:polished_cut_crimsite": [
+   "polished_cut_crimsite_slab",
+   "polished_cut_crimsite_stairs",
+   "polished_cut_crimsite_wall"
+  ],
+  "has_polished_cut_crimsite_slab create:polished_cut_crimsite_slab": [
+   "polished_cut_crimsite_slab_recycling"
+  ],
+  "has_polished_cut_deepslate create:polished_cut_deepslate": [
+   "polished_cut_deepslate_slab",
+   "polished_cut_deepslate_stairs",
+   "polished_cut_deepslate_wall"
+  ],
+  "has_polished_cut_deepslate_slab create:polished_cut_deepslate_slab": [
+   "polished_cut_deepslate_slab_recycling"
+  ],
+  "has_polished_cut_diorite create:polished_cut_diorite": [
+   "polished_cut_diorite_slab",
+   "polished_cut_diorite_stairs",
+   "polished_cut_diorite_wall"
+  ],
+  "has_polished_cut_diorite_slab create:polished_cut_diorite_slab": [
+   "polished_cut_diorite_slab_recycling"
+  ],
+  "has_polished_cut_dripstone create:polished_cut_dripstone": [
+   "polished_cut_dripstone_slab",
+   "polished_cut_dripstone_stairs",
+   "polished_cut_dripstone_wall"
+  ],
+  "has_polished_cut_dripstone_slab create:polished_cut_dripstone_slab": [
+   "polished_cut_dripstone_slab_recycling"
+  ],
+  "has_polished_cut_granite create:polished_cut_granite": [
+   "polished_cut_granite_slab",
+   "polished_cut_granite_stairs",
+   "polished_cut_granite_wall"
+  ],
+  "has_polished_cut_granite_slab create:polished_cut_granite_slab": [
+   "polished_cut_granite_slab_recycling"
+  ],
+  "has_polished_cut_limestone create:polished_cut_limestone": [
+   "polished_cut_limestone_slab",
+   "polished_cut_limestone_stairs",
+   "polished_cut_limestone_wall"
+  ],
+  "has_polished_cut_limestone_slab create:polished_cut_limestone_slab": [
+   "polished_cut_limestone_slab_recycling"
+  ],
+  "has_polished_cut_ochrum create:polished_cut_ochrum": [
+   "polished_cut_ochrum_slab",
+   "polished_cut_ochrum_stairs",
+   "polished_cut_ochrum_wall"
+  ],
+  "has_polished_cut_ochrum_slab create:polished_cut_ochrum_slab": [
+   "polished_cut_ochrum_slab_recycling"
+  ],
+  "has_polished_cut_scorchia create:polished_cut_scorchia": [
+   "polished_cut_scorchia_slab",
+   "polished_cut_scorchia_stairs",
+   "polished_cut_scorchia_wall"
+  ],
+  "has_polished_cut_scorchia_slab create:polished_cut_scorchia_slab": [
+   "polished_cut_scorchia_slab_recycling"
+  ],
+  "has_polished_cut_scoria create:polished_cut_scoria": [
+   "polished_cut_scoria_slab",
+   "polished_cut_scoria_stairs",
+   "polished_cut_scoria_wall"
+  ],
+  "has_polished_cut_scoria_slab create:polished_cut_scoria_slab": [
+   "polished_cut_scoria_slab_recycling"
+  ],
+  "has_polished_cut_tuff create:polished_cut_tuff": [
+   "polished_cut_tuff_slab",
+   "polished_cut_tuff_stairs",
+   "polished_cut_tuff_wall"
+  ],
+  "has_polished_cut_tuff_slab create:polished_cut_tuff_slab": [
+   "polished_cut_tuff_slab_recycling"
+  ],
+  "has_polished_cut_veridium create:polished_cut_veridium": [
+   "polished_cut_veridium_slab",
+   "polished_cut_veridium_stairs",
+   "polished_cut_veridium_wall"
+  ],
+  "has_polished_cut_veridium_slab create:polished_cut_veridium_slab": [
+   "polished_cut_veridium_slab_recycling"
+  ],
+  "has_polished_rose_quartz create:polished_rose_quartz": [
+   "rose_quartz_tiles_from_polished_rose_quartz_stonecutting",
+   "small_rose_quartz_tiles_from_polished_rose_quartz_stonecutting"
+  ],
+  "has_postbox #create:dyed_table_cloths": [
+   "crafting/logistics/black_table_cloth_from_other_table_cloth",
+   "crafting/logistics/blue_table_cloth_from_other_table_cloth",
+   "crafting/logistics/brown_table_cloth_from_other_table_cloth",
+   "crafting/logistics/cyan_table_cloth_from_other_table_cloth",
+   "crafting/logistics/gray_table_cloth_from_other_table_cloth",
+   "crafting/logistics/green_table_cloth_from_other_table_cloth",
+   "crafting/logistics/light_blue_table_cloth_from_other_table_cloth",
+   "crafting/logistics/light_gray_table_cloth_from_other_table_cloth",
+   "crafting/logistics/lime_table_cloth_from_other_table_cloth",
+   "crafting/logistics/magenta_table_cloth_from_other_table_cloth",
+   "crafting/logistics/orange_table_cloth_from_other_table_cloth",
+   "crafting/logistics/pink_table_cloth_from_other_table_cloth",
+   "crafting/logistics/purple_table_cloth_from_other_table_cloth",
+   "crafting/logistics/red_table_cloth_from_other_table_cloth",
+   "crafting/logistics/white_table_cloth_from_other_table_cloth",
+   "crafting/logistics/yellow_table_cloth_from_other_table_cloth"
+  ],
+  "has_postbox #create:postboxes": [
+   "crafting/logistics/black_postbox_from_other_postbox",
+   "crafting/logistics/blue_postbox_from_other_postbox",
+   "crafting/logistics/brown_postbox_from_other_postbox",
+   "crafting/logistics/cyan_postbox_from_other_postbox",
+   "crafting/logistics/gray_postbox_from_other_postbox",
+   "crafting/logistics/green_postbox_from_other_postbox",
+   "crafting/logistics/light_blue_postbox_from_other_postbox",
+   "crafting/logistics/light_gray_postbox_from_other_postbox",
+   "crafting/logistics/lime_postbox_from_other_postbox",
+   "crafting/logistics/magenta_postbox_from_other_postbox",
+   "crafting/logistics/orange_postbox_from_other_postbox",
+   "crafting/logistics/pink_postbox_from_other_postbox",
+   "crafting/logistics/purple_postbox_from_other_postbox",
+   "crafting/logistics/red_postbox_from_other_postbox",
+   "crafting/logistics/white_postbox_from_other_postbox",
+   "crafting/logistics/yellow_postbox_from_other_postbox"
+  ],
+  "has_rose_quartz create:rose_quartz": [
+   "rose_quartz_block_from_rose_quartz_stonecutting"
+  ],
+  "has_seat #create:seats": [
+   "crafting/kinetics/black_seat_from_other_seat",
+   "crafting/kinetics/blue_seat_from_other_seat",
+   "crafting/kinetics/brown_seat_from_other_seat",
+   "crafting/kinetics/cyan_seat_from_other_seat",
+   "crafting/kinetics/gray_seat_from_other_seat",
+   "crafting/kinetics/green_seat_from_other_seat",
+   "crafting/kinetics/light_blue_seat_from_other_seat",
+   "crafting/kinetics/light_gray_seat_from_other_seat",
+   "crafting/kinetics/lime_seat_from_other_seat",
+   "crafting/kinetics/magenta_seat_from_other_seat",
+   "crafting/kinetics/orange_seat_from_other_seat",
+   "crafting/kinetics/pink_seat_from_other_seat",
+   "crafting/kinetics/purple_seat_from_other_seat",
+   "crafting/kinetics/red_seat_from_other_seat",
+   "crafting/kinetics/white_seat_from_other_seat",
+   "crafting/kinetics/yellow_seat_from_other_seat"
+  ],
+  "has_small_andesite_brick_slab create:small_andesite_brick_slab": [
+   "small_andesite_brick_slab_recycling"
+  ],
+  "has_small_andesite_bricks create:small_andesite_bricks": [
+   "small_andesite_brick_slab",
+   "small_andesite_brick_stairs",
+   "small_andesite_brick_wall"
+  ],
+  "has_small_asurine_brick_slab create:small_asurine_brick_slab": [
+   "small_asurine_brick_slab_recycling"
+  ],
+  "has_small_asurine_bricks create:small_asurine_bricks": [
+   "small_asurine_brick_slab",
+   "small_asurine_brick_stairs",
+   "small_asurine_brick_wall"
+  ],
+  "has_small_calcite_brick_slab create:small_calcite_brick_slab": [
+   "small_calcite_brick_slab_recycling"
+  ],
+  "has_small_calcite_bricks create:small_calcite_bricks": [
+   "small_calcite_brick_slab",
+   "small_calcite_brick_stairs",
+   "small_calcite_brick_wall"
+  ],
+  "has_small_crimsite_brick_slab create:small_crimsite_brick_slab": [
+   "small_crimsite_brick_slab_recycling"
+  ],
+  "has_small_crimsite_bricks create:small_crimsite_bricks": [
+   "small_crimsite_brick_slab",
+   "small_crimsite_brick_stairs",
+   "small_crimsite_brick_wall"
+  ],
+  "has_small_deepslate_brick_slab create:small_deepslate_brick_slab": [
+   "small_deepslate_brick_slab_recycling"
+  ],
+  "has_small_deepslate_bricks create:small_deepslate_bricks": [
+   "small_deepslate_brick_slab",
+   "small_deepslate_brick_stairs",
+   "small_deepslate_brick_wall"
+  ],
+  "has_small_diorite_brick_slab create:small_diorite_brick_slab": [
+   "small_diorite_brick_slab_recycling"
+  ],
+  "has_small_diorite_bricks create:small_diorite_bricks": [
+   "small_diorite_brick_slab",
+   "small_diorite_brick_stairs",
+   "small_diorite_brick_wall"
+  ],
+  "has_small_dripstone_brick_slab create:small_dripstone_brick_slab": [
+   "small_dripstone_brick_slab_recycling"
+  ],
+  "has_small_dripstone_bricks create:small_dripstone_bricks": [
+   "small_dripstone_brick_slab",
+   "small_dripstone_brick_stairs",
+   "small_dripstone_brick_wall"
+  ],
+  "has_small_granite_brick_slab create:small_granite_brick_slab": [
+   "small_granite_brick_slab_recycling"
+  ],
+  "has_small_granite_bricks create:small_granite_bricks": [
+   "small_granite_brick_slab",
+   "small_granite_brick_stairs",
+   "small_granite_brick_wall"
+  ],
+  "has_small_limestone_brick_slab create:small_limestone_brick_slab": [
+   "small_limestone_brick_slab_recycling"
+  ],
+  "has_small_limestone_bricks create:small_limestone_bricks": [
+   "small_limestone_brick_slab",
+   "small_limestone_brick_stairs",
+   "small_limestone_brick_wall"
+  ],
+  "has_small_ochrum_brick_slab create:small_ochrum_brick_slab": [
+   "small_ochrum_brick_slab_recycling"
+  ],
+  "has_small_ochrum_bricks create:small_ochrum_bricks": [
+   "small_ochrum_brick_slab",
+   "small_ochrum_brick_stairs",
+   "small_ochrum_brick_wall"
+  ],
+  "has_small_scorchia_brick_slab create:small_scorchia_brick_slab": [
+   "small_scorchia_brick_slab_recycling"
+  ],
+  "has_small_scorchia_bricks create:small_scorchia_bricks": [
+   "small_scorchia_brick_slab",
+   "small_scorchia_brick_stairs",
+   "small_scorchia_brick_wall"
+  ],
+  "has_small_scoria_brick_slab create:small_scoria_brick_slab": [
+   "small_scoria_brick_slab_recycling"
+  ],
+  "has_small_scoria_bricks create:small_scoria_bricks": [
+   "small_scoria_brick_slab",
+   "small_scoria_brick_stairs",
+   "small_scoria_brick_wall"
+  ],
+  "has_small_tuff_brick_slab create:small_tuff_brick_slab": [
+   "small_tuff_brick_slab_recycling"
+  ],
+  "has_small_tuff_bricks create:small_tuff_bricks": [
+   "small_tuff_brick_slab",
+   "small_tuff_brick_stairs",
+   "small_tuff_brick_wall"
+  ],
+  "has_small_veridium_brick_slab create:small_veridium_brick_slab": [
+   "small_veridium_brick_slab_recycling"
+  ],
+  "has_small_veridium_bricks create:small_veridium_bricks": [
+   "small_veridium_brick_slab",
+   "small_veridium_brick_stairs",
+   "small_veridium_brick_wall"
+  ],
+  "has_stone_types_andesite #create:stone_types/andesite": [
+   "andesite_from_stone_types_andesite_stonecutting",
+   "andesite_pillar_from_stone_types_andesite_stonecutting",
+   "cut_andesite_brick_slab_from_stone_types_andesite_stonecutting",
+   "cut_andesite_brick_stairs_from_stone_types_andesite_stonecutting",
+   "cut_andesite_brick_wall_from_stone_types_andesite_stonecutting",
+   "cut_andesite_bricks_from_stone_types_andesite_stonecutting",
+   "cut_andesite_from_stone_types_andesite_stonecutting",
+   "cut_andesite_slab_from_stone_types_andesite_stonecutting",
+   "cut_andesite_stairs_from_stone_types_andesite_stonecutting",
+   "cut_andesite_wall_from_stone_types_andesite_stonecutting",
+   "layered_andesite_from_stone_types_andesite_stonecutting",
+   "polished_cut_andesite_from_stone_types_andesite_stonecutting",
+   "polished_cut_andesite_slab_from_stone_types_andesite_stonecutting",
+   "polished_cut_andesite_stairs_from_stone_types_andesite_stonecutting",
+   "polished_cut_andesite_wall_from_stone_types_andesite_stonecutting",
+   "small_andesite_brick_slab_from_stone_types_andesite_stonecutting",
+   "small_andesite_brick_stairs_from_stone_types_andesite_stonecutting",
+   "small_andesite_brick_wall_from_stone_types_andesite_stonecutting",
+   "small_andesite_bricks_from_stone_types_andesite_stonecutting"
+  ],
+  "has_stone_types_asurine #create:stone_types/asurine": [
+   "asurine_from_stone_types_asurine_stonecutting",
+   "asurine_pillar_from_stone_types_asurine_stonecutting",
+   "cut_asurine_brick_slab_from_stone_types_asurine_stonecutting",
+   "cut_asurine_brick_stairs_from_stone_types_asurine_stonecutting",
+   "cut_asurine_brick_wall_from_stone_types_asurine_stonecutting",
+   "cut_asurine_bricks_from_stone_types_asurine_stonecutting",
+   "cut_asurine_from_stone_types_asurine_stonecutting",
+   "cut_asurine_slab_from_stone_types_asurine_stonecutting",
+   "cut_asurine_stairs_from_stone_types_asurine_stonecutting",
+   "cut_asurine_wall_from_stone_types_asurine_stonecutting",
+   "layered_asurine_from_stone_types_asurine_stonecutting",
+   "polished_cut_asurine_from_stone_types_asurine_stonecutting",
+   "polished_cut_asurine_slab_from_stone_types_asurine_stonecutting",
+   "polished_cut_asurine_stairs_from_stone_types_asurine_stonecutting",
+   "polished_cut_asurine_wall_from_stone_types_asurine_stonecutting",
+   "small_asurine_brick_slab_from_stone_types_asurine_stonecutting",
+   "small_asurine_brick_stairs_from_stone_types_asurine_stonecutting",
+   "small_asurine_brick_wall_from_stone_types_asurine_stonecutting",
+   "small_asurine_bricks_from_stone_types_asurine_stonecutting"
+  ],
+  "has_stone_types_calcite #create:stone_types/calcite": [
+   "calcite_from_stone_types_calcite_stonecutting",
+   "calcite_pillar_from_stone_types_calcite_stonecutting",
+   "cut_calcite_brick_slab_from_stone_types_calcite_stonecutting",
+   "cut_calcite_brick_stairs_from_stone_types_calcite_stonecutting",
+   "cut_calcite_brick_wall_from_stone_types_calcite_stonecutting",
+   "cut_calcite_bricks_from_stone_types_calcite_stonecutting",
+   "cut_calcite_from_stone_types_calcite_stonecutting",
+   "cut_calcite_slab_from_stone_types_calcite_stonecutting",
+   "cut_calcite_stairs_from_stone_types_calcite_stonecutting",
+   "cut_calcite_wall_from_stone_types_calcite_stonecutting",
+   "layered_calcite_from_stone_types_calcite_stonecutting",
+   "polished_cut_calcite_from_stone_types_calcite_stonecutting",
+   "polished_cut_calcite_slab_from_stone_types_calcite_stonecutting",
+   "polished_cut_calcite_stairs_from_stone_types_calcite_stonecutting",
+   "polished_cut_calcite_wall_from_stone_types_calcite_stonecutting",
+   "small_calcite_brick_slab_from_stone_types_calcite_stonecutting",
+   "small_calcite_brick_stairs_from_stone_types_calcite_stonecutting",
+   "small_calcite_brick_wall_from_stone_types_calcite_stonecutting",
+   "small_calcite_bricks_from_stone_types_calcite_stonecutting"
+  ],
+  "has_stone_types_crimsite #create:stone_types/crimsite": [
+   "crimsite_from_stone_types_crimsite_stonecutting",
+   "crimsite_pillar_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_brick_slab_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_brick_stairs_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_brick_wall_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_bricks_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_slab_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_stairs_from_stone_types_crimsite_stonecutting",
+   "cut_crimsite_wall_from_stone_types_crimsite_stonecutting",
+   "layered_crimsite_from_stone_types_crimsite_stonecutting",
+   "polished_cut_crimsite_from_stone_types_crimsite_stonecutting",
+   "polished_cut_crimsite_slab_from_stone_types_crimsite_stonecutting",
+   "polished_cut_crimsite_stairs_from_stone_types_crimsite_stonecutting",
+   "polished_cut_crimsite_wall_from_stone_types_crimsite_stonecutting",
+   "small_crimsite_brick_slab_from_stone_types_crimsite_stonecutting",
+   "small_crimsite_brick_stairs_from_stone_types_crimsite_stonecutting",
+   "small_crimsite_brick_wall_from_stone_types_crimsite_stonecutting",
+   "small_crimsite_bricks_from_stone_types_crimsite_stonecutting"
+  ],
+  "has_stone_types_deepslate #create:stone_types/deepslate": [
+   "cut_deepslate_brick_slab_from_stone_types_deepslate_stonecutting",
+   "cut_deepslate_brick_stairs_from_stone_types_deepslate_stonecutting",
+   "cut_deepslate_brick_wall_from_stone_types_deepslate_stonecutting",
+   "cut_deepslate_bricks_from_stone_types_deepslate_stonecutting",
+   "cut_deepslate_from_stone_types_deepslate_stonecutting",
+   "cut_deepslate_slab_from_stone_types_deepslate_stonecutting",
+   "cut_deepslate_stairs_from_stone_types_deepslate_stonecutting",
+   "cut_deepslate_wall_from_stone_types_deepslate_stonecutting",
+   "deepslate_from_stone_types_deepslate_stonecutting",
+   "deepslate_pillar_from_stone_types_deepslate_stonecutting",
+   "layered_deepslate_from_stone_types_deepslate_stonecutting",
+   "polished_cut_deepslate_from_stone_types_deepslate_stonecutting",
+   "polished_cut_deepslate_slab_from_stone_types_deepslate_stonecutting",
+   "polished_cut_deepslate_stairs_from_stone_types_deepslate_stonecutting",
+   "polished_cut_deepslate_wall_from_stone_types_deepslate_stonecutting",
+   "small_deepslate_brick_slab_from_stone_types_deepslate_stonecutting",
+   "small_deepslate_brick_stairs_from_stone_types_deepslate_stonecutting",
+   "small_deepslate_brick_wall_from_stone_types_deepslate_stonecutting",
+   "small_deepslate_bricks_from_stone_types_deepslate_stonecutting"
+  ],
+  "has_stone_types_diorite #create:stone_types/diorite": [
+   "cut_diorite_brick_slab_from_stone_types_diorite_stonecutting",
+   "cut_diorite_brick_stairs_from_stone_types_diorite_stonecutting",
+   "cut_diorite_brick_wall_from_stone_types_diorite_stonecutting",
+   "cut_diorite_bricks_from_stone_types_diorite_stonecutting",
+   "cut_diorite_from_stone_types_diorite_stonecutting",
+   "cut_diorite_slab_from_stone_types_diorite_stonecutting",
+   "cut_diorite_stairs_from_stone_types_diorite_stonecutting",
+   "cut_diorite_wall_from_stone_types_diorite_stonecutting",
+   "diorite_from_stone_types_diorite_stonecutting",
+   "diorite_pillar_from_stone_types_diorite_stonecutting",
+   "layered_diorite_from_stone_types_diorite_stonecutting",
+   "polished_cut_diorite_from_stone_types_diorite_stonecutting",
+   "polished_cut_diorite_slab_from_stone_types_diorite_stonecutting",
+   "polished_cut_diorite_stairs_from_stone_types_diorite_stonecutting",
+   "polished_cut_diorite_wall_from_stone_types_diorite_stonecutting",
+   "small_diorite_brick_slab_from_stone_types_diorite_stonecutting",
+   "small_diorite_brick_stairs_from_stone_types_diorite_stonecutting",
+   "small_diorite_brick_wall_from_stone_types_diorite_stonecutting",
+   "small_diorite_bricks_from_stone_types_diorite_stonecutting"
+  ],
+  "has_stone_types_dripstone #create:stone_types/dripstone": [
+   "cut_dripstone_brick_slab_from_stone_types_dripstone_stonecutting",
+   "cut_dripstone_brick_stairs_from_stone_types_dripstone_stonecutting",
+   "cut_dripstone_brick_wall_from_stone_types_dripstone_stonecutting",
+   "cut_dripstone_bricks_from_stone_types_dripstone_stonecutting",
+   "cut_dripstone_from_stone_types_dripstone_stonecutting",
+   "cut_dripstone_slab_from_stone_types_dripstone_stonecutting",
+   "cut_dripstone_stairs_from_stone_types_dripstone_stonecutting",
+   "cut_dripstone_wall_from_stone_types_dripstone_stonecutting",
+   "dripstone_block_from_stone_types_dripstone_stonecutting",
+   "dripstone_pillar_from_stone_types_dripstone_stonecutting",
+   "layered_dripstone_from_stone_types_dripstone_stonecutting",
+   "polished_cut_dripstone_from_stone_types_dripstone_stonecutting",
+   "polished_cut_dripstone_slab_from_stone_types_dripstone_stonecutting",
+   "polished_cut_dripstone_stairs_from_stone_types_dripstone_stonecutting",
+   "polished_cut_dripstone_wall_from_stone_types_dripstone_stonecutting",
+   "small_dripstone_brick_slab_from_stone_types_dripstone_stonecutting",
+   "small_dripstone_brick_stairs_from_stone_types_dripstone_stonecutting",
+   "small_dripstone_brick_wall_from_stone_types_dripstone_stonecutting",
+   "small_dripstone_bricks_from_stone_types_dripstone_stonecutting"
+  ],
+  "has_stone_types_granite #create:stone_types/granite": [
+   "cut_granite_brick_slab_from_stone_types_granite_stonecutting",
+   "cut_granite_brick_stairs_from_stone_types_granite_stonecutting",
+   "cut_granite_brick_wall_from_stone_types_granite_stonecutting",
+   "cut_granite_bricks_from_stone_types_granite_stonecutting",
+   "cut_granite_from_stone_types_granite_stonecutting",
+   "cut_granite_slab_from_stone_types_granite_stonecutting",
+   "cut_granite_stairs_from_stone_types_granite_stonecutting",
+   "cut_granite_wall_from_stone_types_granite_stonecutting",
+   "granite_from_stone_types_granite_stonecutting",
+   "granite_pillar_from_stone_types_granite_stonecutting",
+   "layered_granite_from_stone_types_granite_stonecutting",
+   "polished_cut_granite_from_stone_types_granite_stonecutting",
+   "polished_cut_granite_slab_from_stone_types_granite_stonecutting",
+   "polished_cut_granite_stairs_from_stone_types_granite_stonecutting",
+   "polished_cut_granite_wall_from_stone_types_granite_stonecutting",
+   "small_granite_brick_slab_from_stone_types_granite_stonecutting",
+   "small_granite_brick_stairs_from_stone_types_granite_stonecutting",
+   "small_granite_brick_wall_from_stone_types_granite_stonecutting",
+   "small_granite_bricks_from_stone_types_granite_stonecutting"
+  ],
+  "has_stone_types_limestone #create:stone_types/limestone": [
+   "cut_limestone_brick_slab_from_stone_types_limestone_stonecutting",
+   "cut_limestone_brick_stairs_from_stone_types_limestone_stonecutting",
+   "cut_limestone_brick_wall_from_stone_types_limestone_stonecutting",
+   "cut_limestone_bricks_from_stone_types_limestone_stonecutting",
+   "cut_limestone_from_stone_types_limestone_stonecutting",
+   "cut_limestone_slab_from_stone_types_limestone_stonecutting",
+   "cut_limestone_stairs_from_stone_types_limestone_stonecutting",
+   "cut_limestone_wall_from_stone_types_limestone_stonecutting",
+   "layered_limestone_from_stone_types_limestone_stonecutting",
+   "limestone_from_stone_types_limestone_stonecutting",
+   "limestone_pillar_from_stone_types_limestone_stonecutting",
+   "polished_cut_limestone_from_stone_types_limestone_stonecutting",
+   "polished_cut_limestone_slab_from_stone_types_limestone_stonecutting",
+   "polished_cut_limestone_stairs_from_stone_types_limestone_stonecutting",
+   "polished_cut_limestone_wall_from_stone_types_limestone_stonecutting",
+   "small_limestone_brick_slab_from_stone_types_limestone_stonecutting",
+   "small_limestone_brick_stairs_from_stone_types_limestone_stonecutting",
+   "small_limestone_brick_wall_from_stone_types_limestone_stonecutting",
+   "small_limestone_bricks_from_stone_types_limestone_stonecutting"
+  ],
+  "has_stone_types_ochrum #create:stone_types/ochrum": [
+   "cut_ochrum_brick_slab_from_stone_types_ochrum_stonecutting",
+   "cut_ochrum_brick_stairs_from_stone_types_ochrum_stonecutting",
+   "cut_ochrum_brick_wall_from_stone_types_ochrum_stonecutting",
+   "cut_ochrum_bricks_from_stone_types_ochrum_stonecutting",
+   "cut_ochrum_from_stone_types_ochrum_stonecutting",
+   "cut_ochrum_slab_from_stone_types_ochrum_stonecutting",
+   "cut_ochrum_stairs_from_stone_types_ochrum_stonecutting",
+   "cut_ochrum_wall_from_stone_types_ochrum_stonecutting",
+   "layered_ochrum_from_stone_types_ochrum_stonecutting",
+   "ochrum_from_stone_types_ochrum_stonecutting",
+   "ochrum_pillar_from_stone_types_ochrum_stonecutting",
+   "polished_cut_ochrum_from_stone_types_ochrum_stonecutting",
+   "polished_cut_ochrum_slab_from_stone_types_ochrum_stonecutting",
+   "polished_cut_ochrum_stairs_from_stone_types_ochrum_stonecutting",
+   "polished_cut_ochrum_wall_from_stone_types_ochrum_stonecutting",
+   "small_ochrum_brick_slab_from_stone_types_ochrum_stonecutting",
+   "small_ochrum_brick_stairs_from_stone_types_ochrum_stonecutting",
+   "small_ochrum_brick_wall_from_stone_types_ochrum_stonecutting",
+   "small_ochrum_bricks_from_stone_types_ochrum_stonecutting"
+  ],
+  "has_stone_types_scorchia #create:stone_types/scorchia": [
+   "cut_scorchia_brick_slab_from_stone_types_scorchia_stonecutting",
+   "cut_scorchia_brick_stairs_from_stone_types_scorchia_stonecutting",
+   "cut_scorchia_brick_wall_from_stone_types_scorchia_stonecutting",
+   "cut_scorchia_bricks_from_stone_types_scorchia_stonecutting",
+   "cut_scorchia_from_stone_types_scorchia_stonecutting",
+   "cut_scorchia_slab_from_stone_types_scorchia_stonecutting",
+   "cut_scorchia_stairs_from_stone_types_scorchia_stonecutting",
+   "cut_scorchia_wall_from_stone_types_scorchia_stonecutting",
+   "layered_scorchia_from_stone_types_scorchia_stonecutting",
+   "polished_cut_scorchia_from_stone_types_scorchia_stonecutting",
+   "polished_cut_scorchia_slab_from_stone_types_scorchia_stonecutting",
+   "polished_cut_scorchia_stairs_from_stone_types_scorchia_stonecutting",
+   "polished_cut_scorchia_wall_from_stone_types_scorchia_stonecutting",
+   "scorchia_from_stone_types_scorchia_stonecutting",
+   "scorchia_pillar_from_stone_types_scorchia_stonecutting",
+   "small_scorchia_brick_slab_from_stone_types_scorchia_stonecutting",
+   "small_scorchia_brick_stairs_from_stone_types_scorchia_stonecutting",
+   "small_scorchia_brick_wall_from_stone_types_scorchia_stonecutting",
+   "small_scorchia_bricks_from_stone_types_scorchia_stonecutting"
+  ],
+  "has_stone_types_scoria #create:stone_types/scoria": [
+   "cut_scoria_brick_slab_from_stone_types_scoria_stonecutting",
+   "cut_scoria_brick_stairs_from_stone_types_scoria_stonecutting",
+   "cut_scoria_brick_wall_from_stone_types_scoria_stonecutting",
+   "cut_scoria_bricks_from_stone_types_scoria_stonecutting",
+   "cut_scoria_from_stone_types_scoria_stonecutting",
+   "cut_scoria_slab_from_stone_types_scoria_stonecutting",
+   "cut_scoria_stairs_from_stone_types_scoria_stonecutting",
+   "cut_scoria_wall_from_stone_types_scoria_stonecutting",
+   "layered_scoria_from_stone_types_scoria_stonecutting",
+   "polished_cut_scoria_from_stone_types_scoria_stonecutting",
+   "polished_cut_scoria_slab_from_stone_types_scoria_stonecutting",
+   "polished_cut_scoria_stairs_from_stone_types_scoria_stonecutting",
+   "polished_cut_scoria_wall_from_stone_types_scoria_stonecutting",
+   "scoria_from_stone_types_scoria_stonecutting",
+   "scoria_pillar_from_stone_types_scoria_stonecutting",
+   "small_scoria_brick_slab_from_stone_types_scoria_stonecutting",
+   "small_scoria_brick_stairs_from_stone_types_scoria_stonecutting",
+   "small_scoria_brick_wall_from_stone_types_scoria_stonecutting",
+   "small_scoria_bricks_from_stone_types_scoria_stonecutting"
+  ],
+  "has_stone_types_tuff #create:stone_types/tuff": [
+   "cut_tuff_brick_slab_from_stone_types_tuff_stonecutting",
+   "cut_tuff_brick_stairs_from_stone_types_tuff_stonecutting",
+   "cut_tuff_brick_wall_from_stone_types_tuff_stonecutting",
+   "cut_tuff_bricks_from_stone_types_tuff_stonecutting",
+   "cut_tuff_from_stone_types_tuff_stonecutting",
+   "cut_tuff_slab_from_stone_types_tuff_stonecutting",
+   "cut_tuff_stairs_from_stone_types_tuff_stonecutting",
+   "cut_tuff_wall_from_stone_types_tuff_stonecutting",
+   "layered_tuff_from_stone_types_tuff_stonecutting",
+   "polished_cut_tuff_from_stone_types_tuff_stonecutting",
+   "polished_cut_tuff_slab_from_stone_types_tuff_stonecutting",
+   "polished_cut_tuff_stairs_from_stone_types_tuff_stonecutting",
+   "polished_cut_tuff_wall_from_stone_types_tuff_stonecutting",
+   "small_tuff_brick_slab_from_stone_types_tuff_stonecutting",
+   "small_tuff_brick_stairs_from_stone_types_tuff_stonecutting",
+   "small_tuff_brick_wall_from_stone_types_tuff_stonecutting",
+   "small_tuff_bricks_from_stone_types_tuff_stonecutting",
+   "tuff_from_stone_types_tuff_stonecutting",
+   "tuff_pillar_from_stone_types_tuff_stonecutting"
+  ],
+  "has_stone_types_veridium #create:stone_types/veridium": [
+   "cut_veridium_brick_slab_from_stone_types_veridium_stonecutting",
+   "cut_veridium_brick_stairs_from_stone_types_veridium_stonecutting",
+   "cut_veridium_brick_wall_from_stone_types_veridium_stonecutting",
+   "cut_veridium_bricks_from_stone_types_veridium_stonecutting",
+   "cut_veridium_from_stone_types_veridium_stonecutting",
+   "cut_veridium_slab_from_stone_types_veridium_stonecutting",
+   "cut_veridium_stairs_from_stone_types_veridium_stonecutting",
+   "cut_veridium_wall_from_stone_types_veridium_stonecutting",
+   "layered_veridium_from_stone_types_veridium_stonecutting",
+   "polished_cut_veridium_from_stone_types_veridium_stonecutting",
+   "polished_cut_veridium_slab_from_stone_types_veridium_stonecutting",
+   "polished_cut_veridium_stairs_from_stone_types_veridium_stonecutting",
+   "polished_cut_veridium_wall_from_stone_types_veridium_stonecutting",
+   "small_veridium_brick_slab_from_stone_types_veridium_stonecutting",
+   "small_veridium_brick_stairs_from_stone_types_veridium_stonecutting",
+   "small_veridium_brick_wall_from_stone_types_veridium_stonecutting",
+   "small_veridium_bricks_from_stone_types_veridium_stonecutting",
+   "veridium_from_stone_types_veridium_stonecutting",
+   "veridium_pillar_from_stone_types_veridium_stonecutting"
+  ],
+  "has_unwaxed create:copper_shingle_slab": [
+   "crafting/copper/waxed_copper_shingle_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:copper_shingle_stairs": [
+   "crafting/copper/waxed_copper_shingle_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:copper_shingles": [
+   "crafting/copper/waxed_copper_shingles_from_honeycomb"
+  ],
+  "has_unwaxed create:copper_tile_slab": [
+   "crafting/copper/waxed_copper_tile_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:copper_tile_stairs": [
+   "crafting/copper/waxed_copper_tile_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:copper_tiles": [
+   "crafting/copper/waxed_copper_tiles_from_honeycomb"
+  ],
+  "has_unwaxed create:exposed_copper_shingle_slab": [
+   "crafting/copper/waxed_exposed_copper_shingle_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:exposed_copper_shingle_stairs": [
+   "crafting/copper/waxed_exposed_copper_shingle_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:exposed_copper_shingles": [
+   "crafting/copper/waxed_exposed_copper_shingles_from_honeycomb"
+  ],
+  "has_unwaxed create:exposed_copper_tile_slab": [
+   "crafting/copper/waxed_exposed_copper_tile_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:exposed_copper_tile_stairs": [
+   "crafting/copper/waxed_exposed_copper_tile_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:exposed_copper_tiles": [
+   "crafting/copper/waxed_exposed_copper_tiles_from_honeycomb"
+  ],
+  "has_unwaxed create:oxidized_copper_shingle_slab": [
+   "crafting/copper/waxed_oxidized_copper_shingle_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:oxidized_copper_shingle_stairs": [
+   "crafting/copper/waxed_oxidized_copper_shingle_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:oxidized_copper_shingles": [
+   "crafting/copper/waxed_oxidized_copper_shingles_from_honeycomb"
+  ],
+  "has_unwaxed create:oxidized_copper_tile_slab": [
+   "crafting/copper/waxed_oxidized_copper_tile_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:oxidized_copper_tile_stairs": [
+   "crafting/copper/waxed_oxidized_copper_tile_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:oxidized_copper_tiles": [
+   "crafting/copper/waxed_oxidized_copper_tiles_from_honeycomb"
+  ],
+  "has_unwaxed create:weathered_copper_shingle_slab": [
+   "crafting/copper/waxed_weathered_copper_shingle_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:weathered_copper_shingle_stairs": [
+   "crafting/copper/waxed_weathered_copper_shingle_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:weathered_copper_shingles": [
+   "crafting/copper/waxed_weathered_copper_shingles_from_honeycomb"
+  ],
+  "has_unwaxed create:weathered_copper_tile_slab": [
+   "crafting/copper/waxed_weathered_copper_tile_slab_from_honeycomb"
+  ],
+  "has_unwaxed create:weathered_copper_tile_stairs": [
+   "crafting/copper/waxed_weathered_copper_tile_stairs_from_honeycomb"
+  ],
+  "has_unwaxed create:weathered_copper_tiles": [
+   "crafting/copper/waxed_weathered_copper_tiles_from_honeycomb"
+  ],
+  "has_waxed_copper_shingles create:waxed_copper_shingles": [
+   "waxed_copper_shingle_slab",
+   "waxed_copper_shingle_slab_from_waxed_copper_shingles_stonecutting",
+   "waxed_copper_shingle_stairs",
+   "waxed_copper_shingle_stairs_from_waxed_copper_shingles_stonecutting"
+  ],
+  "has_waxed_copper_tiles create:waxed_copper_tiles": [
+   "waxed_copper_tile_slab",
+   "waxed_copper_tile_slab_from_waxed_copper_tiles_stonecutting",
+   "waxed_copper_tile_stairs",
+   "waxed_copper_tile_stairs_from_waxed_copper_tiles_stonecutting"
+  ],
+  "has_waxed_exposed_copper_shingles create:waxed_exposed_copper_shingles": [
+   "waxed_exposed_copper_shingle_slab",
+   "waxed_exposed_copper_shingle_slab_from_waxed_exposed_copper_shingles_stonecutting",
+   "waxed_exposed_copper_shingle_stairs",
+   "waxed_exposed_copper_shingle_stairs_from_waxed_exposed_copper_shingles_stonecutting"
+  ],
+  "has_waxed_exposed_copper_tiles create:waxed_exposed_copper_tiles": [
+   "waxed_exposed_copper_tile_slab",
+   "waxed_exposed_copper_tile_slab_from_waxed_exposed_copper_tiles_stonecutting",
+   "waxed_exposed_copper_tile_stairs",
+   "waxed_exposed_copper_tile_stairs_from_waxed_exposed_copper_tiles_stonecutting"
+  ],
+  "has_waxed_oxidized_copper_shingles create:waxed_oxidized_copper_shingles": [
+   "waxed_oxidized_copper_shingle_slab",
+   "waxed_oxidized_copper_shingle_slab_from_waxed_oxidized_copper_shingles_stonecutting",
+   "waxed_oxidized_copper_shingle_stairs",
+   "waxed_oxidized_copper_shingle_stairs_from_waxed_oxidized_copper_shingles_stonecutting"
+  ],
+  "has_waxed_oxidized_copper_tiles create:waxed_oxidized_copper_tiles": [
+   "waxed_oxidized_copper_tile_slab",
+   "waxed_oxidized_copper_tile_slab_from_waxed_oxidized_copper_tiles_stonecutting",
+   "waxed_oxidized_copper_tile_stairs",
+   "waxed_oxidized_copper_tile_stairs_from_waxed_oxidized_copper_tiles_stonecutting"
+  ],
+  "has_waxed_weathered_copper_shingles create:waxed_weathered_copper_shingles": [
+   "waxed_weathered_copper_shingle_slab",
+   "waxed_weathered_copper_shingle_slab_from_waxed_weathered_copper_shingles_stonecutting",
+   "waxed_weathered_copper_shingle_stairs",
+   "waxed_weathered_copper_shingle_stairs_from_waxed_weathered_copper_shingles_stonecutting"
+  ],
+  "has_waxed_weathered_copper_tiles create:waxed_weathered_copper_tiles": [
+   "waxed_weathered_copper_tile_slab",
+   "waxed_weathered_copper_tile_slab_from_waxed_weathered_copper_tiles_stonecutting",
+   "waxed_weathered_copper_tile_stairs",
+   "waxed_weathered_copper_tile_stairs_from_waxed_weathered_copper_tiles_stonecutting"
+  ],
+  "has_weathered_copper_shingles create:weathered_copper_shingles": [
+   "weathered_copper_shingle_slab",
+   "weathered_copper_shingle_slab_from_weathered_copper_shingles_stonecutting",
+   "weathered_copper_shingle_stairs",
+   "weathered_copper_shingle_stairs_from_weathered_copper_shingles_stonecutting"
+  ],
+  "has_weathered_copper_tiles create:weathered_copper_tiles": [
+   "weathered_copper_tile_slab",
+   "weathered_copper_tile_slab_from_weathered_copper_tiles_stonecutting",
+   "weathered_copper_tile_stairs",
+   "weathered_copper_tile_stairs_from_weathered_copper_tiles_stonecutting"
+  ],
+  "has_wool #minecraft:wool": [
+   "crafting/kinetics/black_seat",
+   "crafting/kinetics/blue_seat",
+   "crafting/kinetics/brown_seat",
+   "crafting/kinetics/cyan_seat",
+   "crafting/kinetics/gray_seat",
+   "crafting/kinetics/green_seat",
+   "crafting/kinetics/light_blue_seat",
+   "crafting/kinetics/light_gray_seat",
+   "crafting/kinetics/lime_seat",
+   "crafting/kinetics/magenta_seat",
+   "crafting/kinetics/orange_seat",
+   "crafting/kinetics/pink_seat",
+   "crafting/kinetics/purple_seat",
+   "crafting/kinetics/red_seat",
+   "crafting/kinetics/white_seat",
+   "crafting/kinetics/yellow_seat",
+   "crafting/logistics/black_table_cloth",
+   "crafting/logistics/blue_table_cloth",
+   "crafting/logistics/brown_table_cloth",
+   "crafting/logistics/cyan_table_cloth",
+   "crafting/logistics/gray_table_cloth",
+   "crafting/logistics/green_table_cloth",
+   "crafting/logistics/light_blue_table_cloth",
+   "crafting/logistics/light_gray_table_cloth",
+   "crafting/logistics/lime_table_cloth",
+   "crafting/logistics/magenta_table_cloth",
+   "crafting/logistics/orange_table_cloth",
+   "crafting/logistics/pink_table_cloth",
+   "crafting/logistics/purple_table_cloth",
+   "crafting/logistics/red_table_cloth",
+   "crafting/logistics/white_table_cloth",
+   "crafting/logistics/yellow_table_cloth"
+  ]
+ },
+ "combat": {
+  "has_item create:copper_backtank": [
+   "crafting/appliances/netherite_backtank"
+  ],
+  "has_item create:copper_diving_boots": [
+   "crafting/appliances/netherite_diving_boots"
+  ],
+  "has_item create:copper_diving_helmet": [
+   "crafting/appliances/netherite_diving_helmet"
+  ],
+  "has_item minecraft:netherite_boots": [
+   "crafting/appliances/netherite_diving_boots_from_netherite"
+  ],
+  "has_item minecraft:netherite_chestplate": [
+   "crafting/appliances/netherite_backtank_from_netherite"
+  ],
+  "has_item minecraft:netherite_helmet": [
+   "crafting/appliances/netherite_diving_helmet_from_netherite"
+  ]
+ },
+ "decorations": {
+  "has_andesite_alloy create:andesite_alloy": [
+   "andesite_bars_from_andesite_alloy_stonecutting",
+   "andesite_ladder_from_andesite_alloy_stonecutting",
+   "andesite_scaffolding_from_andesite_alloy_stonecutting",
+   "andesite_table_cloth_from_andesite_alloy_stonecutting"
+  ],
+  "has_ingots_brass #c:ingots/brass": [
+   "brass_bars_from_ingots_brass_stonecutting",
+   "brass_ladder_from_ingots_brass_stonecutting",
+   "brass_scaffolding_from_ingots_brass_stonecutting",
+   "brass_table_cloth_from_ingots_brass_stonecutting"
+  ],
+  "has_ingots_copper #c:ingots/copper": [
+   "copper_bars_from_ingots_copper_stonecutting",
+   "copper_ladder_from_ingots_copper_stonecutting",
+   "copper_scaffolding_from_ingots_copper_stonecutting",
+   "copper_table_cloth_from_ingots_copper_stonecutting"
+  ]
+ },
+ "misc": {
+  "has_andesite_table_cloth create:andesite_table_cloth": [
+   "crafting/logistics/andesite_table_cloth_clear"
+  ],
+  "has_black_table_cloth create:black_table_cloth": [
+   "crafting/logistics/black_table_cloth_clear"
+  ],
+  "has_blue_table_cloth create:blue_table_cloth": [
+   "crafting/logistics/blue_table_cloth_clear"
+  ],
+  "has_brass_table_cloth create:brass_table_cloth": [
+   "crafting/logistics/brass_table_cloth_clear"
+  ],
+  "has_brown_table_cloth create:brown_table_cloth": [
+   "crafting/logistics/brown_table_cloth_clear"
+  ],
+  "has_copper_table_cloth create:copper_table_cloth": [
+   "crafting/logistics/copper_table_cloth_clear"
+  ],
+  "has_cyan_table_cloth create:cyan_table_cloth": [
+   "crafting/logistics/cyan_table_cloth_clear"
+  ],
+  "has_gray_table_cloth create:gray_table_cloth": [
+   "crafting/logistics/gray_table_cloth_clear"
+  ],
+  "has_green_table_cloth create:green_table_cloth": [
+   "crafting/logistics/green_table_cloth_clear"
+  ],
+  "has_item #c:barrels/wooden": [
+   "crafting/kinetics/fluid_tank",
+   "crafting/kinetics/item_vault"
+  ],
+  "has_item #c:dusts/redstone": [
+   "crafting/logistics/powered_latch",
+   "crafting/logistics/powered_toggle_latch",
+   "crafting/logistics/pulse_extender",
+   "crafting/logistics/pulse_repeater",
+   "crafting/logistics/pulse_timer"
+  ],
+  "has_item #c:flours/wheat": [
+   "crafting/appliances/dough"
+  ],
+  "has_item #c:foods/dough": [
+   "crafting/curiosities/cake"
+  ],
+  "has_item #c:ingots/brass": [
+   "crafting/curiosities/peculiar_bell",
+   "crafting/kinetics/attribute_filter",
+   "crafting/kinetics/brass_hand",
+   "crafting/kinetics/elevator_pulley",
+   "crafting/kinetics/flywheel",
+   "crafting/kinetics/placard",
+   "crafting/logistics/brass_funnel",
+   "crafting/logistics/brass_tunnel"
+  ],
+  "has_item #c:ingots/copper": [
+   "crafting/appliances/copper_backtank",
+   "crafting/appliances/copper_diving_boots",
+   "crafting/appliances/copper_diving_helmet",
+   "crafting/kinetics/copper_valve_handle",
+   "crafting/kinetics/copper_valve_handle_from_others",
+   "crafting/kinetics/fluid_pipe",
+   "crafting/kinetics/fluid_pipe_vertical",
+   "crafting/kinetics/fluid_valve",
+   "crafting/kinetics/hose_pulley",
+   "crafting/kinetics/mechanical_pump",
+   "crafting/kinetics/smart_fluid_pipe",
+   "crafting/kinetics/steam_engine",
+   "crafting/kinetics/steam_whistle",
+   "crafting/materials/copper_nugget",
+   "crafting/materials/transmitter"
+  ],
+  "has_item #c:ingots/iron": [
+   "crafting/kinetics/empty_blaze_burner",
+   "crafting/materials/andesite_alloy"
+  ],
+  "has_item #c:ingots/zinc": [
+   "crafting/appliances/chain_from_zinc",
+   "crafting/kinetics/package_filter",
+   "crafting/kinetics/rose_quartz_lamp",
+   "crafting/materials/andesite_alloy_from_zinc"
+  ],
+  "has_item #c:nuggets/copper": [
+   "crafting/materials/copper_ingot"
+  ],
+  "has_item #c:ores/zinc": [
+   "blasting/zinc_ingot_from_ore",
+   "smelting/zinc_ingot_from_ore"
+  ],
+  "has_item #c:plates/gold": [
+   "crafting/curiosities/brown_toolbox"
+  ],
+  "has_item #c:plates/iron": [
+   "crafting/kinetics/encased_fan",
+   "crafting/kinetics/propeller",
+   "crafting/kinetics/super_glue",
+   "crafting/kinetics/whisk"
+  ],
+  "has_item #c:plates/obsidian": [
+   "crafting/kinetics/schedule"
+  ],
+  "has_item #c:raw_materials/zinc": [
+   "blasting/zinc_ingot_from_raw_ore",
+   "smelting/zinc_ingot_from_raw_ore"
+  ],
+  "has_item create:andesite_alloy": [
+   "crafting/appliances/clipboard",
+   "crafting/curiosities/minecart_coupling",
+   "crafting/kinetics/analog_lever",
+   "crafting/kinetics/basin",
+   "crafting/kinetics/belt_connector",
+   "crafting/kinetics/cart_assembler",
+   "crafting/kinetics/chute",
+   "crafting/kinetics/cogwheel",
+   "crafting/kinetics/contraption_controls",
+   "crafting/kinetics/cuckoo_clock",
+   "crafting/kinetics/display_board",
+   "crafting/kinetics/filter",
+   "crafting/kinetics/gantry_shaft",
+   "crafting/kinetics/goggles",
+   "crafting/kinetics/hand_crank",
+   "crafting/kinetics/large_cogwheel",
+   "crafting/kinetics/large_cogwheel_from_little",
+   "crafting/kinetics/linear_chassis",
+   "crafting/kinetics/mechanical_mixer",
+   "crafting/kinetics/metal_bracket",
+   "crafting/kinetics/metal_girder",
+   "crafting/kinetics/piston_extension_pole",
+   "crafting/kinetics/radial_chassis",
+   "crafting/kinetics/rope_pulley",
+   "crafting/kinetics/shaft",
+   "crafting/kinetics/speedometer",
+   "crafting/kinetics/sticker",
+   "crafting/kinetics/sticky_mechanical_piston",
+   "crafting/kinetics/turntable",
+   "crafting/kinetics/water_wheel",
+   "crafting/kinetics/white_sail",
+   "crafting/kinetics/windmill_bearing",
+   "crafting/kinetics/wooden_bracket",
+   "crafting/kinetics/wrench",
+   "crafting/logistics/andesite_funnel",
+   "crafting/logistics/andesite_tunnel",
+   "crafting/logistics/item_hatch",
+   "crafting/materials/andesite_alloy_block",
+   "crafting/materials/andesite_alloy_from_block"
+  ],
+  "has_item create:andesite_casing": [
+   "crafting/kinetics/andesite_door",
+   "crafting/kinetics/chain_conveyor",
+   "crafting/kinetics/clutch",
+   "crafting/kinetics/depot",
+   "crafting/kinetics/encased_chain_drive",
+   "crafting/kinetics/encased_chain_drive_from_zinc",
+   "crafting/kinetics/gantry_carriage",
+   "crafting/kinetics/gearshift",
+   "crafting/kinetics/mechanical_bearing",
+   "crafting/kinetics/mechanical_drill",
+   "crafting/kinetics/mechanical_harvester",
+   "crafting/kinetics/mechanical_piston",
+   "crafting/kinetics/mechanical_plough",
+   "crafting/kinetics/mechanical_press",
+   "crafting/kinetics/mechanical_roller",
+   "crafting/kinetics/mechanical_saw",
+   "crafting/kinetics/millstone",
+   "crafting/kinetics/portable_storage_interface",
+   "crafting/kinetics/weighted_ejector",
+   "crafting/logistics/desk_bell",
+   "crafting/logistics/redstone_link"
+  ],
+  "has_item create:attribute_filter": [
+   "crafting/appliances/attribute_filter_clear"
+  ],
+  "has_item create:brass_block": [
+   "crafting/materials/brass_ingot_from_decompacting"
+  ],
+  "has_item create:brass_casing": [
+   "crafting/kinetics/brass_door",
+   "crafting/kinetics/clockwork_bearing",
+   "crafting/kinetics/mechanical_arm",
+   "crafting/kinetics/mechanical_crafter",
+   "crafting/kinetics/nixie_tube",
+   "crafting/kinetics/rotation_speed_controller",
+   "crafting/kinetics/sequenced_gearshift",
+   "crafting/logistics/content_observer",
+   "crafting/logistics/display_link",
+   "crafting/logistics/redstone_contact",
+   "crafting/logistics/stockpile_switch"
+  ],
+  "has_item create:brass_ingot": [
+   "crafting/materials/brass_block_from_compacting",
+   "crafting/materials/brass_nugget_from_decompacting"
+  ],
+  "has_item create:brass_nugget": [
+   "crafting/materials/brass_ingot_from_compacting"
+  ],
+  "has_item create:cardboard": [
+   "crafting/appliances/book",
+   "crafting/appliances/cardboard_boots",
+   "crafting/appliances/cardboard_chestplate",
+   "crafting/appliances/cardboard_helmet",
+   "crafting/appliances/cardboard_leggings",
+   "crafting/appliances/cardboard_sword",
+   "crafting/appliances/item_frame",
+   "crafting/appliances/name_tag",
+   "crafting/logistics/package_frogport",
+   "crafting/logistics/packager",
+   "crafting/logistics/redstone_requester",
+   "crafting/logistics/stock_link",
+   "crafting/logistics/stock_ticker",
+   "crafting/materials/bound_cardboard_block",
+   "crafting/materials/cardboard_block",
+   "crafting/materials/cardboard_from_block",
+   "crafting/materials/cardboard_from_bound_block"
+  ],
+  "has_item create:cart_assembler": [
+   "crafting/kinetics/furnace_minecart_from_contraption_cart",
+   "crafting/kinetics/minecart_from_contraption_cart"
+  ],
+  "has_item create:chute": [
+   "crafting/kinetics/smart_chute"
+  ],
+  "has_item create:clipboard": [
+   "crafting/appliances/clipboard_clear"
+  ],
+  "has_item create:cogwheel": [
+   "crafting/kinetics/gearbox",
+   "crafting/kinetics/vertical_gearbox"
+  ],
+  "has_item create:copper_casing": [
+   "crafting/kinetics/copper_door",
+   "crafting/kinetics/item_drain",
+   "crafting/kinetics/portable_fluid_interface",
+   "crafting/kinetics/spout"
+  ],
+  "has_item create:crushed_raw_copper": [
+   "blasting/copper_ingot_from_crushed",
+   "smelting/copper_ingot_from_crushed"
+  ],
+  "has_item create:crushed_raw_gold": [
+   "blasting/gold_ingot_from_crushed",
+   "smelting/gold_ingot_from_crushed"
+  ],
+  "has_item create:crushed_raw_iron": [
+   "blasting/iron_ingot_from_crushed",
+   "smelting/iron_ingot_from_crushed"
+  ],
+  "has_item create:crushed_raw_zinc": [
+   "blasting/zinc_ingot_from_crushed",
+   "smelting/zinc_ingot_from_crushed"
+  ],
+  "has_item create:cuckoo_clock": [
+   "crafting/kinetics/mysterious_cuckoo_clock"
+  ],
+  "has_item create:dough": [
+   "campfire_cooking/bread",
+   "crafting/appliances/slime_ball",
+   "smelting/bread",
+   "smoking/bread"
+  ],
+  "has_item create:electron_tube": [
+   "crafting/kinetics/adjustable_chain_gearshift",
+   "crafting/kinetics/deployer"
+  ],
+  "has_item create:empty_schematic": [
+   "crafting/schematics/schematic_table",
+   "crafting/schematics/schematicannon"
+  ],
+  "has_item create:encased_fan": [
+   "crafting/kinetics/nozzle"
+  ],
+  "has_item create:experience_nugget": [
+   "crafting/materials/experience_block",
+   "crafting/materials/experience_nugget_from_block"
+  ],
+  "has_item create:factory_gauge": [
+   "crafting/logistics/factory_gauge_clear"
+  ],
+  "has_item create:filter": [
+   "crafting/appliances/filter_clear"
+  ],
+  "has_item create:framed_glass": [
+   "crafting/kinetics/framed_glass_door",
+   "crafting/kinetics/framed_glass_trapdoor",
+   "smelting/glass_from_framed_glass"
+  ],
+  "has_item create:framed_glass_pane": [
+   "smelting/glass_pane_from_framed_glass_pane"
+  ],
+  "has_item create:gearbox": [
+   "crafting/kinetics/vertical_gearbox_from_conversion"
+  ],
+  "has_item create:horizontal_framed_glass": [
+   "smelting/glass_from_horizontal_framed_glass"
+  ],
+  "has_item create:horizontal_framed_glass_pane": [
+   "smelting/glass_pane_from_horizontal_framed_glass_pane"
+  ],
+  "has_item create:linear_chassis": [
+   "crafting/kinetics/secondary_linear_chassis_from_conversion"
+  ],
+  "has_item create:mechanical_crafter": [
+   "crafting/kinetics/crafter_slot_cover"
+  ],
+  "has_item create:package_filter": [
+   "crafting/appliances/package_filter_clear"
+  ],
+  "has_item create:packager": [
+   "crafting/logistics/repackager_from_conversion"
+  ],
+  "has_item create:railway_casing": [
+   "crafting/kinetics/controls",
+   "crafting/kinetics/track_observer",
+   "crafting/kinetics/track_observer_from_other_plates",
+   "crafting/kinetics/track_signal",
+   "crafting/kinetics/track_station",
+   "crafting/kinetics/train_door",
+   "crafting/kinetics/train_trapdoor"
+  ],
+  "has_item create:raw_zinc": [
+   "crafting/materials/raw_zinc_block"
+  ],
+  "has_item create:raw_zinc_block": [
+   "crafting/materials/raw_zinc"
+  ],
+  "has_item create:redstone_link": [
+   "crafting/appliances/linked_controller"
+  ],
+  "has_item create:redstone_requester": [
+   "crafting/logistics/redstone_requester_clear"
+  ],
+  "has_item create:repackager": [
+   "crafting/logistics/packager_from_conversion"
+  ],
+  "has_item create:rose_quartz": [
+   "crafting/materials/electron_tube"
+  ],
+  "has_item create:rose_quartz_tiles": [
+   "crafting/materials/small_rose_quartz_tiles_from_conversion"
+  ],
+  "has_item create:sail_frame": [
+   "crafting/kinetics/white_sail_from_conversion"
+  ],
+  "has_item create:schedule": [
+   "crafting/appliances/schedule_clear"
+  ],
+  "has_item create:scoria": [
+   "crafting/palettes/scorchia"
+  ],
+  "has_item create:secondary_linear_chassis": [
+   "crafting/kinetics/linear_chassis_from_conversion"
+  ],
+  "has_item create:small_rose_quartz_tiles": [
+   "crafting/materials/rose_quartz_tiles_from_conversion"
+  ],
+  "has_item create:speedometer": [
+   "crafting/kinetics/stressometer_from_conversion"
+  ],
+  "has_item create:stock_link": [
+   "crafting/logistics/factory_gauge",
+   "crafting/logistics/stock_link_clear"
+  ],
+  "has_item create:stock_ticker": [
+   "crafting/logistics/stock_ticker_clear"
+  ],
+  "has_item create:stressometer": [
+   "crafting/kinetics/speedometer_from_conversion"
+  ],
+  "has_item create:tiled_glass": [
+   "smelting/glass_from_tiled_glass"
+  ],
+  "has_item create:tiled_glass_pane": [
+   "smelting/glass_pane_from_tiled_glass_pane"
+  ],
+  "has_item create:vertical_framed_glass": [
+   "smelting/glass_from_vertical_framed_glass"
+  ],
+  "has_item create:vertical_framed_glass_pane": [
+   "smelting/glass_pane_from_vertical_framed_glass_pane"
+  ],
+  "has_item create:vertical_gearbox": [
+   "crafting/kinetics/gearbox_from_conversion"
+  ],
+  "has_item create:water_wheel": [
+   "crafting/kinetics/large_water_wheel"
+  ],
+  "has_item create:white_sail": [
+   "crafting/kinetics/sail_frame_from_conversion"
+  ],
+  "has_item create:zinc_block": [
+   "crafting/materials/zinc_ingot_from_decompacting"
+  ],
+  "has_item create:zinc_ingot": [
+   "crafting/materials/zinc_block_from_compacting",
+   "crafting/materials/zinc_nugget_from_decompacting"
+  ],
+  "has_item create:zinc_nugget": [
+   "crafting/materials/zinc_ingot_from_compacting"
+  ],
+  "has_item minecraft:bone_meal": [
+   "crafting/appliances/tree_fertilizer"
+  ],
+  "has_item minecraft:crafting_table": [
+   "crafting/appliances/crafting_blueprint"
+  ],
+  "has_item minecraft:paper": [
+   "crafting/materials/red_sand_paper",
+   "crafting/materials/sand_paper",
+   "crafting/schematics/empty_schematic",
+   "crafting/schematics/schematic_and_quill"
+  ],
+  "has_item minecraft:powered_rail": [
+   "crafting/kinetics/controller_rail"
+  ],
+  "has_item minecraft:redstone": [
+   "crafting/materials/rose_quartz"
+  ],
+  "has_item minecraft:soul_sand": [
+   "smelting/scoria"
+  ],
+  "has_light_blue_table_cloth create:light_blue_table_cloth": [
+   "crafting/logistics/light_blue_table_cloth_clear"
+  ],
+  "has_light_gray_table_cloth create:light_gray_table_cloth": [
+   "crafting/logistics/light_gray_table_cloth_clear"
+  ],
+  "has_lime_table_cloth create:lime_table_cloth": [
+   "crafting/logistics/lime_table_cloth_clear"
+  ],
+  "has_magenta_table_cloth create:magenta_table_cloth": [
+   "crafting/logistics/magenta_table_cloth_clear"
+  ],
+  "has_orange_table_cloth create:orange_table_cloth": [
+   "crafting/logistics/orange_table_cloth_clear"
+  ],
+  "has_pink_table_cloth create:pink_table_cloth": [
+   "crafting/logistics/pink_table_cloth_clear"
+  ],
+  "has_purple_table_cloth create:purple_table_cloth": [
+   "crafting/logistics/purple_table_cloth_clear"
+  ],
+  "has_red_table_cloth create:red_table_cloth": [
+   "crafting/logistics/red_table_cloth_clear"
+  ],
+  "has_valve #create:valve_handles": [
+   "crafting/kinetics/black_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/blue_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/brown_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/cyan_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/gray_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/green_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/light_blue_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/light_gray_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/lime_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/magenta_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/orange_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/pink_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/purple_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/red_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/white_valve_handle_from_other_valve_handle",
+   "crafting/kinetics/yellow_valve_handle_from_other_valve_handle"
+  ],
+  "has_white_table_cloth create:white_table_cloth": [
+   "crafting/logistics/white_table_cloth_clear"
+  ],
+  "has_yellow_table_cloth create:yellow_table_cloth": [
+   "crafting/logistics/yellow_table_cloth_clear"
+  ]
+ }
+}

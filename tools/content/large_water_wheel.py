@@ -29,7 +29,7 @@ MODELS = ["create:block/large_water_wheel/block", "create:block/large_water_whee
 
 RECIPES = {
     # `crafting/kinetics/large_water_wheel`.
-    "large_water_wheel": {
+    "crafting/kinetics/large_water_wheel": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["SSS", "SCS", "SSS"],
         "key": {"S": "#minecraft:planks", "C": "create:water_wheel"},

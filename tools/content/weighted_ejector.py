@@ -21,7 +21,7 @@ MODELS = ["create:block/weighted_ejector/top"]
 
 RECIPES = {
     # `crafting/kinetics/weighted_ejector`.
-    "weighted_ejector": {
+    "crafting/kinetics/weighted_ejector": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["A", "D", "I"],
         "key": {"A": "#c:plates/gold", "D": "create:depot", "I": "create:cogwheel"},

@@ -72,13 +72,13 @@ LOOT = {"glass_fluid_pipe": [{
 
 RECIPES = {
     # `recipe/crafting/kinetics/fluid_pipe` and `fluid_pipe_vertical`: four pipes either way.
-    "fluid_pipe": {
+    "crafting/kinetics/fluid_pipe": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["SCS"],
         "key": {"C": "#c:ingots/copper", "S": "#c:plates/copper"},
         "result": {"id": "create:fluid_pipe", "count": 4},
     },
-    "fluid_pipe_vertical": {
+    "crafting/kinetics/fluid_pipe_vertical": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["S", "C", "S"],
         "key": {"C": "#c:ingots/copper", "S": "#c:plates/copper"},

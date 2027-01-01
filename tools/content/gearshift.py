@@ -14,7 +14,7 @@ NAMES = {"block.create.gearshift": "Gearshift"}
 
 RECIPES = {
     # `crafting/kinetics/gearshift`.
-    "gearshift": {
+    "crafting/kinetics/gearshift": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:andesite_casing", "create:cogwheel", "#c:dusts/redstone"],
         "result": {"id": "create:gearshift"},

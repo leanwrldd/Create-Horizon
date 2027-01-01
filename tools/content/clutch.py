@@ -15,7 +15,7 @@ NAMES = {"block.create.clutch": "Clutch"}
 
 RECIPES = {
     # `crafting/kinetics/clutch`.
-    "clutch": {
+    "crafting/kinetics/clutch": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:andesite_casing", "create:shaft", "#c:dusts/redstone"],
         "result": {"id": "create:clutch"},
