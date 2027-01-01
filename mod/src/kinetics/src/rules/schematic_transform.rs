@@ -380,6 +380,11 @@ impl Transformation {
         t
     }
 
+    /// The middle of its sides (`xOrigin`, `zOrigin`).
+    pub fn middle(&self) -> [f64; 2] {
+        [self.x_origin, self.z_origin]
+    }
+
     /// `getRotationOffset`: half a block when the two sides differ in parity, so the turn
     /// pivots about a block corner.
     pub fn rotation_offset(&self, ignore_mirrors: bool) -> [f64; 2] {

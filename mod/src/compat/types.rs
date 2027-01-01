@@ -798,6 +798,8 @@ pub struct WorldPrimitives {
     pub(crate) quads: Vec<mod_api::WorldQuad>,
     /// Copies of standalone models, by the model's name.
     pub(crate) models: Vec<(String, mod_api::ModelInstance)>,
+    /// Copies of blocks' models, by the state.
+    pub(crate) blocks: Vec<(mod_api::BlockStateId, mod_api::ModelInstance)>,
 }
 
 // --- block states --------------------------------------------------------------------------------------
@@ -1073,6 +1075,12 @@ impl WorldPrimitives {
     /// A full-bright copy of the standalone model `name`, moved by the row-major 3x4 `transform` and then to `origin`.
     pub fn model(&mut self, name: String, origin: [f64; 3], transform: [f32; 12], argb: u32) {
         self.model_lit(name, origin, transform, argb, (15, 15));
+    }
+    /// A full-bright copy of a block's model, without the sides in `hidden` (the bits down, up, north, south, west, east).
+    pub fn block(&mut self, state: mod_api::BlockStateId, origin: [f64; 3], transform: [f32; 12], hidden: u8) {
+        let (light, overlay) = (mod_api::LightCoords::FULL_BRIGHT, mod_api::Overlay::NONE);
+        let copy = mod_api::ModelInstance::new(origin, transform, 0xFFFF_FFFF, light, overlay);
+        self.blocks.push((state, copy.with_hidden_faces(hidden)));
     }
     /// [`WorldPrimitives::model`] in the light (block, sky) given.
     pub fn model_lit(&mut self, name: String, origin: [f64; 3], transform: [f32; 12], argb: u32, light: (u8, u8)) {

@@ -630,6 +630,7 @@ impl mod_api::Hooks for Mod {
             r.register_raw_recipe_serializer(id, id);
         }
         compat::world::register_net(r);
+        machines::keys::register(r);
         let _ = r.menu_part(create_kinetics::rules::toolbox_screen::MENU, machines::toolbox_screen::Part);
         let _ = r.menu_part(create_kinetics::rules::blueprint_screen::MENU, machines::blueprint_screen::Part);
         let _ = r.menu_part(create_kinetics::rules::package_port_screen::MENU, machines::package_port_screen::Part);
@@ -814,7 +815,8 @@ impl mod_api::Hooks for Mod {
         machines::gauge_connect::client_tick(&mut *host);
         machines::clipboard_values::client_tick(&*host);
         solid::registry::client_tick_over();
-        machines::schematic_view::client_tick(&*host);
+        machines::schematic_client::client_tick(&mut *host);
+        machines::radial_wrench::client_tick(&mut *host);
         compat::events::client_tick_post(host)
     }
 
@@ -861,6 +863,9 @@ impl mod_api::Hooks for Mod {
     fn mouse_scrolling(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
         // Create's order (`InputEvents.onMouseScrolled`): a driver's throttle first.
         if machines::train_controls::scroll(event.scroll[1]) {
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::schematic_client::mouse_scrolling(&mut *host, event) {
             return mod_api::Flow::Cancel;
         }
         machines::structure_click::mouse_scrolling(host, event)
@@ -1034,6 +1039,9 @@ impl mod_api::Hooks for Mod {
         host: &mut dyn mod_api::ClientHost,
         event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
     ) -> mod_api::Flow {
+        if let mod_api::Flow::Cancel = machines::schematic_client::interaction_key(&mut *host, event) {
+            return mod_api::Flow::Cancel;
+        }
         if let mod_api::Flow::Cancel = machines::train_overlay::interaction_key(&mut *host, event) {
             return mod_api::Flow::Cancel;
         }

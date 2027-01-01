@@ -405,6 +405,31 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### The schematic items' tools and windows, and Create's keys (2027-01-01)
+- **Everything happens on the client now** (`schematic_client.rs`), as in Create: the click, the wheel and the keys answer at once, and the server is told
+  (`rules::schematic_tools::Ask` on `create:schematic_tool`). `schematic.rs` writes it to the stack, prints, saves and keeps the `/schematic` commands. The
+  old stand-ins (click to centre, sneak-click to turn, a third click that saves) are gone.
+- **Schematic:** Create's tool belt (Position, Move XZ, Move Y, Rotate, Mirror, Print) with its tooltips, the hologram gliding from place to place
+  (`rules/schematic_pose.rs`), the lit side, the mirror plane and the turning axis, and the window that takes a place, turn and mirror.
+- **Schematic And Quill:** Ctrl for a block in the air, Ctrl and the wheel on a side, and the window for the name (discard, save, save and convert).
+- **Keys** (`keys.rs`): registered with Horizon, so they are on Options > Controls under the mod's name. `keys::held` also works behind a screen.
+  The agent tool can't press Alt: bind the key to a letter in the test instance first.
+- **Toolbox menu: played at last**, with its key bound to H: link, unequip, deposit, a digit key, letting go of a box out of reach, the markers.
+- **Wrench's radial menu** (`radial_wrench.rs`, `rules/radial_wrench.rs`): new. Create binds no key to it, nor do we.
+- **The hologram is made of the real blocks** (`schematic_view.rs`, `rules/schematic_hologram.rs`): each by its model (`WorldPrimitives::block`), without the
+  sides another block covers, mirrored by the mirrored state's model. What only a block entity draws (chests, signs, belts) is still a box in its map colour;
+  `rules::look` lists those (the blocks whose blockstate models have no faces, in the game's and the staged package's assets).
+- **Horizon's `block_state_model` takes the game's own state number, and the API can't give it:** `compat/client.rs::StateNumbers` counts it (states of the
+  blocks before, plus the ordinal) and checks itself against the fluids' blocks, whose numbers the API does tell; if they differ everything is a box.
+- **4096 quads a frame is all there is, and a batch over it is refused whole:** before this, a Schematic of some 680 visible blocks showed nothing at all, its
+  outline included. `compat/client.rs` now draws what fits.
+- **An outline's checkered sides are quads** (`rules/outliner.rs`): as models they wrote depth and hid what was behind them. Models are always drawn before
+  lines and quads, whatever the render stage.
+- **Cost:** 12,000 blocks of hologram in view is the most and the dearest: 80 frames a second against 306 without, on the owner's PC. Sides that face away aren't sent.
+- **Played:** every tool, both windows, a mixed Schematic mirrored and turned against its print (the same), a 48x32x48 one, the Wrench menu on a Creative
+  Motor (its speed stays), a log, a Sequenced Gearshift (two properties), a cogwheel and a chest; Schematicannon and Deployer clicked with a Schematic.
+  Not played: Ctrl+V in the windows, two boxes in the Toolbox menu, a dedicated server, a second player.
+
 ### The schematic blocks' menus (2027-01-01)
 - `schematic_screen.rs` (rules and glue): `create:schematic_table` and `create:schematicannon` are mod menus with Create's look, opened by any click,
   whatever is held (a sneaking Wrench picks the block up). The hopper-shaped menus, the sneaking click and the Wrench as play and pause are gone.
@@ -1381,14 +1406,13 @@ Type-checked and unit-tested only, **not built or played**. The key held opens t
 | `ToolboxEquipPacket`, `ToolboxDisposeAllPacket`, `ToolboxHandler.unequip`, `ToolboxBlockEntity.connectPlayer` | server half of `toolbox_radial.rs` (`equip`, `dispose`, `unequip`), run on the level tick; links stay in `toolbox.rs`'s state (its tick keeps the slot at half a stack and ends the link) |
 | `syncData` of `CreateToolboxData` | `create:toolbox_links` (selected slot, linked slots, in range), sent when it changes |
 
-Flow: Left Alt goes down (`Host::is_key_down`, edge, nothing open, `Host::playing`) -> `create:toolbox_request` -> the server answers `create:toolbox_menu`
+Flow: the key goes down (`keys::held`, edge, nothing open, `Host::playing`) -> `create:toolbox_request` -> the server answers `create:toolbox_menu`
 (state, selected box, boxes, each compartment's item and whether it holds any) -> `kit::open`. The screen ends when the key is let go
 (`tick`), Escape or a click; what was chosen goes as `create:toolbox_equip` / `create:toolbox_dispose` (`kit::send`) and the server does it on its
 next level tick. `AllGuiTextures` pieces (`TOOLBELT_*`) and `AllIcons` (`I_TOOLBOX`, `I_FLIP`, `I_REFRESH`, `I_DISABLE`) are in `gui_textures_logistics.rs`
-(sheets `widgets` and `icons`, already staged). `compat/client.rs::key_name` now knows Left Alt (`key.keyboard.left.alt`).
+(sheets `widgets` and `icons`, already staged).
 
-`Host::is_key_down` reads the person's physical keys only: an agent's key presses (the `game_key` tool) never reach it, so the menu can't be driven by an
-agent; test it by hand. The key is fixed to Left Alt (not rebindable), the 1 to 8 keys are the digits.
+Since 2027-01-01 the key is a registered one (`keys.rs`), which an agent can press once it is bound to a letter; the 1 to 8 keys are the digits.
 
 Differences from Create: the server builds the list (nearest first; Create's client sorts by a random id); the wheel works near the middle (Create's
 `mouseScrolled` uses the pointer's Y for X, so it only worked on a near-square window); names are made from ids ("Iron Pickaxe"), so renamed or enchanted
@@ -1455,7 +1479,6 @@ Known differences from Create:
   `@create` and `#c:ingots` searches, the lock and its tooltip, the remembered address, Send with its banner, the package in the Packager with the
   right contents and address, the category editor (filter taken, name saved), sorted and folded categories, scrolling by wheel, and the window
   closing when the player goes away. Not played: dragging the scroll bar, moving and deleting categories, "Configure", a Blaze Burner keeper.
-- Not tested yet: Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
 
 
 ## Encased Fan particles

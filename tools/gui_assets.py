@@ -27,6 +27,7 @@ SHEETS = (
     "display_link",
     "frogport_and_mailbox",
     "threshold_switch",
+    "overlay",
 )
 # The item screens (filters, Linked Controller), the Sequenced Gearshift and the schedule editor's inventory: `rules/gui_textures_screens.rs`.
 SCREEN_SHEETS = ("filters", "filters_2", "player_inventory", "curiosities", "curiosities_2", "sequencer")

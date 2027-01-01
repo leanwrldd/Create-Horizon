@@ -1,26 +1,14 @@
-//! The Schematic and Quill, the Empty Schematic and the Schematic (`SchematicAndQuillItem`,
-//! `SchematicAndQuillHandler`, `SchematicItem`, `SchematicHandler`, `SchematicTransformation`, the
-//! tools in `client/tools`): select a box and save it as a structure file, and position a written
-//! Schematic in the world for a Schematicannon to print. The rules are
-//! `create_kinetics::rules::schematic_*`; the hologram is drawn by `schematic_view.rs`; the table
-//! and the cannon are `schematic_table.rs` and `schematic_cannon.rs`.
+//! The Schematic and Quill, the Empty Schematic and the Schematic on the server (`SchematicItem`,
+//! `SchematicSyncPacket`, `SchematicPlacePacket`, `InstantSchematicPacket`, `SchematicExport`): what a written Schematic
+//! carries, saving a selection as a structure file, and printing at once in Creative. What the player does with them is
+//! worked out by their client (`schematic_client.rs`, with the windows in `schematic_item_screens.rs` and the hologram in
+//! `schematic_view.rs`), which sends its decisions here. The rules are `create_kinetics::rules::schematic_*`; the table and
+//! the cannon are `schematic_table.rs` and `schematic_cannon.rs`.
 //!
-//! Known differences from Create, for the README (the stand-ins for its screens, key presses and
-//! scrolling):
-//! - **Saving.** Create asks for a name in a screen. Here two right clicks on blocks set the two
-//!   corners (a click on the top or bottom of a block that isn't replaceable selects the block beyond
-//!   it, as Create does), a third saves the box under the name "My Schematic" (`my_schematic.nbt`,
-//!   then `my_schematic_1.nbt`...) and `/schematic save <name>` saves under a name of your own.
-//!   Sneaking with the item discards the selection; `/schematic expand <n>` grows the box by n blocks
-//!   the way you look (negative shrinks), standing in for Ctrl-scroll on a face. There is no selecting
-//!   in the air.
-//! - **Positioning.** A right click on a block with a written Schematic puts its footprint's centre
-//!   there (`DeployTool`), again to move it; sneaking with it turns it a quarter turn clockwise about its
-//!   centre (`RotateTool`). `/schematic rotate [cw|ccw]`, `flip x|z`, `move <x> <y> <z>`, `undeploy`
-//!   and `info` do the rest of the tool belt (Mirror, Move XZ, Move Y), and `/schematic print` places it
-//!   at once in Creative (`PlaceTool`). The edit goes on the stack at the next inventory tick.
-//! - **The hologram** is drawn as translucent coloured boxes in the blocks' map colours, with the
-//!   box outlined in Create's blue (`schematic_view.rs`), not as the blocks' models.
+//! Known differences from Create, for the README:
+//! - A selection is read and saved by the server, not by the client: on a dedicated server the file is in the server's
+//!   `schematics/`.
+//! - `/schematic` does what the tools do by typing, which Create doesn't have (`/schematic help`).
 //! - A Schematic stores its data in one component, `create:schematic` (`file`, `owner`, `deployed`,
 //!   `anchor`, `rotation`, `mirror`, `bounds`: Create's separate `schematic_*` components), and it
 //!   is never "uploaded" (see `schematic_files.rs`); `owner` is kept for the tooltip only.
@@ -28,15 +16,13 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use create_kinetics::rules::contraption_facts::REPLACEABLE;
-use create_kinetics::rules::schematic_structure::{FALLBACK_NAME, Pos};
-use create_kinetics::rules::schematic_table::block_takes_click;
+use create_kinetics::rules::schematic_structure::Pos;
+use create_kinetics::rules::schematic_tools::{self as tools, Ask, Settings};
 use create_kinetics::rules::schematic_transform::{Mirror, Rotation, Transformation};
 use create_kinetics::looking;
 use crate::compat::{
-    ComponentTypesEvent, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand, PerformCommandEvent,
-    PlayerTickEvent, RegisterCommandsEvent, Tag, Text, TooltipEvent, UseItemEvent, UseItemOnEvent,
-    serde_json::json,
+    ComponentTypesEvent, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand, NetFromClientEvent,
+    PerformCommandEvent, PlayerTickEvent, RegisterCommandsEvent, Tag, Text, TextExt, TooltipEvent,
 };
 
 use super::{schematic_files as files, schematic_world as world};
@@ -45,12 +31,12 @@ use crate::util;
 pub const SCHEMATIC: &str = "create:schematic";
 pub const EMPTY: &str = "create:empty_schematic";
 pub const QUILL: &str = "create:schematic_and_quill";
-pub const CANNON: &str = "create:schematicannon";
 pub const TABLE: &str = "create:schematic_table";
 /// The data component a written Schematic carries.
 pub const COMPONENT: &str = "create:schematic";
-/// The channel the server tells a client what to draw on.
-pub const CHANNEL: &str = "create:schematic";
+/// A Schematic that names no file.
+pub const INVALID: &str = "[!] Invalid Item - Use the Schematic Table instead";
+const RED: u32 = 0xFF_5555;
 
 struct Schematics;
 
@@ -121,6 +107,15 @@ impl Data {
         })
     }
 
+    /// Its placement, as the client's tools have it.
+    pub fn settings(&self) -> Settings {
+        Settings { deployed: self.deployed, anchor: self.anchor, rotation: self.rotation, mirror: self.mirror }
+    }
+
+    fn set(&mut self, s: Settings) {
+        (self.deployed, self.anchor, self.rotation, self.mirror) = (s.deployed, s.anchor, s.rotation, s.mirror);
+    }
+
     /// The tools' transformation of this Schematic.
     pub fn transformation(&self) -> Transformation {
         Transformation::new(self.anchor, self.rotation, self.mirror, self.bounds)
@@ -161,23 +156,45 @@ pub fn new_schematic(host: &dyn Host, file: &str, owner: &str) -> Result<ItemSta
     Ok(stack)
 }
 
-/// Edits waiting for the next inventory tick, to be written to the held Schematic (Horizon can't
-/// change the held stack from a click or a command).
-static PENDING: Mutex<BTreeMap<u128, Data>> = Mutex::new(BTreeMap::new());
+/// What a stack in a hotbar slot becomes.
+#[derive(Clone)]
+enum Edit {
+    /// The Schematic of this file is placed so.
+    Place(String, Settings),
+    /// The Schematic And Quill turns into this written Schematic.
+    Write(Box<ItemStack>),
+}
 
-fn queue(uuid: u128, data: Data) {
-    lock(&PENDING).insert(uuid, data);
+/// Edits waiting for the next inventory tick, by player and slot, and how long they have waited (Horizon can't change the
+/// held stack from a message or a command).
+static PENDING: Mutex<BTreeMap<(u128, i32), (Edit, u8)>> = Mutex::new(BTreeMap::new());
+/// An edit whose stack is gone is given up after so many ticks.
+const PATIENCE: u8 = 5;
+
+fn queue(uuid: u128, slot: u8, edit: Edit) {
+    lock(&PENDING).insert((uuid, i32::from(slot)), (edit, 0));
+}
+
+fn place(host: &dyn Host, uuid: u128, data: &Data) {
+    if let Some(player) = host.acting_player() {
+        queue(uuid, player.selected_slot, Edit::Place(data.file.clone(), data.settings()));
+    }
 }
 
 /// The held Schematic's data, with an edit still waiting counted.
 fn current(host: &dyn Host, uuid: u128) -> Option<Data> {
-    let held = host.held_stack(uuid)?;
-    let from_stack = data_of(&held)?;
-    match lock(&PENDING).get(&uuid) {
-        Some(pending) if pending.file == from_stack.file => Some(pending.clone()),
-        _ => Some(from_stack),
+    let mut data = data_of(&host.held_stack(uuid)?)?;
+    let slot = host.acting_player().map_or(0, |player| i32::from(player.selected_slot));
+    if let Some((Edit::Place(file, settings), _)) = lock(&PENDING).get(&(uuid, slot))
+        && *file == data.file
+    {
+        data.set(*settings);
     }
+    Some(data)
 }
+
+/// What the clients asked for, kept for the player's tick: a message arrives with no player at hand.
+static INBOX: Mutex<BTreeMap<u128, Vec<Ask>>> = Mutex::new(BTreeMap::new());
 
 // ---- messages ---------------------------------------------------------------------------------------
 
@@ -205,15 +222,10 @@ fn selection_of(uuid: u128) -> Option<Selection> {
     lock(&SELECTIONS).get(&uuid).cloned()
 }
 
-/// The block a click selects (`SchematicToolBase.updateTargetPos`): the block clicked, or beyond
-/// it when the face is the top or the bottom and the block isn't replaceable.
-pub fn picked(host: &dyn Host, pos: Pos, face: [i32; 3]) -> Pos {
-    let replaceable = REPLACEABLE.binary_search(&host.block(pos).as_str()).is_ok();
-    if face[1] != 0 && !replaceable {
-        util::add(pos, face)
-    } else {
-        pos
-    }
+/// Tells the player's client what is selected now: a command changed it, or it is saved.
+fn tell_selection(host: &mut dyn Host, uuid: u128) {
+    let ask = Ask::Select(selection_of(uuid).map(|s| (s.first, s.second)));
+    let _ = host.net_send_to_player(uuid, tools::CHANNEL, ask.encode().as_bytes());
 }
 
 /// `SchematicAndQuillHandler.saveSchematic`: reads the box and writes the file. The file name.
@@ -224,89 +236,87 @@ fn save_selection(host: &mut dyn Host, uuid: u128, name: &str) -> Result<String,
     let template = world::export(host, &dimension, first, second)?;
     let file = files::save(host, name, false, &template)?;
     lock(&SELECTIONS).remove(&uuid);
+    tell_selection(host, uuid);
     Ok(file)
 }
 
-fn on_quill(host: &mut dyn Host, uuid: u128, sneaking: bool, pos: Pos, face: [i32; 3]) {
-    if sneaking {
-        if lock(&SELECTIONS).remove(&uuid).is_some() {
-            bar(host, uuid, "Removed selection.");
-        }
+// ---- what the client says ---------------------------------------------------------------------------
+
+fn answer(host: &mut dyn Host, uuid: u128, ask: Ask) {
+    let Some(player) = host.acting_player() else { return };
+    if player.game_mode == util::SPECTATOR {
         return;
     }
-    let dimension = host.dimension().to_owned();
-    let current = selection_of(uuid).filter(|s| s.dimension == dimension);
-    match current {
-        // A box is set: the third click saves it (Create opens the name screen).
-        Some(Selection { second: Some(_), .. }) => match save_selection(host, uuid, FALLBACK_NAME) {
-            Ok(file) => bar(host, uuid, format!("Saved as {file}")),
-            Err(error) => say(host, uuid, format!("Failed to save the schematic: {error}")),
-        },
-        Some(Selection { first, .. }) => {
-            let second = picked(host, pos, face);
-            let size = world::size_of(first, second);
-            lock(&SELECTIONS).insert(uuid, Selection { dimension, first, second: Some(second) });
-            bar(host, uuid, format!("Second position set. Schematic Size: {}x{}x{}", size[0], size[1], size[2]));
+    let held = host.held_stack(uuid);
+    match ask {
+        Ask::Select(None) => {
+            lock(&SELECTIONS).remove(&uuid);
         }
-        None => {
-            let first = picked(host, pos, face);
-            lock(&SELECTIONS).insert(uuid, Selection { dimension, first, second: None });
-            bar(host, uuid, "First position set.");
+        Ask::Select(Some((first, second))) => {
+            lock(&SELECTIONS).insert(uuid, Selection { dimension: player.dimension, first, second });
+        }
+        Ask::Sync(slot, settings) => {
+            // The file is the stack's own: a Schematic is moved, never turned into another.
+            queue(uuid, slot, Edit::Place(String::new(), settings));
+        }
+        Ask::Print(slot, settings) => {
+            if let Some(mut data) = held.as_ref().and_then(data_of)
+                && player.game_mode == util::CREATIVE
+            {
+                data.set(Settings { deployed: true, ..settings });
+                queue(uuid, slot, Edit::Place(data.file.clone(), Settings { deployed: false, ..settings }));
+                print(host, uuid, &data);
+            }
+        }
+        Ask::Save { name, convert } => {
+            if held.is_none_or(|stack| &*stack.item != QUILL) {
+                return;
+            }
+            save(host, uuid, &player.name, player.selected_slot, &name, convert);
         }
     }
 }
 
-// ---- the Schematic's tools --------------------------------------------------------------------------
-
-/// `DeployTool.handleRightClick`: the footprint's centre goes on the block clicked.
-fn deploy(host: &mut dyn Host, uuid: u128, pos: Pos, face: [i32; 3]) {
-    let Some(mut data) = current(&*host, uuid) else {
-        bar(host, uuid, "[!] Invalid Item - Use the Schematic Table instead");
-        return;
+/// `saveSchematic` and, with `convert`, `handleInstantSchematic`.
+fn save(host: &mut dyn Host, uuid: u128, owner: &str, slot: u8, name: &str, convert: bool) {
+    let file = match save_selection(host, uuid, name) {
+        Ok(file) => file,
+        Err(error) => {
+            failed(host, uuid, "schematicAndQuill.failed", "The schematic couldn't be saved", &error);
+            return;
+        }
     };
-    let target = picked_for_deploy(&*host, pos, face);
-    let mut t = data.transformation();
-    t.target = Transformation::deploy_target(target, data.bounds);
-    data.set_transformation(&t);
-    data.deployed = true;
-    bar(host, uuid, format!("Schematic positioned at {}, {}, {}", data.anchor[0], data.anchor[1], data.anchor[2]));
-    queue(uuid, data);
+    let saved = Text::translate_with_fallback("create.schematicAndQuill.saved", "Saved as %s", vec![Text::literal(file.clone())]);
+    host.action_bar(uuid, saved);
+    if convert {
+        match new_schematic(&*host, &file, owner) {
+            Ok(stack) => queue(uuid, slot, Edit::Write(Box::new(stack))),
+            Err(error) => failed(host, uuid, "schematicAndQuill.instant_failed", "The Schematic couldn't be written", &error),
+        }
+    }
 }
 
-/// Where a deploying click puts the schematic: above a block's top, against its side, in a
-/// replaceable block itself (`SchematicToolBase.updateTargetPos`).
-fn picked_for_deploy(host: &dyn Host, pos: Pos, face: [i32; 3]) -> Pos {
-    let replaceable = REPLACEABLE.binary_search(&host.block(pos).as_str()).is_ok();
-    if replaceable { pos } else { util::add(pos, face) }
+/// Create's line over the hotbar, and the reason in the chat (Create has it in the log).
+fn failed(host: &mut dyn Host, uuid: u128, key: &str, english: &str, error: &str) {
+    host.action_bar(uuid, Text::translate_with_fallback(format!("create.{key}"), english, vec![]).with_color(RED));
+    say(host, uuid, error);
 }
 
-fn on_schematic(host: &mut dyn Host, uuid: u128, sneaking: bool, pos: Pos, face: [i32; 3]) {
-    let target = host.block(pos);
-    // The cannon and the table take the Schematic themselves (`SchematicHandler.onMouseInput`).
-    if target == CANNON || target == TABLE {
-        return;
-    }
-    if sneaking {
-        // `RotateTool`: a quarter turn about the centre.
-        rotate(host, uuid, true);
-        return;
-    }
-    deploy(host, uuid, pos, face);
-}
+// ---- the Schematic's tools, by command ----------------------------------------------------------------
 
 fn rotate(host: &mut dyn Host, uuid: u128, clockwise: bool) {
     let Some(mut data) = current(&*host, uuid) else {
         return;
     };
     if !data.deployed {
-        bar(host, uuid, "Position the Schematic first (right-click a block)");
+        bar(host, uuid, "Position the Schematic first");
         return;
     }
     let mut t = data.transformation();
     t.rotate90(clockwise);
     data.set_transformation(&t);
     bar(host, uuid, format!("Rotation: {}", rotation_text(data.rotation)));
-    queue(uuid, data);
+    place(&*host, uuid, &data);
 }
 
 fn rotation_text(rotation: Rotation) -> &'static str {
@@ -347,10 +357,10 @@ const USAGES: [&str; 15] = [
 ];
 
 const HELP: [&str; 10] = [
-    "Schematic And Quill: right-click two blocks, then a third time to save as My Schematic; /schematic save <name> to name it; sneak to discard; /schematic expand <n> to grow the box the way you look.",
+    "Schematic And Quill: right-click two corners (Ctrl: in the air), Ctrl-scroll moves a side, right-click again to save, sneak to discard; /schematic save <name> and /schematic expand <n> do it by typing.",
     "Schematic Table: put an Empty Schematic in it, then /schematic write <file or number> (see /schematic list).",
     "/schematic give <file or number>   a written Schematic of a saved file, without the table (Horizon's /give can't carry one)",
-    "Schematic: right-click a block to position it, sneak-right-click to turn it a quarter turn.",
+    "Schematic: the tools are on screen (hold the tool belt's key and scroll), sneak-right-click to type a place in.",
     "/schematic rotate [cw|ccw]   turn it 90 degrees about its centre",
     "/schematic flip x|z          mirror it (x swaps east and west, z swaps north and south)",
     "/schematic move <x> <y> <z>  shift it by blocks",
@@ -429,7 +439,7 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
                 if x { t.flip_x() } else { t.flip_z() }
                 data.set_transformation(&t);
                 bar(host, uuid, format!("Mirror: {}", mirror_text(data.mirror)));
-                queue(uuid, data);
+                place(&*host, uuid, &data);
             }
         }
         "move" => {
@@ -446,7 +456,7 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
                 t.shift([x, y, z]);
                 data.set_transformation(&t);
                 bar(host, uuid, format!("Schematic moved to {}, {}, {}", data.anchor[0], data.anchor[1], data.anchor[2]));
-                queue(uuid, data);
+                place(&*host, uuid, &data);
             }
         }
         "undeploy" => {
@@ -455,7 +465,7 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
             }
             if let Some(mut data) = current(&*host, uuid) {
                 data.deployed = false;
-                queue(uuid, data);
+                place(&*host, uuid, &data);
                 bar(host, uuid, "Schematic taken off the world");
             }
         }
@@ -478,10 +488,10 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
                     ),
                 );
             } else {
-                say(host, uuid, "Not positioned yet (right-click a block)");
+                say(host, uuid, "Not positioned yet");
             }
         }
-        "print" => print(host, uuid),
+        "print" => print_held(host, uuid),
         other => say(host, uuid, format!("Unknown: schematic {other}. /schematic help lists what there is.")),
     }
 }
@@ -521,11 +531,12 @@ fn expand(host: &mut dyn Host, uuid: u128, amount: Option<i32>) {
     }
     let size = world::size_of(low, high);
     lock(&SELECTIONS).insert(uuid, Selection { dimension, first: low, second: Some(high) });
+    tell_selection(host, uuid);
     bar(host, uuid, format!("Schematic Size: {}x{}x{}", size[0], size[1], size[2]));
 }
 
-/// `SchematicPlacePacket`, the Print tool: Creative only, the whole schematic at once.
-fn print(host: &mut dyn Host, uuid: u128) {
+/// `/schematic print`.
+fn print_held(host: &mut dyn Host, uuid: u128) {
     let Some(player) = host.acting_player() else {
         return;
     };
@@ -537,6 +548,11 @@ fn print(host: &mut dyn Host, uuid: u128) {
         say(host, uuid, "Hold a positioned Schematic");
         return;
     };
+    print(host, uuid, &data);
+}
+
+/// `SchematicPlacePacket`, the Print tool: Creative only, the whole schematic at once.
+fn print(host: &mut dyn Host, uuid: u128, data: &Data) {
     let template = match files::load(&*host, &data.file) {
         Ok(t) => t,
         Err(error) => {
@@ -568,36 +584,6 @@ fn print(host: &mut dyn Host, uuid: u128) {
     say(host, uuid, format!("Placed {placed} blocks"));
 }
 
-// ---- the hologram's data for the client ------------------------------------------------------------
-
-/// Each player's last message, so a change is sent once.
-static SENT: Mutex<BTreeMap<u128, String>> = Mutex::new(BTreeMap::new());
-
-fn view_message(host: &dyn Host, uuid: u128) -> String {
-    let held = host.held_stack(uuid);
-    let holo = held.as_ref().and_then(data_of).map(|d| {
-        let data = match lock(&PENDING).get(&uuid) {
-            Some(pending) if pending.file == d.file => pending.clone(),
-            _ => d,
-        };
-        json!({
-            "file": data.file,
-            "deployed": data.deployed,
-            "anchor": data.anchor,
-            "rotation": data.rotation.name(),
-            "mirror": data.mirror.name(),
-            "bounds": data.bounds,
-        })
-    });
-    let quill = held.as_ref().is_some_and(|s| &*s.item == QUILL);
-    let selection = if quill {
-        selection_of(uuid).map(|s| json!({ "a": s.first, "b": s.second }))
-    } else {
-        None
-    };
-    json!({ "holo": holo, "sel": selection }).to_string()
-}
-
 impl Hooks for Schematics {
     fn component_types(&self, event: &mut ComponentTypesEvent<'_>) {
         if !event.types.iter().any(|t| t == COMPONENT) {
@@ -614,60 +600,21 @@ impl Hooks for Schematics {
             Some(data) => event.lines.push((Text::literal(data.file), 0xFFFF_AA00)),
             None => event
                 .lines
-                .push((Text::literal("[!] Invalid Item - Use the Schematic Table instead".to_owned()), 0xFFFF_5555)),
+                .push((Text::literal(INVALID.to_owned()), 0xFFFF_5555)),
         }
     }
 
-    /// The Schematic and Quill's corners and the Schematic's positioning, by right-clicking a block.
-    fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
-        let item = &*event.stack.item;
-        if item != QUILL && item != SCHEMATIC {
-            return Flow::Continue;
+    fn net_from_client(&self, _: &mut dyn Host, event: &mut NetFromClientEvent<'_>) {
+        if event.channel != tools::CHANNEL {
+            return;
         }
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if player.game_mode == util::SPECTATOR {
-            return Flow::Continue;
-        }
-        let (pos, face) = (event.pos, event.face);
-        let target = host.block(pos);
-        // The cannon and the table take the click themselves (they open their screens, and a
-        // block's use comes before the item's), the Quill and the Schematic alike.
-        if block_takes_click(&target) {
-            return Flow::Continue;
-        }
-        if !util::first_click(&*host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        if item == QUILL {
-            on_quill(host, player.uuid, player.sneaking, pos, face);
-        } else {
-            on_schematic(host, player.uuid, player.sneaking, pos, face);
-        }
-        Flow::Cancel
-    }
-
-    /// A click in the air with either: nothing (Create opens its screens there).
-    fn use_item(&self, host: &mut dyn Host, event: &mut UseItemEvent<'_>) -> Flow {
-        let item = &*event.stack.item;
-        if item != QUILL && item != SCHEMATIC {
-            return Flow::Continue;
-        }
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if util::click_repeated_anywhere(&*host, player.uuid) {
-            return Flow::Cancel;
-        }
-        if item == QUILL && player.sneaking {
-            if lock(&SELECTIONS).remove(&player.uuid).is_some() {
-                bar(host, player.uuid, "Removed selection.");
+        if let Some(ask) = std::str::from_utf8(event.data).ok().and_then(Ask::decode) {
+            let mut inbox = lock(&INBOX);
+            let asks = inbox.entry(event.player).or_default();
+            if asks.len() < 32 {
+                asks.push(ask);
             }
-        } else if item == QUILL {
-            bar(host, player.uuid, "Click a block to select it (/schematic help)");
         }
-        Flow::Cancel
     }
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
@@ -690,44 +637,44 @@ impl Hooks for Schematics {
         Flow::Cancel
     }
 
-    /// Writes an edit of the held Schematic to the stack.
+    /// Writes an edit to its stack.
     fn inventory_tick(&self, host: &mut dyn Host, event: &mut InventoryTickEvent) {
-        if !event.selected || lock(&PENDING).is_empty() {
+        if lock(&PENDING).is_empty() {
             return;
         }
-        let Some(player) = host.acting_player() else {
-            return;
+        let Some(player) = host.acting_player() else { return };
+        let at = (player.uuid, event.slot);
+        let Some((edit, _)) = lock(&PENDING).get(&at).cloned() else { return };
+        let Some(mut stack) = host.carried_stack(event.slot).map(|stack| stack.clone()) else { return };
+        let done = match edit {
+            Edit::Place(file, settings) => data_of(&stack).filter(|data| file.is_empty() || data.file == file).is_some_and(|mut data| {
+                data.set(settings);
+                host.set_component(&mut stack, COMPONENT, data.to_tag()).is_ok()
+            }),
+            Edit::Write(written) => {
+                let is_quill = &*stack.item == QUILL;
+                stack = *written;
+                is_quill
+            }
         };
-        let Some(data) = lock(&PENDING).get(&player.uuid).cloned() else {
-            return;
-        };
-        let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else {
-            return;
-        };
-        if data_of(&stack).is_none_or(|have| have.file != data.file) {
-            return;
-        }
-        if host.set_component(&mut stack, COMPONENT, data.to_tag()).is_ok()
-            && let Some(slot) = host.carried_stack(event.slot)
-        {
+        if done && let Some(slot) = host.carried_stack(event.slot) {
             *slot = stack;
         }
-        lock(&PENDING).remove(&player.uuid);
+        lock(&PENDING).remove(&at);
     }
 
-    /// Tells the player's client what to draw when it changes: the held Schematic's hologram and
-    /// the Schematic and Quill's box.
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        let Some(player) = host.acting_player() else {
-            return;
-        };
-        let message = view_message(&*host, player.uuid);
-        let mut sent = lock(&SENT);
-        if sent.get(&player.uuid).is_some_and(|last| *last == message) {
+        if host.window() {
             return;
         }
-        sent.insert(player.uuid, message.clone());
-        drop(sent);
-        let _ = host.net_send_to_player(player.uuid, CHANNEL, message.as_bytes());
+        let Some(uuid) = host.acting_player().map(|player| player.uuid) else { return };
+        lock(&PENDING).retain(|(who, _), (_, waited)| {
+            *waited += u8::from(*who == uuid);
+            *waited <= PATIENCE
+        });
+        let asks = lock(&INBOX).remove(&uuid).unwrap_or_default();
+        for ask in asks {
+            answer(host, uuid, ask);
+        }
     }
 }

@@ -15,6 +15,8 @@ pub const SCHEMATIC: Gui = gui("schematics", 10, 8, 192, 123);
 pub const SCHEMATIC_TITLE: Gui = gui("schematics_2", 0, 0, 205, 15);
 pub const SCHEMATIC_SLOT: Gui = gui("widgets", 54, 0, 16, 16);
 pub const SCHEMATIC_PROMPT: Gui = gui("schematics_2", 0, 0, 213, 79);
+/// The pattern behind what is drawn over the game, repeated.
+pub const HUD_BACKGROUND: Gui = gui("overlay", 0, 0, 16, 16);
 pub const SCHEMATIC_TABLE: Gui = gui("schematics", 10, 139, 214, 85);
 pub const SCHEMATIC_TABLE_PROGRESS: Gui = gui("schematics", 10, 224, 84, 16);
 pub const SCHEMATICANNON_TOP: Gui = gui("schematics_2", 0, 77, 213, 42);
