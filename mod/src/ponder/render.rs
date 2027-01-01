@@ -2,10 +2,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use create_kinetics::belt::Slope;
+use create_kinetics::rules::belt_slope::Chain;
+use create_kinetics::rules::lying_item;
+use create_kinetics::Dir;
+
 use crate::compat::{
-    BlockEntitySubmitEvent, BlockStateId, CubeFace, DisplayContext, Host, HudBatch, ItemStack,
+    BlockEntityDraw, BlockEntitySubmitEvent, BlockStateId, CubeFace, DisplayContext, Host, HudBatch, ItemStack,
     ModBlockEntity, NativeSceneBlock, NativeSceneView, Tag,
 };
+use crate::machines::item_look;
 
 use super::scene::{Frame, Scene, State};
 use super::screen::Showing;
@@ -27,6 +33,10 @@ pub(crate) const BASIN_ABOVE: &str = "CreatePonderBasinAbove";
 pub(crate) const STATION: &str = "CreatePonderStation";
 pub(super) const DRAW_STATE: &str = "CreatePonderDrawState";
 const ITEM: &str = "CreatePonderItem";
+/// What a stand-in's item lies on (`store_lying`); without it the item is an entity in the air.
+const LIES: &str = "CreatePonderItemLies";
+/// The turn of the scene's view, in degrees, for what faces the viewer.
+pub(crate) const VIEW_YAW: &str = "CreatePonderViewYaw";
 const CART: &str = "CreatePonderCart";
 const CART_POS: [&str; 3] = ["X", "Y", "Z"];
 const MODELS: &str = "CreatePonderModels";
@@ -69,7 +79,7 @@ pub(super) fn stand_in() -> ModBlockEntity {
 /// The block entity a stand-in stands for, without what `submit` draws for the stand-in itself.
 fn without_stand_in(entity: &ModBlockEntity) -> ModBlockEntity {
     let mut own = entity.clone();
-    for key in [STAND_IN, POSE, GEOMETRY, ITEM, CRACK] {
+    for key in [STAND_IN, POSE, GEOMETRY, ITEM, LIES, CRACK] {
         own.nbt.remove(&key.into());
     }
     own
@@ -130,6 +140,43 @@ pub(super) fn store_arm(entity: &mut ModBlockEntity, angles: [f32; 4], held: Opt
     }
 }
 
+/// A stack on a belt or a depot: `along` is where it is on the belt `chain`, None for a stack on a block.
+pub(super) fn store_lying(entity: &mut ModBlockEntity, id: &str, angle: i32, belt: Option<(Chain, [f32; 2])>) {
+    entity.nbt.insert(ITEM.into(), Tag::String(id.into()));
+    let mut lies = crate::Compound::new();
+    lies.insert("Angle".into(), Tag::Int(angle));
+    if let Some((chain, [along, side])) = belt {
+        lies.insert("Facing".into(), Tag::Int(crate::belt::dir_id(chain.facing)));
+        let slope = Slope::ALL.iter().position(|slope| *slope == chain.slope).unwrap_or(0);
+        lies.insert("Slope".into(), Tag::Int(slope as i32));
+        lies.insert("Length".into(), Tag::Int(chain.length));
+        crate::set_float(&mut lies, "Along", along);
+        crate::set_float(&mut lies, "Side", side);
+    }
+    entity.nbt.insert(LIES.into(), Tag::Compound(lies));
+}
+
+fn draw_lying(host: &dyn Host, draw: &mut BlockEntityDraw, stack: &ItemStack, lies: &crate::Compound) {
+    let int = |key: &str| match lies.get(&key.into()) {
+        Some(Tag::Int(value)) => Some(*value),
+        _ => None,
+    };
+    let angle = int("Angle").unwrap_or_default();
+    let belt = int("Facing").zip(int("Slope")).zip(int("Length"));
+    if let Some(((facing, slope), length)) = belt {
+        let (Some(facing), Some(slope)) = (Dir::ALL.get(facing as usize), Slope::ALL.get(slope as usize)) else { return };
+        let at = ["Along", "Side"].map(|key| crate::float(lies, key).unwrap_or_default());
+        crate::belt::draw_riding(host, draw, stack, at, angle, (*facing, *slope, length));
+        return;
+    }
+    draw.push();
+    draw.translate([0.5, 15.0 / 16.0, 0.5]);
+    let angle = lying_item::angle(item_look::look(host, stack), angle);
+    item_look::draw_on_depot(host, draw, stack, angle as f32, &mut lying_item::JavaRandom::new(0));
+    draw.pop();
+}
+
+/// An item entity in the air, as the game draws one: on end, bobbing and turning.
 pub(super) fn store_item(entity: &mut ModBlockEntity, id: &str, offset: [f32; 3]) {
     entity.nbt.insert(ITEM.into(), Tag::String(id.into()));
     for (key, value) in ITEM_POS.into_iter().zip(offset) {
@@ -394,18 +441,18 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     }
     if let Some(Tag::String(item)) = nbt.get(&ITEM.into()) {
         let draw = &mut *event.draw;
-        draw.push();
-        draw.translate(ITEM_POS.map(|key| crate::float(nbt, key).unwrap_or_default()));
-        draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
-        draw.scale([0.9; 3]);
-        host.draw_item(
-            draw,
-            &ItemStack::new(item.to_string_lossy().as_str(), 1),
-            DisplayContext::Ground,
-            None,
-            0,
-        );
-        draw.pop();
+        let stack = ItemStack::new(item.to_string_lossy().as_str(), 1);
+        if let Some(Tag::Compound(lies)) = nbt.get(&LIES.into()) {
+            draw_lying(host, draw, &stack, lies);
+        } else {
+            let (lift, turn) = lying_item::floating(item_look::solid(host, &stack), crate::float(nbt, TICK).unwrap_or_default());
+            draw.push();
+            draw.translate(ITEM_POS.map(|key| crate::float(nbt, key).unwrap_or_default()));
+            draw.translate([0.0, lift, 0.0]);
+            draw.rotate_about([0.0, 1.0, 0.0], turn, [0.0; 3]);
+            host.draw_item(draw, &stack, DisplayContext::Ground, None, 0);
+            draw.pop();
+        }
     }
     // `WorldSectionElementImpl`: the breaking texture of the stage (`DESTROY_TYPES`) over the block.
     if let Some(Tag::Int(stage)) = nbt.get(&CRACK.into())

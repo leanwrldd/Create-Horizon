@@ -159,7 +159,7 @@ fn held(host: &dyn Host, filter: Option<&ItemStack>) -> Held {
     match filter {
         None => Held::Empty,
         Some(stack) if super::filter::is_filter_item(&stack.item) => Held::Filter,
-        Some(stack) if host.default_state(&stack.item).is_some() => Held::Block,
+        Some(stack) if super::item_look::solid(host, stack) => Held::Block,
         Some(_) => Held::Flat,
     }
 }
@@ -295,7 +295,7 @@ impl Hooks for Draw {
 /// `ValueBoxRenderer.renderItemIntoValueBox`: the box's pose, then the item at a flat item's half size (a block item
 /// at the box's size) nudged to the front for the few thin blocks Create names.
 fn draw_filter(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>, pose: &Pose, stack: &ItemStack) {
-    let block_item = host.default_state(&stack.item).is_some();
+    let block_item = super::item_look::solid(host, stack);
     let scale = (if block_item { 1.0 } else { 0.5 }) + 1.0 / 64.0;
     let nudge = if nudged(&stack.item) { -0.1 } else { 0.0 };
     let z = (if block_item { 0.0 } else { -0.15 }) + nudge;

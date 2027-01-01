@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use crate::belt::{Ending, Inventory, Item, Part, Processing, Slope, Surroundings, chain_speed};
-use crate::rules::belt_slope::{Chain, next_segment, vector_for_offset};
+use crate::rules::belt_slope::{Chain, next_segment};
 use crate::{Dir, Pos};
 
 pub type Link = u32;
@@ -46,7 +46,23 @@ pub enum Action {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placed {
     pub stack: u32,
-    pub at: [f64; 3],
+    /// `TransportedItemStack.angle`.
+    pub angle: i32,
+    pub lies: Lies,
+}
+
+/// What a stack lies on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lies {
+    /// On a belt, `side` across it: at `before` a tick ago, now at `now`.
+    Belt { chain: Chain, before: f32, now: f32, side: f32 },
+    /// On a depot or the like.
+    Block(Pos),
+}
+
+/// The angle a stack lies at: random in Create, here always the same for the same stack of a scene.
+fn angle(link: Link) -> i32 {
+    (link.wrapping_mul(137).wrapping_add(59) % 360) as i32
 }
 
 /// What the scene's blocks say.
@@ -128,6 +144,7 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
     };
     let mut next = 0;
     let mut tick = first;
+    let mut before = std::collections::BTreeMap::<Link, f32>::new();
     while tick <= until {
         while let Some((_, action)) = actions.get(next).filter(|(at, _)| *at <= tick) {
             next += 1;
@@ -144,7 +161,7 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
                         };
                         let rpm = (world.rpm)(chain.controller, tick);
                         let positive = chain_speed(rpm, chain.facing) > 0.0;
-                        belts[slot].items.insert(Item::dropped(*link, index, 180, positive));
+                        belts[slot].items.insert(Item::dropped(*link, index, angle(*link), positive));
                     } else {
                         resting.push((*link, *pos));
                     }
@@ -175,6 +192,9 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
             }
         }
         for belt in &mut belts {
+            if tick == until {
+                before.extend(belt.items.items.iter().map(|item| (item.stack, item.pos)));
+            }
             let chain = belt.chain;
             let rpm = (world.rpm)(chain.controller, tick);
             let speed = chain_speed(rpm, chain.facing);
@@ -192,16 +212,16 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
     let mut placed = Vec::new();
     for belt in &belts {
         for item in &belt.items.items {
-            let at = vector_for_offset(belt.chain, item.pos);
-            // The stack lies on the belt's surface: the block's own height plus how far up the slope it is.
-            placed.push(Placed { stack: stacks[&item.stack], at: [at[0], at[1] - 0.5 + 0.92, at[2]] });
+            let before = before.get(&item.stack).copied().unwrap_or(item.pos);
+            placed.push(Placed {
+                stack: stacks[&item.stack],
+                angle: item.angle,
+                lies: Lies::Belt { chain: belt.chain, before, now: item.pos, side: item.side },
+            });
         }
     }
     for &(link, pos) in &resting {
-        placed.push(Placed {
-            stack: stacks[&link],
-            at: [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.92, f64::from(pos[2]) + 0.5],
-        });
+        placed.push(Placed { stack: stacks[&link], angle: angle(link), lies: Lies::Block(pos) });
     }
     placed
 }
@@ -226,6 +246,14 @@ mod tests {
             })
         };
         (belt, rpm, ending)
+    }
+
+    /// How far along its belt a stack is.
+    fn along(placed: &Placed) -> f32 {
+        match placed.lies {
+            Lies::Belt { now, .. } => now,
+            Lies::Block(_) => panic!("not on a belt"),
+        }
     }
 
     fn put(link: Link, pos: Pos) -> Action {
@@ -254,18 +282,19 @@ mod tests {
         assert_eq!(here.len(), 1);
         // Dropped a sixteenth short of the block's middle, then moved on each of the 31 ticks from 10 to 40.
         let expected = 1.5 - 1.0 / 16.0 + 31.0 / 30.0;
-        assert!((here[0].at[0] - expected).abs() < 1e-3);
-        assert!((here[0].at[1] - 1.92).abs() < 1e-6);
+        assert!((along(&here[0]) - expected).abs() < 1e-3);
+        let Lies::Belt { before, now, .. } = here[0].lies else { panic!() };
+        assert!((now - before - 1.0 / 30.0).abs() < 1e-3);
         // Turning the other way it goes towards the start.
         let back = run_on(5, 16.0, Ending::Blocked, &[(10, put(1, [3, 1, 0]))], 40);
-        assert!(back[0].at[0] < 3.5);
+        assert!(along(&back[0]) < 3.5);
     }
 
     #[test]
     fn an_item_stops_short_of_a_blocked_end_and_one_over_open_air_flies_off() {
         let held = run_on(3, -256.0, Ending::Blocked, &[(0, put(1, [0, 1, 0]))], 400);
         assert_eq!(held.len(), 1);
-        assert!(held[0].at[0] <= 3.0 - 0.45 + 1e-3 && held[0].at[0] > 2.0);
+        assert!(along(&held[0]) <= 3.0 - 0.45 + 1e-3 && along(&held[0]) > 2.0);
         let off = run_on(3, -256.0, Ending::Eject, &[(0, put(1, [0, 1, 0]))], 400);
         assert!(off.is_empty());
     }
@@ -287,7 +316,7 @@ mod tests {
             &[(0, put(1, [8, 1, 8])), (20, Action::Remove { pos: [8, 1, 8] })],
             10,
         );
-        assert_eq!(depot, vec![Placed { stack: 7, at: [8.5, 1.92, 8.5] }]);
+        assert_eq!(depot, vec![Placed { stack: 7, angle: 196, lies: Lies::Block([8, 1, 8]) }]);
         let gone = run_on(
             4,
             16.0,
@@ -305,9 +334,8 @@ mod tests {
             (0, Action::Stall { link: 1, stalled: true }),
             (40, Action::Stall { link: 1, stalled: false }),
         ];
-        let early = run_on(6, -128.0, Ending::Blocked, &stalled, 30)[0].at[0];
-        let late = run_on(6, -128.0, Ending::Blocked, &stalled, 70)[0].at[0];
-        let still = run_on(6, -128.0, Ending::Blocked, &stalled, 10)[0].at[0];
+        let at = |tick| along(&run_on(6, -128.0, Ending::Blocked, &stalled, tick)[0]);
+        let (early, late, still) = (at(30), at(70), at(10));
         assert!((early - still).abs() < 1e-6);
         assert!((late - early).abs() > 0.5);
     }

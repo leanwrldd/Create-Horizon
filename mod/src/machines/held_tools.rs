@@ -307,7 +307,7 @@ pub(super) fn draw_on_lectern(draw: &mut BlockEntityDraw, used: bool, mine: bool
 fn block_item(host: &dyn mod_api::ClientHost, stack: &mod_api::ItemStack) -> Option<bool> {
     let old = events::stack_old(host, stack)?;
     host.block_state_id(&old.item)?;
-    Some(!rules::flat_block_item(&old.item))
+    Some(super::item_look::solid(&Adapter::Client(host), &old))
 }
 
 // --- the shots ------------------------------------------------------------------------------------------------------------

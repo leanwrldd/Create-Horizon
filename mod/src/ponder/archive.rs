@@ -613,7 +613,11 @@ pub struct Frame<'a> {
     pub caption_style: Option<&'a CaptionStyle>,
     yaw: f32,
     point: Option<[f32; 3]>,
+    /// The item entities in the air.
     items: Vec<(&'a str, [f32; 3])>,
+    /// The stacks on belts and depots, and how far the frame is into its tick.
+    lying: Vec<(&'a str, belt_items::Placed)>,
+    partial: f32,
     /// The particles alive: where, an ARGB colour and the pixels across at 30 pixels a block.
     particles: Vec<([f32; 3], u32, f32)>,
     lines: Vec<([f32; 3], [f32; 3], u32)>,
@@ -1343,6 +1347,7 @@ impl Scene {
             data.entry(*pos).or_default().extend(crate::machines::fluid_tank::scene_tags(*pos, part));
         }
         if !self.belt_actions.is_empty() {
+            frame.partial = tick.fract();
             let world = belt_items::World {
                 belt: &|pos| self.belts.get(&pos).copied(),
                 rpm: &|pos, tick| {
@@ -1357,7 +1362,7 @@ impl Scene {
                 },
             };
             for placed in belt_items::run(&world, &self.belt_actions, tick.floor() as i64) {
-                frame.items.push((&self.belt_stacks[placed.stack as usize], placed.at.map(|v| v as f32)));
+                frame.lying.push((&self.belt_stacks[placed.stack as usize], placed));
             }
         }
         if !has_reveals {
@@ -1462,6 +1467,7 @@ impl Scene {
         // The scene's level: a block hidden for now is still there for its neighbours, one the scene changed is as it is now.
         let now: BTreeMap<Pos, usize> = frame.blocks.iter().map(|visible| (visible.pos, visible.state)).collect();
         let level = |pos: Pos| self.palette.get(*now.get(&pos).or_else(|| self.blocks.get(&pos))?);
+        let view = self.view(rect, showing, frame);
         let mut blocks: Vec<_> = frame
             .blocks
             .iter()
@@ -1481,6 +1487,7 @@ impl Scene {
                     let mut entity = ModBlockEntity::default();
                     entity.id.clone_from(&block.id);
                     crate::set_float(&mut entity.nbt, super::TICK, tick);
+                    crate::set_float(&mut entity.nbt, super::VIEW_YAW, view.yaw);
                     crate::set_float(&mut entity.nbt, super::ANGLE, visible.rotation.angle(tick));
                     crate::set_float(&mut entity.nbt, crate::SPEED, visible.rotation.rpm);
                     if let Some((ticks, mode)) = visible.press {
@@ -1576,8 +1583,21 @@ impl Scene {
                 super::render::store_cart(&mut entity, offset, creature.sample.yaw, creature.label);
                 blocks.push((pos, proxy, Some(entity)));
             }
+            for (id, placed) in &frame.lying {
+                let mut entity = super::render::stand_in();
+                crate::set_float(&mut entity.nbt, super::VIEW_YAW, view.yaw);
+                let (pos, belt) = match placed.lies {
+                    belt_items::Lies::Block(pos) => (pos, None),
+                    belt_items::Lies::Belt { chain, before, now, side } => {
+                        (chain.controller, Some((chain, [before + (now - before) * frame.partial, side])))
+                    }
+                };
+                super::render::store_lying(&mut entity, id, placed.angle, belt);
+                blocks.push((pos, proxy, Some(entity)));
+            }
             for &(id, point) in &frame.items {
                 let mut entity = super::render::stand_in();
+                crate::set_float(&mut entity.nbt, super::TICK, tick);
                 let pos = point.map(|axis| axis.floor() as i32);
                 let offset = std::array::from_fn(|axis| point[axis] - pos[axis] as f32);
                 super::render::store_item(&mut entity, id, offset);
@@ -1592,7 +1612,6 @@ impl Scene {
                 entity: entity.as_ref(),
             })
             .collect();
-        let view = self.view(rect, showing, frame);
         batch.scene_entities = frame
             .creatures
             .iter()

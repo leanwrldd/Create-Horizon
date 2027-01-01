@@ -250,6 +250,8 @@ pub struct BlockEntityDraw {
     /// Drawn in a Ponder scene. The game puts a scene on the GUI's atlas, but its terrain models and fluid boxes name a
     /// layer of the world's block textures: there they would show whatever the atlas holds at those numbers.
     pub in_scene: bool,
+    /// That scene's turn, in degrees (`item_look::face_viewer`).
+    pub scene_yaw: f32,
     /// Carried by a structure, in the world or in a scene: its place is the one in the structure.
     pub carried: bool,
     /// Where the scene moved the block (`ponder::submit`), which a spin's pivot has to follow.
@@ -270,7 +272,7 @@ impl BlockEntityDraw {
         let animation = ctx.animation_time();
         // SAFETY: only the trait object's lifetime bound is erased; the caller keeps the borrow alive.
         let ctx: &mut (dyn BlockEntityDrawContext + 'static) = unsafe { std::mem::transmute(ctx) };
-        Self { partial, game_time, animation, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, carried: false, scene_pose: None, places: Vec::new(), turning: None, unsure: false }
+        Self { partial, game_time, animation, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, scene_yaw: -35.0, carried: false, scene_pose: None, places: Vec::new(), turning: None, unsure: false }
     }
     pub(crate) fn ctx(&mut self) -> &mut dyn BlockEntityDrawContext {
         // SAFETY: see `new`.

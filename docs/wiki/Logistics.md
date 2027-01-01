@@ -10,8 +10,7 @@ drops when the block is broken; the sneak-wrench picks the Depot up. Its logic i
 Belts ending at it hand their items on, items landing on it are caught, hoppers feed and empty it, and a press
 above presses what it holds, putting extra results in eight output slots drawn in a ring (Belts II, below).
 
-Not yet: funnels, upright and package items. A block item's model is told apart from a flat
-one by whether the item names a block, not by its model's `gui3d` flag.
+Buckets and bottles stand facing you, packages lie at full size, and items with a flat picture lie in a fan, as in Create.
 
 ## Mechanical Belt
 
@@ -51,7 +50,7 @@ further in it cuts the belt in two, for the shafts the new ends need and a Belt 
 Connector on the outer half of an end adds a block, or joins the belt that is there and gives two shafts and a connector
 back. A Shaft on a middle block goes through it, and the Wrench on the side of such a block takes it out again.
 
-Not yet: upright items. The first shaft is remembered per player rather than on the item; until you click the second one,
+The first shaft is remembered per player rather than on the item; until you click the second one,
 specks run to where you look, green where a belt can go and red where it can't.
 
 ## Machines

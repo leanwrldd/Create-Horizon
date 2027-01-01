@@ -23,14 +23,15 @@ use std::hash::{BuildHasher, Hasher};
 use create_kinetics::belt::{Item, Processing};
 use create_kinetics::rules::basin::insert_stacked;
 use create_kinetics::rules::fan::Carried;
+use create_kinetics::rules::lying_item::{self, JavaRandom};
 use create_kinetics::{Axis, Dir, looking};
 use crate::compat::item_data::{decode_components, encode_components};
 use crate::compat::{
-    BlockEntityDraw, Compound, ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Host,
+    BlockEntityDraw, Compound, ContainerAcceptsEvent, EquipmentSlot, Flow, Host,
     ItemStack, ModBlockEntity, ModContainer, NativeInventoryKind, NativeServerPlayer, Tag,
 };
 
-use crate::machines::package_entity;
+use crate::machines::{item_look, package_entity};
 use crate::{belt, float, int, press, set_float, util};
 
 pub const ID: &str = "create:depot";
@@ -855,27 +856,6 @@ fn empty_main_hand(host: &mut dyn Host, player: &NativeServerPlayer, stack: &Ite
     .is_ok()
 }
 
-/// `java.util.Random`, for the scatter of a block item's copies (`DepotRenderer` seeds it with 0).
-struct JavaRandom(u64);
-
-impl JavaRandom {
-    const MULTIPLIER: u64 = 0x5_DEEC_E66D;
-    const MASK: u64 = (1 << 48) - 1;
-
-    fn new(seed: i64) -> Self {
-        JavaRandom((seed as u64 ^ Self::MULTIPLIER) & Self::MASK)
-    }
-
-    fn next(&mut self, bits: u32) -> u32 {
-        self.0 = (self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB)) & Self::MASK;
-        (self.0 >> (48 - bits)) as u32
-    }
-
-    fn next_float(&mut self) -> f32 {
-        self.next(24) as f32 / (1 << 24) as f32
-    }
-}
-
 /// Flywheel's `Translate.nudge`: a tiny offset so overlapping items don't flicker.
 fn nudge(seed: i32) -> [f32; 3] {
     let mut bits = i64::from(seed).wrapping_mul(31).wrapping_mul(493_286_711);
@@ -944,7 +924,10 @@ pub(crate) fn draw_items(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &M
             _ => None,
         });
         let (along, turned) = slide(&transport, ticked, draw.game_time, partial);
-        let mut side = lerp(transport.prev_offset, transport.offset);
+        let look = item_look::look(host, &stack);
+        let shown = lying_item::angle(look, transport.angle);
+        let turned = if look.upright || look.package { shown as f32 } else { turned };
+        let mut side = lerp(transport.prev_offset, transport.offset) + lying_item::side_shift(transport.angle, shown);
         let from = transport.from;
         if from.axis() != Axis::Y {
             let normal = from.opposite().normal().map(|v| v as f32 * (0.5 - along));
@@ -959,10 +942,10 @@ pub(crate) fn draw_items(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &M
                 [0.0, 0.0, side]
             });
         }
-        draw_stack(host, draw, &stack, turned, &mut JavaRandom::new(0));
+        let follows = item_look::draw_on_depot(host, draw, &stack, turned, &mut JavaRandom::new(0));
         draw.pop();
-        // Kept once it has stopped sliding: until then it reads the partial tick.
-        at_rest = transport.at_rest();
+        // Kept once it has stopped sliding: until then it reads the partial tick. An upright item follows the viewer.
+        at_rest = transport.at_rest() && !follows;
     }
     // The output buffer: a ring of stacks round the middle, each at its own angle.
     for (slot, stack) in outputs {
@@ -971,8 +954,12 @@ pub(crate) fn draw_items(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &M
         draw.rotate_about(UP, 360.0 / 8.0 * slot as f32, ORIGIN);
         draw.translate([0.35, 0.0, 0.0]);
         let mut r = JavaRandom::new(i64::from(slot) + 1);
-        let angle = (360.0 * r.next_float()) as i32;
-        draw_stack(host, draw, &stack, angle, &mut r);
+        let mut angle = (360.0 * r.next_float()).trunc();
+        if item_look::look(host, &stack).upright {
+            draw.rotate_about(UP, -360.0 / 8.0 * slot as f32, ORIGIN);
+            angle += 90.0;
+        }
+        at_rest &= !item_look::draw_on_depot(host, draw, &stack, angle, &mut r);
         draw.pop();
     }
     draw.pop();
@@ -1009,55 +996,9 @@ fn int_of(tag: &Tag) -> i32 {
     }
 }
 
-/// `DepotRenderer.renderItem`: a block lies in a small heap, any other item flat in a fan,
-/// one copy more for each fourfold of the count.
-fn draw_stack(
-    host: &dyn Host,
-    draw: &mut BlockEntityDraw,
-    stack: &ItemStack,
-    angle: impl Into<f64>,
-    r: &mut JavaRandom,
-) {
-    // `Mth.log2`, rounded down, halved.
-    let copies = stack.count.max(1).ilog2() / 2;
-    // Stands in for `BakedModel.isGui3d`: an item that is also a block.
-    let block = host.default_state(&stack.item).is_some();
-    draw.push();
-    draw.rotate_about(UP, angle.into() as f32, ORIGIN);
-    for i in 0..=copies {
-        let i = i as f32;
-        draw.push();
-        if block {
-            let x = r.next_float() * 0.0625 * i;
-            let z = r.next_float() * 0.0625 * i;
-            draw.translate([x, 0.0, z]);
-        }
-        draw.scale([0.5; 3]);
-        if !block {
-            draw.translate([0.0, -3.0 / 16.0, 0.0]);
-            draw.rotate_about([1.0, 0.0, 0.0], 90.0, ORIGIN);
-        }
-        host.draw_item(draw, stack, DisplayContext::Fixed, None, 0);
-        draw.pop();
-        if !block {
-            draw.rotate_about(UP, 10.0, ORIGIN);
-        }
-        draw.translate([0.0, if block { 1.0 / 64.0 } else { 1.0 / 16.0 }, 0.0]);
-    }
-    draw.pop();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn java_random_matches_java() {
-        // new Random(0).nextFloat(), twice.
-        let mut r = JavaRandom::new(0);
-        assert_eq!(r.next_float(), 0.730_967_76);
-        assert_eq!(r.next_float(), 0.831_441);
-    }
 
     #[test]
     fn a_carried_depot_swaps_its_item_and_keeps_what_a_press_made() {

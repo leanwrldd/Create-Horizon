@@ -605,7 +605,7 @@ fn draw_held(
     punching: bool,
     offset: [f32; 3],
 ) -> bool {
-    let block_item = host.default_state(&stack.item).is_some();
+    let block_item = host.default_state(&stack.item).is_some() && super::item_look::solid(host, stack);
     let display = facing == Dir::Up && rpm == 0.0 && !punching;
     draw.push();
     draw.translate([0.5 + offset[0], 0.5 + offset[1], 0.5 + offset[2]]);

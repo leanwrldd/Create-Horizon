@@ -18,6 +18,7 @@ use create_kinetics::belt::{
     part_at, rotation_axis_of, segment_position,
 };
 use create_kinetics::rules::fan::{self, Carried};
+use create_kinetics::rules::lying_item::{self, JavaRandom, Look};
 use create_kinetics::rules::{belt_carry, belt_look, belt_slope};
 use create_kinetics::{Axis, Dir, Kind, Networks, Node, Pos};
 use crate::compat::item_data::{decode_components, encode_components};
@@ -26,7 +27,7 @@ use crate::compat::{
     ModBlockEntity, ParticleOptions, ParticleType, Tag,
 };
 
-use crate::machines::package_entity;
+use crate::machines::{item_look, package_entity};
 use crate::{CREATIVE, SPECTATOR, depot, float, int, press, set_float};
 
 pub const ID: &str = "create:belt";
@@ -137,7 +138,7 @@ fn stack_of(tag: &Tag) -> Option<ItemStack> {
 }
 
 /// `Direction.get3DDataValue`.
-fn dir_id(dir: Dir) -> i32 {
+pub(crate) fn dir_id(dir: Dir) -> i32 {
     Dir::ALL.iter().position(|d| *d == dir).unwrap_or(1) as i32
 }
 
@@ -1671,69 +1672,72 @@ fn draw_items(
     let positions: Vec<f32> = inventory.items.iter().map(|i| i.pos).collect();
     let locked: Vec<bool> = inventory.items.iter().map(|i| i.locked || i.at_tunnel).collect();
     let drawn = foresee(&positions, &locked, chain_speed(rpm, facing), since, length, margin);
-    let n = facing.normal().map(|v| v as f32);
-    let along_x = clockwise(facing).axis() == Axis::X;
     for (item, pos) in inventory.items.iter().zip(drawn) {
-        let pose = belt_slope::item_pose(facing, slope, length, pos);
-        draw.push();
-        draw.translate([0.5 - n[0] * 0.5, 15.0 / 16.0, 0.5 - n[2] * 0.5]);
-        draw.translate(nudge(item.angle));
-        draw.translate([n[0] * pos, pose.vertical, n[2] * pos]);
-        let side = if along_x { item.side } else { -item.side };
-        draw.translate(if along_x { [side, 0.0, 0.0] } else { [0.0, 0.0, side] });
-        if pose.on_slope {
-            draw.rotate_about(pose.tilt_axis.unit(), pose.tilt, ORIGIN);
-            draw.translate([0.0, pose.lift, 0.0]);
-        }
-        draw_stack(host, draw, &item.stack, item.angle);
-        draw.pop();
+        draw_riding(host, draw, &item.stack, [pos, item.side], item.angle, (facing, slope, length));
     }
     true
 }
 
-/// `BeltRenderer.renderItem`'s copies: a block in a small heap, anything else flat in a fan.
-fn draw_stack(host: &dyn Host, draw: &mut BlockEntityDraw, stack: &ItemStack, angle: i32) {
-    // `Mth.log2`, rounded down, halved. Create draws the copies only within 16 blocks.
-    let copies = stack.count.max(1).ilog2() / 2;
-    // Stands in for `BakedModel.isGui3d`: an item that is also a block.
-    let block = host.default_state(&stack.item).is_some();
-    let mut r = JavaRandom::new(i64::from(angle));
-    for i in 0..=copies {
-        let i = i as f32;
-        draw.push();
-        draw.rotate_about(UP, angle as f32, ORIGIN);
-        if !block {
-            draw.translate([0.0, -0.09375, 0.0]);
-            draw.rotate_about([1.0, 0.0, 0.0], 90.0, ORIGIN);
-        } else {
-            let x = r.next_float() * 0.0625 * i;
-            let z = r.next_float() * 0.0625 * i;
-            draw.translate([x, 0.0, z]);
+/// One stack on a belt `(facing, slope, length)`, drawn from its controller: `along` and `side` of the belt, lying at `angle`.
+pub(crate) fn draw_riding(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    stack: &ItemStack,
+    [along, side]: [f32; 2],
+    angle: i32,
+    (facing, slope, length): (Dir, Slope, i32),
+) {
+    let n = facing.normal().map(|v| v as f32);
+    let along_x = clockwise(facing).axis() == Axis::X;
+    let pose = belt_slope::item_pose(facing, slope, length, along);
+    draw.push();
+    draw.translate([0.5 - n[0] * 0.5, 15.0 / 16.0, 0.5 - n[2] * 0.5]);
+    draw.translate(nudge(angle));
+    draw.translate([n[0] * along, pose.vertical, n[2] * along]);
+    let look = item_look::look(host, stack);
+    let shown = lying_item::angle(look, angle);
+    let side = side + lying_item::side_shift(angle, shown);
+    let side = if along_x { side } else { -side };
+    draw.translate(if along_x { [side, 0.0, 0.0] } else { [0.0, 0.0, side] });
+    if pose.on_slope {
+        if !look.upright {
+            draw.rotate_about(pose.tilt_axis.unit(), pose.tilt, ORIGIN);
         }
-        draw.scale([0.5; 3]);
-        host.draw_item(draw, stack, DisplayContext::Fixed, None, 0);
-        draw.pop();
-        if !block {
-            draw.rotate_about(UP, 10.0, ORIGIN);
-        }
-        draw.translate([0.0, if block { 1.0 / 64.0 } else { 1.0 / 16.0 }, 0.0]);
+        draw.translate([0.0, pose.lift, 0.0]);
     }
+    draw_stack(host, draw, stack, look, shown);
+    draw.pop();
 }
 
-/// `java.util.Random`, seeded as `BeltRenderer` seeds it with the item's angle.
-struct JavaRandom(u64);
-
-impl JavaRandom {
-    const MULTIPLIER: u64 = 0x5_DEEC_E66D;
-    const MASK: u64 = (1 << 48) - 1;
-
-    fn new(seed: i64) -> Self {
-        JavaRandom((seed as u64 ^ Self::MULTIPLIER) & Self::MASK)
+/// `BeltRenderer.renderItem`'s copies, turned by `angle`: see [`item_look`].
+fn draw_stack(host: &dyn Host, draw: &mut BlockEntityDraw, stack: &ItemStack, look: Look, angle: i32) {
+    let copies = if item_look::distance(host, draw) < 16.0 || draw.in_scene { lying_item::more_copies(stack.count) } else { 0 };
+    if look.upright {
+        item_look::face_viewer(host, draw);
+        draw.translate([0.0, 3.0 / 32.0, 1.0 / 16.0]);
     }
-
-    fn next_float(&mut self) -> f32 {
-        self.0 = (self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB)) & Self::MASK;
-        (self.0 >> 24) as u32 as f32 / (1 << 24) as f32
+    let mut r = JavaRandom::new(i64::from(angle));
+    for i in 0..=copies {
+        draw.push();
+        draw.rotate_about(UP, angle as f32, ORIGIN);
+        if !look.solid && !look.upright {
+            draw.translate([0.0, -0.09375, 0.0]);
+            draw.rotate_about([1.0, 0.0, 0.0], 90.0, ORIGIN);
+        }
+        if look.package {
+            draw.translate([0.0, 0.25, 0.0]);
+            draw.scale([1.5; 3]);
+        } else {
+            if look.solid {
+                let x = r.next_float() * 0.0625 * i as f32;
+                let z = r.next_float() * 0.0625 * i as f32;
+                draw.translate([x, 0.0, z]);
+            }
+            draw.scale([0.5; 3]);
+        }
+        host.draw_item(draw, stack, DisplayContext::Fixed, None, 0);
+        draw.pop();
+        item_look::next_copy(draw, look);
     }
 }
 

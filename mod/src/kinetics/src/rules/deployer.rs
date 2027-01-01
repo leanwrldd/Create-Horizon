@@ -445,22 +445,6 @@ pub fn while_item_held(v: &BeltView, has_recipe: impl FnOnce() -> bool) -> (Proc
     (Processing::Hold, false)
 }
 
-/// `AllItemTags.UPRIGHT_ON_BELT` of Create's datagen: what stands up on a belt (not read: the
-/// angle of what a Deployer makes is random, except for these).
-pub const UPRIGHT_ON_BELT: [&str; 11] = [
-    "minecraft:glass_bottle",
-    "minecraft:potion",
-    "minecraft:splash_potion",
-    "minecraft:lingering_potion",
-    "minecraft:honey_bottle",
-    "minecraft:cake",
-    "minecraft:bowl",
-    "minecraft:mushroom_stew",
-    "minecraft:rabbit_stew",
-    "minecraft:beetroot_soup",
-    "minecraft:suspicious_stew",
-];
-
 // --- `shouldActivate` ----------------------------------------------------------------------------
 
 /// What `DeployerHandler.shouldActivate` asks: whether a deployer that holds `held` and faces
