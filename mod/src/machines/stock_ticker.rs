@@ -426,6 +426,9 @@ pub(super) fn send_order(host: &mut dyn Host, ticker: Pos, freq: Freq, order: &C
     });
     if accepted {
         util::create_sound_at(host, "stock_ticker_request", ticker, 1.0, 1.0);
+        // `StockTickerBlockEntity.playEffect`.
+        util::create_sound_at(host, "stock_link", ticker, 1.0, 1.0);
+        super::fx::show(host, super::fx::Shown::Wave, ticker);
     }
     accepted
 }

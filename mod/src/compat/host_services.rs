@@ -44,7 +44,7 @@ impl Adapter<'_> {
 /// The new API issues a particle key at registration only; `register_particles` asks for the ones the glue uses.
 static PARTICLE_KEYS: LazyLock<Mutex<HashMap<&'static str, mod_api::ParticleKey>>> = LazyLock::new(Mutex::default);
 
-const PARTICLE_IDS: [(ParticleType, &str); 18] = [
+const PARTICLE_IDS: [(ParticleType, &str); 21] = [
     (ParticleType::LargeSmoke, "minecraft:large_smoke"),
     (ParticleType::HappyVillager, "minecraft:happy_villager"),
     (ParticleType::Dust, "minecraft:dust"),
@@ -63,12 +63,22 @@ const PARTICLE_IDS: [(ParticleType, &str); 18] = [
     (ParticleType::EndRod, "minecraft:end_rod"),
     (ParticleType::ItemSlime, "minecraft:item_slime"),
     (ParticleType::Item, "minecraft:item"),
+    (ParticleType::Cloud, "minecraft:cloud"),
+    (ParticleType::Crit, "minecraft:crit"),
+    (ParticleType::EnchantedHit, "minecraft:enchanted_hit"),
+];
+
+/// The mod's own types, which `machines/fx.rs` moves.
+const OWN_PARTICLES: [&str; 3] = [
+    create_kinetics::rules::fx::AIR,
+    create_kinetics::rules::fx::INDICATOR,
+    create_kinetics::rules::fan_particles::AIR_FLOW,
 ];
 
 /// Called from `Hooks::register`.
 pub fn register_particles(r: &mut dyn mod_api::Registrar) {
     let mut keys = lock(&PARTICLE_KEYS);
-    for (_, id) in PARTICLE_IDS {
+    for id in PARTICLE_IDS.into_iter().map(|(_, id)| id).chain(OWN_PARTICLES) {
         keys.insert(id, r.particle_key(id));
     }
 }
@@ -83,6 +93,11 @@ pub(super) fn particle_new(options: &ParticleOptions) -> Option<mod_api::Particl
         ParticleType::Dust => mod_api::ParticleOptions::dust(key, [options.color[0], options.color[1], options.color[2]], options.scale),
         _ => mod_api::ParticleOptions::simple(key),
     })
+}
+
+/// One of the mod's own particles, for `add_particle_data` and `send_particles_data`.
+pub fn own_particle(id: &str) -> Option<mod_api::ParticleOptions> {
+    lock(&PARTICLE_KEYS).get(id).copied().map(mod_api::ParticleOptions::simple)
 }
 
 /// `ItemParticleOption` of the stack, for a server to send; each client finds the item's texture itself.

@@ -5,7 +5,7 @@
 //! Known differences from Create, for the README:
 //! - A nozzle breaks on its next tick once its fan is gone or turned, not at once.
 //! - The Wrench only picks it up (as in Create, it never turns it); sneaking picks it up.
-//! - No particles; players are pushed through the client half like the fan's.
+//! - Players are pushed through the client half like the fan's.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -20,7 +20,7 @@ use crate::compat::{
 use super::fan::{ID as FAN, body, meets, set_velocity};
 use crate::{kinetic, util};
 
-const ID: &str = "create:nozzle";
+pub(super) const ID: &str = "create:nozzle";
 
 struct Nozzle;
 
@@ -91,6 +91,14 @@ impl Hooks for Nozzle {
         }
         util::wrench(host, event.pos, |_| {})
     }
+}
+
+/// The nozzle's reach and whether it pushes, for its puffs (`fx.rs`); none without a turning fan.
+pub(super) fn reach(host: &dyn Host, pos: Pos) -> Option<(f32, bool)> {
+    let facing = util::facing(host, pos, "facing")?;
+    let fan_pos = offset(pos, facing.opposite());
+    let speed = host.mod_block_entity(fan_pos).filter(|entity| entity.id == FAN).map(|entity| kinetic::speed(&entity))?;
+    (speed != 0.0).then(|| (fan::max_distance(speed), fan::flow_direction(speed, facing) == Some(facing)))
 }
 
 /// One server tick of the nozzle at `pos` (`NozzleBlockEntity.tick` and `lazyTick`).

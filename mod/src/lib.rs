@@ -381,6 +381,7 @@ impl Hooks for Core {
             }
             _ => {}
         }
+        let generated = node.generated;
         let (speed, breaks) = self.networks().report(host.dimension(), pos, node);
         if breaks {
             // As Create's blocks do when their network asks them for two speeds at once.
@@ -388,12 +389,15 @@ impl Hooks for Core {
             return;
         }
         // Compared first: writing to a block entity, even the same value, counts as a change.
+        let before = float(&event.entity.nbt, SPEED).unwrap_or(0.0);
+        let was_over = util::boolean(&event.entity.nbt, kinetic::OVERSTRESSED);
         let speed_changed = float(&event.entity.nbt, SPEED) != Some(speed);
         if speed_changed {
             set_float(&mut event.entity.nbt, SPEED, speed);
         }
         let (over, theory) = kinetic::stress_at(host, pos);
         let mut sync = speed_changed | kinetic::note_stress(&mut event.entity.nbt, over, theory);
+        machines::fx::note_kinetic(host, pos, generated, (before, speed), (was_over, over), theory);
         if block == Block::Press {
             sync |= press::tick(host, pos, event.entity, speed, speed_changed);
         }
@@ -794,6 +798,10 @@ impl mod_api::Hooks for Mod {
         compat::events::standalone_models(event)
     }
 
+    fn register_particle_providers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterParticleProvidersEvent<'_>) {
+        machines::fx::register_providers(event)
+    }
+
     fn component_types(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ComponentTypesEvent<'_>) {
         compat::events::component_types(event)
     }
@@ -815,6 +823,7 @@ impl mod_api::Hooks for Mod {
             machines::copycat_props::level_tick(&mut **server, event.level);
             machines::structure_click::level_tick(&mut **server);
             machines::package_entity::level_tick(&mut **server);
+            machines::fx::level_tick(&mut **server);
         }
         compat::events::level_tick_post(host)
     }
@@ -826,6 +835,7 @@ impl mod_api::Hooks for Mod {
         machines::package_entity::client_tick(&mut *host);
         machines::outliner::client_tick(&*host);
         machines::soul_pulse::client_tick(&*host);
+        machines::fx::client_tick(&mut *host);
         machines::symmetry_wand::client_tick(&mut *host);
         machines::train_overlay::client_tick(&mut *host);
         machines::track_preview::client_tick(&*host);

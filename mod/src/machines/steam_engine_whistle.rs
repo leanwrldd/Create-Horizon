@@ -9,8 +9,7 @@
 //! - The sound is the whistle sample (`create:whistle`, `_low`, `_high`, three seconds that loop
 //!   in Create's `WhistleSoundInstance`) played from the server again every 60 ticks while the
 //!   whistle sounds, at its pitch (`2^(-pitch/12)`). It can't fade out: the sample being played
-//!   finishes when the whistle stops, and the chiff at the start and the steam jet particles are
-//!   not done. The content build imports Create's `sounds.json` and `.ogg` files from the jar.
+//!   finishes when the whistle stops. The steam is `fx.rs`. The content build imports Create's `sounds.json` and `.ogg` files from the jar.
 //! - The mouth's rise is worked out on the client from the time the whistle started or stopped
 //!   (`Since`, `From`, `On`), in closed form of Create's `LerpedFloat` chases, rather than
 //!   chased tick by tick.
@@ -301,6 +300,19 @@ fn increment_size(host: &mut dyn Host, root: Pos) {
 // --- drawing ------------------------------------------------------------------------------------------------------
 
 /// `WhistleRenderer`: the mouth rises and wiggles while the whistle sounds.
+/// The whistle's facing and the ordinal of its size while it sounds, for its steam.
+pub(super) fn sounding(host: &dyn Host, pos: Pos, nbt: &Compound) -> Option<(Dir, i32)> {
+    if !util::boolean(nbt, ON) {
+        return None;
+    }
+    let size = match size_of(host, pos) {
+        Size::Small => 0,
+        Size::Medium => 1,
+        Size::Large => 2,
+    };
+    Some((facing_of(host, pos), size))
+}
+
 fn draw_whistle(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let (Some(facing), Some(size)) = (
         host.block_state_property(event.state, "facing").and_then(Dir::from_name),

@@ -86,6 +86,7 @@ pub fn tick_linked(
     node: Node,
     links: Option<&[Pos]>,
 ) -> Option<(f32, bool)> {
+    let generated = node.generated;
     let (speed, breaks) = match links {
         Some(links) => networks().report_linked(host.dimension(), pos, node, links),
         None => networks().report(host.dimension(), pos, node),
@@ -95,12 +96,15 @@ pub fn tick_linked(
         return None;
     }
     // Compared first: writing to a block entity, even the same value, counts as a change.
+    let before = float(&entity.nbt, SPEED).unwrap_or(0.0);
+    let was_over = util::boolean(&entity.nbt, OVERSTRESSED);
     let mut changed = float(&entity.nbt, SPEED) != Some(speed);
     if changed {
         set_float(&mut entity.nbt, SPEED, speed);
     }
     let (over, theory) = stress_at(host, pos);
     changed |= note_stress(&mut entity.nbt, over, theory);
+    crate::machines::fx::note_kinetic(host, pos, generated, (before, speed), (was_over, over), theory);
     Some((speed, changed))
 }
 

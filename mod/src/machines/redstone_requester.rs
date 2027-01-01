@@ -285,14 +285,17 @@ impl Hooks for Requesters {
                 Trigger::Nothing => {}
                 Trigger::Denied => {
                     util::create_sound_at(host, "deny", pos, 0.5, 1.0);
+                    super::fx::show(host, super::fx::Shown::Refused, pos);
                 }
                 Trigger::Send { order, address, success_effect } => {
                     network::broadcast(host, freq, RequestType::Redstone, &order, &address);
                     if success_effect {
                         util::create_sound_at(host, "confirm", pos, 0.5, 1.5);
                         util::create_sound_at(host, "stock_link", pos, 1.0, 1.0);
+                        super::fx::show(host, super::fx::Shown::Wave, pos);
                     } else {
                         util::create_sound_at(host, "deny", pos, 0.5, 1.0);
+                        super::fx::show(host, super::fx::Shown::Refused, pos);
                     }
                 }
             }

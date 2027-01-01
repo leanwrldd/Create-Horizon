@@ -28,7 +28,7 @@
 //! - The remembered first lines of sign and lectern runs are kept in memory, not saved.
 //! - Text is plain, the bulb is lit by a plain model (no additive glow), and Create's
 //!   `StructureTransform` (moving the link on a contraption) is not here.
-//! - The link looks at the neighbouring block's redstone as `neighbor_signal` gives it, which
+//! - The link looks at the neighbouring block's redstone as `read_sides` gives it, which
 //!   counts a redstone wire beside it whichever way the wire points.
 
 use std::collections::BTreeMap;
@@ -58,8 +58,8 @@ use super::{display_link_source as sources, display_link_target as targets};
 use crate::util;
 
 pub const ID: &str = "create:display_link";
-const TUBE: &str = "create:block/display_link/tube";
-const GLOW: &str = "create:block/display_link/glow";
+pub(super) const TUBE: &str = "create:block/display_link/tube";
+pub(super) const GLOW: &str = "create:block/display_link/glow";
 const NAME_TAG: &str = "minecraft:name_tag";
 const CENTRE: [f32; 3] = [0.5; 3];
 

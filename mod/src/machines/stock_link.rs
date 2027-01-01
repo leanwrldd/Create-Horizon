@@ -13,15 +13,17 @@
 //!
 //! Known differences from Create:
 //! - Its signal is the strongest neighbour signal (Create skips the attached side, which a Packager never powers anyway).
-//! - No bulb light, and no Wi-Fi particles; the Wrench only picks it up.
+//! - The bulb is lit by a plain model (no additive glow), as the Display Link's; the Wrench only picks it up.
 
+use create_kinetics::rules::steam_engine::{horizontal_angle, vertical_angle};
 use create_kinetics::rules::stock_link as rules;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, DestroyBlockEvent, Flow, Hooks, Host,
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, DestroyBlockEvent, Flow, Hooks, Host,
     PlaceBlockEvent, UseItemOnEvent,
 };
 
+use super::display_link::{GLOW, TUBE};
 use super::logistics as network;
 use super::packager::PACKAGER;
 use crate::util;
@@ -72,6 +74,26 @@ impl Hooks for StockLinks {
     }
 
     /// The network the player tuned, `POWERED` from the neighbour signal, and the Packager turning `linked`.
+    /// `LinkBulbRenderer`: the bulb flashes when the network gives the link's Packager something to do.
+    fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        if event.block != network::STOCK_LINK {
+            return;
+        }
+        let Some(glow) = super::fx::bulb(event.pos, event.draw.game_time, event.draw.partial) else { return };
+        let property = |key: &str| host.block_state_property(event.state, key);
+        let (Some(face), Some(facing)) = (property("face"), property("facing").and_then(Dir::from_name)) else { return };
+        let Some(attached) = rules::AttachFace::from_name(face) else { return };
+        let connected = rules::connected_direction(attached, facing);
+        let draw = &mut *event.draw;
+        draw.push();
+        draw.rotate_about([0.0, 1.0, 0.0], horizontal_angle(connected) + 180.0, [0.5; 3]);
+        draw.rotate_about([1.0, 0.0, 0.0], -vertical_angle(connected) - 90.0, [0.5; 3]);
+        draw.translate(create_kinetics::rules::fx::bulb_offset(face, facing));
+        host.draw_model(draw, TUBE, 0xFF_FFFF);
+        host.draw_model(draw, GLOW, u32::from(glow) * 0x01_0101);
+        draw.pop();
+    }
+
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
         if &*event.stack.item != network::STOCK_LINK {
             return;

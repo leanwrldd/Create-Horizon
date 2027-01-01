@@ -106,6 +106,7 @@ pub mod fluids;
 pub mod flywheel;
 pub mod frogport;
 pub mod funnel;
+pub mod fx;
 pub mod gantry;
 pub mod gauge_box;
 pub mod gauge_screen;
