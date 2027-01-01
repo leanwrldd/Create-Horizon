@@ -944,6 +944,24 @@ pub(crate) fn handler_insert(
     }
 }
 
+/// `ItemHandlerBeltSegment.extractItem`: up to `count` of the stack on the belt block at `pos`.
+pub(crate) fn handler_extract(host: &mut dyn Host, pos: Pos, count: u32) -> Option<ItemStack> {
+    let s = seg(host, pos).filter(|s| s.slope.transports())?;
+    let index = host.mod_block_entity(pos).map(|e| int(&e.nbt, INDEX))?;
+    let controller = Chain::controller_of(pos, s.facing, s.slope, index);
+    let mut inventory = read_inventory(&host.mod_block_entity(controller)?.nbt);
+    let at = inventory.index_at(index)?;
+    let mut taken = inventory.items[at].stack.clone();
+    taken.count = taken.count.min(count);
+    inventory.items[at].stack.count -= taken.count;
+    inventory.items.retain(|item| item.stack.count > 0);
+    let kept = host.change_mod_block_entity(controller, &mut |entity| {
+        entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+    });
+    host.block_entity_sync(controller);
+    (kept && taken.count > 0).then_some(taken)
+}
+
 fn push_incoming(host: &mut dyn Host, controller: Pos, items: Vec<Item<ItemStack>>) {
     host.change_mod_block_entity(controller, &mut |entity| {
         let mut list = match get(&entity.nbt, INCOMING) {

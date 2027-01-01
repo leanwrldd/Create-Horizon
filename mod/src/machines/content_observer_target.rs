@@ -270,6 +270,9 @@ pub fn read_slots(host: &mut dyn Host, pos: Pos) -> Option<Vec<Option<ItemStack>
     if name == belt::ID {
         return belt::stack_on(&*host, pos).map(|stack| vec![stack]);
     }
+    if super::belt_items::is_tunnel(&name) {
+        return Some(vec![super::belt_items::held(&*host, pos)]);
+    }
     if depot::is_depot(&name) || name == EJECTOR {
         let mut slots = host.mod_block_entity(pos)?.items;
         slots.resize(depot::SLOTS, None);
@@ -291,6 +294,9 @@ pub fn read_slots(host: &mut dyn Host, pos: Pos) -> Option<Vec<Option<ItemStack>
 /// is no inventory.
 pub fn inventory_has(host: &mut dyn Host, pos: Pos, filter: &Filter) -> Option<bool> {
     let name = host.block(pos);
+    if super::belt_items::is_tunnel(&name) {
+        return Some(super::belt_items::held(&*host, pos).is_some_and(|stack| filter.test(&*host, &stack)));
+    }
     if name == belt::ID || name == depot::ID || !inv::is_inventory(host, pos) {
         return None;
     }

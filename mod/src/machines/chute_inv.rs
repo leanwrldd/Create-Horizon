@@ -21,6 +21,7 @@ use create_kinetics::rules::toolbox::is_toolbox;
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Compound, Hooks, Host, ItemStack, Tag, Text};
 
+use super::belt_items;
 use crate::{int, util};
 
 /// A module of shared code: no hooks of its own.
@@ -262,6 +263,7 @@ pub fn is_inventory(host: &mut dyn Host, pos: Pos) -> bool {
     match host.block(pos).as_str() {
         crate::belt::ID | crate::depot::ID | crate::depot::STATION => true,
         block if CONTAINERS.contains(&block) || super::postbox::is_postbox(block) => true,
+        block if belt_items::is_tunnel(block) => belt_items::exists(&*host, pos),
         _ => items_of(host, pos).is_some(),
     }
 }
@@ -272,7 +274,13 @@ fn slots(host: &mut dyn Host, pos: Pos) -> Vec<Slot<ItemStack>> {
     // `ItemDrainItemHandler.getStackInSlot`. ([`is_inventory`] doesn't count a drain: it has no handler for who asks no side.)
     let drain = host.block(pos) == super::item_drain::ID;
     let held = |entity: crate::compat::ModBlockEntity| super::item_drain::held(&entity.nbt).map(|stack| vec![(0, stack)]);
-    let found = if drain { host.mod_block_entity(pos).and_then(held) } else { items_of(host, pos) };
+    let found = if drain {
+        host.mod_block_entity(pos).and_then(held)
+    } else if belt_items::serves(&host.block(pos)) {
+        belt_items::held(&*host, pos).map(|stack| vec![(0, stack)])
+    } else {
+        items_of(host, pos)
+    };
     let Some(mut items) = found else {
         return Vec::new();
     };
@@ -325,6 +333,9 @@ pub fn take(host: &mut dyn Host, pos: Pos, face: Dir, plan: &Plan<ItemStack>) ->
     let mut taken: Option<ItemStack> = None;
     if host.block(pos) == super::item_drain::ID {
         return super::item_drain::handler_extract(host, pos, face, plan.count);
+    }
+    if belt_items::serves(&host.block(pos)) {
+        return belt_items::extract(host, pos, plan.count);
     }
     let interface = host.block(pos) == super::portable_interface::ITEMS;
     let mut takes = plan.takes.clone();
@@ -426,6 +437,9 @@ pub fn insert(
 ) -> Option<ItemStack> {
     if let Some(rest) = crate::belt::handler_insert(host, pos, stack, simulate) {
         return Some(rest);
+    }
+    if belt_items::is_tunnel(&host.block(pos)) {
+        return belt_items::insert(host, pos, stack, simulate);
     }
     // A Mechanical Crafter is the inventory of its whole grid (`ConnectedInput.getItemHandler`),
     // and answers a simulation too.

@@ -393,6 +393,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
   another holds it. Check the listening process' world and build, not that it is offscreen.
 
+### Hoppers on belts, the tunnels' item handler, belt funnels on a saw (2027-01-01)
+
+- **Hoppers ignored belts** until now: a hopper over a moving belt kept its items and one under it took none (seen on `611c66485b72`).
+  `machines/belt_items.rs` is the belt's one-slot handler (`ItemHandlerBeltSegment`), as the game's `ITEMS` capability and for Create's own blocks
+  through `chute_inv`. An Andesite Tunnel answers with the belt under it. A Brass Tunnel that distributes takes a stack when it holds none
+  (`BrassTunnelItemHandler`, `State::handler_takes`); taking out is always from the belt.
+- So a funnel on a belt's side takes items off it, and a Smart Observer or Threshold Switch reads a tunnel.
+- **Upright saw:** belt funnels stand on it. A pulling one facing against the way the items leave takes the results into the inventory behind it
+  (`tryExportingToBeltFunnel`); a full inventory or a powered funnel holds the saw up. A pushing one feeds it.
+- Played on `native-fe2aeab-2288d5fb5688`, no panics: 40 ingots from a hopper over a belt into a hopper under it, all 40; 12 into a Brass Tunnel, shared
+  between two depots and the belt, none lost; an Andesite Tunnel passing 12 on to the belt; both funnels on saws, a full chest, a powered funnel, each
+  then released; an andesite funnel on a belt's side; a Smart Observer on a Brass Tunnel lighting once for each stack.
+- Not seen: a Threshold Switch on a tunnel, another mod's pipes on a belt, a chute over a tunnel, the saw with a brass funnel.
+
 ### The old click controls are gone
 
 - **Sequenced Gearshift, Display Link and Filters** take the clicks they take in Create. Before their screens worked, a cursor, the Wrench, a name tag and

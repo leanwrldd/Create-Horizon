@@ -604,8 +604,13 @@ impl<S> Inventory<S> {
 
     /// `getStackAtOffset`: the first item on the block numbered `offset` from the start.
     pub fn stack_at(&self, offset: i32) -> Option<&Item<S>> {
+        self.index_at(offset).map(|index| &self.items[index])
+    }
+
+    /// Where [`Inventory::stack_at`]'s item is in the list.
+    pub fn index_at(&self, offset: i32) -> Option<usize> {
         let from = offset as f32;
-        self.items.iter().find(|item| item.pos > from && item.pos <= from + 1.0)
+        self.items.iter().position(|item| item.pos > from && item.pos <= from + 1.0)
     }
 
     /// Takes every item within `distance` of `position` (`applyToEachWithin` removing them, as
