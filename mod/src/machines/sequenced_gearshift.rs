@@ -22,20 +22,21 @@
 
 use std::collections::BTreeMap;
 
-use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::gearshift::{clutch_input, ends};
+use create_kinetics::rules::line_up::preferred_facing;
 use create_kinetics::rules::sequenced_gearshift::{
     self as rules, Cursor, Instruction, Modifier, Op, OVERSHOOT, Sequence,
 };
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign, looking};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign};
 use crate::compat::{
     AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow,
-    HasAnalogOutputEvent, Hooks, Host, LevelHost, PlaceBlockEvent, RightClickBlockEvent,
+    HasAnalogOutputEvent, Hooks, Host, LevelHost, RightClickBlockEvent,
     StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
 
 use super::encased;
+use crate::line_up::Placing;
 use crate::{kinetic, util};
 
 pub const ID: &str = "create:sequenced_gearshift";
@@ -315,37 +316,13 @@ impl Hooks for Sequencer {
         if item != ID {
             return None;
         }
-        let looked = looking(context.yaw, context.pitch);
-        let (axis, vertical) = rules::placed_state(looked.axis(), looking(context.yaw, 0.0));
+        let it = Placing::of(event);
+        let beside = preferred_facing(it.shaft()).filter(|_| !it.stance.sneaking);
+        let (axis, vertical) = rules::placed_state(beside.unwrap_or(it.stance.look).axis(), it.stance.horizontal);
         let state = level.state_with_property(event.state, "axis", axis.name())?;
         level
             .state_with_property(state, "vertical", if vertical { "true" } else { "false" })
             .map(Some)
-    }
-
-    /// Lines the block up with a shaft end beside it (`RotatedPillarKineticBlock.getPreferredAxis`),
-    /// unless the player sneaks.
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        if &*event.stack.item != ID {
-            return;
-        }
-        let Some(player) = host.acting_player() else { return };
-        if player.sneaking {
-            return;
-        }
-        let pos = event.pos;
-        let Some(preferred) = preferred_shaft(|side| encased::neighbour_kind(host, pos, side)).map(Dir::axis)
-        else {
-            return;
-        };
-        let (axis, vertical) = rules::placed_state(preferred, looking(player.yaw, 0.0));
-        if host.block_property(pos, "axis").as_deref() != Some(axis.name()) {
-            host.set_block_property(pos, "axis", axis.name());
-        }
-        let vertical = if vertical { "true" } else { "false" };
-        if host.block_property(pos, "vertical").as_deref() != Some(vertical) {
-            host.set_block_property(pos, "vertical", vertical);
-        }
     }
 
     /// An empty hand moves the cursor over the program's fields.

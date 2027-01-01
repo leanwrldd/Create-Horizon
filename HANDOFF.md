@@ -379,6 +379,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Placed right at once, and the chassis turns** (2027-01-01):
+- The Rotation Speed Controller, Sequenced Gearshift, Vertical Gearbox, gauges, Chute and Smart Chute get their state from `state_for_placement` instead
+  of a second change after it (`line_up::state_at` reads a neighbour there). The Packager does too, for what the level knows as an inventory; the rest
+  (a mod's container without an offered capability) is still found in `place_block`.
+- A Packager isn't placed against a Portable Storage Interface, and the player is told. The placement hook has no player, so the message goes out at the
+  end of the tick to the nearest one holding a Packager.
+- A chute's shape follows the block above it in the same update (`update_shape`).
+- The Wrench turns a chassis about the face clicked; the glue goes where it then joins another.
+- Played on `native-fe2aeab-eb0cb973978e`: each of these beside nothing, a shaft or a cogwheel; a Packager by a vault, barrel, depot and interface; chutes
+  on a side, under a diagonal one and with the target taken away; chassis turned, joined and picked up. (A click on the middle of a chassis' side is
+  the range box's, as in Create.)
+- A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
+  another holds it. Check the listening process' world and build, not that it is offscreen.
+
 **Whole layers, fluid levels, girders** (2027-01-01):
 - `multi_place.rs`: a Fluid Tank or Item Vault clicked on the end of a wide one places the whole layer (`tryMultiPlace`), at the end of the tick, once
   the hand has paid for the block clicked. Not when sneaking, with a Wand of Symmetry in the hotbar, or with too few in hand.

@@ -7,10 +7,6 @@
 //!
 //! A slime ball (or Super Glue) on a side makes it sticky, a sneaking empty hand removes the glue
 //! (`AbstractChassisBlock.useItemOn`). The range is a value box that shows with a Wrench in hand.
-//!
-//! Known differences from Create, for the README:
-//! - The Wrench doesn't turn a chassis (`IWrenchable` default): pick one up and place it again;
-//!   it is placed along the look or the neighbour (`LinearChassisBlock.getStateForPlacement`).
 
 use create_kinetics::rules::chassis::{self as rules, DEFAULT_RANGE, RANGE_KEY};
 use create_kinetics::rules::contraption::State;
@@ -114,6 +110,21 @@ fn glue_click(
     true
 }
 
+/// The Wrench (`IWrenchable.onWrenched`): a quarter turn about the face clicked. The glue stays on its properties, and goes
+/// where the chassis now joins another (`updateFromNeighbourShapes`).
+fn turn(host: &mut dyn Host, pos: Pos, face: Dir) {
+    super::encased::rotate_block(host, pos, face);
+    let Some(state) = state_at(host, pos) else { return };
+    for side in Dir::ALL {
+        let other = neighbour(host, util::add(pos, side.normal()));
+        if let Some(key) = rules::update_shape(&state, side, other.as_ref().map(|(name, axis)| (name.as_str(), *axis)))
+            && state.flag(key)
+        {
+            host.set_block_property(pos, key, "false");
+        }
+    }
+}
+
 impl Hooks for Chassis {
     fn block_entity(
         &self,
@@ -197,7 +208,12 @@ impl Hooks for Chassis {
             return Flow::Continue;
         };
         if item == util::WRENCH {
-            return util::wrench(host, pos, |_| {});
+            let face = Dir::from_normal(event.face);
+            return util::wrench(host, pos, |host| {
+                if let Some(face) = face {
+                    turn(host, pos, face);
+                }
+            });
         }
         if item != rules::SLIME_BALL && item != rules::SUPER_GLUE {
             return Flow::Continue;

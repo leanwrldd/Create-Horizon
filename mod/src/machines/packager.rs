@@ -28,10 +28,12 @@
 //! - A package slides out of the hatch visually, but the hatch faces the inventory side as in
 //!   Create (the tray and the hatch are drawn on the side opposite `facing`).
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use create_kinetics::rules::advancements::PACKAGER as PACKAGER_AWARD;
 use create_kinetics::rules::package::{self as package_rules, Slot, empty_contents};
+use create_kinetics::rules::nixie_tube::nearest_looking;
+use create_kinetics::rules::portable_interface::ITEM_INTERFACE;
 use create_kinetics::rules::packager::{self as rules, Cue, Edge, State};
 use create_kinetics::{Dir, Pos};
 use super::advancements::award;
@@ -39,14 +41,14 @@ use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
     ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModBlockEntity, ModContainer, PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent, serde_json,
+    LevelHost, LevelTickPostEvent, ModBlockEntity, ModContainer, PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent,
+    StateForPlacementEvent, Tag, Text, UseItemOnEvent, serde_json,
 };
 
 use super::chute_inv as inv;
 use super::package as items;
 use super::packager_inv as target_inv;
-use crate::util;
+use crate::{line_up, util};
 
 pub const PACKAGER: &str = "create:packager";
 pub const REPACKAGER: &str = "create:repackager";
@@ -72,6 +74,9 @@ const COOLDOWN: &str = "CooldownUntil";
 /// Frogport on top of it (`wakeTheFrogs`) pulls from its inventory then. The Frogport module
 /// fills it in when it starts.
 pub(crate) static WAKE_FROGS: OnceLock<fn(&mut dyn Host, Pos)> = OnceLock::new();
+
+/// Where a Packager was last refused for the interface behind it.
+static REFUSED: Mutex<Option<Pos>> = Mutex::new(None);
 
 struct Packagers;
 
@@ -708,16 +713,55 @@ impl Hooks for Packagers {
         draw.still();
     }
 
-    /// `PackagerBlock.getStateForPlacement` (the part that needs no neighbours): the way the
-    /// player looks. The inventory it turns its back on is found when it is placed.
+    /// `PackagerBlock.getStateForPlacement`: its back to the first inventory in the order the player looks; nothing is
+    /// placed against a Portable Storage Interface. An inventory the level doesn't know as one is found in `place_block`.
     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
         let context = event.context;
         if &*context.item != PACKAGER && &*context.item != REPACKAGER {
             return None;
         }
-        let order = rules::nearest_looking(context.yaw, context.pitch);
-        let facing = rules::preferred_facing(order, order[0], &|_| false, context.sneaking);
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        let pos = [context.pos.x, context.pos.y, context.pos.z];
+        let block = |side: Dir| line_up::state_at(level, util::add(pos, side.normal())).map(|state| state.name);
+        let takes = |side: Dir| {
+            let Some(block) = block(side) else { return false };
+            let offers = || level.inner()?.has_item_capability(util::add(pos, side.normal()), None);
+            !target_inv::is_packager(&block) && (block == ITEM_INTERFACE || offers() == Some(true))
+        };
+        let clicked = util::dir(context.face);
+        let order = nearest_looking(context.yaw, context.pitch, clicked, context.replace_clicked);
+        let nearest = rules::nearest_looking(context.yaw, context.pitch)[0];
+        let facing = rules::preferred_facing(order, nearest, &takes, context.sneaking);
+        if block(facing.opposite()).as_deref() == Some(ITEM_INTERFACE) {
+            *REFUSED.lock().unwrap_or_else(PoisonError::into_inner) = Some(pos);
+            return Some(None);
+        }
+        let state = level.state_with_property(event.state, "facing", facing.name())?;
+        let powered = level.inner().and_then(|inner| inner.try_has_neighbor_signal(pos)) == Some(true);
+        level.state_with_property(state, "powered", if powered { "true" } else { "false" }).map(Some)
+    }
+
+    /// Tells the player whose Packager was refused: the placement hook knows neither them nor a way to speak.
+    fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
+        if host.window() {
+            return;
+        }
+        let Some(pos) = REFUSED.lock().unwrap_or_else(PoisonError::into_inner).take() else { return };
+        let at = util::centre(pos);
+        let holds = |uuid: u128| {
+            [EquipmentSlot::MainHand, EquipmentSlot::OffHand]
+                .into_iter()
+                .any(|slot| host.player_equipment(uuid, slot).is_some_and(|stack| is_ours(&stack.item)))
+        };
+        let away = |p: [f64; 3]| (0..3).map(|i| (p[i] - at[i]).powi(2)).sum::<f64>();
+        let player = host
+            .server_players()
+            .into_iter()
+            .filter(|player| away(player.position) < 100.0 && holds(player.uuid))
+            .min_by(|a, b| away(a.position).total_cmp(&away(b.position)));
+        if let Some(player) = player {
+            let text = "A Packager can't work against a Portable Storage Interface";
+            host.action_bar(player.uuid, Text::translate_with_fallback("create.packager.no_portable_storage", text, vec![]));
+        }
     }
 
     /// `PackagerBlock.getStateForPlacement`'s inventory search, and `POWERED` from the neighbour

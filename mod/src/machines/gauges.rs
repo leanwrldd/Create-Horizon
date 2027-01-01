@@ -10,15 +10,15 @@ use create_kinetics::rules::gauges::{
     Context, Placing, dial_after, head_faces, head_turn, horizontal, placement, rotation_axis,
     speed_dial, stress_dial, wrenched,
 };
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
-    PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use super::encased;
-use crate::{kinetic, util};
+use crate::{kinetic, line_up, util};
 
 pub(super) const SPEEDOMETER: &str = "create:speedometer";
 pub(super) const STRESSOMETER: &str = "create:stressometer";
@@ -219,51 +219,20 @@ impl Hooks for Gauges {
         if !IDS.contains(&context.item.as_str()) {
             return None;
         }
-        // The shafts beside it are looked for after placing (`place_block`).
+        let it = line_up::Placing::of(event);
         let placed = placement(
             Context {
-                face: util::dir(context.face),
+                face: it.clicked,
                 horizontal: horizontal(context.yaw),
-                looking: looking(context.yaw, context.pitch),
+                looking: it.stance.look,
             },
-            false,
-            |_| false,
+            it.shaft()(it.clicked.opposite()),
+            it.shaft(),
         );
         let state = level.state_with_property(event.state, "facing", placed.facing.name())?;
         level
             .state_with_property(state, "axis_along_first", flag_name(placed.along_first))
             .map(Some)
-    }
-
-    /// `GaugeBlock.getStateForPlacement` against the blocks that are there: a gauge placed on the
-    /// end of a shaft turns to take it, and lines up with shafts beside it.
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        if !IDS.contains(&&*event.stack.item) {
-            return;
-        }
-        let Some(player) = host.acting_player() else {
-            return;
-        };
-        let pos = event.pos;
-        // The clicked face is the facing the state for placement gave it.
-        let Some(face) = util::facing(host, pos, "facing") else {
-            return;
-        };
-        let beside = |host: &dyn Host, side: Dir| {
-            encased::neighbour_kind(host, pos, side).is_some_and(|kind| kind.has_shaft(side.opposite()))
-        };
-        let on_shaft = encased::neighbour_kind(host, pos, face.opposite())
-            .is_some_and(|kind| kind.has_shaft(face));
-        let placed = placement(
-            Context {
-                face,
-                horizontal: horizontal(player.yaw),
-                looking: looking(player.yaw, player.pitch),
-            },
-            on_shaft,
-            |side| beside(host, side),
-        );
-        set_placing(host, pos, placed);
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
