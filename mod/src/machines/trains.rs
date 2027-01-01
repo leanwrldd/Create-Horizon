@@ -1494,7 +1494,8 @@ pub fn carriage_info(dimension: &str, train: Uuid, carriage: i32, seat: Option<P
 }
 
 /// The entity ids of everyone who wears the Train Hat now (`EntityHats.shouldRenderTrainHat`): the riders of a conductor seat, of a
-/// carriage with a schedule (a player's needs none). The client draws the hat on these (`train_hat.rs`). The head slot isn't read.
+/// carriage with a schedule (a player's needs none). `train_hat.rs` leaves out
+/// a head that wears something and tells the clients.
 pub fn hat_wearers(host: &dyn Host, dimension: &str) -> Vec<u32> {
     use create_kinetics::rules::trains::schedule_hand::{HatView, wears_train_hat};
     let keys: Vec<Key> = lock(&DIMS).get(dimension).map(|d| d.carriages.keys().copied().collect()).unwrap_or_default();

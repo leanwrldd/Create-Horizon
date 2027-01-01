@@ -3,7 +3,7 @@
 Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.STOCK_TICKER` (`SharedProperties.softMetal`, `SoundType.GLASS`, `axeOrPickaxe`,
 a `LogisticallyLinkedBlockItem`, blockstate `horizontalBlock` with `block/stock_ticker`), `StockTickerBlock` (`facing`),
 `AllShapes.STOCK_TICKER` (`shape(1, 0, 1, 15, 4, 15).add(2, 0, 2, 14, 16, 14)`),
-`data/create/recipe/crafting/logistics/stock_ticker`. The `_clear` recipe isn't declared (no frequency in the item). The
+`data/create/recipe/crafting/logistics/stock_ticker` and `stock_ticker_clear`. The
 behaviour is `mod/src/machines/stock_ticker.rs` and `logistics.rs`.
 """
 from gen_content import HORIZONTAL_FACING_STATE, block
@@ -26,6 +26,11 @@ RECIPES = {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["C", "A", "B"],
         "key": {"A": "create:stock_link", "B": "#c:ingots/gold", "C": "#c:glass_blocks"},
+        "result": {"id": "create:stock_ticker", "count": 1},
+    },
+    # Alone in the grid it forgets its network.
+    "crafting/logistics/stock_ticker_clear": {
+        "type": "minecraft:crafting_shapeless", "category": "misc", "ingredients": ["create:stock_ticker"],
         "result": {"id": "create:stock_ticker", "count": 1},
     },
 }

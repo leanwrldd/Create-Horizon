@@ -1,6 +1,6 @@
-//! The commands that stand in for the Factory Gauge's screen and value box and the Table Cloth's price tag
-//! (`FactoryPanelScreen`, `FactoryPanelBehaviour.createBoard` / `setValueSettings`, `FactoryPanelConfigurationPacket`,
-//! `TableClothFilteringBehaviour.createBoard` / `setValueSettings`): what a player types and what it asks for.
+//! The commands that stand in for the Factory Gauge's screen and value box (`FactoryPanelScreen`,
+//! `FactoryPanelBehaviour.createBoard` / `setValueSettings`, `FactoryPanelConfigurationPacket`): what a player types and what it
+//! asks for.
 //!
 //! No game types. An item is named by id (`minecraft:` is assumed without a namespace).
 
@@ -153,39 +153,6 @@ pub fn parse_gauge(line: &str) -> Result<Gauge, String> {
     }
 }
 
-/// What the player asked of the Table Cloth they have selected (`/cloth ...`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Cloth {
-    /// No argument: the shop's goods and price.
-    Show,
-    /// `price <n>`: how many of the price item one order costs (`setValueSettings`: at least 1, at most 100).
-    Price(i32),
-    /// `price none`: the price item is taken away.
-    NoPrice,
-    /// `partial`-like switches don't exist on a cloth; `owner` shows who may change the price.
-    Owner,
-}
-
-/// `/cloth <line>`.
-pub fn parse_cloth(line: &str) -> Result<Cloth, String> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    let Some(first) = words.first() else {
-        return Ok(Cloth::Show);
-    };
-    match *first {
-        "price" => match words.get(1) {
-            Some(&"none") => Ok(Cloth::NoPrice),
-            Some(text) => {
-                let n: i32 = text.parse().map_err(|_| format!("'{text}' is not an amount"))?;
-                Ok(Cloth::Price(n.clamp(1, 100)))
-            }
-            None => Err("Use /cloth price <1-100|none>; sneak-click the cloth with the price item first".to_owned()),
-        },
-        "owner" => Ok(Cloth::Owner),
-        other => Err(format!("Unknown: /cloth {other} (price, owner)")),
-    }
-}
-
 /// A switch like `on` and `off`, for commands that take one.
 pub fn flag(text: &str) -> Result<bool, String> {
     parse_flag(text)
@@ -234,16 +201,5 @@ mod tests {
         assert_eq!(parse_gauge("disconnect 0 0 0 br"), Ok(Gauge::Disconnect { pos: [0, 0, 0], slot: Slot::BottomRight }));
         assert!(parse_gauge("connect 1 2").is_err());
         assert!(parse_gauge("fly").is_err());
-    }
-
-    #[test]
-    fn cloth_prices_stay_in_the_value_box_range() {
-        assert_eq!(parse_cloth(""), Ok(Cloth::Show));
-        assert_eq!(parse_cloth("price 5"), Ok(Cloth::Price(5)));
-        assert_eq!(parse_cloth("price 0"), Ok(Cloth::Price(1)));
-        assert_eq!(parse_cloth("price 500"), Ok(Cloth::Price(100)));
-        assert_eq!(parse_cloth("price none"), Ok(Cloth::NoPrice));
-        assert!(parse_cloth("price").is_err());
-        assert!(parse_cloth("price x").is_err());
     }
 }

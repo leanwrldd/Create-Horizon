@@ -30,6 +30,8 @@ pub enum FilterKind {
     Actor,
     /// `FactoryPanelBehaviour`: the item a panel of a Factory Gauge watches; `gauge_box` words it.
     Panel,
+    /// `TableClothFilteringBehaviour`: what an order at a Table Cloth's shop costs.
+    Price,
 }
 
 impl FilterKind {
@@ -44,6 +46,7 @@ impl FilterKind {
             FilterKind::Supply => "create.logistics.creative_crate.supply",
             FilterKind::Actor => "create.contraptions.contoller.target",
             FilterKind::Panel => "create.factory_panel.new_factory_task",
+            FilterKind::Price => "create.table_cloth.price_per_order",
         }
     }
 }
@@ -97,6 +100,7 @@ impl BoxDef {
     pub fn behaviour(&self) -> Option<Behaviour> {
         match self.kind {
             Kind::Filter { kind: FilterKind::Panel, .. } => Some(Behaviour::Target),
+            Kind::Filter { kind: FilterKind::Price, .. } => Some(Behaviour::Price),
             Kind::Filter { .. } => Some(Behaviour::Amount),
             Kind::Value { behaviour, .. } => Some(behaviour),
         }
@@ -250,6 +254,10 @@ static CONTROLS: [BoxDef; 1] = [filter(Slot::Controls, FilterKind::Actor, never,
 
 // `ItemHatchBlockEntity.addBehaviours`.
 static ITEM_HATCH: [BoxDef; 1] = [filter(Slot::Hatch, FilterKind::Items, never, always)];
+
+// `TableClothBlockEntity.addBehaviours`: the price tag, only on a shop (`isActive`); it takes an amount once it has an item.
+static PRICE_TAG: [BoxDef; 1] =
+    [filter(Slot::PriceTag, FilterKind::Price, |p| p.flag("fact:priced"), |p| p.flag("fact:shop"))];
 
 /// `FactoryPanelBlockEntity.addBehaviours`: a box for each panel that is there.
 const fn panel(slot: u8, active: fn(&Props) -> bool) -> BoxDef {
@@ -428,6 +436,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:contraption_controls" => &CONTROLS,
         // The copper one and the sixteen dyed ones.
         name if name.starts_with("create:") && name.ends_with("_valve_handle") => &VALVE_HANDLE,
+        name if super::table_cloth::is_cloth(name) => &PRICE_TAG,
         _ => &[],
     }
 }
@@ -586,6 +595,44 @@ mod tests {
         assert!(pose.front(0.5)[2] > at[2] + 0.2);
         // And reads upright.
         assert!(pose.apply([0.0, 0.5, 0.0])[1] > at[1] + 0.2);
+    }
+
+    #[test]
+    fn a_shop_has_its_price_tag_down_its_front_or_on_its_edge() {
+        let shop = |facing: &'static str, occluded: bool, priced: bool| {
+            move |key: &str| match key {
+                "fact:shop" => Some("true".to_owned()),
+                "fact:priced" => Some(priced.to_string()),
+                "fact:side_occluded" => Some(occluded.to_string()),
+                "fact:shop_facing" => Some(facing.to_owned()),
+                _ => None,
+            }
+        };
+        let block = "create:red_table_cloth";
+        let get = shop("south", false, true);
+        let p = props(block, &get);
+        let def = &boxes(block)[0];
+        assert_eq!((def.label(), def.behaviour()), ("create.table_cloth.price_per_order", Some(Behaviour::Price)));
+        assert!(def.shows_count(&p));
+        let at = def.slot.offset(&p, Dir::Up).unwrap();
+        assert!((at[0] - 12.0 / 16.0).abs() < 1e-9 && (at[1] + 2.75 / 16.0).abs() < 1e-9 && (at[2] - 16.75 / 16.0).abs() < 1e-9);
+        assert!(hit_box(block, &p, Dir::South, [0.75, -0.17, 17.0 / 16.0], false).is_some());
+        assert!(hit_box(block, &p, Dir::Up, [0.5, 0.0625, 0.5], false).is_none());
+        // It faces out of the front, upright.
+        let pose = def.slot.pose(&p, Dir::Up).unwrap();
+        assert!(pose.front(0.5)[2] > at[2] + 0.2 && pose.apply([0.0, 0.5, 0.0])[1] > at[1] + 0.2);
+        // Turned to the west it is on the west side, and with that side covered it lies on top, facing up.
+        let get = shop("west", false, false);
+        let p = props(block, &get);
+        assert!(def.slot.offset(&p, Dir::Up).unwrap()[0] < 0.0 && !def.shows_count(&p));
+        let get = shop("west", true, false);
+        let p = props(block, &get);
+        let at = def.slot.offset(&p, Dir::Up).unwrap();
+        assert!((at[0] - 0.75 / 16.0).abs() < 1e-9 && (at[2] - 0.5).abs() < 1e-9);
+        assert!(def.slot.pose(&p, Dir::Up).unwrap().front(0.5)[1] > at[1] + 0.2);
+        // A cloth that sells nothing has no tag.
+        let none = |_: &str| None;
+        assert!(!(def.active)(&props(block, &none)));
     }
 
     #[test]

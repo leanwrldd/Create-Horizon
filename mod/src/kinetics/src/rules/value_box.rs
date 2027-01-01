@@ -206,6 +206,9 @@ pub enum Slot {
     Basin,
     /// `ContraptionControlsBlockEntity.ControlsSlot`: on the slope under the button. Not sided (Create draws it once a side).
     Controls,
+    /// `TableClothFilterSlot`: on the price tag of a Table Cloth's shop, which hangs down the cloth's front (`fact:shop_facing`) or lies
+    /// on its edge where the front is covered (`fact:side_occluded`). Not sided.
+    PriceTag,
     /// `FactoryPanelSlotPositioning`: a panel of a Factory Gauge, by its place in `factory_gauge::Slot::ALL`. Not sided.
     Panel(u8),
 }
@@ -277,6 +280,7 @@ impl Slot {
                 | Slot::BrassDiode
                 | Slot::Hatch
                 | Slot::Controls
+                | Slot::PriceTag
                 | Slot::Panel(_)
         )
     }
@@ -345,6 +349,7 @@ impl Slot {
             | Slot::CreativeCrate
             | Slot::Hatch
             | Slot::Controls
+            | Slot::PriceTag
             | Slot::BrassDiode => true,
             Slot::Extender { shaft } => {
                 let Some(facing) = p.dir("facing") else {
@@ -476,6 +481,10 @@ impl Slot {
             Slot::Ejector => Some(sided_offset(voxel_space(8.0, 6.0, 15.5), side)),
             Slot::BrassDiode => Some(voxel_space(8.0, 2.6, 8.0)),
             Slot::Hatch => Some(rotate_centered(voxel_space(8.0, 5.15, 9.5), horizontal_angle(p.dir("facing")?), Axis::Y)),
+            Slot::PriceTag => {
+                let at = if p.flag("fact:side_occluded") { voxel_space(8.0, 0.75, 15.25) } else { voxel_space(12.0, -2.75, 16.75) };
+                Some(rotate_centered(at, horizontal_angle(p.dir("fact:shop_facing")?), Axis::Y))
+            }
             Slot::Panel(slot) => {
                 let (face, facing) = panel_face(p)?;
                 Some(gauge::center_of_slot(face, facing, panel_slot(slot)?))
@@ -562,6 +571,10 @@ impl Slot {
                 vec![(Axis::Y, horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0), (Axis::X, 67.5)]
             }
             Slot::Hatch => vec![(Axis::Y, horizontal_angle(p.dir("facing").unwrap_or(Dir::North))), (Axis::X, -45.0)],
+            Slot::PriceTag => {
+                let y = 180.0 + horizontal_angle(p.dir("fact:shop_facing").unwrap_or(Dir::South));
+                vec![(Axis::Y, y), (Axis::X, if p.flag("fact:side_occluded") { 90.0 } else { 0.0 })]
+            }
             Slot::Panel(_) => match panel_face(p) {
                 Some((face, facing)) => {
                     vec![(Axis::Y, gauge::y_rot(face, facing) + 180.0), (Axis::X, -gauge::x_rot(face))]

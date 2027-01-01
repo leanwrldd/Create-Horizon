@@ -391,11 +391,32 @@ pub(crate) fn put_back(host: &mut dyn Host, pos: Pos, face: Dir, stack: ItemStac
 
 // --- putting in -----------------------------------------------------------------------------
 
+/// How much of `stack` the containers at `members` would take through `face`: put in, counted and taken back.
+fn room(host: &mut dyn Host, members: &[Pos], face: Dir, stack: &ItemStack) -> u32 {
+    use mod_api::HostTransaction as _;
+    let server = host.new_server();
+    let (Some(level), Some(new)) = (server.level(server.dimension()), crate::compat::events::stack_new(&*server, stack)) else { return 0 };
+    let resource = mod_api::ItemResource::of(&new);
+    let asked = server.transaction(|server, tx| -> Result<(), u32> {
+        let mut moved = 0;
+        for &pos in members {
+            let Some(cap) = level.capability(server, &mod_api::ITEMS, pos, Some(util::direction(face))) else { continue };
+            for slot in 0..cap.size(server) {
+                if moved < stack.count {
+                    moved += cap.insert(server, tx, slot, &resource, stack.count - moved).min(stack.count - moved);
+                }
+            }
+        }
+        // An error takes everything back.
+        Err(moved)
+    });
+    asked.err().unwrap_or(0)
+}
+
 /// `ItemHandlerHelper.insertItemStacked` into the inventory at `pos`, reached through its side
 /// `face`: what is left of `stack` (count 0 when all went in). `None` where there is no
 /// inventory. A belt or a depot takes it as a hopper's drop (`ItemHandlerBeltSegment`,
-/// `DepotItemHandler`); a container takes it for real, `simulate` or not, as the host can't ask
-/// first (a `simulate` into a container answers that nothing fits).
+/// `DepotItemHandler`). With `simulate` nothing moves and the answer is the same.
 pub fn insert(
     host: &mut dyn Host,
     pos: Pos,
@@ -427,7 +448,11 @@ pub fn insert(
         return None;
     }
     if simulate {
-        return Some(stack.clone());
+        let members: Vec<Pos> = if host.block(pos) == VAULT { parts(host, pos).into_iter().map(|(at, _)| at).collect() } else { vec![pos] };
+        let left = stack.count - room(host, &members, face, stack);
+        let mut rest = stack.clone();
+        rest.count = left;
+        return Some(rest);
     }
     if host.block(pos) == VAULT {
         // Into the first block of the vault with room, as the combined handler fills its slots.

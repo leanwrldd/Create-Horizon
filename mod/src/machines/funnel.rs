@@ -157,9 +157,10 @@ fn belt_facing(host: &dyn Host, pos: Pos) -> Option<Dir> {
 }
 
 /// `DirectBeltInputBehaviour.canSupportBeltFunnels` / `BeltFunnelBlock.isOnValidBelt` for the
-/// block at `pos`: a belt that carries items, or a depot.
+/// block at `pos`: a belt that carries items, a depot or a Weighted Ejector.
 fn supports_belt_funnels(host: &dyn Host, pos: Pos) -> bool {
-    belt_facing(host, pos).is_some() || crate::depot::is_depot(&host.block(pos))
+    let block = host.block(pos);
+    belt_facing(host, pos).is_some() || crate::depot::is_depot(&block) || block == super::weighted_ejector::ID
 }
 
 /// `FunnelBlockEntity.determineCurrentMode`.
@@ -494,7 +495,8 @@ fn try_insert(
 /// `handleBeltFunnelOutput`: what is on the belt below is taken in as it reaches the funnel.
 fn pull_from_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View, now: i64) {
     let below = add(pos, Dir::Down);
-    if crate::depot::is_depot(&host.block(below)) {
+    let block = host.block(below);
+    if crate::depot::is_depot(&block) || super::weighted_ejector::funnel_may_pull(host, below, &block, v.facing) {
         if v.shape == Shape::Pulling && !v.powered {
             take_from_depot(host, pos, entity, v, below, now);
         }
@@ -615,7 +617,30 @@ fn direct_belt_input(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate:
     inv::insert(host, behind(pos, &v), v.facing, stack, false).unwrap_or_else(|| stack.clone())
 }
 
-/// `DirectBeltInputBehaviour.tryExportingToBeltFunnel` for a block that has a funnel on top (the Item Drain's output):
+/// The way the funnel at `pos` faces (`AbstractFunnelBlock.getFunnelFacing`).
+pub(super) fn funnel_facing(host: &dyn Host, pos: Pos) -> Option<Dir> {
+    is_funnel(&host.block(pos)).then(|| util::facing(host, pos, "facing")).flatten()
+}
+
+/// Whether the block at `pos` is a funnel that lets its items out (`FunnelBlock.EXTRACTING`).
+pub(super) fn is_open(host: &dyn Host, pos: Pos) -> bool {
+    view(host, pos).is_some_and(|v| v.extracting)
+}
+
+/// [`export_from_below`] asked first (`simulate`): how much of `stack` would be left.
+pub(super) fn would_export_from_below(host: &mut dyn Host, funnel: Pos, stack: &ItemStack, side: Dir) -> Option<u32> {
+    let v = view(host, funnel)?;
+    if !create_kinetics::rules::item_drain::belt_funnel_applies(v.belt, v.shape == Shape::Pulling, v.facing, side) {
+        return None;
+    }
+    let entity = host.mod_block_entity(funnel)?;
+    if v.powered || !filter_of(&v, &entity.nbt).test(host, stack) {
+        return Some(stack.count);
+    }
+    Some(inv::insert(host, behind(funnel, &v), v.facing, stack, true).map_or(stack.count, |rest| rest.count))
+}
+
+/// `DirectBeltInputBehaviour.tryExportingToBeltFunnel` for a block that has a funnel on top (the Item Drain's output, the Weighted Ejector going off):
 /// the funnel at `funnel` takes `stack` into the inventory behind it if it is a belt funnel in its pulling shape facing
 /// `side`. `None` when the block there is no such funnel (the stack goes on as it would), the stack itself when the funnel
 /// is powered, else what is left. The funnel flaps when it took something.

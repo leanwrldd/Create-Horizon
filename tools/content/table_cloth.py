@@ -9,7 +9,7 @@ three covers (`ANDESITE_TABLE_CLOTH` from `SharedProperties.stone` and `MapColor
 `inside_step_sound_blocks`, stonecut from Andesite Alloy or a brass or copper ingot, two for one), `TableClothBlock` (`entity`, which
 isn't kept here: every cloth has a block entity), `AllShapes.TABLE_CLOTH` (`shape(-1, -9, -1, 17, 1, 17)`, the outline and what a click
 hits) and `TABLE_CLOTH_OCCLUSION` (`shape(0, 0, 0, 16, 1, 16)`, what collides), `AllItems.SHOPPING_LIST` (`stacksTo(1)`). The `_clear`
-recipes aren't declared: a cloth carries no order here. The behaviour is `mod/src/machines/table_cloth.rs`.
+recipes (`crafting/logistics/<name>_table_cloth_clear`, Create's own files) take the order out of a shop's cloth. The behaviour is `mod/src/machines/table_cloth.rs`.
 """
 from gen_content import block
 
@@ -28,6 +28,9 @@ COVERS = [
 # The outline reaches a texel past the block and 9 below (the click's shape); the cloth itself is one texel thick.
 OUTLINE = {"default": [[-1 / 16, -9 / 16, -1 / 16, 17 / 16, 1 / 16, 17 / 16]]}
 COLLISION = {"default": [[0, 0, 0, 1, 1 / 16, 1]]}
+
+# `AllPartialModels.TABLE_CLOTH_PRICE_TOP`, `TABLE_CLOTH_PRICE_SIDE` and the stock keeper's `LOGISTICS_HAT`.
+MODELS = ["block/table_cloth/price_tag_top", "block/table_cloth/price_tag_side", "entity/logistics_hat"]
 
 BLOCKS = {}
 NAMES = {}
@@ -75,6 +78,13 @@ for cover, hardness, resistance, sounds, map_color, ingredient in COVERS:
     label = ingredient.removeprefix("#").split(":", 1)[-1].replace("/", "_")
     RECIPES[f"{name}_from_{label}_stonecutting"] = {
         "type": "minecraft:stonecutting", "ingredient": ingredient, "result": {"id": f"create:{name}", "count": 2}}
+
+# A cloth alone makes one without an order.
+for name in BLOCKS:
+    RECIPES[f"crafting/logistics/{name}_clear"] = {
+        "type": "minecraft:crafting_shapeless", "category": "misc", "ingredients": [f"create:{name}"],
+        "result": {"id": f"create:{name}", "count": 1},
+    }
 
 # `AllItems.SHOPPING_LIST`: `stacksTo(1)`.
 ITEMS = {"shopping_list": {"template": "minecraft:iron_ingot", "max_stack_size": 1}}

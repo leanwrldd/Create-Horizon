@@ -4,7 +4,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.FACTORY_GAUGE` (`SharedProperties.c
 `cutoutMipped`, `pickaxeOnly`, a `FactoryPanelBlockItem`, blockstate `horizontalFaceBlock` with the partial base model),
 `FactoryPanelBlock` (`FaceAttachedHorizontalDirectionalBlock`: `face`, `facing`, `waterlogged` and `powered`), `AllShapes.FACTORY_PANEL_FALLBACK` (`shape(0, 0, 0, 16, 2, 16).forDirectional(UP)`, looked up by the connected direction;
 Create builds the real shape from the active panels, `FactoryPanelBlockEntity.getShape`, and has no collision but for a null entity),
-`recipe/crafting/logistics/factory_gauge` (`factory_gauge_clear` isn't declared: the item carries no frequency here),
+`recipe/crafting/logistics/factory_gauge` and `factory_gauge_clear`,
 `loot_table/blocks/factory_gauge`. The behaviour is `mod/src/machines/factory_gauge.rs`.
 """
 from gen_content import block, facing_shapes
@@ -56,5 +56,10 @@ RECIPES = {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:stock_link", "create:precision_mechanism"],
         "result": {"id": "create:factory_gauge", "count": 2},
+    },
+    # Alone in the grid it forgets its network.
+    "crafting/logistics/factory_gauge_clear": {
+        "type": "minecraft:crafting_shapeless", "category": "misc", "ingredients": ["create:factory_gauge"],
+        "result": {"id": "create:factory_gauge", "count": 1},
     },
 }

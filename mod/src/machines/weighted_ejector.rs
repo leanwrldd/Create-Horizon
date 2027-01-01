@@ -16,16 +16,13 @@
 //! - What stands on it is found by polling each tick rather than on landing
 //!   (`updateEntityAfterFallOn`), and is eased to the middle first as Create does. Players and mobs
 //!   are thrown by setting their position and velocity (a player is told by message, as the Encased Fan
-//!   does); the Elytra is not deployed, no advancement, and items on the lid don't trigger it unless
-//!   they are inserted.
+//!   does), and items on the lid don't trigger it unless they are inserted.
 //! - A held stack and stacks put on by belts are merged at once into the held stack
 //!   (`enableMerging`, without the `incoming` list's slide), up to the stack size setting or the item's
-//!   limit. No output buffer or processing (nothing presses on an ejector). A belt funnel above the
-//!   ejector doesn't take the stack instead of the arc (`tryExportingToBeltFunnel`); an observer
-//!   beside it isn't pulsed.
+//!   limit. No output buffer or processing (nothing presses on an ejector).
 //! - Only the first launched item of each launch, once every 120 ticks, is traced for blocks in its
 //!   way (`ejectorScanInterval`), through the block outline rather than its collider
-//!   (`pick_block`), and an open extracting funnel doesn't count as a miss.
+//!   (`pick_block`).
 //! - Redstone is polled every other tick; no friction change
 //!   while launching, no fall damage change.
 //! - Saved state: `HorizontalDistance`, `VerticalDistance`, `Powered`, `State` and the held stack
@@ -413,6 +410,33 @@ fn standing(host: &mut dyn Host, pos: Pos) -> Vec<u32> {
         .collect()
 }
 
+/// Whether the player's chest slot holds an Elytra (`ElytraItem`).
+fn wears_elytra(host: &dyn Host, entity: mod_api::EntityRef) -> bool {
+    let chest = host.living(entity).and_then(|living| living.equipment(host.new_host(), mod_api::EquipmentSlot::Chest));
+    chest.is_some_and(|stack| stack.item().id(host.new_host()).to_string() == "minecraft:elytra")
+}
+
+/// The observers that watch the ejector see it go off (`ObserverBlock.updateShape`).
+fn pulse_observers(host: &mut dyn Host, pos: Pos) {
+    for side in Dir::ALL {
+        let at = util::add(pos, side.normal());
+        if host.block(at) != "minecraft:observer" || !rules::pulses_observer(side, util::facing(&*host, at, "facing")) {
+            continue;
+        }
+        let server = host.new_server();
+        let Some(level) = server.level(server.dimension()) else { return };
+        if let Some(own) = level.block_state(&*server, pos) {
+            // Nothing is written: the observer asks for its tick.
+            level.update_shape(server, at, util::direction(side.opposite()), own);
+        }
+    }
+}
+
+/// Whether the belt funnel over the ejector at `pos` (`block` is what stands there) pulls from it as it does from a depot.
+pub(super) fn funnel_may_pull(host: &dyn Host, pos: Pos, block: &str, funnel_facing: Dir) -> bool {
+    block == ID && rules::funnel_may_pull(funnel_facing, facing_of(host, pos))
+}
+
 /// `EjectorBlockEntity.activateDeferred`, for an ejector that is charged: throws what stands on it and
 /// what it holds, and opens the lid.
 fn activate(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64) {
@@ -426,8 +450,15 @@ fn activate(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
         let Some(body) = fan::body(host, id) else {
             continue;
         };
-        host.entity_teleport_to(body.entity, [x + 0.5, y + 1.0, z + 0.5], None);
-        fan::set_velocity(host, &body, launcher.motion(facing));
+        // A player who wears an Elytra leaves gliding (`deployElytra`).
+        let glides = body.player.is_some() && wears_elytra(&*host, body.entity);
+        let look = glides.then(|| [create_kinetics::rules::cart_assembler::yaw_of(facing), rules::GLIDE_PITCH]);
+        host.entity_teleport_to(body.entity, [x + 0.5, y + 1.0, z + 0.5], look);
+        let motion = launcher.motion(facing);
+        fan::set_velocity(host, &body, if glides { motion.map(|v| v * rules::GLIDE_SPEED) } else { motion });
+        if glides && let Some(living) = host.living(body.entity) {
+            living.start_gliding(host.new_server());
+        }
         if launcher.is_a_long_way() {
             // `EjectorAwardPacket`: the player it throws.
             let uuid = body.entity.uuid(host.new_server());
@@ -437,12 +468,28 @@ fn activate(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
         }
     }
 
-    // Items (`launchItems`): the held stack leaves as one.
+    // Items (`launchItems`): into a belt funnel on top that faces against the throw, and then nothing flies.
+    let over = util::add(pos, Dir::Up.normal());
+    let into_funnel = rules::above(super::funnel::funnel_facing(&*host, over), facing) == rules::Above::Funnel;
+    if into_funnel {
+        if let Some(held) = held_stack(entity).cloned()
+            && let Some(rest) = super::funnel::export_from_below(host, over, &held, facing.opposite())
+            && rest.count != held.count
+            && let Some(slot) = entity.items.first_mut()
+        {
+            *slot = (rest.count > 0).then_some(rest);
+        }
+    } else {
+        pulse_observers(host, pos);
+    }
+
+    // Else the held stack leaves as one.
     let mut list = match util::get(&entity.nbt, LAUNCHED) {
         Some(Tag::List(list)) => list.clone(),
         _ => Vec::new(),
     };
-    if let Some(stack) = entity.items.first_mut().and_then(Option::take) {
+    let thrown = if into_funnel { None } else { entity.items.first_mut().and_then(Option::take) };
+    if let Some(stack) = thrown {
         let mut tag = Compound::new();
         tag.insert(START.into(), Tag::Long(now));
         tag.insert(SECOND.into(), stack_tag(&stack));
@@ -499,7 +546,11 @@ fn scan_trajectory(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, f
     let source = launcher.global_pos(f64::from(time), facing, pos);
     let target = launcher.global_pos(f64::from(time + 1), facing, pos);
     let dimension = host.dimension();
-    if host.clear_between(dimension, source, target) {
+    let dir = [target[0] - source[0], target[1] - source[1], target[2] - source[2]];
+    let length = dir.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let hit = if host.clear_between(dimension, source, target) { None } else { host.pick_block(source, dir, length, false) };
+    // A funnel that lets its items out is flown through.
+    let Some(hit) = hit.filter(|hit| !super::funnel::is_open(&*host, [hit.block_x, hit.block_y, hit.block_z])) else {
         if let Some((_, _, early_time)) = early_target(&entity.nbt)
             && early_time < (time + 1) as f32
         {
@@ -507,11 +558,6 @@ fn scan_trajectory(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, f
             util::remove(&mut entity.nbt, EARLY_POS);
             entity.nbt.insert(EARLY_TIME.into(), Tag::Float(0.0_f32.to_bits()));
         }
-        return false;
-    }
-    let dir = [target[0] - source[0], target[1] - source[1], target[2] - source[2]];
-    let length = dir.iter().map(|v| v * v).sum::<f64>().sqrt();
-    let Some(hit) = host.pick_block(source, dir, length, false) else {
         return false;
     };
     let at = [hit.x, hit.y, hit.z];
@@ -622,6 +668,13 @@ fn eject_if_triggered(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos
     let Some(held) = held_stack(entity).cloned() else {
         return false;
     };
+    let over = util::add(pos, Dir::Up.normal());
+    if rules::above(super::funnel::funnel_facing(&*host, over), facing) == rules::Above::Funnel {
+        let rest = super::funnel::would_export_from_below(host, over, &held, facing.opposite());
+        if !rules::funnel_takes_all(rest) {
+            return false;
+        }
+    }
     // Not while the target can't take the stack (a belt, a depot or a chute that is full): the basin
     // can't be asked first, so it is not waited for.
     let target = target_pos(data, pos, facing, None);

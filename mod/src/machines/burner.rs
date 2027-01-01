@@ -14,8 +14,8 @@
 //!   burner is eaten (`BlazeBurnerHandler.thrownEggsGetEatenByBurner`, `projectile_impact`); a
 //!   splash of water on a lit one is not handled (the hook can't say what a thrown potion holds).
 //! - Goggles go on a burner that has a blaze and come off with an empty hand (`BlazeBurnerBlock.useItemOn`, saved as
-//!   `Goggles`); the stock keeper's look is missing. The Train Hat is drawn on a carriage's conducting burner and where
-//!   `TrainHat` is in the data. The head turns to the camera while it heats nothing (`tickAnimation`), on a carriage or other
+//!   `Goggles`). The Train Hat is drawn on a carriage's conducting burner and where `TrainHat` is in the data; a burner beside a
+//!   Stock Ticker wears the stock keeper's and looks at least kindled (`stockKeeper`, looked up where it is drawn). The head turns to the camera while it heats nothing (`tickAnimation`), on a carriage or other
 //!   moving structure that has a known pose to the camera there (`BlazeBurnerMovementBehaviour.getTargetAngle`), and along
 //!   the carriage's motion for a conductor; a structure that turns in a bearing keeps the burner's `facing`. A Ponder scene's
 //!   head rises at once (its burner is virtual in Create, which never lifts it).
@@ -42,7 +42,7 @@
 //!   than ticked, and also over a Fluid Tank (`isValidBlockAbove`).
 //! - **The flame** (`blaze_burner/flame`) scrolls over `blaze_burner_flame_scroll` (`_superheated_scroll` while seething) once
 //!   the head has risen. The scroll sprites are assumed twice the flame's size on both axes (`FLAME_SCALE`); that is read from
-//!   Create's code, not its art. The stock keeper's look (`LOGISTICS_HAT`, a flame while a stock ticker is beside it) is not ported.
+//!   Create's code, not its art.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -53,6 +53,7 @@ use create_kinetics::rules::burner::{self as rules, Burner, FuelType, SPECIAL_BU
 use mod_api::{BlockMetadata as _, HostBlockStates as _, RandomSource as _};
 use create_kinetics::rules::burner_effects as fx_rules;
 use create_kinetics::rules::burner_head as aim_rules;
+use create_kinetics::rules::trains::train_hat::Hat;
 use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
@@ -359,7 +360,7 @@ fn horizontal_angle(facing: Dir) -> f32 {
 }
 
 /// What `BlazeBurnerRenderer.renderShared` takes: the heat, where the head faces, the render time, the block's hash, the head's
-/// lift and whether it wears the Train Hat.
+/// lift and the model of the hat it wears.
 #[derive(Clone, Copy)]
 pub(super) struct Head {
     pub heat: HeatLevel,
@@ -367,7 +368,7 @@ pub(super) struct Head {
     pub time: f32,
     pub hash: f32,
     pub animation: f32,
-    pub hat: bool,
+    pub hat: Option<&'static str>,
     /// `be.goggles`.
     pub goggles: bool,
     /// Where the head looks (`headAngle`, degrees), or `None` for the block's own facing.
@@ -379,7 +380,7 @@ pub(super) fn hash_of(x: i32, y: i32, z: i32) -> f32 {
     (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791)).unsigned_abs() as f32
 }
 
-/// The head, the Train Hat and the rods of a burner, in the block's own frame (`renderShared`).
+/// The head, the hat and the rods of a burner, in the block's own frame (`renderShared`).
 pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head) {
     let Head { heat, facing, time, hash, animation, hat, goggles, angle } = *head;
     let block_above = animation > 0.125;
@@ -407,7 +408,7 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
         host.draw_model(draw, model, 0xFF_FFFF);
         draw.pop();
     }
-    if hat {
+    if let Some(hat) = hat {
         // The hat sits up the head's height, scaled about the centre for the small head, turned half a turn past the head.
         let placement = create_kinetics::rules::trains::schedule_hand::hat_placement(blaze_model(heat, block_above) == INERT);
         draw.push();
@@ -419,7 +420,7 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
         }
         draw.rotate_about([0.0, 1.0, 0.0], angle + 180.0, CENTRE);
         draw.translate([0.5, 0.0, 0.5]);
-        host.draw_model(draw, create_kinetics::rules::trains::train_hat::MODEL, 0xFF_FFFF);
+        host.draw_model(draw, hat, 0xFF_FFFF);
         draw.pop();
     }
     if heat.is_at_least(HeatLevel::Fading) {
@@ -469,6 +470,13 @@ fn ease_head(key: [i32; 6], target: f32, now: f64, speed: f32, max_step: f32) ->
     head.angle
 }
 
+/// `BlazeBurnerBlockEntity.stockKeeper`: a Stock Ticker stands beside the burner.
+fn keeps_stock(host: &dyn Host, pos: [i32; 3]) -> bool {
+    [Dir::North, Dir::South, Dir::West, Dir::East]
+        .iter()
+        .any(|side| host.block(util::add(pos, side.normal())) == super::logistics::STOCK_TICKER)
+}
+
 /// `BlazeBurnerRenderer.renderInContraption`: a burner on a moving structure (the block entity doesn't render there), at least
 /// the idle head, no lift. With an `aim` the head turns to the camera, or along the way a train goes when it conducts (`hat`);
 /// without one it faces the block's own facing.
@@ -502,6 +510,7 @@ pub(super) fn draw_in_structure(
         let key = [aim.owner[0], aim.owner[1], aim.owner[2], local[0], local[1], local[2]];
         Some(ease_head(key, target, draw.game_time as f64 + f64::from(draw.partial), speed, cap))
     });
+    let hat = hat.then_some(Hat::Train.model());
     draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(local[0], local[1], local[2]), animation: 0.0, hat, goggles, angle });
 }
 
@@ -747,7 +756,14 @@ impl Hooks for BlazeBurner {
             fx_rules::HEAD_RISE * ease_rise(event.pos, active, draw.game_time as f64 + f64::from(draw.partial))
         };
         // `be.hat` (`TrainHat` in the data, set by Ponder's scenes).
-        let hat = util::boolean(&event.entity.nbt, TRAIN_HAT);
+        let keeper = ponder.is_none() && keeps_stock(host, event.pos);
+        let hat = if util::boolean(&event.entity.nbt, TRAIN_HAT) {
+            Some(Hat::Train.model())
+        } else {
+            keeper.then_some(Hat::Logistics.model())
+        };
+        // `getHeatLevelForRender`.
+        let heat = if keeper && !heat.is_at_least(HeatLevel::Fading) { HeatLevel::Fading } else { heat };
         let goggles = util::boolean(&event.entity.nbt, GOGGLES);
         // A Ponder scene keeps the facing; the world's burner looks at the player (`tickAnimation`).
         let angle = if crate::float(&event.entity.nbt, crate::ponder::TICK).is_some() {
