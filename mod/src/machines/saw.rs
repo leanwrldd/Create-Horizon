@@ -440,6 +440,15 @@ fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::c
 /// room, as Create's does.
 fn leave(host: &mut dyn Host, pos: Pos, slots: &mut [Option<ItemStack>], movement: [i32; 3]) -> bool {
     let face = rules::movement_face(movement);
+    // `tryExportingToBeltFunnel`: one stack a tick, and a funnel that takes nothing holds the rest up.
+    for slot in slots.iter_mut() {
+        let Some(stack) = slot.clone() else { continue };
+        let Some(rest) = super::funnel::export_from_below(host, util::add(pos, Dir::Up.normal()), &stack, face.opposite()) else { continue };
+        if rest.count != stack.count {
+            *slot = (rest.count > 0).then_some(rest);
+        }
+        return slots.iter().all(Option::is_none);
+    }
     let next = util::add(pos, movement);
     // `DirectBeltInputBehaviour` at the next block.
     if let Some(open) = belt::can_insert_from_side(host, next, face) {

@@ -25,7 +25,6 @@
 //!   at a time and take anything.
 //! - The flaps are drawn (swinging out and settling as `FlapStuffs` moves them) and play `FUNNEL_FLAP`; no contraption
 //!   movement behaviour (`FunnelMovementBehaviour`).
-//! - Funnels on an upright saw (`SawBlockEntity` allows belt funnels) are not belt funnels.
 //! - Collision boxes are cut to the block's own cell.
 
 use create_kinetics::belt::Item;
@@ -157,10 +156,11 @@ fn belt_facing(host: &dyn Host, pos: Pos) -> Option<Dir> {
 }
 
 /// `DirectBeltInputBehaviour.canSupportBeltFunnels` / `BeltFunnelBlock.isOnValidBelt` for the
-/// block at `pos`: a belt that carries items, a depot or a Weighted Ejector.
+/// block at `pos`: a belt that carries items, a depot, a Weighted Ejector or a saw that cuts upwards.
 fn supports_belt_funnels(host: &dyn Host, pos: Pos) -> bool {
     let block = host.block(pos);
     belt_facing(host, pos).is_some() || crate::depot::is_depot(&block) || block == super::weighted_ejector::ID
+        || block == super::saw::ID && util::facing(host, pos, "facing") == Some(Dir::Up)
 }
 
 /// `FunnelBlockEntity.determineCurrentMode`.

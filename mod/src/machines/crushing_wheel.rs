@@ -13,9 +13,6 @@
 //!   whom Horizon lets only their own client move) and hurt, and moved to the exit just before the
 //!   killing blow so its drops land there.
 //! - Only living entities are crushed (Create also hits arrows and the like).
-//! - Output never goes into a belt or depot below (`DirectBeltInputBehaviour`): items are thrown
-//!   out, and a belt or depot picks them up as it picks up any item. Belts, funnels and hoppers
-//!   don't feed the controller either; a hopper above does (one item at a time).
 //! - The entity being crushed is forgotten on a reload.
 //! - The wheel's recipe is Create's mechanical crafting one, which needs the Mechanical Crafter.
 

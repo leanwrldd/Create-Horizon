@@ -377,6 +377,11 @@ impl State {
     pub fn can_take(&self) -> bool {
         self.count == 0 && !self.synced_output_active
     }
+
+    /// `BrassTunnelItemHandler.insertItem` of a tunnel that distributes: how many of `offered` it takes, `limit` to a stack.
+    pub fn handler_takes(&self, offered: u32, limit: u32) -> u32 {
+        if self.can_take() { offered.min(limit) } else { 0 }
+    }
 }
 
 /// What one tick asks the glue to do besides the changes in the state.
@@ -925,8 +930,10 @@ mod tests {
     fn a_tunnel_waiting_for_synchronisation_doesnt_take_items() {
         let mut state = State::new([9, 9, 9]);
         assert!(state.can_take());
+        assert_eq!((state.handler_takes(5, 64), state.handler_takes(20, 16)), (5, 16));
         state.synced_output_active = true;
         assert!(!state.can_take());
+        assert_eq!(state.handler_takes(5, 64), 0);
         state.synced_output_active = false;
         state.set_stack(1, None);
         assert!(!state.can_take());

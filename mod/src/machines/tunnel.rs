@@ -15,9 +15,8 @@
 //! - The distribution mode and the filter of each open side are Create's value boxes (`machines/value_box.rs`);
 //!   a filter is one item (no amount). The Wrench closes and opens a window as in Create; sneaking with it picks
 //!   the tunnel up.
-//! - An empty-hand click on a Brass Tunnel takes the stacks of its group, as Create's does. There
-//!   is no item handler (a hopper or funnel can't insert into a tunnel, and a
-//!   Smart Observer or comparator doesn't see what it holds), and no Display Link support.
+//! - An empty-hand click on a Brass Tunnel takes the stacks of its group, as Create's does. Its item handler is in
+//!   `belt_items.rs`. No Display Link support.
 //! - A tunnel is placed on a horizontal belt only and puts a casing on the belt where there is
 //!   none (`BeltTunnelItem`); a tunnel whose belt loses its casing or is broken breaks a few ticks
 //!   later instead of at once.
