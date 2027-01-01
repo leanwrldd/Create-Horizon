@@ -419,6 +419,9 @@ pub fn block_entity_submit(host: &dyn ClientHost, event: &mut mod_api::BlockEnti
     draw.in_scene =
         old.nbt.contains_key(&crate::ponder::ANGLE.into()) || carried.is_some_and(|(_, in_scene)| in_scene);
     draw.carried = carried.is_some();
+    if !draw.in_scene && !draw.carried {
+        draw.stands_at(event.pos.map(f64::from));
+    }
     let mut adapter = Adapter::Client(host);
     let mut e = BlockEntitySubmitEvent {
         pos: carried.map_or(event.pos, |(at, _)| at),

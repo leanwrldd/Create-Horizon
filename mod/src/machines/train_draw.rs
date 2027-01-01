@@ -27,7 +27,7 @@
 //! `StandardBogeyRenderer` (two shafts, the frame and the wheels; the large one with its drive, belt, piston and pin).
 //! The bogey blocks themselves are in the structure and are drawn with it, as Create does.
 //!
-//! Differences from Create: the light is the anchor's, the bogeys' belt texture isn't scrolled (a `shiftUVScrolling`),
+//! Differences from Create: the bogeys' belt texture isn't scrolled (a `shiftUVScrolling`),
 //! the coupling between two carriages is drawn while both are, no smoke, and a carriage further
 //! than a block entity is drawn (about 64 blocks) from the viewer isn't drawn.
 
@@ -231,9 +231,11 @@ fn draw_structure(
     aim: Option<&super::burner::Aim>,
     motion: super::actor_draw::Motion,
 ) {
+    let light = draw.light();
     for (index, block) in parsed.moving.blocks.iter().enumerate() {
         draw.push();
         draw.translate([block.local[0] as f32, block.local[1] as f32, block.local[2] as f32]);
+        parsed.light(host, draw, index);
         super::sliding_door::on_structure(carriage, block.local);
         super::portable_interface_motion::at_block(block.local);
         // `ControlsBlock.updateShape`: the block is `open` in a contraption.
@@ -252,6 +254,7 @@ fn draw_structure(
         super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
         draw.pop();
     }
+    draw.set_light(light);
     super::portable_interface_motion::end_reach();
     super::sliding_door::off_structure();
 }
@@ -333,6 +336,7 @@ fn draw_couplings(host: &dyn Host, draw: &mut BlockEntityDraw, block: Pos, nbt: 
             draw.push();
             draw.translate([0, 1, 2].map(|i| (end[i] - f64::from(block[i])) as f32));
             apply(draw, turns, [0.0; 3]);
+            super::structure_light::light(host, draw, [0.0; 3], 0);
             host.draw_model(draw, pose::COUPLING_HEAD, 0xFF_FFFF);
             draw.pop();
         }
@@ -341,6 +345,7 @@ fn draw_couplings(host: &dyn Host, draw: &mut BlockEntityDraw, block: Pos, nbt: 
         apply(draw, &c.cable, [0.0; 3]);
         draw.scale([1.0, 1.0, c.stretch]);
         for _ in 0..c.pieces {
+            super::structure_light::light(host, draw, [0.0; 3], 0);
             host.draw_model(draw, pose::COUPLING_CABLE, 0xFF_FFFF);
             draw.translate([0.0, 0.0, 0.25]);
         }
@@ -545,6 +550,8 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
             b.pitch,
         );
         apply(draw, &ops, [0.0; 3]);
+        // `getBogeyLightCoords`: where the bogey is.
+        super::structure_light::light(host, draw, [0.0, 0.5, 0.0], 0);
         let wheel = ((b.wheel + b.wheel_rate * dt) % 360.0) as f32;
         draw_bogey_parts(host, draw, b.large, wheel);
         draw.pop();

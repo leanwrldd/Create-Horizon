@@ -11,14 +11,12 @@
 //! - **Client**, on the same click: the rules decide the same thing from the client's own reads and the click is
 //!   consumed, so the game does not predict a block at the face clicked. (The packet still goes to the server: a
 //!   cancelled `RightClickBlock` is answered there too.)
-//! - **Ghost**: the shape of the block that would be placed, at 0.85 scale and with Create's breathing alpha, as
-//!   translucent quads and an outline; **arrow**: `PlacementHelpers`' faded triangle at the crosshair, turned towards
+//! - **Ghost**: the block that would be placed, see-through at 0.85 scale and with Create's breathing alpha, in the light of its
+//!   place; **arrow**: `PlacementHelpers`' faded triangle at the crosshair, turned towards
 //!   the target.
 //!
 //! Known differences from Create, for the README:
-//! - The ghost is not a tinted copy of the block's model: `draw_model_instances` refuses translucent models
-//!   (`InstanceError::Translucent`) and a tint's alpha reaches only faces with a tint index, so the block's real
-//!   boxes (`AllShapes`' pole and gear slab) are drawn as faint white quads with an outline instead.
+//! - The ghost of a block that its block entity draws (a drill, a valve) is its shape, as faint white boxes with an outline.
 //! - The arrow is Create's `TRIANGLE` indicator, its fade done with ten nested copies of the fan (the HUD has no
 //!   per-vertex alpha). Create's default is the `TEXTURE` sheet, which is Create's art and is not shipped.
 //!   The arrow's direction is worked out from the camera (`VecHelper.projectToPlayerView` is Catnip's, unread).
@@ -35,6 +33,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::cog_placement::{self as rules, Cell, Click, Held, Offset, Piece, World};
 use create_kinetics::rules::contraption::State;
+use create_kinetics::rules::placement_helpers;
 use create_kinetics::rules::extendo_grip::{BASE_REACH, SINGLE_RANGE};
 use create_kinetics::rules::waterlogging::{WATERLOGGED, holds_source};
 use create_kinetics::{Axis, Dir, Pos};
@@ -323,8 +322,39 @@ pub(crate) fn state_for_placement(
 
 // --- the client: what PlacementHelpers keeps between frames --------------------------------------------------
 
-/// Where the held block would go, and the boxes that show it (block-local).
-type Target = (Pos, Vec<[f64; 6]>);
+/// Where the held block would go, and what shows it.
+type Target = (Pos, Ghost);
+
+#[derive(Clone)]
+enum Ghost {
+    /// The block's model, in the light (block, sky) of its place.
+    Model(mod_api::BlockStateId, (u8, u8)),
+    /// Boxes of its shape (block-local).
+    Boxes(Vec<[f64; 6]>),
+}
+
+/// The game's numbers of its block states, once it has told them.
+static NUMBERS: Mutex<Option<crate::compat::client::StateNumbers>> = Mutex::new(None);
+
+/// What shows `state` at `pos`.
+fn ghost_of(host: &dyn mod_api::ClientHost, pos: Pos, state: &State, boxes: impl FnOnce() -> Vec<[f64; 6]>) -> Ghost {
+    use create_kinetics::rules::schematic_hologram::{Look, look};
+    let number = || {
+        let state = host.block_state_id(&crate::solid::shapes::text(state))?;
+        let mut numbers = lock(&NUMBERS);
+        if numbers.is_none() {
+            *numbers = crate::compat::client::StateNumbers::of(host);
+        }
+        numbers.as_ref()?.get(state)
+    };
+    match (look(&state.name) == Look::Model).then(number).flatten() {
+        Some(number) => {
+            let light = super::structure_light::level(&crate::compat::adapter::Adapter::Client(host), pos);
+            Ghost::Model(number, light.unwrap_or((15, 15)))
+        }
+        None => Ghost::Boxes(boxes()),
+    }
+}
 
 /// `PlacementHelpers`' statics: the ticks the indicator has been up, the helper's target, the last target (the arrow
 /// keeps pointing at it while it fades), and the arrow's angle.
@@ -363,10 +393,12 @@ fn find_target(host: &dyn mod_api::ClientHost) -> Option<Target> {
         let Some(stack) = living.equipment(host, slot) else { continue };
         let held = held_of(host, &stack);
         if let Some(offset) = held.and_then(|held| rules::ghost(held, &click, &reader).map(|offset| (held, offset))) {
-            return Some((offset.1.pos, rules::ghost_boxes(offset.0, offset.1.axis)));
+            let (held, Offset { pos, axis, .. }) = offset;
+            let state = State::new(&stack.item().id(host)).with("axis", axis.name());
+            return Some((pos, ghost_of(host, pos, &state, || rules::ghost_boxes(held, axis))));
         }
-        if let Some(target) = super::placement_helpers::ghost(host, &stack.item().id(host), &click, entity) {
-            return Some(target);
+        if let Some((pos, state)) = super::placement_helpers::ghost(host, &stack.item().id(host), &click, entity) {
+            return Some((pos, ghost_of(host, pos, &state, || placement_helpers::ghost_boxes(&state))));
         }
     }
     None
@@ -388,15 +420,26 @@ const EDGES: [[usize; 2]; 12] =
 
 /// `ClientHost`-side `submit_custom_geometry`: the ghost of the block a helper would place, drawn from the target
 /// the last tick found.
-pub(crate) fn submit_custom_geometry(_: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
-    let (pos, boxes, animation) = {
+pub(crate) fn submit_custom_geometry(host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
+    let (pos, ghost, animation) = {
         let shown = lock(&SHOWN);
-        let Some((pos, boxes)) = shown.target.clone() else { return };
-        (pos, boxes, shown.animation_tick)
+        let Some((pos, ghost)) = shown.target.clone() else { return };
+        (pos, ghost, shown.animation_tick)
     };
     // `GhostBlocks.getBreathingAlpha` (from the clock, in milliseconds) `* .75f * PlacementHelpers.getCurrentAlpha()`.
     let millis = (event.view.game_time as f64 + f64::from(event.view.partial_tick)) * 50.0;
     let alpha = rules::breathing_alpha(millis) * rules::GHOST_ALPHA * rules::current_alpha(animation);
+    let boxes = match ghost {
+        Ghost::Model(state, (block, sky)) => {
+            let Ok(model) = host.render_assets().block_state_model(state) else { return };
+            let light = mod_api::LightCoords::new(block, sky).unwrap_or(mod_api::LightCoords::FULL_BRIGHT);
+            let colour = (((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24) | 0x00FF_FFFF;
+            let copy = mod_api::ModelInstance::new(pos.map(f64::from), rules::GHOST_POSE, 0xFFFF_FFFF, light, mod_api::Overlay::NONE);
+            let _ = event.draw.draw_model_instances(model, &[copy.with_color(colour)]);
+            return;
+        }
+        Ghost::Boxes(boxes) => boxes,
+    };
     let argb = |a: f32| (((a.clamp(0.0, 1.0) * 255.0) as u32) << 24) | 0x00E8_E8E8;
     let (fill, line) = (argb(alpha), argb(alpha * 1.8));
     let at = pos.map(f64::from);

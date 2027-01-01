@@ -405,6 +405,28 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### Light on moving structures, glowing parts, and see-through previews (2027-01-01)
+- **A structure's blocks are lit where they are**, not by their controller (`rules/structure_light.rs`, glue `machines/structure_light.rs`). The draw wrapper
+  (`compat::types::BlockEntityDraw`) follows its own pose (`stands_at`, `place`), so a new machine that draws with `contraption::draw_blocks` gets it for
+  nothing. Anything else drawn away from its block calls `structure_light::light(host, draw, middle, 0)` under its pose (bogeys and couplings do).
+- A structure the game turns by itself (`spin` and `keep`: a windmill, a plain bearing) is lit by the mean of eight places of each block's round, when it is
+  drawn anew. A draw that met an unloaded chunk isn't kept (`keep_nothing`).
+- The world's light is read once a tick for each block (`Read`, `Parsed::lights`), not once a frame.
+  Roughly 0.4 ms a frame for a moving wall of 208 blocks (226 frames a second instead of 306 standing; the build before: 218 instead of 261).
+- **Lamps on a structure** light its other blocks (`glow`, a small flood fill, once for a structure).
+- **`draw.light` was a copy**: writing it did nothing, so a Blaze Burner's head and a gauge's bulb were as dark as their place. It is `light()` and `set_light()`
+  now. `draw::draw_glow` stands for Create's additive glow (the engine has no additive blending): see-through, unshaded.
+- **Placement previews** are the block's model at 0.85 scale with Create's breathing alpha (`cog_placement::Ghost`); a block its block entity draws keeps the
+  white boxes (`schematic_hologram::look` says which).
+- Seen in game (2027-01-01, `native-fe2aeab-444785864e72` and `-6cbdd67265a6`, at night): a turning bearing with and without a lantern aboard and with a
+  glowstone placed beside it later; a piston pushing a column towards a glowstone; a minecart's beam (slime: planks alone stay behind) lit at the glowstone's
+  end, and at its lantern's; a train with a lantern; Blaze Burner heads, a Display Link's pulse, a signal's red light and a satisfied gauge's bulb in the dark;
+  the previews of a shaft, a cogwheel, a piston pole and a drill (boxes) by day and, but for the cogwheel, at night. Not seen: an elevator, a gantry, a rope
+  pulley, a clockwork bearing, coupled carriages, a structure at the edge of loaded ground.
+- Testing: a bearing's and a piston's side has a value box in its middle, which takes the click: aim at a corner, or set `Assemble` to `1b` with
+  `/data modify`. Agent Control refuses `mouse right up` while a screen is open, so a value board stays open there: `click-at X Y right` ends it. Counting
+  frames needs a key press first (`inactivityFpsLimit` is 30 a second).
+
 ### Suggestions under address boxes, and the Postbox's flag (2027-01-01)
 - **`rules/address_box.rs`** is Create's `DestinationSuggestions` on vanilla's `SuggestionsList`; **`machines/address_box.rs`** has the `AddressBox` a window
   keeps. A window with such a box makes one when it opens (`AddressBox::new(&Ask::…)`) and hands it the tick, the keys, the clicks and the wheel **before** its own

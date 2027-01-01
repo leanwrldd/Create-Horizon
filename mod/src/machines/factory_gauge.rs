@@ -1323,7 +1323,7 @@ fn draw_panels(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let pos = event.pos;
     let draw = &mut *event.draw;
     let now = draw.game_time as f64 + f64::from(draw.partial);
-    let light = draw.light;
+    let light = draw.light();
     const UP: [f32; 3] = [0.0, 1.0, 0.0];
     const EAST: [f32; 3] = [1.0, 0.0, 0.0];
     const CENTRE: [f32; 3] = [0.5; 3];
@@ -1344,12 +1344,12 @@ fn draw_panels(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         let glow = glow_at((pos, panel.slot), panel.redstone_powered || panel.satisfied, now);
         if let Some(model) = geometry::bulb(panel.count, unaddressed, panel.redstone_powered) {
             if glow > 0.125 {
-                draw.light = FULL_BRIGHT;
+                draw.set_light(FULL_BRIGHT);
             }
             place(draw, corner);
             host.draw_model(draw, &gauge_model(model), 0xFF_FFFF);
             draw.pop();
-            draw.light = light;
+            draw.set_light(light);
         }
         let colour = geometry::arrow_color(
             panel.count,
