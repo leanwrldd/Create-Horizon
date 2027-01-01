@@ -4,12 +4,13 @@
 //! Known difference from Create: the shafts come from the table of what the network knows, so one placed in the same tick
 //! isn't seen, and a client of a dedicated server shows the block by the player's look until the server answers.
 
+use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::encased;
 use create_kinetics::rules::line_up::{Stance, preferred_facing};
 use create_kinetics::rules::saw::horizontal_direction;
 use create_kinetics::{Axis, Dir, Pos, looking};
 
-use crate::compat::{Host, LevelDimension, StateForPlacementEvent};
+use crate::compat::{Host, LevelDimension, LevelHost, StateForPlacementEvent};
 use crate::machines::fluid_pipe;
 use crate::{kinetic, util};
 
@@ -66,6 +67,12 @@ impl Placing {
         let beside = preferred_facing(self.shaft()).map(Dir::axis);
         encased::placement_axis(beside, self.stance.sneaking, self.clicked.axis(), self.stance.look.axis())
     }
+}
+
+/// The block at `pos` of the level a hook is lent.
+pub(crate) fn state_at(level: &dyn LevelHost, pos: Pos) -> Option<State> {
+    let level = level.inner()?;
+    Some(State::parse(&level.state_string(level.block_state(pos)?)?))
 }
 
 fn sides(there: [bool; 6]) -> impl Fn(Dir) -> bool + Copy + use<> {

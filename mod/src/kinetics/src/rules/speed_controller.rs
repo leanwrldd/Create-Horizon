@@ -71,43 +71,16 @@ pub fn is_large_cog_block(name: &str) -> bool {
     name == "create:large_cogwheel" || super::encased::cog_kind(name) == Some(true)
 }
 
-/// `HorizontalAxisKineticBlock.getStateForPlacement` without a neighbour: the axis clockwise of the
-/// way the player faces (`getHorizontalDirection().getClockWise().getAxis()`).
-pub fn look_axis(facing: Dir) -> Axis {
-    facing.clockwise_about(Axis::Y).axis()
-}
-
-/// `HorizontalAxisKineticBlock.getPreferredHorizontalAxis`: the axis the shaft ends beside the block
-/// point along, when they agree (`has_shaft(side)`: the block on that horizontal side has a shaft
-/// end pointing at this one).
-pub fn preferred_horizontal_axis(mut has_shaft: impl FnMut(Dir) -> bool) -> Option<Axis> {
-    let mut preferred: Option<Dir> = None;
-    for side in [Dir::North, Dir::South, Dir::West, Dir::East] {
-        if !has_shaft(side) {
-            continue;
-        }
-        if preferred.is_some_and(|p| p.axis() != side.axis()) {
-            return None;
-        }
-        preferred = Some(side);
-    }
-    preferred.map(Dir::axis)
-}
-
 /// `SpeedControllerBlock.getStateForPlacement`: across a large cogwheel above on a horizontal axis;
-/// otherwise along the shaft ends beside it; otherwise by `look_axis`.
-pub fn placement_axis(
-    above: Option<(&str, Axis)>,
-    preferred: Option<Axis>,
-    facing: Dir,
-) -> Axis {
+/// otherwise as its super does (`line_up::horizontal_axis`).
+pub fn placement_axis(above: Option<(&str, Axis)>, beside: Axis) -> Axis {
     if let Some((block, axis)) = above
         && is_large_cog_block(block)
         && let Some(across) = axis_under(axis)
     {
         return across;
     }
-    preferred.unwrap_or_else(|| look_axis(facing))
+    beside
 }
 
 /// `SpeedControllerBlockEntity.isCogwheelPresent` for the client's bracket: the block above is
@@ -400,25 +373,14 @@ mod tests {
     fn the_controller_is_placed_across_the_cogwheel_above_or_along_the_shafts() {
         // Under a large cogwheel on x: across it (z); on z: x; a vertical one doesn't count.
         let cog = "create:large_cogwheel";
-        assert_eq!(placement_axis(Some((cog, Axis::X)), None, Dir::North), Axis::Z);
-        assert_eq!(placement_axis(Some((cog, Axis::Z)), Some(Axis::X), Dir::North), Axis::X);
-        assert_eq!(
-            placement_axis(Some(("create:brass_encased_large_cogwheel", Axis::X)), None, Dir::East),
-            Axis::Z
-        );
-        assert_eq!(placement_axis(Some((cog, Axis::Y)), None, Dir::North), Axis::X);
-        assert_eq!(placement_axis(Some(("create:cogwheel", Axis::X)), None, Dir::North), Axis::X);
-        // A small cogwheel or a stone above leaves it to the shafts, then the player: facing
-        // north the clockwise axis is x; facing east, z.
-        assert_eq!(placement_axis(None, Some(Axis::Z), Dir::North), Axis::Z);
-        assert_eq!(placement_axis(None, None, Dir::North), Axis::X);
-        assert_eq!(placement_axis(None, None, Dir::East), Axis::Z);
+        assert_eq!(placement_axis(Some((cog, Axis::X)), Axis::X), Axis::Z);
+        assert_eq!(placement_axis(Some((cog, Axis::Z)), Axis::Z), Axis::X);
+        assert_eq!(placement_axis(Some(("create:brass_encased_large_cogwheel", Axis::X)), Axis::X), Axis::Z);
+        // A small cogwheel or nothing above leaves it to what is beside it.
+        assert_eq!(placement_axis(Some((cog, Axis::Y)), Axis::X), Axis::X);
+        assert_eq!(placement_axis(Some(("create:cogwheel", Axis::X)), Axis::X), Axis::X);
+        assert_eq!(placement_axis(None, Axis::Z), Axis::Z);
         assert!(is_large_cog_block("create:andesite_encased_large_cogwheel"));
         assert!(!is_large_cog_block("create:andesite_encased_cogwheel"));
-        // Shaft ends on two different horizontal axes agree on nothing.
-        assert_eq!(preferred_horizontal_axis(|s| s == Dir::East), Some(Axis::X));
-        assert_eq!(preferred_horizontal_axis(|s| s == Dir::East || s == Dir::West), Some(Axis::X));
-        assert_eq!(preferred_horizontal_axis(|s| s == Dir::East || s == Dir::North), None);
-        assert_eq!(preferred_horizontal_axis(|_| false), None);
     }
 }

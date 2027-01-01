@@ -15,14 +15,8 @@
 //!   chute with a fan right above or below it. Create updates the whole chain the moment a fan's
 //!   speed changes (`EncasedFanBlockEntity.updateChute`), so a change takes a tick or so per
 //!   chute to run down the chain here.
-//! - A chute's shape, and a diagonal chute turning back to a vertical one, follow its neighbours
-//!   every 4 ticks and when it is placed, not on each shape update; a chute placed on the side of
-//!   a block faces down again at once where no chute can take its items (`ChuteBlock
-//!   .getStateForPlacement` reads the neighbours; Horizon's placement hook can't). The Smart
-//!   Chute's `powered` is polled every other tick the same way (`neighborChanged`), and a placed
-//!   one starts unpowered (the declared default, where Create registers `true` and sets it from
-//!   `hasNeighborSignal` in `getStateForPlacement`), so it doesn't read as powered for the ticks
-//!   before the poll.
+//! - The chute below a diagonal one, and one whose target goes, follow within 4 ticks (Create: one). The Smart Chute's
+//!   `powered` is polled every other tick (`neighborChanged`).
 //! - Putting items into a container is tried for real when the item is half way through the
 //!   block, not simulated first and done at the end (see `chute_inv`), so an item enters a
 //!   container about two ticks earlier than in Create. An inventory is looked at every other tick
@@ -38,6 +32,7 @@
 //!   update, not tracked.
 
 use create_kinetics::rules::chute::{self as rules, Around, Shape};
+use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::fan::{self as fan, Aabb, Passage};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
@@ -45,13 +40,13 @@ use crate::compat::{
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, ContainerAcceptsEvent, DisplayContext,
     EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
-    PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    LevelTicksHost, PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, UpdateShapeEvent, UseItemOnEvent,
 };
 
 use super::chute_inv::{self as inv, Filter};
 use super::package_entity;
 use crate::belt::BeltInput;
-use crate::{float, int, set_float, util};
+use crate::{float, int, line_up, set_float, util};
 
 pub const CHUTE: &str = "create:chute";
 pub const SMART_CHUTE: &str = "create:smart_chute";
@@ -966,31 +961,47 @@ fn take_from_depot(host: &mut dyn Host, at: Pos, accept: &mut dyn FnMut(&ItemSta
 
 // --- the chute's shape ------------------------------------------------------------------------
 
-/// `ChuteBlock.updateChuteState` for the chute at `pos`, written to its block state.
+/// `ChuteBlock.updateChuteState` for a chute at `pos`, with what each block around it is.
+fn updated(facing: Dir, shape: Shape, pos: Pos, state: &dyn Fn(Pos) -> Option<State>) -> (Dir, Shape) {
+    let facing_of = |block: &State| block.get("facing").and_then(Dir::from_name);
+    let above = state(add(pos, Dir::Up));
+    let feeding = rules::HORIZONTALS.map(|side| {
+        state(add(add(pos, Dir::Up), side)).is_some_and(|block| block.name == CHUTE && facing_of(&block) == Some(side))
+    });
+    let mut target = add(pos, Dir::Down);
+    if facing != Dir::Down {
+        target = add(target, facing.opposite());
+    }
+    let around = Around {
+        above_chute_facing: above.as_ref().and_then(|block| match block.name.as_str() {
+            CHUTE => facing_of(block),
+            SMART_CHUTE => Some(Dir::Down),
+            _ => None,
+        }),
+        above_funnel_down: above
+            .as_ref()
+            .is_some_and(|block| FUNNELS.contains(&block.name.as_str()) && facing_of(block) == Some(Dir::Down)),
+        feeding,
+        target_is_chute: state(target).is_some_and(|block| is_chute(&block.name)),
+    };
+    rules::update_chute_state(facing, shape, &around)
+}
+
+/// [`updated`] for the chute at `pos`, written to its block state.
 fn refresh_state(host: &mut dyn Host, pos: Pos) {
     if host.block(pos) != CHUTE {
         return;
     }
-    let Some(facing) = util::facing(host, pos, "facing") else {
+    let (Some(facing), Some(shape)) = (util::facing(host, pos, "facing"), shape_of(host, pos)) else {
         return;
     };
-    let Some(shape) = shape_of(host, pos) else {
-        return;
-    };
-    let above = add(pos, Dir::Up);
-    let mut feeding = [false; 4];
-    for (i, side) in rules::HORIZONTALS.into_iter().enumerate() {
-        let at = add(above, side);
-        feeding[i] = host.block(at) == CHUTE && util::facing(host, at, "facing") == Some(side);
-    }
-    let around = Around {
-        above_chute_facing: chute_facing(host, above),
-        above_funnel_down: FUNNELS.contains(&host.block(above).as_str())
-            && util::facing(host, above, "facing") == Some(Dir::Down),
-        feeding,
-        target_is_chute: target_chute(host, pos, facing).is_some(),
-    };
-    let (new_facing, new_shape) = rules::update_chute_state(facing, shape, &around);
+    let (new_facing, new_shape) = updated(facing, shape, pos, &|at| {
+        let mut block = State::new(&host.block(at));
+        if let Some(facing) = host.block_property(at, "facing") {
+            block.set("facing", &facing);
+        }
+        Some(block)
+    });
     if new_facing != facing {
         host.set_block_property(pos, "facing", new_facing.name());
     }
@@ -1149,18 +1160,37 @@ impl Hooks for Chutes {
         if &*context.item != CHUTE && &*context.item != SMART_CHUTE {
             return None;
         }
+        let pos = [context.pos.x, context.pos.y, context.pos.z];
         if &*context.item == SMART_CHUTE {
-            // `SmartChuteBlock.getStateForPlacement`: powered by what is beside it; checked
-            // once placed.
-            return None;
+            // `SmartChuteBlock.getStateForPlacement`: powered by what is beside it.
+            let powered = level.inner()?.try_has_neighbor_signal(pos)?;
+            return level.state_with_property(event.state, "powered", if powered { "true" } else { "false" }).map(Some);
         }
         let face = util::dir(context.face);
         if rules::diagonal_placement(face, context.sneaking) {
-            return level
-                .state_with_property(event.state, "facing", face.name())
-                .map(Some);
+            let (facing, shape) = updated(face, Shape::Normal, pos, &|at| line_up::state_at(level, at));
+            let state = level.state_with_property(event.state, "facing", facing.name())?;
+            return level.state_with_property(state, "shape", shape.name()).map(Some);
         }
         None
+    }
+
+    /// `AbstractChuteBlock.updateShape`: only the block above matters.
+    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockStateId> {
+        let level: &dyn LevelHost = &*level;
+        if util::dir(event.direction) != Dir::Up || level.state_block(event.state)?.as_str() != CHUTE {
+            return None;
+        }
+        let own = State::parse(&level.inner()?.state_string(event.state.state()?)?);
+        let facing = own.get("facing").and_then(Dir::from_name)?;
+        let shape = own.get("shape").and_then(Shape::from_name)?;
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let (new_facing, new_shape) = updated(facing, shape, pos, &|at| line_up::state_at(level, at));
+        if (new_facing, new_shape) == (facing, shape) {
+            return None;
+        }
+        let state = level.state_with_property(event.state, "facing", new_facing.name())?;
+        level.state_with_property(state, "shape", new_shape.name())
     }
 
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
@@ -1294,6 +1324,23 @@ mod tests {
     fn the_salt_spreads_chutes_over_the_ticks() {
         assert_ne!(salt([0, 0, 0]), salt([1, 0, 0]));
         assert!(salt([-5, -64, 100]) < 1000);
+    }
+
+    #[test]
+    fn a_chute_looks_at_what_is_around_it() {
+        let world = |blocks: &[(Pos, &str)]| {
+            let blocks: Vec<(Pos, State)> = blocks.iter().map(|(at, text)| (*at, State::parse(text))).collect();
+            move |at: Pos| blocks.iter().find(|(pos, _)| *pos == at).map(|(_, state)| state.clone())
+        };
+        let diagonal = |blocks: &[(Pos, &str)]| updated(Dir::North, Shape::Normal, [0, 0, 0], &world(blocks));
+        // Nothing to lead to: it hangs straight down.
+        assert_eq!(diagonal(&[]), (Dir::Down, Shape::Normal));
+        // A chute below and behind it.
+        assert_eq!(diagonal(&[([0, -1, 1], "create:chute[facing=down]")]), (Dir::North, Shape::Intersection));
+        assert_eq!(diagonal(&[([0, -1, 1], "create:smart_chute")]), (Dir::North, Shape::Intersection));
+        // One that empties into an upright chute makes it an intersection.
+        let feeding = world(&[([1, 1, 0], "create:chute[facing=east]")]);
+        assert_eq!(updated(Dir::Down, Shape::Window, [0, 0, 0], &feeding), (Dir::Down, Shape::Intersection));
     }
 
     #[test]

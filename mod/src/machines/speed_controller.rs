@@ -12,20 +12,20 @@
 //!   Sneaking with it picks the block up.
 //! - The bracket under the cogwheel is polled by the server each tick and sent (Create's client checks on
 //!   its lazy tick and when the block above changes).
-//! - The block under a large cogwheel is turned across it when placed, in `place_block` rather than in
-//!   `getStateForPlacement` (a placement hook can't read the block above by name).
 //! - The ComputerCraft peripheral isn't here.
 
+use create_kinetics::rules::line_up::horizontal_axis;
 use create_kinetics::rules::speed_controller::{self as rules, DEFAULT_SPEED};
-use create_kinetics::{Axis, Kind, Node, Pos, looking};
+use create_kinetics::{Axis, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host,
-    LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    LevelHost, StandaloneModelsEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
 
 use super::encased;
+use crate::line_up::{self, Placing};
 use crate::{kinetic, util};
 
 pub const ID: &str = "create:rotation_speed_controller";
@@ -177,27 +177,11 @@ impl Hooks for Controller {
         if item != ID {
             return None;
         }
-        let axis = rules::look_axis(looking(context.yaw, 0.0));
+        let it = Placing::of(event);
+        let above = line_up::state_at(level, above(it.pos));
+        let above = above.as_ref().and_then(|cog| Some((cog.name.as_str(), cog.get("axis").and_then(Axis::from_name)?)));
+        let axis = rules::placement_axis(above, horizontal_axis(it.stance, it.shaft()));
         level.state_with_property(event.state, "axis", axis.name()).map(Some)
-    }
-
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        if &*event.stack.item != ID {
-            return;
-        }
-        let Some(player) = host.acting_player() else { return };
-        let pos = event.pos;
-        let up = above(pos);
-        let block = host.block(up);
-        let cog_axis = host.block_property(up, "axis").as_deref().and_then(Axis::from_name);
-        let preferred = rules::preferred_horizontal_axis(|side| {
-            encased::neighbour_kind(host, pos, side).is_some_and(|kind| kind.has_shaft(side.opposite()))
-        });
-        let facing = looking(player.yaw, 0.0);
-        let axis = rules::placement_axis(cog_axis.map(|axis| (block.as_str(), axis)), preferred, facing);
-        if host.block_property(pos, "axis").as_deref() != Some(axis.name()) {
-            host.set_block_property(pos, "axis", axis.name());
-        }
     }
 
     /// The Wrench turns the block about the vertical axis (`HorizontalAxisKineticBlock`); the target speed is
