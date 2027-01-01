@@ -116,6 +116,11 @@ pub(super) fn boxes_at(host: &dyn Host, pos: Pos) -> Vec<([f64; 3], [f64; 3])> {
     let Some(state) = state_text(host, level, pos).map(|text| State::parse(&text)) else { return Vec::new() };
     let base = pos.map(f64::from);
     let moved = |corner: [f64; 3]| [0, 1, 2].map(|i| corner[i] + base[i]);
+    // What hangs off a cloth is no part of the shape the game knows.
+    if super::table_cloth::is_cloth(&host.block(pos)) {
+        let [x0, y0, z0, x1, y1, z1] = create_kinetics::rules::table_cloth::OUTLINE;
+        return vec![(moved([x0, y0, z0]), moved([x1, y1, z1]))];
+    }
     solid::shapes::outline_of(host.new_host(), level, pos, &state).iter().map(|b| (moved(b.min), moved(b.max))).collect()
 }
 

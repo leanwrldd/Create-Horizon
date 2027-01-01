@@ -5,8 +5,7 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.STOCK_LINK` (`SharedProperties.soft
 (`FaceAttachedHorizontalDirectionalBlock`: `face`, `facing`, and `powered`),
 `AllShapes.STOCK_LINK` (`shape(1, 0, 1, 15, 5, 15).forDirectional()`, looked up by the connected direction),
 `PackagerLinkGenerator` (the blockstate: `block_vertical[_powered]` and `block_horizontal[_powered]`, in Create's jar),
-`data/create/recipe/crafting/logistics/stock_link`. The `_clear` recipe (it resets a tuned item) isn't declared: the item
-carries no frequency here. The behaviour is `mod/src/machines/stock_link.rs` and `logistics.rs`.
+`data/create/recipe/crafting/logistics/stock_link` and `stock_link_clear`. The behaviour is `mod/src/machines/stock_link.rs` and `logistics.rs`.
 """
 from gen_content import block, facing_shapes
 
@@ -46,6 +45,11 @@ RECIPES = {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["C", "B"],
         "key": {"B": "create:item_vault", "C": "create:transmitter"},
+        "result": {"id": "create:stock_link", "count": 1},
+    },
+    # Alone in the grid it forgets its network.
+    "crafting/logistics/stock_link_clear": {
+        "type": "minecraft:crafting_shapeless", "category": "misc", "ingredients": ["create:stock_link"],
         "result": {"id": "create:stock_link", "count": 1},
     },
 }

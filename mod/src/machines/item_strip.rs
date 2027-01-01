@@ -16,7 +16,7 @@ use crate::compat::{
 use crate::util;
 
 use super::screen_kit::Ctx;
-use super::{blueprint, chain_conveyor, stock_screen, table_cloth};
+use super::{blueprint, chain_conveyor, stock_screen, table_cloth, value_box_draw};
 
 struct Strips;
 
@@ -30,6 +30,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn has_strip(block: &str) -> bool {
     block == blueprint::ID || block == chain_conveyor::ID || table_cloth::is_cloth(block)
+}
+
+/// `TableClothOverlayRenderer.tick`: no strip over the price tag's own text, nor with a Clipboard in hand at a shop.
+fn on_price_tag(host: &dyn Host) -> bool {
+    let Some(looked) = value_box_draw::looked_at(host).filter(|looked| table_cloth::is_cloth(&looked.block)) else { return false };
+    host.own_main_hand().as_deref() == Some("create:clipboard") || value_box_draw::shown(host, &looked).iter().any(|tag| tag.hovered)
 }
 
 /// On a client: whether the strip shown now says the player lacks something.
@@ -118,7 +124,7 @@ impl Hooks for Strips {
         if !host.window() {
             return;
         }
-        let block = host.crosshair_block().map(|hit| hit.pos).filter(|pos| has_strip(&host.block(*pos)));
+        let block = table_cloth::crosshair(&*host).map(|hit| hit.pos).filter(|pos| has_strip(&host.block(*pos)) && !on_price_tag(&*host));
         let at = block.or_else(|| {
             let list = host.equipment(EquipmentSlot::MainHand).is_some_and(|stack| &*stack.item == table_cloth::SHOPPING_LIST);
             let target = if list { host.new_client()?.crosshair_target()? } else { return None };

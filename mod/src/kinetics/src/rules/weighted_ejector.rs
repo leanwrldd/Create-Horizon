@@ -16,6 +16,40 @@ pub const MAX_DISTANCE: i32 = 32;
 /// and the next.
 pub const SCAN_INTERVAL: i32 = 120;
 
+/// What a funnel on top of the ejector does with its items (`EjectorBlockEntity.ejectIfTriggered`, `launchItems`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Above {
+    /// No funnel facing against the throw: the items fly.
+    Clear,
+    /// A funnel facing against the throw: it gets the items when the ejector goes off, and nothing flies.
+    Funnel,
+}
+
+pub fn above(funnel_facing: Option<Dir>, facing: Dir) -> Above {
+    if funnel_facing == Some(facing.opposite()) { Above::Funnel } else { Above::Clear }
+}
+
+/// `depotBehaviour.canFunnelsPullFrom`: whether a belt funnel on top takes the held item without the ejector going off.
+pub fn funnel_may_pull(funnel_facing: Dir, facing: Dir) -> bool {
+    funnel_facing.opposite() != facing
+}
+
+/// Whether a stack of `held` may go off into the funnel above, which would leave `rest` of it (`None`: it is no pulling belt
+/// funnel). It must take all of it.
+pub fn funnel_takes_all(rest: Option<u32>) -> bool {
+    rest == Some(0)
+}
+
+/// Whether the ejector pulses the observer on its side `side` that faces `observer_facing` as it throws: one that watches it.
+pub fn pulses_observer(side: Dir, observer_facing: Option<Dir>) -> bool {
+    observer_facing == Some(side.opposite())
+}
+
+/// How a player with an Elytra on leaves: looking up by this much (`setXRot(-35)`) the way the ejector throws, at
+/// three quarters of the speed, gliding.
+pub const GLIDE_PITCH: f32 = -35.0;
+pub const GLIDE_SPEED: f64 = 0.75;
+
 /// `EjectorBlockEntity.State`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -392,6 +426,23 @@ pub fn tumble(is_package: bool, facing: f32, time: f32) -> Tumble {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_funnel_against_the_throw_gets_the_items() {
+        assert_eq!(above(Some(Dir::West), Dir::East), Above::Funnel);
+        assert_eq!(above(Some(Dir::East), Dir::East), Above::Clear);
+        assert_eq!(above(None, Dir::East), Above::Clear);
+        // The same funnel takes nothing until the ejector goes off; the others pull as from a depot.
+        assert!(!funnel_may_pull(Dir::West, Dir::East));
+        assert!(funnel_may_pull(Dir::East, Dir::East) && funnel_may_pull(Dir::North, Dir::East));
+        assert!(funnel_takes_all(Some(0)) && !funnel_takes_all(Some(3)) && !funnel_takes_all(None));
+    }
+
+    #[test]
+    fn only_an_observer_that_watches_it_is_pulsed() {
+        assert!(pulses_observer(Dir::East, Some(Dir::West)));
+        assert!(!pulses_observer(Dir::East, Some(Dir::East)) && !pulses_observer(Dir::East, None));
+    }
+
     #[test]
     fn a_package_spins_where_an_item_tumbles() {
         assert_eq!(super::tumble(true, 90.0, 9.0), super::Tumble { raised: 0.25, scale: 1.5, around: 180.0, over: 0.0 });

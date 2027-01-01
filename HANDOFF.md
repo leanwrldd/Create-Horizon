@@ -405,6 +405,25 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### Table Cloth shops, the stock keeper's hat, and the Weighted Ejector's funnel (2027-01-01)
+- **The price tag is a value box** (`Slot::PriceTag`, `FilterKind::Price`, `Behaviour::Price`): click it with an item to set the price, hold for the amount (1 to 100), an
+  empty hand clears it; only the owner can. It hangs in front, or lies on top where a block stands in front. `/cloth price` and the sneaking click are gone. Saved as
+  `Filter`/`FilterAmount`; the old `PriceItem`/`PriceCount` are read once.
+- **The part of a cloth that hangs down can be looked at** (`rules::overhang`, `table_cloth::aimed`): outline, tag, strip and the use button. The game never asks the cloth about
+  those cells, so mining and placing there still go to the block behind, and its outline shows while the value board is open.
+- **Breaking a cloth lost what was laid out on it.** It drops now, and a shop keeps its order in the item. Tooltips for the Shopping List, a programmed cloth and the Requester.
+- **The stock keeper's hat** (`train_hat.rs`, `rules::Hat`): on the rider of a Seat beside exactly one Stock Ticker, and on a Blaze Burner beside one, which looks lit too. A head
+  that wears something gets neither hat.
+- **Weighted Ejector:** goes off into a belt funnel on top that faces against the throw (if that takes the whole stack), other belt funnels on top pull from it as from a Depot; it pulses
+  an observer that watches it, throws through open funnels, and a player with an Elytra on leaves gliding.
+- **`chute_inv::insert(.., simulate: true)` answers for any container** (it said "nothing fits"): the items are put in inside a transaction that is then taken back. The arm uses it
+  too. `packager_inv.rs` still works it out from saved data.
+- **Recipes that reset an item** (`*_clear`) were in `content/` but not in the package, which is staged from `tools/content/*.py`: the 19 cloths, Requester, Gauge, Ticker and Link.
+  Compare `content/` with `target/package/` after adding content. Create's 1,048 recipe unlocks (`advancement/recipes/`) are missing the same way: no Create recipe
+  reaches the recipe book in survival.
+- Seen in game (`native-fe2aeab-6fb688796a1c`, `-a90259e7a372`), no panics: all of the above, a sale from the cloth to the package. Not seen: another player at a shop, the Clipboard's
+  white box round a cloth after its last fix, an old shop's price carried over.
+
 ### Super Glue in the off hand, its sparks, and lava beside honey (2027-01-01)
 - **Super Glue in the off hand glues every block you place** to the one you put it on (`rules/super_glue.rs` `on_place`, glue `super_glue::placed`), one use
   each. As in Create a block that isn't on what you look at is refused, and a Wrench or a placement helper keeps the glue out of it. Asked in `entity_place`,
@@ -906,7 +925,7 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
 - **Vanilla recipes through `recipe_for`:** fan smoking and blasting, the crafter, shapeless mixing, press compacting,
   saw stonecutting, the blueprint, attribute filters. The baked tables are gone.
 - **Package logistics part 2, all of it:** Stock Link, Stock Ticker (`/stock`), Redstone Requester (`/requester`),
-  Item Hatch, Factory Gauge (`/gauge`), 19 Table Cloths and the Shopping List (`/cloth price`); packager arrivals
+  Item Hatch, Factory Gauge (`/gauge`), 19 Table Cloths and the Shopping List; packager arrivals
   fulfil promises.
 - **Contraptions:** the Mechanical Roller (value-box filter and mode, three paving modes), seat riders carried and put
   back on set-down, the piston restarts its actors on reversal, bells, campfire smoke, dispensers and droppers as

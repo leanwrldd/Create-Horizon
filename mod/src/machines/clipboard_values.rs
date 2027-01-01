@@ -134,6 +134,9 @@ fn paste(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, block: &str
     let mut any = false;
     for def in table::boxes(block) {
         let Some(tag) = rules::key(block, def).and_then(|key| read(copied, key)) else { continue };
+        if !value_box::may_interact(def, host.mod_block_entity(pos).as_ref().map(|entity| &entity.nbt), Some(player.uuid)) {
+            continue;
+        }
         if let (Some(value), Some(row)) = (number(&tag, rules::VALUE), number(&tag, rules::ROW))
             && value_box::has_board(&*host, pos, block, def, side)
         {
@@ -328,7 +331,7 @@ fn aim(host: &dyn Host) -> Option<Aim> {
         return None;
     }
     let held = host.equipment(EquipmentSlot::MainHand).filter(clipboard::is_clipboard_item)?;
-    let target = host.crosshair_block()?;
+    let target = super::table_cloth::crosshair(host)?;
     let block = host.block(target.pos);
     let side = Dir::from_normal(target.face)?;
     takes(&block).then_some(Aim { pos: target.pos, side, block, held })

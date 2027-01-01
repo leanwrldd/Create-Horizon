@@ -42,6 +42,20 @@ pub fn item_tooltip(client: &dyn mod_api::ClientHost, event: &mut mod_api::ItemT
         event.lines.push((line, u32::MAX));
     }
 
+    for line in super::table_cloth::tooltip(&host, &stack) {
+        use create_kinetics::rules::table_cloth::Word;
+        let mut whole = Text::literal(String::new());
+        whole.children = line
+            .0
+            .into_iter()
+            .map(|(word, colour)| match word {
+                Word::Key(key) => Text::colored(lang.tr(key, &[]), colour),
+                Word::Plain(text) => Text::colored(text, colour),
+            })
+            .collect();
+        event.lines.push((whole, u32::MAX));
+    }
+
     let wearing = host.equipment(EquipmentSlot::Head).is_some_and(|worn| &*worn.item == goggles::GOGGLES);
     let stats = rules::kinetic_stats(&lang, &stack.item, wearing);
     if !stats.is_empty() {

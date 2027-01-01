@@ -409,6 +409,15 @@ pub(super) fn riders_at(host: &dyn Host, dimension: &str, pos: Pos) -> Vec<u128>
         .collect()
 }
 
+/// Everyone riding a seat block that stands in the level, by entity id.
+pub(super) fn sitting(host: &dyn Host, dimension: &str) -> Vec<u32> {
+    let seats: Vec<Seat> = BOOK
+        .lock()
+        .map(|book| book.seats.iter().filter(|s| s.dimension == dimension && s.carry == Carry::No).map(Seat::copy).collect())
+        .unwrap_or_default();
+    seats.iter().filter(|seat| rider(host, seat) == Rider::Riding).filter_map(|seat| rider_entity(host, seat)).collect()
+}
+
 /// `SeatBlock.getLeashed`: the first mob within ten blocks of the player that is on the player's lead and can be picked
 /// up, as its entity id and uuid. `player_entity` is the player's entity id.
 pub(super) fn leashed_by(host: &mut dyn Host, player: u128, player_entity: i32) -> Option<(u32, u128)> {

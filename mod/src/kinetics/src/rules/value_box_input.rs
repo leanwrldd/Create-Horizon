@@ -126,6 +126,8 @@ pub enum Message {
     Ctrl { down: bool },
     /// The range picked on the open board of a chassis (`newSettingHovered`), outlined before it is set; 0 when no longer.
     Hover { pos: [i32; 3], range: i32, group: bool },
+    /// The use button on what hangs over the edge of a block (a Table Cloth), where the game sends the click to the block behind it.
+    Overhang { pos: [i32; 3], side: u8 },
 }
 
 impl Message {
@@ -136,6 +138,7 @@ impl Message {
             Message::SetGroup { pos, net_id, side, row, value } => (2u8, pos, net_id, side, row, value),
             Message::Ctrl { down } => (3u8, [0; 3], 0, 0, 0, i32::from(down)),
             Message::Hover { pos, range, group } => (4u8, pos, 0, 0, i32::from(group), range),
+            Message::Overhang { pos, side } => (5u8, pos, 0, side, 0, 0),
         };
         let mut out = vec![tag, net_id, side];
         for number in [pos[0], pos[1], pos[2], row, value] {
@@ -160,6 +163,7 @@ impl Message {
             2 => Some(Message::SetGroup { pos, net_id, side, row: number(3), value: number(4) }),
             3 => Some(Message::Ctrl { down: number(4) != 0 }),
             4 => Some(Message::Hover { pos, range: number(4), group: number(3) != 0 }),
+            5 => Some(Message::Overhang { pos, side }),
             _ => None,
         }
     }
@@ -173,7 +177,8 @@ mod tests {
     fn the_messages_of_a_group_come_back_as_sent() {
         let set = Message::SetGroup { pos: [1, -2, 3], net_id: 4, side: 5, row: 0, value: 7 };
         let hover = Message::Hover { pos: [1, -2, 3], range: 12, group: true };
-        for message in [set, hover, Message::Ctrl { down: true }, Message::Ctrl { down: false }] {
+        let hanging = Message::Overhang { pos: [1, -2, 3], side: 3 };
+        for message in [set, hover, hanging, Message::Ctrl { down: true }, Message::Ctrl { down: false }] {
             assert_eq!(Message::decode(&message.encode()), Some(message));
         }
     }

@@ -199,6 +199,7 @@ impl Hooks for Screen {
                 let current = board::settings_of(behaviour, &item.values);
                 let title = match target.def.kind {
                     Kind::Filter { kind: FilterKind::Panel, .. } => say(&*host, gauge_box::TITLE),
+                    Kind::Filter { kind: FilterKind::Price, .. } => say(&*host, target.def.label()),
                     Kind::Filter { .. } => say(&*host, "create.logistics.filter.extracted_amount"),
                     Kind::Value { .. } => say(&*host, target.def.label()),
                 };

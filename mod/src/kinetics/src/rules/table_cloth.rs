@@ -30,6 +30,11 @@ pub const MAX_PRICE: i32 = 100;
 /// `TableClothBlockEntity.use`'s hotbar scan for earlier lists: `for (int i = 0; i < 9; i++)`.
 pub const HOTBAR: usize = 9;
 
+/// Whether a block or item id is one of the nineteen cloths.
+pub fn is_cloth(id: &str) -> bool {
+    id.strip_prefix("create:").is_some_and(|name| name.ends_with("_table_cloth"))
+}
+
 /// `ShoppingListItem.ShoppingList`'s `IntAttached<BlockPos>`: how many orders from a cloth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Purchase {
@@ -122,6 +127,122 @@ pub fn stock_level_for_trade<K: PartialEq + Clone>(
         smallest = smallest.min(quotient);
     }
     smallest
+}
+
+// --- what hangs over the edge -------------------------------------------------------------------------------
+
+/// `AllShapes.TABLE_CLOTH`: what a look or a click meets, a texel past the block and nine under it, in front of whatever the cloth
+/// lies on.
+pub const OUTLINE: [f64; 6] = [-1.0 / 16.0, -9.0 / 16.0, -1.0 / 16.0, 17.0 / 16.0, 1.0 / 16.0, 17.0 / 16.0];
+
+/// `BigOutlines.pick` for the cloths: the cloth a look meets before anything else, with where (from the block's corner) and on which
+/// side. The game only asks the blocks whose own cell the look passes, and what hangs down is in the cells beside and below.
+/// `before` is how far away what the game found is, if it found anything.
+pub fn overhang(
+    eye: [f64; 3],
+    look: [f64; 3],
+    reach: f64,
+    before: Option<f64>,
+    is_cloth: &dyn Fn(Pos) -> bool,
+) -> Option<(Pos, [f64; 3], Dir)> {
+    let far = before.map_or(reach, |before| before.min(reach));
+    let mut asked = std::collections::BTreeSet::new();
+    let mut best: Option<(f64, Pos, [f64; 3], Dir)> = None;
+    for cell in cells(eye, look, far) {
+        for dy in 0..=1 {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let pos = [cell[0] + dx, cell[1] + dy, cell[2] + dz];
+                    if !asked.insert(pos) || !is_cloth(pos) {
+                        continue;
+                    }
+                    let from = [0, 1, 2].map(|i| eye[i] - f64::from(pos[i]));
+                    let Some((at, side)) = super::value_box::ray_boxes(&[OUTLINE], from, look, far) else { continue };
+                    let away = (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f64>().sqrt();
+                    // What the game found is the cloth itself, or something in front of it.
+                    if before.is_some_and(|before| away >= before - 1e-6) || best.as_ref().is_some_and(|b| b.0 <= away) {
+                        continue;
+                    }
+                    best = Some((away, pos, at, side));
+                }
+            }
+        }
+    }
+    best.map(|(_, pos, at, side)| (pos, at, side))
+}
+
+/// The cells a look passes within `far`, in order.
+fn cells(eye: [f64; 3], look: [f64; 3], far: f64) -> Vec<Pos> {
+    let mut cell = eye.map(|c| c.floor() as i32);
+    let mut out = vec![cell];
+    // How far along the look the next border is, on each axis.
+    let next = |cell: Pos, axis: usize| {
+        let border = f64::from(cell[axis]) + if look[axis] > 0.0 { 1.0 } else { 0.0 };
+        if look[axis] == 0.0 { f64::INFINITY } else { (border - eye[axis]) / look[axis] }
+    };
+    while out.len() < 64 {
+        let axis = (0..3).min_by(|a, b| next(cell, *a).total_cmp(&next(cell, *b))).unwrap_or(0);
+        if next(cell, axis) > far {
+            break;
+        }
+        cell[axis] += if look[axis] > 0.0 { 1 } else { -1 };
+        out.push(cell);
+    }
+    out
+}
+
+/// A line of a Shopping List's tooltip: its pieces, each worded already or a language key (without `create.`), with its colour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line(pub Vec<(Word, u32)>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Word {
+    Key(&'static str),
+    Plain(String),
+}
+
+const GOLD: u32 = 0xFF_AA00;
+const YELLOW: u32 = 0xFF_FF55;
+const GRAY: u32 = 0xAA_AAAA;
+const DARK_GRAY: u32 = 0x55_5555;
+
+/// `ShoppingListItem.appendHoverText`: the goods, the price and what to do with the list. None for a list that names nothing
+/// (one without the component); each good or price item is its name and count.
+pub fn tooltip(list: Option<(&[(String, u32)], &[(String, u32)])>) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if let Some((goods, price)) = list {
+        for (entries, cost) in [(goods, false), (price, true)] {
+            let entry = |(name, count): &(String, u32)| {
+                (Word::Plain(format!("{name} x{count}")), if cost { YELLOW } else { GRAY })
+            };
+            let total = (Word::Key("table_cloth.total_cost"), GOLD);
+            if cost {
+                lines.push(Line(Vec::new()));
+            }
+            if let [only] = entries {
+                lines.push(Line(if cost { vec![total, entry(only)] } else { vec![entry(only)] }));
+                continue;
+            }
+            if cost {
+                lines.push(Line(vec![total]));
+            }
+            lines.extend(entries.iter().map(|e| Line(vec![entry(e)])));
+        }
+    }
+    lines.push(Line(vec![(Word::Key("table_cloth.hand_to_shop_keeper"), GRAY)]));
+    lines.push(Line(vec![(Word::Key("table_cloth.sneak_click_discard"), DARK_GRAY)]));
+    lines
+}
+
+/// `TableClothBlockItem.appendHoverText` (`cloth`) and `RedstoneRequesterBlock.appendRequesterTooltip`: the order the item carries.
+pub fn order_tooltip(cloth: bool, goods: &[(String, u32)]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if cloth {
+        lines.push(Line(vec![(Word::Key("table_cloth.shop_configured"), GOLD)]));
+    }
+    lines.extend(goods.iter().map(|(name, count)| Line(vec![(Word::Plain(format!("{name} x{count}")), GRAY)])));
+    lines.push(Line(vec![(Word::Key("logistically_linked.tooltip_clear"), DARK_GRAY)]));
+    lines
 }
 
 // --- using a cloth --------------------------------------------------------------------------------------
@@ -283,6 +404,21 @@ pub enum Refusal {
     KeeperMissing,
     /// "stock_keeper.out_of_stock": the earlier list, if any, is handed back.
     OutOfStock,
+}
+
+impl Refusal {
+    /// The line over the hotbar: its language key, the English and its colour.
+    pub fn line(self) -> (&'static str, &'static str, Option<u32>) {
+        const RED: u32 = 0xFF_5555;
+        match self {
+            Refusal::HoldingOtherItem => {
+                ("create.stock_keeper.shopping_list_empty_hand", "Empty hand required to start a shopping list", None)
+            }
+            Refusal::NoPriceSet => ("create.stock_keeper.no_price_set", "Shop owner must set a price first", None),
+            Refusal::KeeperMissing => ("create.stock_keeper.keeper_missing", "Stock keeper missing", Some(RED)),
+            Refusal::OutOfStock => ("create.stock_keeper.out_of_stock", "Out of Stock", Some(RED)),
+        }
+    }
 }
 
 /// What a click on a shop cloth did to the buyer's list (`TableClothBlockEntity.useShop`).
@@ -621,6 +757,56 @@ mod tests {
         let (goods, _) = list.bake_entries(Some(pos), &cloth_at);
         assert!(goods.is_empty());
         assert!(discards_list(true, true) && !discards_list(false, true) && !discards_list(true, false));
+    }
+
+    /// A look from `eye` at the point `at`.
+    fn towards(eye: [f64; 3], at: [f64; 3]) -> [f64; 3] {
+        let d = [0, 1, 2].map(|i| at[i] - eye[i]);
+        let len = d.iter().map(|c| c * c).sum::<f64>().sqrt();
+        d.map(|c| c / len)
+    }
+
+    #[test]
+    fn a_look_meets_the_tag_that_hangs_in_front_of_the_counter() {
+        // A cloth on a block at y 64, looked at from the south at the height of a player beside it.
+        let cloth = [0, 65, 0];
+        let is = |p: Pos| p == cloth;
+        let eye = [0.75, 65.62, 2.5];
+        let look = towards(eye, [0.75, 65.0 - 2.75 / 16.0, 17.0 / 16.0]);
+        // The game found the counter's side, a texel behind the cloth.
+        let counter = (eye[2] - 1.0) / -look[2];
+        let (pos, at, side) = overhang(eye, look, 5.0, Some(counter), &is).expect("the cloth");
+        assert_eq!((pos, side), (cloth, Dir::South));
+        assert!((at[1] + 2.75 / 16.0).abs() < 1e-9 && (at[2] - 17.0 / 16.0).abs() < 1e-9);
+        // Under what hangs down it is the counter's own side.
+        let low = towards(eye, [0.75, 64.3, 1.0]);
+        assert_eq!(overhang(eye, low, 5.0, Some((eye[2] - 1.0) / -low[2]), &is), None);
+        // Something nearer hides it, and so does distance.
+        assert_eq!(overhang(eye, look, 5.0, Some(0.5), &is), None);
+        assert_eq!(overhang(eye, look, 1.0, None, &is), None);
+        // The top is the cloth's own cell: the game finds that, and it isn't asked for again.
+        let down = towards(eye, [0.5, 65.0625, 0.5]);
+        let top = (eye[1] - 65.0625) / -down[1];
+        assert_eq!(overhang(eye, down, 5.0, Some(top), &is), None);
+    }
+
+    #[test]
+    fn a_list_tells_its_goods_and_its_cost() {
+        let goods = [("Cogwheel".to_owned(), 6)];
+        let price = [("Gold Nugget".to_owned(), 10), ("Apple".to_owned(), 1)];
+        let lines = tooltip(Some((&goods, &price)));
+        let plain = |text: &str, colour| Line(vec![(Word::Plain(text.to_owned()), colour)]);
+        assert_eq!(lines[0], plain("Cogwheel x6", GRAY));
+        assert_eq!(lines[1], Line(vec![]));
+        assert_eq!(lines[2], Line(vec![(Word::Key("table_cloth.total_cost"), GOLD)]));
+        assert_eq!(lines[3], plain("Gold Nugget x10", YELLOW));
+        assert_eq!(lines.len(), 7);
+        // One price item stands on the line of the total.
+        assert_eq!(tooltip(Some((&goods, &price[..1])))[2].0.len(), 2);
+        assert_eq!(tooltip(None).len(), 2);
+        // A cloth or a Redstone Requester with an order in it.
+        assert_eq!(order_tooltip(true, &goods).len(), 3);
+        assert_eq!(order_tooltip(false, &goods)[0], lines[0]);
     }
 
     #[test]

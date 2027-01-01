@@ -8,7 +8,7 @@
 //! - That call names no level, so the last one that ticked or that a player acted in ([`note_dimension`]) is taken, and one of the
 //!   wrong height is not.
 //! - A block that takes itself down in its own tick isn't in the world then, and drops what it holds with [`by_itself`].
-//! - The items of a Clipboard and a Toolbox take its data along, but the game rolls a block's loot once its block entity is
+//! - The items of a Clipboard, a Toolbox and a Table Cloth that is a shop take its data along, but the game rolls a block's loot once its block entity is
 //!   gone when a player (or their Wrench) broke it: [`data_of`] still has it then.
 //! - A structure picks its blocks up, and a funnel turns into a belt funnel, with `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`.
 
@@ -21,7 +21,7 @@ use crate::compat::{Compound, Hooks, Host, ItemStack, LevelTickPostEvent, Tag, e
 
 use super::{
     arm, backtank, basin, bracket, chain_conveyor, clipboard, copycat, crafter_world, factory_gauge, filter, frogport, item_drain,
-    lectern_controller, packager, placard, schematic_cannon, toolbox, tunnel_world, value_box,
+    lectern_controller, packager, placard, schematic_cannon, table_cloth, toolbox, tunnel_world, value_box,
 };
 use crate::util;
 
@@ -63,7 +63,7 @@ const LAST_KEPT: u8 = 8;
 
 /// The blocks whose item carries what the block held.
 fn is_carried(block: &str) -> bool {
-    block == clipboard::ID || create_kinetics::rules::toolbox::is_toolbox(block)
+    block == clipboard::ID || table_cloth::is_cloth(block) || create_kinetics::rules::toolbox::is_toolbox(block)
 }
 
 /// The data of the `block` at `pos`, or of the one that has just gone from there.
@@ -129,6 +129,7 @@ fn inside(block: &str, nbt: &Compound) -> Vec<ItemStack> {
         factory_gauge::ID => out.extend(factory_gauge::spares(nbt)),
         placard::ID => out.extend(placard::held(nbt)),
         tunnel_world::BRASS => out.extend(util::get(nbt, tunnel_world::STACK).and_then(util::stack_of)),
+        _ if table_cloth::is_cloth(block) => out.extend(table_cloth::laid_out(nbt)),
         _ if packager::is_ours(block) => out.extend(packager::on_the_way(nbt)),
         _ => {}
     }
@@ -189,6 +190,7 @@ fn item_components(block: &str, pos: Pos, nbt: &Compound) -> Vec<(String, Tag)> 
             schematic_cannon::carried_options(pos, util::get(nbt, "Options").cloned()).map(named).into_iter().collect()
         }
         _ if create_kinetics::rules::toolbox::is_toolbox(block) => toolbox::item_components(nbt).into_iter().map(named).collect(),
+        _ if table_cloth::is_cloth(block) => table_cloth::item_components(pos, nbt).map(named).into_iter().collect(),
         _ if create_kinetics::rules::backtank::is_backtank(block) => backtank::item_components(nbt),
         _ => Vec::new(),
     }

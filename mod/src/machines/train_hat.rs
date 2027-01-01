@@ -1,12 +1,13 @@
-//! The Train Hat on a seated conductor (`CreateHatArmorLayer`, `EntityHats.getHatFor`). When a mob wears it is
-//! `schedule_hand::wears_train_hat` (a rider of a seat in front of Train Controls, on a carriage with a schedule; a player's carriage
-//! needs none); where it sits on a head is `rules::trains::train_hat`.
+//! The hats of Create's staff (`CreateHatArmorLayer`, `EntityHats.getHatFor`), on a head that wears nothing else. The Train Hat is a
+//! seated conductor's: `schedule_hand::wears_train_hat` (a rider of a seat in front of Train Controls, on a carriage with a schedule; a
+//! player's carriage needs none). The stock keeper's is that of the rider of a Seat beside one Stock Ticker
+//! (`stock_screen::ticker_of_keeper`). Where a hat sits on a head is `rules::trains::train_hat`.
 //!
 //! - **Drawing on a mob**: Horizon's entity layers (`register_entity_layers`, `EntityRenderLayer::submit`) draw over a living
 //!   entity of a type, in its own frame, after its model; humanoid models also hand over their head's pose (`PosedParts`). A layer
 //!   has no host and the game's riders of a carriage are this mod's seat markers (which the client doesn't see), so the server tells
-//!   each player which entities wear the hat (`create:train_hats`, entity ids, from `player_tick`) and the layer looks the frame's
-//!   entity up in that list. The model is `create:entity/train_hat`, resolved with the other standalone models.
+//!   each player which entities wear which hat (`create:train_hats`, from `player_tick`) and the layer looks the frame's entity up
+//!   in that list. The models are `create:entity/train_hat` and `create:entity/logistics_hat`, resolved with the other standalone ones.
 //! - **What is covered**: the zombie family, the skeletons, villagers, the wandering trader and the illagers, and players
 //!   (`rules::trains::train_hat::TARGETS`), each with a head written down. Every type in Create's `train_hat_info` data
 //!   (`rules::trains::train_hat_info::INFO`) too: a layer can't read the renderer's model as Create's does, so `client_setup` bakes the
@@ -18,19 +19,17 @@
 //!   (`train_draw.rs` reads the `Hats` list `trains.rs` writes into the anchor, from `carriage_contraption::hat_burners`). The head turns
 //!   along the carriage's motion while it moves (`BlazeBurnerMovementBehaviour.getTargetAngle`, `rules::burner_head`) and to the camera
 //!   otherwise; goggles on the burner are drawn too.
-//! - The head slot isn't read (`getHatFor` returns nothing for a mob that wears a helmet), nor is `TrainHat` in a mob's persistent data.
-//!
-//! Type-checked and unit-tested (the geometry) only: not played.
+//! - `TrainHat` in a mob's persistent data isn't read.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use create_kinetics::rules::trains::train_hat::{self as rules, HeadPose, HeadSource, Mount, Op};
-use crate::compat::{Hooks, Host, NetFromServerEvent, PlayerTickEvent};
+use create_kinetics::rules::trains::train_hat::{self as rules, Hat, HeadPose, HeadSource, Mount, Op};
+use crate::compat::{Hooks, Host, NetFromServerEvent, PlayerTickEvent, StandaloneModelsEvent};
 
 use create_kinetics::rules::trains::train_hat_info as info;
 
-use super::trains;
+use super::{seat, stock_screen, trains};
 use crate::util;
 
 pub const CHANNEL: &str = "create:train_hats";
@@ -44,30 +43,14 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Hats)
 }
 
-/// The entities that wear the hat, as the client last heard.
-static WEARERS: LazyLock<Mutex<HashSet<u32>>> = LazyLock::new(Mutex::default);
-/// What each player was last told, and when.
-static SENT: LazyLock<Mutex<HashMap<u128, (Vec<u32>, i64)>>> = LazyLock::new(Mutex::default);
+/// The entities that wear a hat, as the client last heard.
+static WEARERS: LazyLock<Mutex<HashMap<u32, Hat>>> = LazyLock::new(Mutex::default);
+/// What a player was last told, and when.
+type Told = (Vec<(u32, Hat)>, i64);
+static SENT: LazyLock<Mutex<HashMap<u128, Told>>> = LazyLock::new(Mutex::default);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn encode(ids: &[u32]) -> Vec<u8> {
-    let mut out = (ids.len().min(u16::MAX as usize) as u16).to_be_bytes().to_vec();
-    for id in ids.iter().take(u16::MAX as usize) {
-        out.extend_from_slice(&id.to_be_bytes());
-    }
-    out
-}
-
-fn decode(data: &[u8]) -> Option<Vec<u32>> {
-    let (count, rest) = data.split_at_checked(2)?;
-    let count = usize::from(u16::from_be_bytes([count[0], count[1]]));
-    if rest.len() != count * 4 {
-        return None;
-    }
-    Some(rest.chunks_exact(4).map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]])).collect())
 }
 
 // --- the heads of the types Create has data for ------------------------------------------------------------------------------------
@@ -107,12 +90,12 @@ pub(crate) fn client_setup(host: &mut dyn mod_api::ClientHost) {
     }
 }
 
-/// Whether the entity drawn wears the hat: a carriage's conductor (the server's list) or a Ponder scene's conductor birb
+/// The hat of the entity drawn: the server's list says, or it is a Ponder scene's conductor birb
 /// (`conductorBirb`), which has no id the list could name and is marked by its scale instead
 /// (`rules::ponder_entities::CONDUCTOR_SCALE`).
-fn wears(entity: &mod_api::EntityRenderState) -> bool {
-    lock(&WEARERS).contains(&entity.id)
-        || entity.living.is_some_and(|living| create_kinetics::rules::ponder_entities::is_conductor_scale(living.scale))
+fn worn_by(entity: &mod_api::EntityRenderState) -> Option<Hat> {
+    let birb = || entity.living.is_some_and(|living| create_kinetics::rules::ponder_entities::is_conductor_scale(living.scale));
+    lock(&WEARERS).get(&entity.id).copied().or_else(|| birb().then_some(Hat::Train))
 }
 
 /// The layer of a type whose head is in the table: `CreateHatArmorLayer` with `TrainHatInfo`.
@@ -127,10 +110,8 @@ impl mod_api::EntityRenderLayer for ModelLayer {
         parts: Option<&mod_api::PosedParts>,
         draw: &mut dyn mod_api::BlockEntityDrawContext,
     ) -> Result<(), String> {
-        if !wears(entity) {
-            return Ok(());
-        }
-        let Some(model) = crate::compat::adapter::model(rules::MODEL) else { return Ok(()) };
+        let Some(hat) = worn_by(entity) else { return Ok(()) };
+        let Some(model) = crate::compat::adapter::model(hat.model()) else { return Ok(()) };
         let living = entity.living;
         let baby = living.is_some_and(|l| l.is_baby);
         let (mount, scale) = {
@@ -177,10 +158,8 @@ impl mod_api::EntityRenderLayer for HatLayer {
         parts: Option<&mod_api::PosedParts>,
         draw: &mut dyn mod_api::BlockEntityDrawContext,
     ) -> Result<(), String> {
-        if !wears(entity) {
-            return Ok(());
-        }
-        let Some(model) = crate::compat::adapter::model(rules::MODEL) else { return Ok(()) };
+        let Some(hat) = worn_by(entity) else { return Ok(()) };
+        let Some(model) = crate::compat::adapter::model(hat.model()) else { return Ok(()) };
         let head = match self.mount.source {
             HeadSource::Posed => {
                 let Some(part) = parts.and_then(|p| p.get(mod_api::HumanoidPart::Head)) else { return Ok(()) };
@@ -230,16 +209,41 @@ pub(crate) fn register_entity_layers(event: &mut mod_api::RegisterEntityLayersEv
 
 // --- who wears it --------------------------------------------------------------------------------------------------------------------
 
+/// `getHatFor` of everyone seated in the level.
+fn wearers(host: &mut dyn Host) -> Vec<(u32, Hat)> {
+    let dimension = host.dimension().to_owned();
+    let mut out: Vec<(u32, Hat)> = trains::hat_wearers(&*host, &dimension).into_iter().map(|id| (id, Hat::Train)).collect();
+    for id in seat::sitting(&*host, &dimension) {
+        if stock_screen::ticker_of_keeper(host, id).is_some() {
+            out.push((id, Hat::Logistics));
+        }
+    }
+    out.retain(|(id, _)| bare_headed(&*host, *id));
+    out.sort_unstable();
+    out
+}
+
+/// `entity.getItemBySlot(EquipmentSlot.HEAD).isEmpty()`.
+fn bare_headed(host: &dyn Host, id: u32) -> bool {
+    let head = host.entity(id).and_then(|entity| host.living(entity)).and_then(|living| {
+        living.equipment(host.new_host(), mod_api::EquipmentSlot::Head)
+    });
+    head.is_none()
+}
+
 impl Hooks for Hats {
-    /// The server tells the player who wears the hat in the player's dimension.
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        event.models.push(rules::LOGISTICS_MODEL.to_owned());
+    }
+
+    /// The server tells the player who wears a hat in the player's dimension.
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
         let now = util::game_time(&*host);
         if now % EVERY != 0 {
             return;
         }
         let Some(player) = host.acting_player() else { return };
-        let mut ids = trains::hat_wearers(&*host, host.dimension());
-        ids.sort_unstable();
+        let ids = wearers(host);
         let fresh = {
             let sent = lock(&SENT);
             match sent.get(&player.uuid) {
@@ -247,30 +251,16 @@ impl Hooks for Hats {
                 None => !ids.is_empty(),
             }
         };
-        if fresh && host.net_send_to_player(player.uuid, CHANNEL, &encode(&ids)).is_ok() {
+        if fresh && host.net_send_to_player(player.uuid, CHANNEL, &rules::encode_wearers(&ids)).is_ok() {
             lock(&SENT).insert(player.uuid, (ids, now));
         }
     }
 
     fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
         if event.channel == CHANNEL
-            && let Some(ids) = decode(event.data)
+            && let Some(ids) = rules::decode_wearers(event.data)
         {
             *lock(&WEARERS) = ids.into_iter().collect();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_list_survives_the_wire() {
-        let ids = [3, 70_000, 9];
-        assert_eq!(decode(&encode(&ids)), Some(vec![3, 70_000, 9]));
-        assert_eq!(decode(&encode(&[])), Some(vec![]));
-        assert_eq!(decode(&[0, 2, 0, 0, 0, 1]), None);
-        assert_eq!(decode(&[0]), None);
     }
 }

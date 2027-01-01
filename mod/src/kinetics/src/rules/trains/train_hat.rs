@@ -133,10 +133,61 @@ pub fn hat_ops(mount: &Mount, head: &HeadPose, entity_scale: f32) -> Vec<Op> {
 pub const TINT: u32 = 0xFFFF_FFFF;
 /// `AllPartialModels.TRAIN_HAT = entity("train_hat")`.
 pub const MODEL: &str = "create:entity/train_hat";
+/// `AllPartialModels.LOGISTICS_HAT`: the same hat in the stock keeper's colours.
+pub const LOGISTICS_MODEL: &str = "create:entity/logistics_hat";
+
+/// What `EntityHats.getHatFor` puts on a head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Hat {
+    /// A train's conductor.
+    Train,
+    /// A stock keeper: a rider of a seat beside one Stock Ticker (`getLogisticsHatFor`, `stock_ticker::ticker_position`).
+    Logistics,
+}
+
+impl Hat {
+    pub fn model(self) -> &'static str {
+        match self {
+            Hat::Train => MODEL,
+            Hat::Logistics => LOGISTICS_MODEL,
+        }
+    }
+}
+
+/// Who wears which hat, as the server tells a client: the entity's id and a byte for the hat, each.
+pub fn encode_wearers(wearers: &[(u32, Hat)]) -> Vec<u8> {
+    let entry = |(id, hat): &(u32, Hat)| {
+        let [a, b, c, d] = id.to_be_bytes();
+        [a, b, c, d, u8::from(*hat == Hat::Logistics)]
+    };
+    wearers.iter().flat_map(entry).collect()
+}
+
+pub fn decode_wearers(data: &[u8]) -> Option<Vec<(u32, Hat)>> {
+    let entry = |e: &[u8]| {
+        let hat = match e[4] {
+            0 => Hat::Train,
+            1 => Hat::Logistics,
+            _ => return None,
+        };
+        Some((u32::from_be_bytes([e[0], e[1], e[2], e[3]]), hat))
+    };
+    data.len().is_multiple_of(5).then(|| data.chunks_exact(5).map(entry).collect())?
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_of_hats_survives_the_wire() {
+        let worn = [(3, Hat::Train), (70_000, Hat::Logistics), (9, Hat::Train)];
+        assert_eq!(decode_wearers(&encode_wearers(&worn)), Some(worn.to_vec()));
+        assert_eq!(decode_wearers(&encode_wearers(&[])), Some(vec![]));
+        assert_eq!(decode_wearers(&[0, 0, 0, 1]), None);
+        assert_eq!(decode_wearers(&[0, 0, 0, 1, 7]), None);
+        assert_ne!(Hat::Train.model(), Hat::Logistics.model());
+    }
 
     #[test]
     fn a_zombie_s_hat_sits_on_top_of_its_head() {

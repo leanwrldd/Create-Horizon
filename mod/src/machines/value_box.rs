@@ -31,6 +31,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::chute as chute_rules;
+use create_kinetics::rules::table_cloth as cloth_rules;
 use create_kinetics::rules::value_box::{self as geo, Props, Slot, Vec3};
 use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, FilterKind, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Values};
@@ -119,6 +120,11 @@ fn fact_of(host: &dyn Host, pos: Pos, block: &str, nbt: Option<&Compound>, fact:
             let source = host.block(util::add(pos, if up { Dir::Up } else { Dir::Down }.normal()));
             flag(!matches!(source.as_str(), "create:chute" | "create:smart_chute") && !table::is_replaceable(&source))
         }
+        // `TableClothBlockEntity`: what its price tag reads.
+        "shop" => flag(super::table_cloth::is_shop(nbt?)),
+        "priced" => flag(chute_inv::filter_of(nbt?).item.is_some()),
+        "shop_facing" => Some(super::table_cloth::facing(nbt?).name().to_owned()),
+        "side_occluded" => flag(super::table_cloth::side_occluded(host, pos, nbt?)),
         // `FunnelBlockEntity.supportsAmountOnFilter`: `BeltHelper.getSegmentBE(level, pos.below())`.
         "belt_below" => flag(host.block(util::add(pos, Dir::Down.normal())) == "create:belt"),
         // `EjectorBlockEntity.state != State.CHARGED`.
@@ -162,7 +168,11 @@ pub struct Hit {
 pub fn hit_of(host: &dyn Host, eye: Vec3, look: Vec3, pos: Pos, face: Pos) -> Option<Hit> {
     let origin = [eye[0] - f64::from(pos[0]), eye[1] - f64::from(pos[1]), eye[2] - f64::from(pos[2])];
     let block = host.block(pos);
-    let boxes = if block == factory_gauge::ID { factory_gauge::shape(host, pos) } else { host.block_collision(pos) };
+    let boxes = match &*block {
+        factory_gauge::ID => factory_gauge::shape(host, pos),
+        cloth if cloth_rules::is_cloth(cloth) => vec![cloth_rules::OUTLINE],
+        _ => host.block_collision(pos),
+    };
     if let Some((local, side)) = geo::ray_boxes(&boxes, origin, look, REACH + 2.0) {
         return Some(Hit { side, local });
     }
@@ -222,6 +232,9 @@ pub fn values_of(host: &dyn Host, nbt: &Compound, def: &BoxDef, side: Dir) -> Va
         return Values { scroll, count, up_to, max_stack };
     }
     let amount = chute_inv::filter_of(nbt).amount;
+    if def.slot == Slot::PriceTag {
+        return Values { scroll, count: amount.count.max(1), up_to: false, max_stack };
+    }
     let (count, up_to) = if amount.count == 0 { (max_stack, true) } else { (amount.count, amount.up_to) };
     Values { scroll, count, up_to, max_stack }
 }
@@ -231,7 +244,7 @@ pub fn values_of(host: &dyn Host, nbt: &Compound, def: &BoxDef, side: Dir) -> Va
 /// when it watches an item.
 pub fn takes_board(def: &BoxDef, p: &Props, values: &Values, filled: bool) -> bool {
     match def.kind {
-        Kind::Filter { kind: FilterKind::Panel, .. } => filled,
+        Kind::Filter { kind: FilterKind::Panel | FilterKind::Price, .. } => filled,
         Kind::Value { .. } => true,
         Kind::Filter { .. } => def.shows_count(p) && values.max_stack > 1,
     }
@@ -248,8 +261,17 @@ pub(super) fn accepts(host: &dyn Host, def: &BoxDef, item: Option<&ItemStack>) -
     match def.kind {
         Kind::Filter { kind: FilterKind::Paving, .. } => super::roller::accepts(host, &item.item),
         Kind::Filter { kind: FilterKind::Actor, .. } => super::contraption_controls::accepts(host, item),
+        Kind::Filter { kind: FilterKind::Price, .. } => {
+            cloth_rules::may_be_price(filter::is_filter_item(&item.item), &*item.item == super::table_cloth::SHOPPING_LIST)
+        }
         _ => true,
     }
+}
+
+/// `ValueSettingsBehaviour.mayInteract`: a shop's price is its owner's to set; to anyone else the box isn't there.
+pub(super) fn may_interact(def: &BoxDef, nbt: Option<&Compound>, player: Option<u128>) -> bool {
+    def.slot != Slot::PriceTag
+        || nbt.zip(player).is_some_and(|(nbt, player)| cloth_rules::may_set_price(super::table_cloth::owner(nbt), player))
 }
 
 /// [`takes_board`] of a box as it is saved.
@@ -310,6 +332,10 @@ pub(super) fn write_filter(host: &mut dyn Host, pos: Pos, def: &BoxDef, side: Di
         let after = input::after_set(&values_of(&*host, &entity.nbt, def, side), new_max);
         current.item = one;
         current.amount = chute_rules::Amount { count: after.count, up_to: after.up_to };
+        // `TableClothFilteringBehaviour` keeps the amount whatever the item: it isn't bound to a stack.
+        if def.slot == Slot::PriceTag {
+            current.amount = chute_rules::Amount { count: current_count(&entity.nbt), up_to: false };
+        }
         host.change_mod_block_entity(pos, &mut |e| chute_inv::write_filter(&mut e.nbt, &current));
         // `RollerBlockEntity.onFilterChanged`.
         if matches!(def.slot, Slot::Roller { .. }) {
@@ -317,6 +343,11 @@ pub(super) fn write_filter(host: &mut dyn Host, pos: Pos, def: &BoxDef, side: Di
         }
     }
     host.block_entity_sync(pos);
+}
+
+/// The amount on a price tag.
+fn current_count(nbt: &Compound) -> i32 {
+    chute_inv::filter_of(nbt).amount.count.max(1)
 }
 
 /// What the player's main hand holds, as a short click sees it.
@@ -440,7 +471,10 @@ fn fake_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, block:
         return Flow::Continue;
     };
     let wrench = holds_wrench(&*host, player.uuid);
-    let found = with_props(&*host, pos, block, |p, _| table::side_box(block, p, side, wrench));
+    let uuid = player.uuid;
+    let found = with_props(&*host, pos, block, |p, nbt| {
+        table::side_box(block, p, side, wrench).filter(|def| may_interact(def, nbt, Some(uuid)))
+    });
     let Some(def) = found else {
         return Flow::Continue;
     };
@@ -488,7 +522,7 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     };
     let wrench = holds_wrench(&*host, player.uuid);
     let found = with_props(&*host, pos, &block, |p, nbt| {
-        let def = table::hit_box(&block, p, hit.side, hit.local, wrench)?;
+        let def = table::hit_box(&block, p, hit.side, hit.local, wrench).filter(|def| may_interact(def, nbt, Some(player.uuid)))?;
         let board = nbt.is_some_and(|nbt| board_on(&*host, def, p, nbt, hit.side));
         Some((def, board))
     });
@@ -510,6 +544,12 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
 /// Messages waiting for their player's tick, by player (`net_from_client` has no player's state swapped in).
 static INBOX: Mutex<BTreeMap<u128, Vec<Message>>> = Mutex::new(BTreeMap::new());
 
+/// Whether the block at `pos` is near enough to the player's eyes for what their client says of it.
+fn in_reach(player: &NativeServerPlayer, pos: Pos) -> bool {
+    let (eye, centre) = (eye_of(player).0, util::centre(pos));
+    (0..3).map(|i| (eye[i] - centre[i]).powi(2)).sum::<f64>().sqrt() <= REACH + 1.5
+}
+
 fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
     let grouped = matches!(message, Message::SetGroup { .. });
     let (pos, net_id, side, settings) = match message {
@@ -525,6 +565,16 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
             super::look_outlines::pick_range(&*host, player.uuid, pos, range, group);
             return;
         }
+        Message::Overhang { pos, side } => {
+            let side = Dir::ALL.get(usize::from(side)).copied().unwrap_or(Dir::Up);
+            if in_reach(player, pos) && player.game_mode != util::SPECTATOR && cloth_rules::is_cloth(&host.block(pos)) {
+                let click = RightClickBlockEvent { pos, face: side.normal() };
+                if let Flow::Continue = right_click(host, &click) {
+                    super::table_cloth::use_overhang(host, pos, side.normal());
+                }
+            }
+            return;
+        }
     };
     let Some(side) = Dir::ALL.get(usize::from(side)).copied() else {
         return;
@@ -532,10 +582,7 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
     if !can_interact(player) {
         return;
     }
-    let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
-    let centre = util::centre(pos);
-    let near = (0..3).map(|i| (eye[i] - centre[i]).powi(2)).sum::<f64>().sqrt();
-    if near > REACH + 1.5 {
+    if !in_reach(player, pos) {
         return;
     }
     let block = host.block(pos);
@@ -544,6 +591,9 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
         let def = table::boxes(&block).iter().find(|d| {
             d.net_id == net_id && (d.active)(p) && (wrench || !d.needs_wrench) && d.slot.exists(p, side)
         })?;
+        if !may_interact(def, nbt, Some(player.uuid)) {
+            return None;
+        }
         Some((def, board_on(&*host, def, p, nbt?, side)))
     });
     let Some((def, board)) = found else {

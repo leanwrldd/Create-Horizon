@@ -4,10 +4,8 @@
 //! reads the world, asks them and applies the answer.
 //!
 //! Known differences from Create, for `arm.rs`'s list:
-//! - A container can't be asked "would this fit" without putting it in, so the slots of the
-//!   basin, millstone, deployer and crushing wheel controller (read from the block entity) and of
-//!   a funnel's chest (read from its saved `Items` and sized by the block) are worked out here
-//!   with the handlers' rules (`insert_into_slots`) and the real insertion is left to the game.
+//! - What fits into the basin, millstone, deployer and crushing wheel controller is worked out here from their slots
+//!   with the handlers' rules (`insert_into_slots`); the real insertion is left to the game.
 //! - A belt that is stopped can't be taken from (the belt hands its items out while it moves).
 //! - The Mechanical Saw and the Crushing Wheels take items but give none back.
 
@@ -528,35 +526,7 @@ fn funnel(host: &mut dyn Host, pos: Pos, stack: ItemStack, simulate: bool) -> It
         }
         return rest.unwrap_or(stack);
     }
-    // Belts, depots and chutes answer a simulation; a container is worked out from its slots.
-    if let Some(rest) = inv::insert(host, behind, facing, &stack, true)
-        && rest.count < stack.count
-    {
-        return rest;
-    }
-    let room = container_room(host, behind, &stack);
-    minus(stack, room)
-}
-
-/// How much of `stack` the container at `pos` has room for, from its saved items and its size.
-fn container_room(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> u32 {
-    if !inv::is_inventory(host, pos) {
-        return 0;
-    }
-    let name = host.block(pos);
-    let size = match host.mod_block_entity(pos) {
-        Some(entity) => entity.items.len(),
-        None => points::vanilla_container_size(&name).map_or(0, |n| n * inv::parts(&*host, pos).len()),
-    };
-    let mut slots: Vec<Option<(ItemStack, u32)>> = vec![None; size];
-    for (slot, have) in inv::items_of(host, pos).unwrap_or_default() {
-        if slot < slots.len() {
-            slots[slot] = Some((key_of(&have), have.count));
-        }
-    }
-    let limit = max_stack(&*host, stack);
-    let left = points::insert_into_slots(&slots, &key_of(stack), stack.count, &|_| limit, &|_| true);
-    stack.count - left
+    inv::insert(host, behind, facing, &stack, true).unwrap_or(stack)
 }
 
 /// `CampfirePoint.insert`: a food a campfire recipe cooks goes onto a free spot, one at a time.

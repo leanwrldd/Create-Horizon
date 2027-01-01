@@ -473,19 +473,6 @@ pub fn campfire_takes(cooking: Option<u32>, free_slots: usize) -> Option<u32> {
     cooking.filter(|_| free_slots > 0)
 }
 
-/// How many slots the vanilla container block `name` has (a single chest; a double chest is two
-/// of these), for working out what a funnel's target has room for.
-pub fn vanilla_container_size(name: &str) -> Option<usize> {
-    let path = name.strip_prefix("minecraft:")?;
-    Some(match path {
-        "chest" | "trapped_chest" | "barrel" => 27,
-        "hopper" => 5,
-        "dropper" | "dispenser" => 9,
-        p if p.ends_with("shulker_box") => 27,
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -642,8 +629,6 @@ mod tests {
         assert_eq!(block_title("create:blaze_burner"), "Blaze Burner");
         assert_eq!(block_title("minecraft:soul_campfire"), "Soul Campfire");
         assert_eq!(block_title("create:belt"), "Belt");
-        assert_eq!(vanilla_container_size("minecraft:red_shulker_box"), Some(27));
-        assert_eq!(vanilla_container_size("minecraft:stone"), None);
         assert_eq!(Mode::Take.line("Basin"), "Take items from Basin");
         assert_eq!(PointType::from_id("create:saw"), Some(PointType::Saw));
         assert_eq!(Mode::from_name(Mode::Take.name()), Mode::Take);

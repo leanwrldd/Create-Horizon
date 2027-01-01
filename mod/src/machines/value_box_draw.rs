@@ -46,7 +46,7 @@ pub fn looked_at(host: &dyn Host) -> Option<Looked> {
     if client.screen != NativeScreenKind::Playing {
         return None;
     }
-    let target = host.crosshair_block()?;
+    let target = super::table_cloth::crosshair(host)?;
     let block = host.block(target.pos);
     if !table::has_boxes(&block) {
         return None;
@@ -74,6 +74,7 @@ pub struct Shown {
 /// The boxes of the looked-at block that are there on the face looked at.
 pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
     let side = looked.hit.side;
+    let viewer = host.new_client().and_then(|client| client.local_player()).map(|player| player.uuid());
     vb::with_props(host, looked.pos, &looked.block, |p, nbt| {
         let Some(nbt) = nbt else {
             return Vec::new();
@@ -84,7 +85,7 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
             if def.needs_wrench && host.own_main_hand().as_deref() != Some(crate::util::WRENCH) {
                 continue;
             }
-            if !(def.active)(p) || !def.slot.exists(p, side) {
+            if !(def.active)(p) || !def.slot.exists(p, side) || !vb::may_interact(def, Some(nbt), viewer) {
                 continue;
             }
             let Some(pose) = def.slot.pose(p, side) else {

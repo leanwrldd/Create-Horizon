@@ -1059,12 +1059,15 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::clipboard_values::interaction_key(&mut *host, event) {
             return mod_api::Flow::Cancel;
         }
+        if let mod_api::Flow::Cancel = machines::table_cloth::interaction_key(&mut *host, event) {
+            return mod_api::Flow::Cancel;
+        }
         machines::linked_controller::interaction_key(&mut *host, event);
         machines::chain_interaction::interaction_key(host, event)
     }
 
-    fn block_highlight(&self, _: &dyn mod_api::ClientHost, _: &mut mod_api::BlockHighlightEvent) -> mod_api::Flow {
-        if machines::chain_interaction::hides_block_outline() { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
+    fn block_highlight(&self, host: &dyn mod_api::ClientHost, _: &mut mod_api::BlockHighlightEvent) -> mod_api::Flow {
+        if machines::chain_interaction::hides_block_outline() || machines::table_cloth::hides_block_outline(host) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
     }
 
     fn set_player_pose(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SetPlayerPoseEvent<'_>) {
