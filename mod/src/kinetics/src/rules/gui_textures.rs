@@ -33,7 +33,7 @@ pub(crate) const fn gui(sheet: &'static str, u: i32, v: i32, w: i32, h: i32) -> 
 }
 
 /// Every sheet the mod's screens read: the staging step copies these files from the jar.
-pub const SHEETS: [&str; 16] = [
+pub const SHEETS: [&str; 17] = [
     "schedule_2",
     "assemble",
     "widgets",
@@ -50,6 +50,7 @@ pub const SHEETS: [&str; 16] = [
     "display_link",
     "frogport_and_mailbox",
     "threshold_switch",
+    "overlay",
 ];
 
 /// The GUI atlas name of a sheet.
@@ -325,6 +326,7 @@ pub const DATA_AREA_END: Gui = gui("display_link", 5, 163, 2, 18);
 pub const I_ADD: Gui = icon(0, 0);
 pub const I_TRASH: Gui = icon(1, 0);
 pub const I_PRIORITY_LOW: Gui = icon(5, 0);
+pub const I_PRIORITY_HIGH: Gui = icon(6, 0);
 pub const I_PRIORITY_VERY_HIGH: Gui = icon(7, 0);
 pub const I_REFRESH: Gui = icon(3, 1);
 

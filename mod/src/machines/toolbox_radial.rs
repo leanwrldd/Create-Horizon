@@ -2,7 +2,7 @@
 //! `ToolboxHandler`'s range and unequip rules). Every decision, number and message is `create_kinetics::rules::toolbox_radial`;
 //! this is the glue:
 //!
-//! - **Client**: the toolbox key (Left Alt) going down asks the server for the menu (`create:toolbox_request`); the answer opens a
+//! - **Client**: the toolbox key (`keys.rs`: Left Alt unless it is bound anew) going down asks the server for the menu (`create:toolbox_request`); the answer opens a
 //!   [`screen_kit`] screen (a mod screen frees the mouse, as Create's screen does) that is drawn with Create's `widgets` and
 //!   `icons` pieces, picks by the pointer's direction, and closes when the key is let go, telling the server what was chosen. The
 //!   hotbar markers of linked slots are drawn by `hud` from the server's `create:toolbox_links`.
@@ -11,8 +11,7 @@
 //!   `toolbox.rs`'s; its tick keeps a linked slot at half a stack.
 //!
 //! Known differences from Create, for the README:
-//! - The key is Left Alt, read with `Host::is_key_down`: it reads the person's physical keys (an agent's key presses never reach
-//!   it) and it is not rebindable here. The 1 to 8 keys are the digit keys.
+//! - The 1 to 8 keys are the digit keys, not the hotbar's keys.
 //! - The toolbox list and contents come from the server; see the rules' header for the order, the wheel and the names.
 //! - Items are drawn flat (`Host::item`), not as Create's 3D model elements; the half-pixel nudges of the icons are left out.
 //! - Create's `cleanItemNBT` on a returned stack is not applied.
@@ -27,17 +26,15 @@ use create_kinetics::rules::toolbox_radial::{
     self as rules, BoxView, Cell, Compartment, Equip, Menu, Radial, Tip, DEPOSIT, UNEQUIP,
 };
 use crate::compat::{
-    ClientTickPostEvent, EquipmentSlot, Hooks, Host, HudEvent, ItemStack, KeyCode, LevelTickPostEvent, NativeInventoryKind,
+    ClientTickPostEvent, EquipmentSlot, Hooks, Host, HudEvent, ItemStack, LevelTickPostEvent, NativeInventoryKind,
     NativeServerPlayer, NetFromClientEvent, NetFromServerEvent,
 };
 
 use super::gui_draw::blit;
+use super::keys;
 use super::screen_kit::{self as kit, Ctx, ModScreen};
 use super::toolbox as toolbox_state;
 use crate::util;
-
-/// GLFW's `KEY_LEFT_ALT`.
-const TOOLBELT_KEY: KeyCode = KeyCode(0x156);
 
 struct Radials;
 
@@ -444,7 +441,7 @@ impl ModScreen for Menus {
 
     /// `keyReleased`: letting go of the key closes the menu.
     fn tick(&mut self, host: &dyn Host) {
-        if !host.is_key_down(TOOLBELT_KEY) {
+        if !keys::held_on(host, keys::TOOLBELT) {
             self.close = true;
         }
     }
@@ -521,7 +518,7 @@ impl Hooks for Radials {
         if !host.window() {
             return;
         }
-        let down = host.is_key_down(TOOLBELT_KEY);
+        let down = keys::held_on(&*host, keys::TOOLBELT);
         let edge = {
             let mut client = lock(&CLIENT);
             let edge = down && !client.was_down;
@@ -543,7 +540,7 @@ impl Hooks for Radials {
             rules::MENU_CHANNEL => {
                 let Some(menu) = Menu::decode(text) else { return };
                 // The key was let go while the answer came: nothing opens.
-                if !host.is_key_down(TOOLBELT_KEY) || kit::is_open() || !host.playing() {
+                if !keys::held_on(&*host, keys::TOOLBELT) || kit::is_open() || !host.playing() {
                     return;
                 }
                 let screen = Menus { radial: Radial::new(menu), opened: Instant::now(), close: false };

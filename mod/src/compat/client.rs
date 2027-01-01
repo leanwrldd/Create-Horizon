@@ -129,8 +129,6 @@ pub fn key_name(key: KeyCode) -> Option<String> {
         0x41..=0x5A | 0x30..=0x39 => Some(format!("key.keyboard.{}", (code as u8 as char).to_ascii_lowercase())),
         0x20 => Some("key.keyboard.space".to_owned()),
         0x100 => Some("key.keyboard.escape".to_owned()),
-        // The Toolbox key's default (`AllKeys.TOOLBELT`).
-        0x156 => Some("key.keyboard.left.alt".to_owned()),
         _ => None,
     }
 }
@@ -282,7 +280,37 @@ pub fn screen_mouse_scrolled_pre(
 
 // --- the world --------------------------------------------------------------------------------------------------
 
-/// `Hooks::render_level_stage`: the old `world_primitives`, once a frame after the translucent blocks.
+/// The game's own numbers of the block states, which `block_state_model` wants and the API has no way to ask for: the states of
+/// a block come one after another in the order of [`mod_api::BlockState::ordinal`], and the blocks in the registry's.
+pub struct StateNumbers(std::collections::HashMap<mod_api::BlockKey, u32>);
+
+impl StateNumbers {
+    /// None when the game numbers its states in another way, which shows on the fluids' blocks: those it does tell.
+    pub fn of(host: &dyn ClientHost) -> Option<Self> {
+        let states = host.block_states();
+        let (mut first, mut next) = (std::collections::HashMap::new(), 0);
+        for block in host.block_keys() {
+            first.insert(block, next);
+            next += states.states_of(block)?.len();
+        }
+        let numbers = Self(first);
+        let right = ["minecraft:water", "minecraft:lava", "create:chocolate", "create:honey"].iter().all(|name| {
+            let told = host.block_state_id(name).and_then(|state| {
+                let told = host.fluid_states().legacy_block(host.state_fluid_state(state)?)?;
+                Some(numbers.get(state) == Some(told))
+            });
+            told == Some(true)
+        });
+        right.then_some(numbers)
+    }
+
+    pub fn get(&self, state: mod_api::BlockState) -> Option<mod_api::BlockStateId> {
+        Some(mod_api::BlockStateId(self.0.get(&state.block())? + u32::from(state.ordinal())))
+    }
+}
+
+/// `Hooks::render_level_stage`: the old `world_primitives`, once a frame after the translucent blocks. The game draws the models
+/// before the lines and quads, whenever they come.
 pub fn render_level_stage(host: &dyn ClientHost, event: &mut mod_api::RenderLevelStageEvent<'_>) {
     if event.stage != mod_api::RenderLevelStage::AfterTranslucentBlocks {
         return;
@@ -295,7 +323,10 @@ pub fn render_level_stage(host: &dyn ClientHost, event: &mut mod_api::RenderLeve
         let _ = event.draw.lines(&primitives.lines);
     }
     if !primitives.quads.is_empty() {
-        let _ = event.draw.quads(&primitives.quads);
+        // A batch that doesn't fit is refused whole: draw what fits.
+        let usage = event.draw.usage();
+        let room = usage.quad_capacity.saturating_sub(usage.quads) as usize;
+        let _ = event.draw.quads(&primitives.quads[..room.min(primitives.quads.len())]);
     }
     let mut by_model = std::collections::BTreeMap::<String, Vec<mod_api::ModelInstance>>::new();
     for (name, copy) in primitives.models {
@@ -303,6 +334,16 @@ pub fn render_level_stage(host: &dyn ClientHost, event: &mut mod_api::RenderLeve
     }
     for (name, copies) in by_model {
         if let Some(model) = super::adapter::model(&name) {
+            let _ = event.draw.draw_model_instances(model, &copies);
+        }
+    }
+    let mut by_state = std::collections::HashMap::<mod_api::BlockStateId, Vec<mod_api::ModelInstance>>::new();
+    for (state, copy) in primitives.blocks {
+        by_state.entry(state).or_default().push(copy);
+    }
+    for (state, copies) in by_state {
+        // Resolved every frame (the game keeps them): a resource reload retires the old ones.
+        if let Ok(model) = host.render_assets().block_state_model(state) {
             let _ = event.draw.draw_model_instances(model, &copies);
         }
     }

@@ -47,17 +47,20 @@ Differences from Create (a real in-game check of the boxes is still to do):
   (`convertToDirection` is not ported), so the arrows say which way the value turns, not which way the shaft does. An
   older `GeneratedSpeed` is still read.
 
+Keys: **Options > Controls** lists Create's under the mod's name, to bind anew there: "Focus Schematic Overlay" (the Schematic's
+tools, Left Alt), "Access Nearby Toolboxes" (Left Alt), "Open Block Rotation Menu" (nothing until you choose a key) and "Ctrl
+Modifier" (Left Ctrl, with the schematic items). Hold the rotation menu's key with a Wrench in hand to see every way the block you
+look at can stand in a ring: let go or left-click to turn it, right-click to leave it; the wheel goes to its other property.
+
 Create's own screens, ported with its textures: the List, Attribute and Package Filters and the Linked Controller (a right
 click with the item, sneaking for the controller), the Sequenced Gearshift and the Display Link (any item but the Wrench), the
 Elevator Contact, the Threshold Switch (any item but the Wrench), the Clipboard, the Schedule, the Station, the Stock Ticker and Redstone Requester, the Schematic Table and
-Schematicannon (whatever is held), and the Wand of Symmetry. The
+Schematicannon (whatever is held), the Schematic And Quill, the Schematic (sneaking) and the Wand of Symmetry. The
 clicks and commands below that did the same before still work, but those of the Filters, the Sequenced Gearshift and the Display
 Link are gone: a click is what it is in Create.
 
 Still stand-ins:
 
-- the **Wrench** on the block steps the number (the chassis' range, 1 to 16 and round) or toggles the option
-  (the windmill's direction), and the new value is shown on the action bar;
 - sneaking with the Wrench picks the block up, as everywhere else;
 - an **item** in hand sets what it names (a filter), and an empty hand clears it;
 - the **Package Filter** (and any package) takes its address from `/address <text>` with it in the main hand (no
@@ -71,8 +74,7 @@ Clicks that do what a screen also does, or stand in for one:
 - **Contraption Controls** (its filter slot): an item in `create:contraption_controlled` (a drill, saw, deployer, funnel,
   door, bell, campfire, dispenser, dropper) right-clicked on the slot sets the filter, an empty hand clears it; the
   Wrench turns the block a quarter turn. A click beside the slot toggles it, as in Create.
-- **Schematic And Quill and Schematic** (their name screen and tool belt): see the [Schematics](Schematics.md) table. In short: three clicks with the Quill save a box (`/schematic save
-  <name>` to name it, `/schematic expand <n>` to resize); a Schematic is positioned by right-clicking a block and turned
-  by sneak-right-clicking or `/schematic rotate|flip|move|undeploy|info|print`. `/schematic list`,
+- **Schematic And Quill and Schematic:** what Create does with Ctrl, the wheel and its windows works as in Create (see the
+  [Schematics](Schematics.md) table); the `/schematic` commands do the same by typing. `/schematic list`,
   `/schematic write <n>` and `/schematicannon status|checklist|play|pause|stop|replace|skip|protect` do what the screens of
   the Schematic Table and the Schematicannon do.

@@ -28,8 +28,6 @@ pub const EQUIP_CHANNEL: &str = "create:toolbox_equip";
 pub const DISPOSE_CHANNEL: &str = "create:toolbox_dispose";
 pub const LINKS_CHANNEL: &str = "create:toolbox_links";
 
-/// `AllKeys.TOOLBELT`'s default (Left Alt), by the name `ClientHost::is_key_down` takes.
-pub const KEY: &str = "key.keyboard.left.alt";
 /// `ToolboxHandler.getNearest(.., 8)`.
 pub const MAX_BOXES: usize = 8;
 /// `ToolboxHandlerClient.COOLDOWN` after a click closes the menu.

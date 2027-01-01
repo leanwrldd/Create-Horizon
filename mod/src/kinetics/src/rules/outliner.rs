@@ -5,12 +5,15 @@
 //! change ([`encode`], [`decode`]). The client keeps them ([`Outliner`]): one that is no longer sent fades over
 //! [`FADE_TICKS`], and one that chases glides to its new place.
 //!
-//! Known difference from Create, for the README: the edges aren't shaded by the light (`disableLineNormals` everywhere).
+//! Known difference from Create, for the README: the edges aren't shaded by the light (`disableLineNormals` everywhere), and
+//! of a face with very many blocks only the textures within [`TILE_RANGE`] of the camera are drawn. The checkered ones are
+//! drawn as plain squares: a model writes depth, so what stands behind a see-through side would be gone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use crate::Pos;
+use crate::rules::schematic_pose::Pose;
+use crate::{Dir, Pos};
 
 /// `OutlineEntry.FADE_TICKS`.
 pub const FADE_TICKS: i32 = 8;
@@ -18,6 +21,8 @@ pub const FADE_TICKS: i32 = 8;
 pub const STAND_OFF: f64 = 1.0 / 128.0;
 /// The blocks a cluster may have: a message has to end somewhere.
 pub const MAX_CLUSTER: usize = 4096;
+/// How far along a face its textures are drawn.
+pub const TILE_RANGE: f64 = 40.0;
 
 /// The textures an outline's faces can have (`AllSpecialTextures`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -29,6 +34,15 @@ pub enum Texture {
 
 impl Texture {
     pub const ALL: [Texture; 3] = [Texture::Glue, Texture::Checkered, Texture::HighlightCheckered];
+
+    /// How solid the dark and the bright squares are, of 255, for the textures that are two by two squares and nothing else.
+    const fn squares(self) -> Option<[u32; 2]> {
+        match self {
+            Texture::Glue => None,
+            Texture::Checkered => Some([28, 58]),
+            Texture::HighlightCheckered => Some([101, 128]),
+        }
+    }
 
     /// The model of one face with this texture (`tools/content/outlines.py`): a square of a block in the xz plane.
     pub const fn model(self) -> &'static str {
@@ -79,12 +93,14 @@ pub struct Outline {
     pub texture: Option<Texture>,
     /// `chaseAABB`: it glides to a new box instead of jumping.
     pub chase: bool,
+    /// `highlightFace`: the box's face that stands out.
+    pub highlight: Option<Dir>,
 }
 
 impl Outline {
     /// `Outliner.showAABB(..).colored(colour).lineWidth(width)`.
     pub fn around(id: u64, low: [f64; 3], high: [f64; 3], colour: u32, width: f32) -> Self {
-        Self { id, shape: Shape::Box(low, high), colour, blink: None, width, texture: None, chase: false }
+        Self { id, shape: Shape::Box(low, high), colour, blink: None, width, texture: None, chase: false, highlight: None }
     }
 
     /// `Outliner.showCluster(..)`.
@@ -99,6 +115,10 @@ impl Outline {
 
     pub fn textured(self, texture: Option<Texture>) -> Self {
         Self { texture, ..self }
+    }
+
+    pub fn highlighting(self, highlight: Option<Dir>) -> Self {
+        Self { highlight, ..self }
     }
 
     pub fn chasing(self) -> Self {
@@ -128,6 +148,7 @@ pub fn encode(group: &str, outlines: &[Outline]) -> Vec<u8> {
         out.extend(outline.width.to_le_bytes());
         out.push(outline.texture.map_or(0, |texture| texture as u8 + 1));
         out.push(u8::from(outline.chase));
+        out.push(outline.highlight.map_or(0, |face| face as u8 + 1));
         match &outline.shape {
             Shape::Box(low, high) => {
                 out.extend(0u32.to_le_bytes());
@@ -178,6 +199,10 @@ pub fn decode(data: &[u8]) -> Option<(String, Vec<Outline>)> {
             n => Some(*Texture::ALL.get(usize::from(n) - 1)?),
         };
         let chase = read.byte()? != 0;
+        let highlight = match read.byte()? {
+            0 => None,
+            n => Some(*Dir::ALL.get(usize::from(n) - 1)?),
+        };
         let shape = match read.u32()? as usize {
             0 => Shape::Box(read.place()?, read.place()?),
             n if n - 1 > MAX_CLUSTER => return None,
@@ -192,7 +217,7 @@ pub fn decode(data: &[u8]) -> Option<(String, Vec<Outline>)> {
         if !width.is_finite() {
             return None;
         }
-        outlines.push(Outline { id, shape, colour, blink, width, texture, chase });
+        outlines.push(Outline { id, shape, colour, blink, width, texture, chase, highlight });
     }
     Some((group, outlines))
 }
@@ -315,7 +340,57 @@ fn tile_turn(axis: usize) -> [f32; 12] {
     }
 }
 
+/// `AABBOutline.renderBoxFace`: a face is half as solid as the outline's colour, but for the one that stands out.
+fn face_argb(argb: u32, lit: bool) -> u32 {
+    if lit { argb } else { (argb >> 25) << 24 | (argb & 0xFF_FFFF) }
+}
+
+/// The blocks of a face `size` long from `low` whose textures are drawn for a camera at `camera`.
+fn near(low: f64, size: usize, camera: f64, range: f64) -> std::ops::Range<usize> {
+    if size as f64 <= range {
+        return 0..size;
+    }
+    let at = |n: f64| (n.max(0.0) as usize).min(size);
+    at((camera - low - range).floor())..at((camera - low + range).ceil())
+}
+
+/// The most blocks of a box's side, and sides of a cluster, that get their squares: a frame has 4096 quads for everything.
+const CHECKERED_BLOCKS: usize = 400;
+const CHECKERED_SIDES: usize = 400;
+
+/// `argb` for the whole side, and for the bright squares on top of it.
+fn checkers(argb: u32, [dark, bright]: [u32; 2]) -> [u32; 2] {
+    let of = |n: u32| (argb >> 24) * n / 255;
+    let (under, wanted) = (of(dark), of(bright));
+    let over = (wanted - under) * 255 / (255 - under);
+    [under, over].map(|alpha| alpha << 24 | (argb & 0xFF_FFFF))
+}
+
 impl Drawn {
+    /// A box outline alone, for one the client places itself every frame: `outline` is in the frame `pose` puts into the world.
+    pub fn posed(camera: [f64; 3], pose: &Pose, outlines: &[Outline]) -> Self {
+        let eye = pose.to_local(camera);
+        let mut drawn = Self::default();
+        for outline in outlines {
+            if let Shape::Box(low, high) = outline.shape {
+                drawn.put_box(eye, low, high, outline, 0xFF00_0000 | outline.colour);
+            }
+        }
+        for (corners, _) in &mut drawn.quads {
+            *corners = corners.map(|corner| pose.to_world(corner));
+        }
+        let turn = pose.linear();
+        for tile in &mut drawn.tiles {
+            tile.origin = pose.to_world(tile.origin);
+            let old = tile.transform;
+            tile.transform = std::array::from_fn(|i| {
+                let (row, column) = (i / 4, i % 4);
+                (0..3).map(|k| turn[row][k] as f32 * old[k * 4 + column]).sum()
+            });
+        }
+        drawn
+    }
+
     /// The sides of a solid box that face the camera.
     fn cuboid(&mut self, camera: [f64; 3], low: [f64; 3], high: [f64; 3], argb: u32) {
         for axis in 0..3 {
@@ -348,6 +423,27 @@ impl Drawn {
         self.tiles.push(Tile { texture, origin, transform: tile_turn(axis), argb });
     }
 
+    /// A square across `axis` with its lower corner at `origin`.
+    fn square(&mut self, axis: usize, origin: [f64; 3], size: [f64; 2], argb: u32) {
+        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+        let corner = |x: f64, y: f64| {
+            let mut p = origin;
+            (p[a], p[b]) = (p[a] + x * size[0], p[b] + y * size[1]);
+            p
+        };
+        self.quads.push(([corner(0.0, 0.0), corner(0.0, 1.0), corner(1.0, 1.0), corner(1.0, 0.0)], argb));
+    }
+
+    /// The two bright squares of a block's side.
+    fn bright(&mut self, axis: usize, origin: [f64; 3], argb: u32) {
+        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+        for side in [a, b] {
+            let mut at = origin;
+            at[side] += 0.5;
+            self.square(axis, at, [0.5; 2], argb);
+        }
+    }
+
     /// `AABBOutline.renderBox`.
     fn put_box(&mut self, camera: [f64; 3], low: [f64; 3], high: [f64; 3], outline: &Outline, argb: u32) {
         let inside = (0..3).all(|i| low[i] < camera[i] && camera[i] < high[i]);
@@ -363,15 +459,37 @@ impl Drawn {
                 }
             }
             let Some(texture) = outline.texture else { continue };
-            for (at, seen) in [(lo[axis], inside || camera[axis] < lo[axis]), (hi[axis], inside || camera[axis] > hi[axis])] {
+            for (at, sign, seen) in
+                [(lo[axis], -1, inside || camera[axis] < lo[axis]), (hi[axis], 1, inside || camera[axis] > hi[axis])]
+            {
                 if !seen {
                     continue;
                 }
+                let lit = outline.highlight.is_some_and(|face| (face.axis().index(), face.sign()) == (axis, sign));
+                let argb = face_argb(argb, lit);
                 let size = |i: usize| (high[i] - low[i]).round().max(0.0) as usize;
-                for (x, y) in (0..size(a)).flat_map(|x| (0..size(b)).map(move |y| (x, y))) {
+                let blocks = |range: f64| {
+                    (near(low[a], size(a), camera[a], range), near(low[b], size(b), camera[b], range))
+                };
+                let (mut across, mut down) = blocks(TILE_RANGE);
+                let squares = texture.squares().map(|squares| checkers(argb, squares));
+                if let Some([under, _]) = squares {
+                    let mut origin = low;
+                    origin[axis] = at;
+                    self.square(axis, origin, [high[a] - low[a], high[b] - low[b]], under);
+                    let mut range = TILE_RANGE;
+                    while across.len() * down.len() > CHECKERED_BLOCKS {
+                        range -= 2.0;
+                        (across, down) = blocks(range);
+                    }
+                }
+                for (x, y) in across.flat_map(|x| down.clone().map(move |y| (x, y))) {
                     let mut origin = low;
                     (origin[axis], origin[a], origin[b]) = (at, low[a] + x as f64, low[b] + y as f64);
-                    self.tile(texture, axis, origin, argb);
+                    match squares {
+                        Some([_, over]) => self.bright(axis, origin, over),
+                        None => self.tile(texture, axis, origin, argb),
+                    }
                 }
             }
         }
@@ -386,14 +504,19 @@ impl Drawn {
             }
         }
         let Some(texture) = outline.texture else { return };
-        for &(at, axis, positive) in &hull.faces {
+        let seen = |&&(at, axis, positive): &&(Pos, usize, bool)| (camera[axis] > moved(at)[axis]) == positive;
+        let few = hull.faces.iter().filter(seen).nth(CHECKERED_SIDES).is_none();
+        let squares = texture.squares().filter(|_| few).map(|squares| checkers(argb, squares));
+        for &(at, axis, positive) in hull.faces.iter().filter(seen) {
             let mut origin = moved(at);
-            let plane = origin[axis];
-            if (camera[axis] > plane) != positive {
-                continue;
-            }
             origin[axis] += if positive { STAND_OFF } else { -STAND_OFF };
-            self.tile(texture, axis, origin, argb);
+            match squares {
+                Some([under, over]) => {
+                    self.square(axis, origin, [1.0; 2], under);
+                    self.bright(axis, origin, over);
+                }
+                None => self.tile(texture, axis, origin, argb),
+            }
         }
     }
 }
@@ -467,7 +590,7 @@ mod tests {
             outliner.draw(FAR, 0.0)
         };
         let drawn = draw(hull);
-        assert!(!drawn.quads.is_empty() && !drawn.tiles.is_empty());
+        assert!(!drawn.quads.is_empty() && drawn.tiles.is_empty());
         assert_eq!(drawn, draw(cluster));
     }
 
@@ -475,7 +598,7 @@ mod tests {
     fn a_message_reads_back() {
         let outlines = vec![
             unit(3).textured(Some(Texture::Glue)),
-            unit(4).chasing().blinking(0x90ADCD),
+            unit(4).chasing().blinking(0x90ADCD).highlighting(Some(Dir::East)),
             Outline::cluster(5, [[1, -2, 3], [1, -2, 3], [4, 5, 6]], 0x4D9162, 1.0 / 64.0).textured(Some(Texture::HighlightCheckered)),
         ];
         let data = encode("glue", &outlines);
@@ -540,9 +663,75 @@ mod tests {
         assert_eq!(drawn.quads.len(), 36);
         // The three faces towards the camera: 1x2, 3x2 and 3x1.
         assert_eq!(drawn.tiles.len(), 2 + 6 + 3);
-        assert!(drawn.tiles.iter().all(|tile| tile.argb == 0xFF68_C586));
+        assert!(drawn.tiles.iter().all(|tile| tile.argb == 0x7F68_C586));
         // From the inside, all six.
         assert_eq!(outliner.draw([1.0, 0.5, 1.0], 0.0).tiles.len(), 22);
+    }
+
+    #[test]
+    fn the_face_that_stands_out_is_twice_as_solid() {
+        let lit = Outline::around(1, [0.0; 3], [3.0, 1.0, 2.0], 0x6886C5, 1.0 / 16.0)
+            .textured(Some(Texture::Checkered))
+            .highlighting(Some(Dir::East));
+        let drawn = Drawn::posed(FAR, &Pose::AT_REST, &[lit]);
+        let count = |argb: u32| drawn.quads.iter().filter(|quad| quad.1 == argb).count();
+        // The lit side is 1x2, the others 3x2 and 3x1: the side whole, and two bright squares for each block.
+        let [under, over] = checkers(0xFF68_86C5, [28, 58]);
+        assert_eq!((count(under), count(over)), (1, 4));
+        let [under, over] = checkers(0x7F68_86C5, [28, 58]);
+        assert_eq!((count(under), count(over)), (2, 18));
+        assert!(drawn.tiles.is_empty());
+    }
+
+    #[test]
+    fn a_bright_square_over_the_side_is_as_solid_as_the_texture_says() {
+        for argb in [0xFF68_86C5, 0x7F68_86C5, 0x10FF_FFFF] {
+            for squares in [[28, 58], [101, 128]] {
+                let [under, over] = checkers(argb, squares).map(|argb| f64::from(argb >> 24) / 255.0);
+                let wanted = f64::from(argb >> 24) * f64::from(squares[1]) / 255.0 / 255.0;
+                assert!((1.0 - (1.0 - under) * (1.0 - over) - wanted).abs() < 0.012, "{argb:x} {squares:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_big_checkered_box_leaves_room_for_the_rest() {
+        let big = Outline::around(1, [0.0; 3], [300.0; 3], 0x6886C5, 1.0 / 16.0).textured(Some(Texture::Checkered));
+        let quads = Drawn::posed([301.0, 301.0, 301.0], &Pose::AT_REST, &[big]).quads.len();
+        assert!((1000..2500).contains(&quads), "{quads}");
+        // A cluster with too many sides has its models.
+        let wall: Vec<Pos> = (0..30).flat_map(|x| (0..30).map(move |y| [x, y, 0])).collect();
+        let mut outliner = Outliner::default();
+        outliner.set("wall", vec![Outline::cluster(1, wall, 0x6886C5, 1.0 / 16.0).textured(Some(Texture::Checkered))]);
+        assert!(outliner.draw([15.0, 15.0, 50.0], 0.0).tiles.len() >= 900);
+    }
+
+    #[test]
+    fn a_huge_face_has_textures_near_the_camera_only() {
+        let near = |low, size, camera| near(low, size, camera, TILE_RANGE);
+        assert_eq!(near(0.0, 40, 1000.0), 0..40);
+        assert_eq!(near(0.0, 500, 200.5), 160..241);
+        assert_eq!(near(0.0, 500, -10.0), 0..30);
+        assert_eq!(near(0.0, 500, 900.0), 500..500);
+    }
+
+    /// A box turned with its frame is the turned box, seen from the same place.
+    #[test]
+    fn a_posed_box_is_drawn_where_its_frame_stands() {
+        let long = |low, high| Outline::around(1, low, high, 0x6886C5, 1.0 / 16.0).textured(Some(Texture::Checkered));
+        let pose = Pose { pos: [10.0, 0.0, 0.0], turn: 90.0, ..Pose::AT_REST };
+        let camera = [30.0, 20.0, 30.0];
+        let drawn = Drawn::posed(camera, &pose, &[long([0.0; 3], [3.0, 1.0, 2.0])]);
+        // About the corner, a quarter turn: x goes to -z and z to x.
+        let plain = Drawn::posed(camera, &Pose::AT_REST, &[long([10.0, 0.0, -3.0], [12.0, 1.0, 0.0])]);
+        assert_eq!((drawn.quads.len(), drawn.tiles.len()), (plain.quads.len(), plain.tiles.len()));
+        let span = |drawn: &Drawn| {
+            let points: Vec<[f64; 3]> = drawn.quads.iter().flat_map(|(corners, _)| *corners).collect();
+            let least = [0, 1, 2].map(|i| points.iter().map(|p| p[i]).fold(f64::MAX, f64::min));
+            let most = [0, 1, 2].map(|i| points.iter().map(|p| p[i]).fold(f64::MIN, f64::max));
+            [least, most].map(|p| p.map(|n| (n * 1e6).round() / 1e6))
+        };
+        assert_eq!(span(&drawn), span(&plain));
     }
 
     #[test]
