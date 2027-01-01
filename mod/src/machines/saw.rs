@@ -891,15 +891,19 @@ fn draw_items(
     draw.translate([if along_z { -1.0 } else { 0.0 }, 0.0, 0.0]);
     let mut rendered = 0;
     for (i, stack) in input.iter().chain(output.iter()).enumerate() {
-        // `isGui3d`, as the depot has it: an item that is also a block.
-        let block_item = host.default_state(&stack.item).is_some();
+        let look = super::item_look::look(host, stack);
         draw.push();
-        draw.translate([0.0, if block_item { 0.925 } else { 13.0 / 16.0 }, 0.0]);
+        draw.translate([0.0, if look.solid { 0.925 } else { 13.0 / 16.0 }, 0.0]);
         if i > 0 && outputs > 1 {
             draw.translate([(0.5 / (outputs - 1) as f32) * rendered as f32, 0.0, 0.0]);
         }
-        draw.scale([0.5; 3]);
-        draw.rotate_about([1.0, 0.0, 0.0], 90.0, ORIGIN);
+        if look.package {
+            draw.translate([0.0, 0.25, 0.0]);
+            draw.scale([1.5; 3]);
+        } else {
+            draw.scale([0.5; 3]);
+            draw.rotate_about([1.0, 0.0, 0.0], 90.0, ORIGIN);
+        }
         host.draw_item(draw, stack, DisplayContext::Fixed, None, 0);
         rendered += 1;
         draw.pop();

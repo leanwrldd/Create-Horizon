@@ -393,6 +393,21 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
   another holds it. Check the listening process' world and build, not that it is offscreen.
 
+### How items lie on belts, depots and the like (2027-01-01)
+
+- `rules/lying_item.rs` and `machines/item_look.rs` say how an item is drawn on a belt, depot, ejector, Item Drain and saw, as Create's renderers do:
+  buckets, bottles and what is tagged `create:upright_on_belt` stand facing the viewer (redrawn each frame, not kept); packages are full size and nearly
+  square; an item with a solid model lies in a small heap, a flat picture in a fan.
+- **Solid or flat** (`isGui3d`) is read from the item's own definition and models, since the game doesn't say. So a sapling, hopper, door or lantern is flat
+  and a Wrench solid, in filter slots, Table Cloths, the Arm's claw, the Deployer's hand and held tools too. `placard.rs` and `redstone_link.rs` still go
+  by "is it a block".
+- **Ponder** drew every belt and depot item flat. It uses the same drawing now (`render::store_lying`), moves items between ticks, and draws an item in the
+  air like the game's item entity. Deliberate difference: upright items face the scene's viewer. Create's turn to where the player's camera is in the world.
+- Played on `native-fe2aeab-2113d2fefe0f` and `9f22e2022e98`, no panics: thirteen items on depots, upright ones from three sides, a level and a sloped belt,
+  the drain, an ejector, funnels' filter slots, Ponder's Item Drain, Depot and saw scenes.
+- Not seen: a package on a saw, a depot's output ring with bottles, the Arm's claw and the Deployer's hand with a flat block, a Table Cloth after the change,
+  Ponder's sloped belts. Item shadows on belts aren't drawn.
+
 ### Hoppers on belts, the tunnels' item handler, belt funnels on a saw (2027-01-01)
 
 - **Hoppers ignored belts** until now: a hopper over a moving belt kept its items and one under it took none (seen on `611c66485b72`).

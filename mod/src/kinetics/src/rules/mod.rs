@@ -143,6 +143,7 @@ pub mod line_up;
 pub mod linked_controller;
 pub mod logistics_item;
 pub mod logistics_network;
+pub mod lying_item;
 pub mod map_color;
 pub mod material_checklist;
 pub mod menu_input;

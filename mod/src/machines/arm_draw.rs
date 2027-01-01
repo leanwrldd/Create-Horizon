@@ -94,7 +94,7 @@ pub(super) fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         draw.rotate_about(Z, 180.0, ORIGIN);
     }
 
-    let is_block_item = held.as_ref().is_some_and(|s| host.default_state(&s.item).is_some());
+    let is_block_item = held.as_ref().is_some_and(|s| host.default_state(&s.item).is_some() && super::item_look::solid(host, s));
     for flip in [1, -1] {
         draw.push();
         draw.translate(rules::claw_offset(held.is_some(), is_block_item, flip));

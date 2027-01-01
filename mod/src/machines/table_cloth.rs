@@ -858,8 +858,7 @@ const CENTRE: [f32; 3] = [0.5; 3];
 
 /// `DepotRenderer.renderItem` with `alwaysUpright`: a block a little over the cloth, any other item on its edge, turned by `turn`.
 fn draw_good(host: &dyn Host, draw: &mut BlockEntityDraw, stack: &ItemStack, turn: Option<f32>) {
-    // Stands in for `BakedModel.isGui3d`: an item that is also a block.
-    if host.default_state(&stack.item).is_some() {
+    if super::item_look::solid(host, stack) {
         draw.translate([0.0, 1.0 / 16.0, 0.0]);
         draw.scale([0.755; 3]);
     } else {

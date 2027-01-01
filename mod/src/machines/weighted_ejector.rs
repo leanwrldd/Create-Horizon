@@ -34,6 +34,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::belt::Item;
+use create_kinetics::rules::lying_item::{self, JavaRandom};
 use create_kinetics::rules::weighted_ejector::{self as rules, Launcher, State};
 use create_kinetics::{Dir, Kind, Node, looking};
 use crate::compat::item_data::{decode_components, encode_components};
@@ -46,7 +47,7 @@ use crate::compat::{
     StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
 
-use super::{fan, package_entity};
+use super::{fan, item_look, package_entity};
 use crate::{belt, kinetic, util};
 
 pub const ID: &str = "create:weighted_ejector";
@@ -875,55 +876,6 @@ const ORIGIN: [f32; 3] = [0.0; 3];
 const CENTRE: [f32; 3] = [0.5; 3];
 const LID_PIVOT: [f32; 3] = [0.0, 11.25 / 16.0, 0.75 / 16.0];
 
-/// `java.util.Random`, for the scatter of a block item's copies in a stack (`DepotRenderer` seeds it
-/// with 0).
-struct JavaRandom(u64);
-
-impl JavaRandom {
-    const MULTIPLIER: u64 = 0x5_DEEC_E66D;
-    const MASK: u64 = (1 << 48) - 1;
-
-    fn new(seed: i64) -> Self {
-        JavaRandom((seed as u64 ^ Self::MULTIPLIER) & Self::MASK)
-    }
-
-    fn next_float(&mut self) -> f32 {
-        self.0 = (self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB)) & Self::MASK;
-        (self.0 >> 24) as u32 as f32 / (1 << 24) as f32
-    }
-}
-
-/// `DepotRenderer.renderItem`: a block lies in a small heap, any other item flat in a fan, one copy
-/// more for each fourfold of the count.
-fn draw_stack(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stack: &ItemStack, angle: i32) {
-    let mut r = JavaRandom::new(0);
-    let copies = stack.count.max(1).ilog2() / 2;
-    let block = host.default_state(&stack.item).is_some();
-    draw.push();
-    draw.rotate_about(UP, angle as f32, ORIGIN);
-    for i in 0..=copies {
-        let i = i as f32;
-        draw.push();
-        if block {
-            let x = r.next_float() * 0.0625 * i;
-            let z = r.next_float() * 0.0625 * i;
-            draw.translate([x, 0.0, z]);
-        }
-        draw.scale([0.5; 3]);
-        if !block {
-            draw.translate([0.0, -3.0 / 16.0, 0.0]);
-            draw.rotate_about([1.0, 0.0, 0.0], 90.0, ORIGIN);
-        }
-        host.draw_item(draw, stack, DisplayContext::Fixed, None, 0);
-        draw.pop();
-        if !block {
-            draw.rotate_about(UP, 10.0, ORIGIN);
-        }
-        draw.translate([0.0, if block { 1.0 / 64.0 } else { 1.0 / 16.0 }, 0.0]);
-    }
-    draw.pop();
-}
-
 fn draw(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, state: BlockStateId, pos: Pos, entity: &ModBlockEntity) {
     let facing = host.block_state_property(state, "facing").and_then(Dir::from_name).unwrap_or(Dir::North);
     let data = read(&entity.nbt);
@@ -970,16 +922,19 @@ fn draw(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, state: Block
         draw.translate([0.5, 15.0 / 16.0, 0.5]);
         draw.translate(nudge());
         let along = transport.prev_pos + (transport.pos - transport.prev_pos) * partial;
-        let side = transport.prev_offset + (transport.offset - transport.prev_offset) * partial;
+        let look = item_look::look(host, &stack);
+        let angle = lying_item::angle(look, transport.angle);
+        let side = transport.prev_offset + (transport.offset - transport.prev_offset) * partial
+            + lying_item::side_shift(transport.angle, angle);
         if transport.from.axis() != create_kinetics::Axis::Y {
             let normal = transport.from.opposite().normal().map(|v| v as f32 * (0.5 - along));
             draw.translate(normal);
             let along_x = clockwise(transport.from).axis() == create_kinetics::Axis::X;
             draw.translate(if along_x { [side, 0.0, 0.0] } else { [0.0, 0.0, -side] });
         }
-        draw_stack(host, draw, &stack, transport.angle);
+        let follows = item_look::draw_on_depot(host, draw, &stack, angle as f32, &mut JavaRandom::new(0));
         draw.pop();
-        at_rest = transport.at_rest();
+        at_rest = transport.at_rest() && !follows;
     }
 
     // What flies (`launchedItems`).

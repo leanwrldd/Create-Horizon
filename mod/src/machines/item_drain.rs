@@ -22,6 +22,7 @@ use create_kinetics::belt::Item;
 use create_kinetics::rules::fluid_level::Kind;
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::rules::item_drain::{self as rules, Export, Processing, Slide};
+use create_kinetics::rules::lying_item::{self, JavaRandom};
 use create_kinetics::{Axis, Dir};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityFluidsEvent, BlockEntitySubmitEvent,
@@ -30,7 +31,7 @@ use crate::compat::{
     ModContainer, ModFluidTanks, RightClickBlockEvent, Tag, UseItemEvent,
 };
 
-use super::fluids;
+use super::{fluids, item_look};
 use super::spout_fill as fill;
 use crate::belt::{self, BeltInput};
 use crate::{float, set_float, util};
@@ -761,7 +762,7 @@ impl Hooks for Drains {
 // --- drawing --------------------------------------------------------------------------------------
 
 /// `ItemDrainRenderer.renderItem` for a horizontal slide: the held item at its place along the
-/// slide, flat in a fan (a block in a small heap), one copy more for each fourfold of the count.
+/// slide, turning over as it goes.
 fn draw_held(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, held: &Held, partial: f32) {
     if held.from.axis() == Axis::Y {
         return;
@@ -779,8 +780,10 @@ fn draw_held(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, held: &
         side = -side;
     }
     draw.translate(if clockwise_x { [side, 0.0, 0.0] } else { [0.0, 0.0, side] });
-    let copies = held.stack.count.max(1).ilog2() / 2;
-    let block = host.default_state(&held.stack.item).is_some();
+    let look = item_look::look(host, &held.stack);
+    if look.upright {
+        draw.translate([0.0, 3.0 / 32.0, 0.0]);
+    }
     // The slide turns the item over as it goes (`verticalAngle = positive * offset * 360`).
     let vertical = held.from.sign() as f32 * along * 360.0;
     if held.from.axis() != Axis::X {
@@ -789,27 +792,26 @@ fn draw_held(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, held: &
     if held.from.axis() != Axis::Z {
         draw.rotate_about([0.0, 0.0, 1.0], -vertical, ORIGIN);
     }
-    draw.rotate_about(UP, held.angle as f32, ORIGIN);
-    for i in 0..=copies {
+    if look.upright {
+        item_look::face_viewer(host, draw);
+        draw.rotate_about(UP, 180.0, ORIGIN);
+        draw.translate([0.0, 0.0, -1.0 / 16.0]);
+    }
+    let mut r = JavaRandom::new(0);
+    for i in 0..=lying_item::more_copies(held.stack.count) {
         draw.push();
-        if block {
-            // `r.nextFloat() * .0625f * i`, from `new Random(0)`: a fixed small scatter.
-            let scatter = 0.0625 * i as f32 * 0.7;
-            draw.translate([scatter, 0.0, scatter]);
+        if look.solid {
+            let x = r.next_float() * 0.0625 * i as f32;
+            let z = r.next_float() * 0.0625 * i as f32;
+            draw.translate([x, 0.0, z]);
         }
         draw.scale([0.5; 3]);
-        if !block {
-            draw.translate([0.0, -3.0 / 16.0, 0.0]);
+        if !look.solid && !look.upright {
             draw.rotate_about([1.0, 0.0, 0.0], 90.0, ORIGIN);
         }
         host.draw_item(draw, &held.stack, DisplayContext::Fixed, None, 0);
         draw.pop();
-        if block {
-            draw.translate([0.0, 1.0 / 64.0, 0.0]);
-        } else {
-            draw.rotate_about(UP, 10.0, ORIGIN);
-            draw.translate([0.0, 1.0 / 16.0, 0.0]);
-        }
+        item_look::next_copy(draw, look);
     }
     draw.pop();
 }
