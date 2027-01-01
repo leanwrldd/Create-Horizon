@@ -226,7 +226,8 @@ pub fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
             });
         }
     }
-    if swung {
+    // `setStackToDistribute` tells the clients, for the goggles.
+    if swung || state.count != before.count {
         host.block_entity_sync(pos);
     }
 }
@@ -239,33 +240,37 @@ pub fn give_stack(host: &mut dyn Host, pos: Pos, stack: &ItemStack, entered_from
         state.set_stack(stack.count, entered_from);
         world::write_state(&mut e.nbt, &state, Some(stack));
     });
+    host.block_entity_sync(pos);
+}
+
+/// The stacks the group of the tunnel at `pos` holds, with their tunnels, its own first.
+fn held(host: &dyn Host, pos: Pos) -> Vec<(Pos, ItemStack)> {
+    let Some(view) = world::view(host, pos) else { return Vec::new() };
+    let stack_at = |at: Pos| world::read_state(at, &host.mod_block_entity(at)?.nbt).1.map(|stack| (at, stack));
+    world::group(host, pos, view.axis).into_iter().filter_map(stack_at).collect()
+}
+
+/// What the goggles tell of the group (`addToGoggleTooltip`), on a client too.
+pub fn seen_in_group(host: &dyn Host, pos: Pos) -> Vec<ItemStack> {
+    held(host, pos).into_iter().map(|(_, stack)| stack).collect()
 }
 
 /// `grabAllStacksOfGroup`: the stacks every tunnel of the group at `pos` holds, the tunnel's own
 /// first. Taken out of the tunnels unless `simulate`.
 pub fn grab_group(host: &mut dyn Host, pos: Pos, simulate: bool) -> Vec<ItemStack> {
-    let Some(view) = world::view(&*host, pos) else {
-        return Vec::new();
-    };
-    let mut stacks = Vec::new();
-    for at in world::group(&*host, pos, view.axis) {
-        let Some(entity) = host.mod_block_entity(at) else {
-            continue;
-        };
-        let (_, stack) = world::read_state(at, &entity.nbt);
-        let Some(stack) = stack else {
-            continue;
-        };
-        stacks.push(stack);
-        if !simulate {
+    let held = held(&*host, pos);
+    if !simulate {
+        for (at, _) in &held {
+            let at = *at;
             host.change_mod_block_entity(at, &mut |e| {
                 let (mut state, _) = world::read_state(at, &e.nbt);
                 state.set_stack(0, None);
                 world::write_state(&mut e.nbt, &state, None);
             });
+            host.block_entity_sync(at);
         }
     }
-    stacks
+    held.into_iter().map(|(_, stack)| stack).collect()
 }
 
 /// The number the mode is saved as, for the group to follow (`ScrollValueBehaviour.setValue`).

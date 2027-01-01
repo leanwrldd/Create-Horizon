@@ -224,7 +224,7 @@ pub(crate) fn place_with(
     }
     let state = with_water(&*host, level, pos, state);
     // `world.setBlockAndUpdate(newPos, state)` and `Block.setPlacedBy`.
-    if player.place_block(host, level, pos, state, true).is_err() {
+    if super::super_glue::helped(|| player.place_block(host, level, pos, state, true)).is_err() {
         return false;
     }
     // `soundtype.getPlaceSound()` at `(volume + 1) / 2` and `pitch * 0.8`, `SoundSource.BLOCKS`.

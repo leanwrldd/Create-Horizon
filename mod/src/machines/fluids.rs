@@ -11,8 +11,7 @@
 //!   id says which (`rules/potion_fluid.rs`).
 //! - Honey and chocolate flow in the world as Horizon's water does, with Create's numbers
 //!   (`AllFluids`), and are drawn from one sprite for still and flowing (Create's art is only
-//!   imported from the jar for the still one). Their lava interactions (`registerFluidInteractions`)
-//!   are not declared.
+//!   imported from the jar for the still one). Lava beside them hardens (`lava_contact.rs`).
 
 use create_kinetics::rules::pump::{Cell, Faces};
 use create_kinetics::{Axis, Dir};

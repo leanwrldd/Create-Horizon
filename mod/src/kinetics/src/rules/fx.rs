@@ -171,6 +171,30 @@ pub fn tank_air(centre: [f64; 3], roll: &mut dyn FnMut() -> f32) -> Drift {
     drift(add(centre, away), scale(away, -1.0), 1.0, 0.05, roll())
 }
 
+/// `SuperGlueItem.spawnParticles` with a full block: the sparks of glue (where, motion) round the face `side` of the block `at`.
+pub fn glue_sparks(at: Pos, side: Dir, roll: &mut dyn FnMut() -> f32) -> Vec<([f64; 3], [f64; 3])> {
+    let normal = side.normal().map(f64::from);
+    let face = add(at.map(|v| f64::from(v) + 0.5), scale(normal, 0.5));
+    // `VecHelper.axisAlingedPlaneOf`.
+    let plane = normal.map(|n| 1.0 - n.abs());
+    (0..40)
+        .map(|_| {
+            let way = rotate(plane, 360.0 * f64::from(roll()), Some(side.axis()));
+            (add(face, way.map(|c| c.clamp(-0.5, 0.5))), scale(unit(way), 1.0 / 16.0))
+        })
+        .collect()
+}
+
+/// `PotatoCannonRenderHandler.beforeShoot` at the muzzle `at`, looking along `look`: how the two crumbs of the shot fly, and
+/// the two puffs of air.
+pub fn muzzle(at: [f64; 3], look: [f64; 3], roll: &mut dyn FnMut() -> f32) -> [([f64; 3], Drift); 2] {
+    std::array::from_fn(|_| {
+        let crumb = add(scale(look, 0.1), scatter(0.025, roll));
+        let way = add(scale(look, 2.0), scatter(0.5, roll));
+        (crumb, drift(at, way, 1.0, 0.25, roll()))
+    })
+}
+
 /// `BacktankBlockEntity.playFilledEffect`: the ring of spit (where, motion) around a tank that got full.
 pub fn tank_full(centre: [f64; 3]) -> Vec<([f64; 3], [f64; 3])> {
     (0..360)
@@ -448,6 +472,31 @@ mod tests {
         move || {
             i += 1;
             values[(i - 1) % values.len()]
+        }
+    }
+
+    #[test]
+    fn glue_sparks_lie_on_the_face_and_fly_along_it() {
+        let sparks = glue_sparks([2, 3, 4], Dir::Up, &mut rolls(&[0.0, 0.1, 0.35, 0.8]));
+        assert_eq!(sparks.len(), 40);
+        for (at, motion) in &sparks {
+            assert!((at[1] - 4.0).abs() < 1e-9 && motion[1].abs() < 1e-9);
+            assert!((2.0..=3.0).contains(&at[0]) && (4.0..=5.0).contains(&at[2]));
+            assert!((motion.iter().map(|c| c * c).sum::<f64>().sqrt() - 1.0 / 16.0).abs() < 1e-9);
+        }
+        // No turn: the corner of the face.
+        assert_eq!(sparks[0].0, [3.0, 4.0, 5.0]);
+        let west = glue_sparks([0, 0, 0], Dir::West, &mut rolls(&[0.3]));
+        assert!(west.iter().all(|(at, _)| at[0].abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_shot_throws_crumbs_and_air_ahead() {
+        let out = muzzle([1.0, 2.0, 3.0], [0.0, 0.0, 1.0], &mut rolls(&[0.5]));
+        for (crumb, air) in out {
+            assert_eq!(crumb, [0.0, 0.0, 0.1]);
+            assert_eq!((air.at, air.way), ([1.0, 2.0, 3.0], [0.0, 0.0, 2.0]));
+            assert_eq!(air.data[..2], [1.0, 0.25]);
         }
     }
 

@@ -23,29 +23,29 @@
 //!   glue where it was (Create's entity is discarded when it is moved).
 //! - A glue to take off must be looked at with a block under the crosshair (a left click on a
 //!   block, as Horizon hands it to a mod).
-//! - The glue in the off hand doesn't glue the blocks you place (`glueInOffHandAppliesOnBlockPlace`);
-//!   no particles where glue goes on.
-//! - A stack of glue wears one use for each glue made, as `hurtAndBreak`, but only the glue in the
-//!   main hand is charged (Create searches the whole inventory).
+//! - A glue made by two clicks wears the glue in the main hand only (Create searches the whole inventory). The glue a
+//!   placed block gets from the off hand is made at the end of the tick, once the block is there.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use create_kinetics::rules::chassis;
 use create_kinetics::rules::contraption::{State, Transform};
 use create_kinetics::rules::super_glue::{
-    self as rules, Click, GlueBox, GlueSet, ITEM, closer_than, has_charge, search_group, use_charge,
+    self as rules, Click, GlueBox, GlueSet, ITEM, OnPlace, closer_than, has_charge, search_group, use_charge,
 };
 use create_kinetics::rules::outliner::{Outline, Texture, slot_of};
 use create_kinetics::{Dir, Pos};
 use crate::compat::TextExt;
 use crate::compat::{
     AttachmentCodec, AttachmentType, Compound, Flow, Hooks, Holder, Host, LeftClickBlockEvent,
-    LevelTickPostEvent, NativeInventoryKind, NativeServerPlayer, ParticleOptions, ParticleType, PlayerTickEvent,
-    RightClickBlockEvent, Tag, Text,
+    Adapter, EquipmentSlot, LevelTickPostEvent, NativeInventoryKind, NativeServerPlayer, ParticleOptions, ParticleType,
+    PlayerTickEvent, RightClickBlockEvent, Tag, Text,
 };
 
 use super::contraption::HostWorld;
+use super::fx::{self, Shown};
 use super::outliner::{self, hint, show};
 use crate::util;
 
@@ -204,6 +204,8 @@ const GLUED: u32 = 0xB5_F2C6;
 const GLUED_TICKS: i64 = 40;
 /// The glues shown round a player: the nearest.
 const MOST_SHOWN: usize = 128;
+/// How far a player reaches.
+const REACH: &str = "minecraft:block_interaction_range";
 /// `SoundSource.BLOCKS`.
 const BLOCKS: usize = 4;
 
@@ -258,6 +260,124 @@ fn chassis_takes_it(host: &dyn Host, pos: Pos, face: Dir) -> bool {
     let state = State::parse(&text);
     chassis::is_chassis(&state.name)
         && chassis::glueable_side(state.is(chassis::RADIAL), chassis::axis_of(&state), face).is_some()
+}
+
+// --- the glue in the off hand --------------------------------------------------------------------------
+
+/// A glue a placed block gets once it is there.
+struct Owed {
+    dimension: String,
+    player: u128,
+    creative: bool,
+    placed: Pos,
+    met: Pos,
+    side: Dir,
+    glue: GlueBox,
+}
+
+static OWED: LazyLock<Mutex<Vec<Owed>>> = LazyLock::new(Mutex::default);
+/// A placement helper is setting a block (`IPlacementHelper.ID`): the glue keeps out of it.
+static HELPED: AtomicBool = AtomicBool::new(false);
+
+/// Runs `place`, which sets a block for a placement helper.
+pub(super) fn helped<T>(place: impl FnOnce() -> T) -> T {
+    HELPED.store(true, Ordering::Relaxed);
+    let done = place();
+    HELPED.store(false, Ordering::Relaxed);
+    done
+}
+
+/// `SuperGlueHandler.glueListensForBlockPlacement`, before the block is written.
+pub(crate) fn placed(host: &mut dyn mod_api::ServerHost, event: &mod_api::EntityPlaceEvent) -> mod_api::Flow {
+    let Some(placer) = event.placer else { return mod_api::Flow::Continue };
+    let at = [event.pos.x, event.pos.y, event.pos.z];
+    let living = host.living(placer);
+    let player = living.and_then(|living| living.player(&*host)).map(|player| player.uuid());
+    let reach = living.and_then(|living| living.attribute_value(&*host, REACH));
+    let host = &mut Adapter::Server(host);
+    let set = load(host);
+    if !set.boxes.is_empty() {
+        let sides = HostWorld::new(&*host).map(|world| rules::held_sides(&world, &set, at)).unwrap_or_default();
+        for side in sides {
+            fx::show(host, Shown::Glue(side), at);
+        }
+    }
+    let (Some(player), Some(reach)) = (player, reach) else { return mod_api::Flow::Continue };
+    if HELPED.load(Ordering::Relaxed) || host.player_equipment(player, EquipmentSlot::OffHand).is_none_or(|stack| &*stack.item != ITEM) {
+        return mod_api::Flow::Continue;
+    }
+    if host.held_stack(player).is_some_and(|stack| &*stack.item == util::WRENCH) {
+        return mod_api::Flow::Continue;
+    }
+    let Some(seen) = host.server_players().into_iter().find(|one| one.uuid == player) else { return mod_api::Flow::Continue };
+    let Some((met, side)) = looked_past(&*host, &seen, at, reach) else { return mod_api::Flow::Continue };
+    refresh(host);
+    let outcome = HostWorld::new(&*host).map_or(OnPlace::Nothing, |world| rules::on_place(&world, &set, at, met, side));
+    match outcome {
+        OnPlace::Nothing => mod_api::Flow::Continue,
+        OnPlace::Deny => mod_api::Flow::Cancel,
+        OnPlace::Glue(glue) => {
+            let dimension = host.dimension().to_owned();
+            let creative = seen.game_mode == util::CREATIVE;
+            lock(&OWED).push(Owed { dimension, player, creative, placed: at, met, side, glue });
+            mod_api::Flow::Continue
+        }
+    }
+}
+
+/// The block the player looks at and its side, as if nothing stood at `placed` (a plant the new block replaces).
+fn looked_past(host: &dyn Host, player: &NativeServerPlayer, placed: Pos, reach: f64) -> Option<(Pos, Dir)> {
+    let (eye, look) = eye_and_look(player);
+    // Past the plant a look starts just inside the next block, where the game can't tell the side (and moves the
+    // start on by a thousandth of the reach).
+    let (mut from, mut entered) = (eye, None);
+    for _ in 0..2 {
+        let left = reach - (0..3).map(|i| (from[i] - eye[i]).powi(2)).sum::<f64>().sqrt();
+        if left <= 0.0 {
+            return None;
+        }
+        let hit = host.pick_block(from, look, left, false)?;
+        let at = [hit.block_x, hit.block_y, hit.block_z];
+        if at != placed {
+            let inside = [hit.x, hit.y, hit.z].iter().zip(from).all(|(a, b)| (a - b).abs() < 1e-2);
+            return Some((at, entered.filter(|_| inside).or_else(|| Dir::from_normal(hit.face?))?));
+        }
+        let (next, side) = rules::beyond(placed, eye, look)?;
+        (from, entered) = (next, Some(side));
+    }
+    None
+}
+
+/// The glue the blocks placed in this level are owed.
+fn settle(host: &mut dyn Host) {
+    let mine: Vec<Owed> = {
+        let mut owed = lock(&OWED);
+        if owed.is_empty() {
+            return;
+        }
+        owed.extract_if(.., |one| one.dimension == host.dimension()).collect()
+    };
+    for one in mine {
+        // The placement came to nothing after all.
+        if host.block(one.placed) == "minecraft:air" || !put(host, one.glue) {
+            continue;
+        }
+        fx::show(host, Shown::Glue(one.side), one.met);
+        if one.creative {
+            continue;
+        }
+        let server = host.new_server();
+        if let Some(living) = server.player(one.player).and_then(|player| server.living(player.entity())) {
+            living.hurt_and_break(server, EquipmentSlot::OffHand, 1);
+        }
+    }
+}
+
+/// `SuperGlueEntity.spawnParticles`.
+fn slime(host: &mut dyn Host, glue: &GlueBox) {
+    for at in glue.outline_points(0.5) {
+        host.send_particles(&ParticleOptions::simple(ParticleType::ItemSlime), None, at, [0.0; 3], 0.0, 1);
+    }
 }
 
 /// The outlines of the glue round a player.
@@ -369,6 +489,9 @@ impl Hooks for Glue {
             Click::FirstCorner(corner) => {
                 lock(&FIRST).insert(player.uuid, (dimension, corner));
                 say(host, player.uuid, "first_pos", 0xFF_FFFF);
+                if let Some(side) = Dir::from_normal(event.face) {
+                    fx::show_to(host, player.uuid, Shown::Glue(side), corner);
+                }
                 let at = util::centre(corner);
                 util::create_sound(host, "slime_added", at, 0.5, 0.85);
                 host.play_sound("minecraft:entity.item_frame.add_item", at, BLOCKS, 0.75, 1.0);
@@ -384,6 +507,7 @@ impl Hooks for Glue {
                 let mut set = set;
                 set.add(glue);
                 store(host, &set);
+                slime(host, &glue);
                 lock(&FIRST).remove(&player.uuid);
                 if !creative {
                     lock(&CHARGES).push((player.uuid, usize::from(player.selected_slot)));
@@ -422,10 +546,7 @@ impl Hooks for Glue {
             store(host, &set);
             let at = [0, 1, 2].map(|i| f64::from(glue.min[i] + glue.max[i]) / 2.0 + 0.5);
             util::create_sound(host, "slime_added", at, 0.5, 0.5);
-            // `SuperGlueEntity.spawnParticles`.
-            for at in glue.outline_points(0.5) {
-                host.send_particles(&ParticleOptions::simple(ParticleType::ItemSlime), None, at, [0.0; 3], 0.0, 1);
-            }
+            slime(host, &glue);
         }
         Flow::Cancel
     }
@@ -459,6 +580,7 @@ impl Hooks for Glue {
 
     /// The charges owed (`hurtAndBreak`), where the inventory can be edited.
     fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
+        settle(host);
         let owed: Vec<(u128, usize)> = std::mem::take(&mut *lock(&CHARGES));
         for (uuid, slot) in owed {
             let Some(stack) = host.held_stack(uuid).filter(|s| &*s.item == ITEM) else {

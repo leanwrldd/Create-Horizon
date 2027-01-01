@@ -51,9 +51,8 @@ polish into the paper when the use starts (`SAND_PAPER_POLISHING`) and gives it 
 can't change the held stack from a use hook, so nothing is taken until the 32 ticks are over, when the item is looked
 for again (the other hand, or on the floor where you look) and polished if it is still there, so letting go early
 costs nothing and the paper doesn't show what it polishes. The use starts only with something to polish, but a client
-shows the eating pose for the click until the server's answer. No item particles; the paper's sound is played on
-Create's schedule from the use tick; it does not scrape oxidised copper or take wax off (`useOn`; a Deployer with an
-axe does). An item's assembly progress is a Horizon component (`create:sequenced_assembly`: recipe id, step, progress),
+shows the eating pose for the click until the server's answer. The paper's sound is played on
+Create's schedule from the use tick. It scrapes weathered copper and takes wax off. An item's assembly progress is a Horizon component (`create:sequenced_assembly`: recipe id, step, progress),
 which clients get for the bar and the tooltip. Only deploying, pressing, cutting and filling steps run (all of Create's have one
 of these).
 

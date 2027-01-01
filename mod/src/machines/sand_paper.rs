@@ -23,7 +23,7 @@
 //! - On a block the paper scrapes weathered copper back a stage and takes the wax off waxed copper (`useOn`,
 //!   `ItemAbilities.AXE_SCRAPE` then `AXE_WAX_OFF`, with `sanding_long`): Horizon can't ask a block for its
 //!   tool-modified state, so the answer is the name table in `rules::copper_weathering::scrape_result` (Create's palette
-//!   and vanilla's copper family, by name, the state's properties kept). No scrape or wax-off particles, and the wear
+//!   and vanilla's copper family, by name, the state's properties kept). The wear
 //!   (`hurtAndBreak(1)`, none in creative) is written a tick later (a player's hook can't change the stack).
 //! - The crafting remainder of the polished item is not returned (`getCraftingRemainingItem`).
 
@@ -148,7 +148,7 @@ impl Hooks for SandPaper {
             return Flow::Continue;
         }
         let pos = event.pos;
-        let Some((to, _)) = copper::scrape_result(&host.block(pos)) else {
+        let Some((to, action)) = copper::scrape_result(&host.block(pos)) else {
             return Flow::Continue;
         };
         let Some(player) = host.acting_player() else {
@@ -168,6 +168,11 @@ impl Hooks for SandPaper {
             return Flow::Continue;
         };
         host.set_block(dimension, pos, state, util::UPDATE_ALL);
+        // `LevelEvent.PARTICLES_SCRAPE` and `PARTICLES_WAX_OFF`.
+        let sparks = if matches!(action, copper::AxeAction::Scrape) { 3005 } else { 3004 };
+        if let Some(level) = host.level(dimension) {
+            level.level_event(host.new_server(), sparks, pos, 0);
+        }
         // `AllSoundEvents.SANDING_LONG.play(level, player, pos, 1, 1 + (nextFloat * .5 - 1) / 5)`.
         let roll = host.level_random(dimension).map_or(0.5, |random| random.next_float());
         util::create_sound_at(host, "sanding_long", pos, 1.0, 1.0 + (roll * 0.5 - 1.0) / 5.0);

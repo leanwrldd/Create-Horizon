@@ -14,8 +14,7 @@
 //! Known differences from Create, for the README:
 //! - The overlay is drawn by the HUD hook after the minimap and the other boxes; a value box
 //!   doesn't hide it (this port has none) and a spectator sees it.
-//! - The Brass Tunnel's list of what its group holds isn't sent to clients, so its goggle
-//!   tooltip is missing; the Mechanical Arm's "no targets" hint shows at once, with none of
+//! - The Mechanical Arm's "no targets" hint shows at once, with none of
 //!   Create's five ticks of warmup after placing it.
 //! - A Fluid Pipe has no tooltip, as in Create; the Blaze Burner has none either (Create's
 //!   `BlazeBurnerBlockEntity` is not an `IHaveGoggleInformation`).
@@ -39,7 +38,7 @@ use crate::compat::{
     Compound, EquipmentSlot, Hooks, Host, HudEvent, ModBlockEntity, NativeScreenKind, NetFromClientEvent, Tag,
 };
 
-use super::large_water_wheel;
+use super::{large_water_wheel, tunnel_distribute};
 use super::steam_engine_boiler::read_boiler;
 use crate::util;
 
@@ -250,6 +249,7 @@ fn subject(host: &dyn Host, mut pos: Pos, mut block: String) -> Option<Subject> 
             held: util::get(nbt, "HeldItem").and_then(util::stack_of).as_ref().map(named),
             overflow: util::boolean(nbt, "Overflow"),
         },
+        "create:brass_tunnel" => Special::BrassTunnel(tunnel_distribute::seen_in_group(host, pos).iter().map(named).collect()),
         "create:analog_lever" => Special::AnalogLever(util::int(nbt, "State")),
         "create:steam_whistle" => Special::Whistle(util::int(nbt, "Pitch")),
         "create:mechanical_arm" => Special::Arm { has_targets: util::boolean(nbt, "HasTargets") },

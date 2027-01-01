@@ -16,7 +16,7 @@
 //!   (`Added` is saved but `link_added` runs again after a restart, so an owner is kept only for links placed in the same run).
 //! - Only links in the dimension the order is made in are asked (Create's `GlobalPos` keeps all).
 //! - A Creative Crate behind a packager is read as the stacks it holds, not as bottomless.
-//! - No Wi-Fi particles; the link's sound plays at the packager.
+//! - The link's sound plays at the packager.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};

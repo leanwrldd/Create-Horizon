@@ -638,6 +638,7 @@ impl mod_api::Hooks for Mod {
             let _ = r.menu_part(menu, machines::schematic_screen::Part);
         }
         machines::layered_ore::register(r);
+        machines::lava_contact::register(r);
         r.entity_part(create_kinetics::rules::package_entity::ENTITY, machines::package_entity::PackagePart);
         machines::item_copying::register(r);
         // Particle keys are issued at registration only; the glue's `send_particles` needs them later.
@@ -1027,6 +1028,10 @@ impl mod_api::Hooks for Mod {
     }
 
     fn entity_place(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
+        // The glue in the off hand may refuse the block, so it is asked first.
+        if matches!(machines::super_glue::placed(host, event), mod_api::Flow::Cancel) {
+            return mod_api::Flow::Cancel;
+        }
         let flow = compat::world::entity_place(host, event);
         if matches!(flow, mod_api::Flow::Continue) {
             machines::extendo_grip::placed(host, event);
