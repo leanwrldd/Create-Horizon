@@ -16,7 +16,7 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 /// One tooltip line in its colours; `u32::MAX` keeps them.
-fn text(line: &Line) -> (Text, u32) {
+pub(super) fn text(line: &Line) -> (Text, u32) {
     let mut whole = Text::literal(String::new());
     whole.children = line.iter().map(|seg| Text::colored(seg.text.clone(), seg.color)).collect();
     (whole, u32::MAX)

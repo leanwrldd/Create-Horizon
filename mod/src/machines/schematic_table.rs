@@ -1,13 +1,10 @@
 //! The Schematic Table (`SchematicTableBlock`, `SchematicTableBlockEntity`, `SchematicTableMenu`):
 //! writes a file of the schematics folder onto an Empty Schematic. Its screen lists the folder and
-//! has an upload button; the two slots are the input and the output.
+//! has an upload button (`schematic_screen.rs`); the two slots are the input and the output.
 //!
 //! Known differences from Create, for the README:
-//! - **Stand-in for the screen.** The table opens a hopper-shaped menu: slot 1 is the input (an Empty
-//!   Schematic, a Schematic And Quill or a Schematic), slot 2 the output; slots 3 to 5 are unused,
-//!   leave them empty. `/schematic list` lists the files and `/schematic write <number or name>`
-//!   writes one onto the input and puts the written Schematic in the output (Create's upload
-//!   button), for the table you right-clicked last. The menu does not check what goes in a slot.
+//! - `/schematic list` lists the files and `/schematic write <number or name>` writes one as the upload button does, for the
+//!   table opened last.
 //! - Nothing is uploaded: the Schematic names a file of the one `schematics/` folder (see
 //!   `schematic_files.rs`), so the write is instant and there is no progress bar.
 //! - The table's slots are not reachable by hoppers or funnels.
@@ -19,7 +16,7 @@ use create_kinetics::looking;
 use create_kinetics::rules::schematic_table::pick;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockStateId, Compound, Flow, Hooks, Host,
-    LevelHost, ModContainer, RightClickBlockEvent, StateForPlacementEvent, UseItemOnEvent,
+    LevelHost, ModContainer, StateForPlacementEvent, UseItemOnEvent,
 };
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -28,8 +25,8 @@ use super::schematic::{self as items, EMPTY, QUILL, SCHEMATIC, TABLE};
 use super::schematic_files as files;
 use crate::util;
 
-/// Slots of the hopper menu: the first is the input, the second the output.
-const SLOTS: usize = 5;
+/// `SchematicTableInventory`: the input and the output.
+pub(super) const SLOTS: usize = 2;
 const INPUT: usize = 0;
 const OUTPUT: usize = 1;
 
@@ -39,7 +36,7 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Tables)
 }
 
-/// The table each player right-clicked last, for the command.
+/// The table each player opened last, for the command.
 static TARGETS: Mutex<BTreeMap<u128, (String, [i32; 3])>> = Mutex::new(BTreeMap::new());
 
 fn container() -> ModContainer {
@@ -48,7 +45,7 @@ fn container() -> ModContainer {
         faces: [(); 6].map(|()| Vec::new()),
         inputs: Vec::new(),
         outputs: Vec::new(),
-        menu: Some("minecraft:hopper".to_owned()),
+        menu: None,
     }
 }
 
@@ -159,22 +156,6 @@ impl Hooks for Tables {
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 
-    /// Remembers the table for the command; the menu opens as it always does.
-    fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        if host.block(event.pos) != TABLE {
-            return Flow::Continue;
-        }
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if player.game_mode == util::SPECTATOR || player.sneaking {
-            return Flow::Continue;
-        }
-        let dimension = host.dimension().to_owned();
-        TARGETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(player.uuid, (dimension, event.pos));
-        Flow::Continue
-    }
-
     /// The Wrench picks the table up, sneaking.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         if &*event.stack.item != util::WRENCH || host.block(event.pos) != TABLE {
@@ -190,16 +171,20 @@ impl Hooks for Tables {
 
 // ---- the screen (`schematic_screen.rs`) ------------------------------------------------------------------
 
-/// What the table tells its screen: the files, and the state of its two slots.
-pub(super) fn screen_view(host: &dyn Host, pos: [i32; 3]) -> Option<create_kinetics::rules::schematic_screen::TableView> {
+/// The player opened the table at `pos`: the commands are for it now.
+pub(super) fn opened(host: &dyn Host, uuid: u128, pos: [i32; 3]) {
+    TARGETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(uuid, (host.dimension().to_owned(), pos));
+}
+
+/// What the table tells its screen: the files as they were listed, and the state of its two slots.
+pub(super) fn screen_view(host: &dyn Host, pos: [i32; 3], files: &[String]) -> Option<create_kinetics::rules::schematic_screen::TableView> {
     let entity = host.mod_block_entity(pos)?;
-    let mut slots = entity.items.clone();
-    slots.resize(SLOTS, None);
-    let accepts = slots[INPUT].as_ref().is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC));
+    let slot = |slot: usize| entity.items.get(slot).and_then(Option::as_ref);
+    let accepts = slot(INPUT).is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC));
     Some(create_kinetics::rules::schematic_screen::TableView {
-        files: files::list(host),
-        can_write: accepts && slots[OUTPUT].is_none(),
-        finished: slots[OUTPUT].is_some(),
+        files: files.to_vec(),
+        can_write: accepts && slot(OUTPUT).is_none(),
+        finished: slot(OUTPUT).is_some(),
     })
 }
 
@@ -209,7 +194,7 @@ pub(super) fn screen_upload(host: &mut dyn Host, uuid: u128, pos: [i32; 3], name
     if host.block(pos) != TABLE {
         return "That Schematic Table is gone".to_owned();
     }
-    let Some(player) = host.acting_player().filter(|p| p.uuid == uuid) else { return String::new() };
+    let Some(player) = host.server_players().into_iter().find(|p| p.uuid == uuid) else { return String::new() };
     let near = (0..3).map(|i| (player.position[i] - f64::from(pos[i])).powi(2)).sum::<f64>() < 12.0 * 12.0;
     if !near {
         return "That Schematic Table is too far away".to_owned();
@@ -237,7 +222,8 @@ pub(super) fn screen_upload(host: &mut dyn Host, uuid: u128, pos: [i32; 3], name
             });
             host.block_entity_sync(pos);
             host.play_sound("minecraft:entity.item.pickup", util::centre(pos), 4, 0.5, 1.0);
-            format!("Upload Finished! {file}")
+            // The screen says so itself.
+            String::new()
         }
         Err(error) => format!("Schematic failed to Load: {error}"),
     }

@@ -46,6 +46,73 @@ impl Drag {
     }
 }
 
+/// What the slots of a view take (`Slot.mayPlace`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Takes {
+    #[default]
+    Anything,
+    /// A Postbox or a Frogport.
+    Packages,
+    /// `SchematicTableMenu`: something to write on; the second slot only gives.
+    SchematicTable,
+    /// `SchematicannonInventory.isItemValid`.
+    Schematicannon,
+}
+
+impl Takes {
+    fn allows(self, slot: usize, item: &str) -> bool {
+        match self {
+            Self::Anything => true,
+            Self::Packages => super::package::is_package(item),
+            Self::SchematicTable => {
+                slot == 0 && matches!(item, "create:empty_schematic" | "create:schematic_and_quill" | "create:schematic")
+            }
+            Self::Schematicannon => match slot {
+                0 => item == "create:schematic",
+                2 => matches!(item, "create:clipboard" | "minecraft:book" | "minecraft:written_book"),
+                4 => item == "minecraft:gunpowder",
+                _ => false,
+            },
+        }
+    }
+}
+
+/// What a click in a mod's menu works on besides the block's own slots.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hands {
+    /// 27 main slots, then the 9 of the hotbar.
+    pub player: Vec<Option<Stack>>,
+    pub cursor: Option<Stack>,
+    pub drag: Drag,
+}
+
+/// A click of a menu as it arrives: the slot (the view's, then the player's 36), the button and the `ClickType`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Click {
+    pub slot: i32,
+    pub button: i32,
+    pub mode: i32,
+    /// The player is in creative.
+    pub creative: bool,
+}
+
+/// `AbstractContainerMenu.clicked` in a menu of `size` slots over `view`: what is thrown.
+pub fn click_view(view: &mut Vec<Option<Stack>>, size: usize, takes: Takes, hands: &mut Hands, click: Click) -> Vec<Stack> {
+    view.resize(size, None);
+    let mut menu = Menu::new(std::mem::take(view), std::mem::take(&mut hands.player), 0..size);
+    menu.takes = takes;
+    menu.cursor = hands.cursor.take();
+    menu.drag = std::mem::take(&mut hands.drag);
+    menu.creative = click.creative;
+    menu.click(click.slot, click.button, click.mode);
+    hands.player = menu.slots.split_off(size);
+    hands.player.resize(PLAYER_SLOTS, None);
+    *view = menu.slots;
+    hands.cursor = menu.cursor;
+    hands.drag = menu.drag;
+    menu.dropped
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Menu {
     /// The view's slots, then the player's 36.
@@ -57,8 +124,8 @@ pub struct Menu {
     pub input: Range<usize>,
     /// The Toolbox's: what each compartment of the view's slots takes (`ToolboxInventory.isItemValid`).
     pub filters: Option<[Option<Item>; COMPARTMENTS]>,
-    /// A package port's: the view's slots take packages only.
-    pub packages_only: bool,
+    /// What the view's slots take besides.
+    pub takes: Takes,
     /// The player is in creative (`hasInfiniteMaterials`).
     pub creative: bool,
     /// The drag under way, kept by the caller from click to click.
@@ -84,7 +151,7 @@ impl Menu {
         let mut player = player;
         player.resize(PLAYER_SLOTS, None);
         slots.extend(player);
-        Self { slots, cursor: None, size, input, filters: None, packages_only: false, creative: false, drag: Drag::default(), dropped: Vec::new() }
+        Self { slots, cursor: None, size, input, filters: None, takes: Takes::Anything, creative: false, drag: Drag::default(), dropped: Vec::new() }
     }
 
     pub fn view(&self) -> &[Option<Stack>] {
@@ -96,7 +163,7 @@ impl Menu {
             return true;
         }
         self.input.contains(&slot)
-            && (!self.packages_only || super::package::is_package(&item.id))
+            && self.takes.allows(slot, &item.id)
             && self.filters.as_ref().is_none_or(|filters| {
                 item.fits && filters[slot / STACKS_PER_COMPARTMENT].as_ref().is_none_or(|filter| can_share(filter, item))
             })

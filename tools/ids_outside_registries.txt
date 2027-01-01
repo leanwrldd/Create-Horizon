@@ -40,7 +40,6 @@ create:requester_open
 create:schedule_edit
 create:schedule_open
 create:schematic_edit
-create:schematic_msg
 create:schematic_open
 create:schematic_view
 create:sequencer_edit

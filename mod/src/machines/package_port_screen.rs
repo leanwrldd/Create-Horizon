@@ -19,7 +19,7 @@ use create_kinetics::rules::frogport::{close_pitch, SLOTS as PORT_SLOTS};
 use create_kinetics::rules::gui_textures as tex;
 use create_kinetics::rules::gui_textures_screens::PLAYER_INVENTORY;
 use create_kinetics::rules::menu_input::Drag;
-use create_kinetics::rules::package_port_screen::{self as rules, Edit, Hands, Screen, View};
+use create_kinetics::rules::package_port_screen::{self as rules, Edit, Screen, View};
 
 use crate::compat::client::with_batch;
 use crate::compat::{
@@ -30,7 +30,6 @@ use crate::compat::{
 use crate::util;
 
 use super::screen_kit::{self as kit, Ctx};
-use super::toolbox::{to_real, to_rules, Palette};
 use super::{frogport, postbox};
 
 /// `SoundSource.BLOCKS`.
@@ -215,50 +214,20 @@ fn apply(host: &mut dyn Host, edit: &Edit) {
 impl Hooks for Ports {
     /// `PackagePortMenu.clicked`.
     fn menu_clicked(&self, host: &mut dyn Host, event: &mut MenuClickedEvent) {
-        let (pos, drag) = match lock(&VIEWERS).get(&event.uuid) {
+        let (pos, mut drag) = match lock(&VIEWERS).get(&event.uuid) {
             Some(viewer) if viewer.window == event.window => (viewer.pos, viewer.drag.clone()),
             _ => return,
         };
-        let Some(before) = host.menu_hands(event.uuid, event.window, PORT_SLOTS) else { return };
         let Some(held) = slots(&*host, pos) else { return };
-        let mut palette = Palette::new();
-        let mut port: Vec<_> =
-            held.iter().map(|slot| slot.as_ref().map(|stack| to_rules(&*host, &mut palette, stack))).collect();
-        let mut hands = Hands {
-            player: before.slots.iter().map(|slot| slot.as_ref().map(|stack| to_rules(&*host, &mut palette, stack))).collect(),
-            cursor: before.cursor.as_ref().map(|stack| to_rules(&*host, &mut palette, stack)),
-            drag,
-        };
-        let (old, was) = (port.clone(), hands.clone());
-        let creative = host.server_players().iter().any(|p| p.uuid == event.uuid && p.game_mode == util::CREATIVE);
-        let dropped = rules::click(&mut port, &mut hands, event.slot, event.button, event.mode, creative);
+        let now = kit::menu_click(host, event, &held, &mut drag, |port, hands, click| {
+            rules::click(port, hands, click.slot, click.button, click.mode, click.creative)
+        });
         if let Some(viewer) = lock(&VIEWERS).get_mut(&event.uuid) {
-            viewer.drag = hands.drag.clone();
+            viewer.drag = drag;
         }
-        // What the click left alone stays the very stack it was.
-        let mut after = before.clone();
-        for (slot, (new, old)) in hands.player.iter().zip(&was.player).enumerate() {
-            if new != old {
-                after.slots[slot] = new.as_ref().and_then(|stack| to_real(&palette, stack));
-            }
-        }
-        if hands.cursor != was.cursor {
-            after.cursor = hands.cursor.as_ref().and_then(|stack| to_real(&palette, stack));
-        }
-        if after == before || host.set_menu_hands(event.uuid, event.window, &before, &after) {
-            if port != old {
-                let mut now = held;
-                for (slot, (new, old)) in port.iter().zip(&old).enumerate() {
-                    if new != old {
-                        now[slot] = new.as_ref().and_then(|stack| to_real(&palette, stack));
-                    }
-                }
-                host.change_mod_block_entity(pos, &mut |entity| entity.items = now.clone());
-                host.block_entity_sync(pos);
-            }
-            for stack in dropped.iter().filter_map(|stack| to_real(&palette, stack)) {
-                host.throw_stack(event.uuid, stack);
-            }
+        if let Some(now) = now {
+            host.change_mod_block_entity(pos, &mut |entity| entity.items = now.clone());
+            host.block_entity_sync(pos);
         }
         // The client guessed at the click, and the game has answered it with the menu as it was.
         show(host, event.uuid, event.window, pos);

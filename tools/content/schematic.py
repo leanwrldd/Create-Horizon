@@ -51,18 +51,23 @@ _DISPENSER = {"hardness": 3.5, "explosion_resistance": 3.5, "requires_tool": Tru
 _LECTERN = {"hardness": 2.5, "explosion_resistance": 2.5, "requires_tool": False,
             "sounds": "minecraft:oak_planks"}
 
-# Horizon opens a mod block's container menu only when the template's class opens a menu on use (a glass
-# template never does), so both blocks use the crafting table, which has no states of its own; the
-# menu itself is the hopper-shaped one of their `ModContainer`.
-_OPENS_A_MENU = "minecraft:crafting_table"
+# Plain blocks with the sounds under a note block of Create's own templates; the menus are the mod's (`schematic_screen.rs`).
+_LIKE_DISPENSER = "minecraft:stone"
+_LIKE_LECTERN = "minecraft:oak_planks"
+
+# `SchematicannonInventory` and `SchematicTableInventory`.
+FILES = {
+    "data/create/horizon/menu/schematicannon.json": {"slots": 5, "data_slots": 0},
+    "data/create/horizon/menu/schematic_table.json": {"slots": 2, "data_slots": 0},
+}
 
 BLOCKS = {
     "schematicannon": block(None, None, _DISPENSER, GRAY,
-                            {"default": _CANNON}, render_shape="MODEL", template=_OPENS_A_MENU),
+                            {"default": _CANNON}, render_shape="MODEL", template=_LIKE_DISPENSER),
     "schematic_table": block(
         {"facing": {"type": "enum", "values": ["north", "south", "west", "east"]}},
         {"facing": "north"}, _LECTERN, PODZOL, _table_shapes(), render_shape="MODEL",
-        template=_OPENS_A_MENU),
+        template=_LIKE_LECTERN),
 }
 BLOCKS["schematic_table"]["collision_shapes"] = {"default": _POLE}
 # `forceSolidOn` on the table, and neither block hides its neighbours' faces.

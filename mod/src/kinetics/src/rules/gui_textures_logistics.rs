@@ -27,6 +27,7 @@ pub const SCHEMATICANNON_FUEL_CREATIVE: Gui = gui("schematics_2", 28, 239, 47, 1
 pub const I_PLAY: Gui = icon(0, 5);
 pub const I_PAUSE: Gui = icon(1, 5);
 pub const I_STOP: Gui = icon(2, 5);
+pub const I_PLACEMENT_SETTINGS: Gui = icon(3, 5);
 pub const I_DONT_REPLACE: Gui = icon(0, 2);
 pub const I_REPLACE_SOLID: Gui = icon(1, 2);
 pub const I_REPLACE_ANY: Gui = icon(2, 2);

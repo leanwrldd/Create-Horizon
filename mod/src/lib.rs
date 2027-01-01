@@ -633,6 +633,9 @@ impl mod_api::Hooks for Mod {
         let _ = r.menu_part(create_kinetics::rules::toolbox_screen::MENU, machines::toolbox_screen::Part);
         let _ = r.menu_part(create_kinetics::rules::blueprint_screen::MENU, machines::blueprint_screen::Part);
         let _ = r.menu_part(create_kinetics::rules::package_port_screen::MENU, machines::package_port_screen::Part);
+        for menu in [create_kinetics::rules::schematic_screen::TABLE_MENU, create_kinetics::rules::schematic_screen::CANNON_MENU] {
+            let _ = r.menu_part(menu, machines::schematic_screen::Part);
+        }
         machines::layered_ore::register(r);
         r.entity_part(create_kinetics::rules::package_entity::ENTITY, machines::package_entity::PackagePart);
         machines::item_copying::register(r);
@@ -966,6 +969,7 @@ impl mod_api::Hooks for Mod {
     fn screen_render_foreground(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ScreenRenderForegroundEvent<'_>) {
         machines::toolbox_screen::foreground(host, event);
         machines::package_port_screen::foreground(host, event);
+        machines::schematic_screen::foreground(host, event);
         machines::blueprint_screen::foreground(host, event)
     }
 

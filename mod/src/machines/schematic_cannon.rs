@@ -5,17 +5,11 @@
 //! order, the replace modes and the aim are `create_kinetics::rules::schematic_cannon` and
 //! `schematic_printer`; this is the glue.
 //!
-//! Known differences from Create, for the README (the stand-ins for its screen):
-//! - **Slots.** Right-clicking the cannon opens a hopper-shaped menu: slot 1 the Schematic, slot 2
-//!   where the Empty Schematic comes out, slot 3 the Book, Written Book or Clipboard that slot 4's
-//!   Material List is printed on, slot 5 the gunpowder. The menu does not check what goes in a slot:
-//!   a slot holding the wrong item is ignored (a Schematic slot that holds something else reads as
-//!   an invalid schematic). Hoppers and funnels can't reach the slots.
-//! - **Status and settings.** `/schematicannon status` shows what the screen's status and fuel show
-//!   (for the cannon you right-clicked last), `checklist` what the Schematic needs against what the
-//!   containers beside hold, `play`, `pause` and `stop` are its buttons (the Wrench on the cannon
-//!   toggles play and pause, sneaking with it picks the cannon up), `replace <dont|solid|any|empty>`,
-//!   `skip <on|off>` and `protect <on|off>` its options.
+//! Known differences from Create, for the README:
+//! - Hoppers and funnels can't reach the slots.
+//! - `/schematicannon status` shows what the screen's status and fuel show (for the cannon opened last), `checklist` what the
+//!   Schematic needs against what the containers beside hold; `play`, `pause`, `stop`, `replace <dont|solid|any|empty>`,
+//!   `skip <on|off>` and `protect <on|off>` are the screen's buttons (`schematic_screen.rs`).
 //! - Printed lists of one kind stack in slot 4 only up to what the item stacks to, and a list of the
 //!   other kind waits for the slot to be emptied (Create stacks past it and turns them into the new kind).
 //! - The cannon's inventories are read as the chutes read them (`chute_inv.rs`): chests, barrels,
@@ -43,7 +37,7 @@ use crate::compat::{
     BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, ComponentTypesEvent, Compound, DisplayContext, Flow,
     Hooks, Host, ItemStack, LootDropsEvent, ModBlockEntity, ModContainer, NativeCommand, PerformCommandEvent, PlaceBlockEvent,
-    RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
+    RegisterCommandsEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
 
 use super::chute_inv as inv;
@@ -61,7 +55,7 @@ const GUNPOWDER: &str = "minecraft:gunpowder";
 
 /// `SchematicannonInventory`: the schematic, the empty schematic out, the book in and the checklist
 /// out, the gunpowder.
-const SLOTS: usize = 5;
+pub(super) const SLOTS: usize = 5;
 const BLUEPRINT: usize = 0;
 const OUTPUT: usize = 1;
 const PAPER: usize = 2;
@@ -254,7 +248,7 @@ fn container() -> ModContainer {
         faces: [(); 6].map(|()| Vec::new()),
         inputs: Vec::new(),
         outputs: Vec::new(),
-        menu: Some("minecraft:hopper".to_owned()),
+        menu: None,
     }
 }
 
@@ -781,52 +775,12 @@ impl Hooks for Cannons {
         }
     }
 
-    /// Remembers the cannon for the commands; the menu opens as it always does.
-    fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        if host.block(event.pos) != ID {
-            return Flow::Continue;
-        }
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if player.game_mode == util::SPECTATOR {
-            return Flow::Continue;
-        }
-        lock(&TARGETS).get_or_insert_with(HashMap::new).insert(player.uuid, event.pos);
-        Flow::Continue
-    }
-
-    /// The Wrench: plays and pauses the cannon (the screen's Play and Pause buttons), and picks it up
-    /// sneaking.
+    /// The Wrench picks the cannon up, sneaking.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
-        if &*event.stack.item != util::WRENCH || host.block(event.pos) != ID {
+        if &*event.stack.item != util::WRENCH || host.block(event.pos) != ID || !host.acting_player().is_some_and(|p| p.sneaking) {
             return Flow::Continue;
         }
-        let pos = event.pos;
-        let Some(player) = host.acting_player() else {
-            return Flow::Cancel;
-        };
-        if player.sneaking {
-            return util::wrench(host, pos, |_| {});
-        }
-        if !util::first_click(&*host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        lock(&TARGETS).get_or_insert_with(HashMap::new).insert(player.uuid, pos);
-        let Some(entity) = host.mod_block_entity(pos) else {
-            return Flow::Cancel;
-        };
-        let mut cannon = read_cannon(&entity.nbt, pos);
-        let line = if cannon.state == RunState::Running {
-            cannon.pause();
-            "Paused".to_owned()
-        } else {
-            cannon.play();
-            "Running".to_owned()
-        };
-        apply(host, pos, &cannon);
-        host.action_bar(player.uuid, Text::literal(line));
-        Flow::Cancel
+        util::wrench(host, event.pos, |_| {})
     }
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
@@ -905,11 +859,11 @@ fn command(host: &mut dyn Host, uuid: u128, rest: &str) {
     if sub == "help" {
         for line in [
             "/schematicannon status | checklist     what the cannon is doing | what the schematic needs",
-            "/schematicannon play | pause | stop    the screen's buttons (the Wrench plays and pauses)",
+            "/schematicannon play | pause | stop    the screen's buttons",
             "/schematicannon replace dont|solid|any|empty    what it may overwrite (default any)",
             "/schematicannon skip on|off      skip a block whose item is missing instead of waiting",
             "/schematicannon protect on|off   keep chests and other block entities (default on)",
-            "They act on the cannon you right-clicked last.",
+            "They act on the cannon you opened last.",
         ] {
             say(host, uuid, line);
         }
@@ -1009,6 +963,11 @@ fn checklist(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity,
 
 // ---- the screen (`schematic_screen.rs`) ------------------------------------------------------------------
 
+/// The player opened the cannon at `pos`: the commands are for it now.
+pub(super) fn opened(uuid: u128, pos: Pos) {
+    lock(&TARGETS).get_or_insert_with(HashMap::new).insert(uuid, pos);
+}
+
 /// What the cannon tells its screen.
 pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<create_kinetics::rules::schematic_screen::CannonView> {
     let entity = host.mod_block_entity(pos)?;
@@ -1033,7 +992,7 @@ pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<create_kineti
 }
 
 /// `ConfigureSchematicannonPacket`: a button of the screen.
-pub(super) fn screen_act(host: &mut dyn Host, pos: Pos, action: &create_kinetics::rules::schematic_screen::Action) {
+pub(super) fn screen_act(host: &mut dyn Host, pos: Pos, action: create_kinetics::rules::schematic_screen::Action) {
     use create_kinetics::rules::schematic_screen::Action;
     if host.block(pos) != ID {
         return;
@@ -1044,10 +1003,9 @@ pub(super) fn screen_act(host: &mut dyn Host, pos: Pos, action: &create_kinetics
         Action::Play => cannon.play(),
         Action::Pause => cannon.pause(),
         Action::Stop => cannon.stop(),
-        Action::Replace(mode) => cannon.replace_mode = (*mode).clamp(0, 3),
-        Action::SkipMissing(on) => cannon.skip_missing = *on,
-        Action::ReplaceBlockEntities(on) => cannon.replace_block_entities = *on,
-        Action::Upload(_) => return,
+        Action::Replace(mode) => cannon.replace_mode = mode.clamp(0, 3),
+        Action::SkipMissing(on) => cannon.skip_missing = on,
+        Action::ReplaceBlockEntities(on) => cannon.replace_block_entities = on,
     }
     apply(host, pos, &cannon);
 }

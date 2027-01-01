@@ -3,7 +3,8 @@
 //! send each other. No game types.
 
 use super::gui_textures::{gui, icon, Gui};
-use super::menu_input::{Drag, Menu, PLAYER_SLOTS};
+use super::menu_input::{click_view, Click, Takes};
+pub use super::menu_input::Hands;
 use super::toolbox::Stack;
 use super::trains::station_screen::{name_box_x, Rect, TextField};
 
@@ -78,31 +79,10 @@ pub fn can_configure(player: [i32; 3], pos: [i32; 3]) -> bool {
 
 // ---- the clicks ---------------------------------------------------------------------------------------------------
 
-/// What a click in the menu works on besides the port.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Hands {
-    /// 27 main slots, then the 9 of the hotbar.
-    pub player: Vec<Option<Stack>>,
-    pub cursor: Option<Stack>,
-    pub drag: Drag,
-}
-
 /// `PackagePortMenu.clicked` for the menu's `slot` (the port's 18, then the player's 36): what is thrown. The port takes
 /// packages only.
 pub fn click(port: &mut Vec<Option<Stack>>, hands: &mut Hands, slot: i32, button: i32, mode: i32, creative: bool) -> Vec<Stack> {
-    port.resize(SLOTS, None);
-    let mut menu = Menu::new(std::mem::take(port), std::mem::take(&mut hands.player), 0..SLOTS);
-    menu.packages_only = true;
-    menu.cursor = hands.cursor.take();
-    menu.drag = std::mem::take(&mut hands.drag);
-    menu.creative = creative;
-    menu.click(slot, button, mode);
-    hands.player = menu.slots.split_off(SLOTS);
-    hands.player.resize(PLAYER_SLOTS, None);
-    *port = menu.slots;
-    hands.cursor = menu.cursor;
-    hands.drag = menu.drag;
-    menu.dropped
+    click_view(port, SLOTS, Takes::Packages, hands, Click { slot, button, mode, creative })
 }
 
 // ---- what the sides tell each other -------------------------------------------------------------------------------
@@ -274,7 +254,7 @@ pub fn mouth(from: f32, open: bool, ticks: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::menu_input::{PICKUP, QUICK_MOVE};
+    use super::super::menu_input::{PICKUP, PLAYER_SLOTS, QUICK_MOVE};
     use super::super::toolbox::Item;
     use super::*;
 

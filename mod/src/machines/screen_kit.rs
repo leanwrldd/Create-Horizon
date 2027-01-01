@@ -10,12 +10,15 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::gui_textures::{Blit, Gui};
+use create_kinetics::rules::menu_input::{Click, Drag, Hands};
+use create_kinetics::rules::toolbox::Stack;
 use crate::compat::{
-    ClientTickPostEvent, Flow, Hooks, Host, HudBatch, NetFromServerEvent, ScreenCharTypedPreEvent, ScreenClosingEvent,
+    ClientTickPostEvent, Flow, Hooks, Host, HudBatch, ItemStack, MenuClickedEvent, NetFromServerEvent, ScreenCharTypedPreEvent, ScreenClosingEvent,
     ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
 };
 
 use super::gui_draw::{blit, blit_all};
+use super::toolbox::{to_real, to_rules, Palette};
 
 /// The mod's screens belong to mod `create`.
 const MOD: &str = crate::compat::MOD_ID;
@@ -276,4 +279,50 @@ impl Hooks for Kit {
         let Some(open) = a.as_mut() else { return Flow::Continue };
         if open.screen.key(host, event.key, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
+}
+
+// ---- the server: clicks in a mod's menu ---------------------------------------------------------------------------
+
+/// Works a click in a mod's menu out on the block's slots (`held`) and the player's hands by `rules`, which answers with what
+/// is thrown. The hands are written back; the slots are the answer, None when they stay as they are. A stack the click left
+/// alone stays the very stack it was.
+pub(super) fn menu_click(
+    host: &mut dyn Host,
+    event: &MenuClickedEvent,
+    held: &[Option<ItemStack>],
+    drag: &mut Drag,
+    rules: impl FnOnce(&mut Vec<Option<Stack>>, &mut Hands, Click) -> Vec<Stack>,
+) -> Option<Vec<Option<ItemStack>>> {
+    let before = host.menu_hands(event.uuid, event.window, held.len())?;
+    let mut palette = Palette::new();
+    let mut read = |stack: &Option<ItemStack>| stack.as_ref().map(|stack| to_rules(&*host, &mut palette, stack));
+    let mut view: Vec<_> = held.iter().map(&mut read).collect();
+    let mut hands =
+        Hands { player: before.slots.iter().map(&mut read).collect(), cursor: read(&before.cursor), drag: std::mem::take(drag) };
+    let (old, was) = (view.clone(), hands.clone());
+    let creative = host.server_players().iter().any(|p| p.uuid == event.uuid && p.game_mode == crate::util::CREATIVE);
+    let click = Click { slot: event.slot, button: event.button, mode: event.mode, creative };
+    let thrown = rules(&mut view, &mut hands, click);
+    *drag = hands.drag.clone();
+    let write = |slots: &mut [Option<ItemStack>], new: &[Option<Stack>], old: &[Option<Stack>]| {
+        for (slot, (new, _)) in new.iter().zip(old).enumerate().filter(|(_, (new, old))| new != old) {
+            slots[slot] = new.as_ref().and_then(|stack| to_real(&palette, stack));
+        }
+    };
+    let mut after = before.clone();
+    write(&mut after.slots, &hands.player, &was.player);
+    if hands.cursor != was.cursor {
+        after.cursor = hands.cursor.as_ref().and_then(|stack| to_real(&palette, stack));
+    }
+    if after != before && !host.set_menu_hands(event.uuid, event.window, &before, &after) {
+        return None;
+    }
+    for stack in thrown.iter().filter_map(|stack| to_real(&palette, stack)) {
+        host.throw_stack(event.uuid, stack);
+    }
+    (view != old).then(|| {
+        let mut now = held.to_vec();
+        write(&mut now, &view, &old);
+        now
+    })
 }

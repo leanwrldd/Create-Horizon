@@ -98,6 +98,8 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         "create:stock_ticker" => item != "create:wrench" && !logistics_item::is_linked_item(item),
         // `FrogportBlock.useItemOn` and `PostboxBlock.useItemOn`: the screen opens, whatever is held.
         "create:package_frogport" => true,
+        // `SchematicTableBlock.useWithoutItem` and `SchematicannonBlock.useWithoutItem`: their menus, whatever is held.
+        "create:schematic_table" | "create:schematicannon" => true,
         box_ if box_.ends_with("_postbox") => true,
         "create:hand_crank" | "create:analog_lever" | "create:desk_bell" | "create:lectern_controller" => true,
         // `SeatBlock.useItemOn`: the player sits down.
