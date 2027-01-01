@@ -405,6 +405,28 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### Copycats drawn from their block's faces, and a Nixie Tube as a signal's lamps (2027-01-01)
+- **A Copycat crops the faces of the block it copies** (`rules/copycat_faces.rs`, glue `machines/copycat_look.rs`): the API's `block_sprites` gives a block's faces,
+  `quad_on` cuts them to a box, so a step or a panel has the pieces of Create's `CopycatModel`, with biome tint, holes and see-through glass. Bars are drawn
+  as bars. Sides between two Copycats of one glass are left out (`skipRendering`), and connected textures join (`ct_blocks::pick` asked with what the
+  Copycat sees around it: `joins_towards`, `shows_itself`).
+- **A kept drawing doesn't follow its neighbours.** The server sends a Copycat that looks around itself again when a block beside it changes, corners
+  included. Sending the same data again draws nothing anew: the tag has a count (`Beside`) for it.
+- **Differences:** a whole block doesn't join its texture with a Copycat beside it (the game's mesher draws it); on a structure and in Ponder nothing is left
+  out or joined; the bars' edges use the bars' own texture.
+- **A Nixie Tube on a Train Signal** shows its lamps: a red bar lying, a white bar standing, or a yellow square (`rules/nixie_tube.rs` `signal_lamps`). The
+  client reads the signal beside it, nothing is saved.
+- **Smaller:** the boiler's needle eases to its value (`needle`), a satisfied gauge's bulb glows, a package off a Weighted Ejector tumbles, a named package
+  shows its name. The game draws the name only of a mob it draws itself, so a named package is a trader with all parts hidden; its box is in the **off** hand,
+  for the game draws what a trader has in the main one. Older packages are moved over in their first tick.
+- Seen in game (`native-fe2aeab-1d0e521f07ee`, `-71d04696acae`, `-13fbf1b8bcd4`): panels and steps of stone bricks, grass, leaves, logs, bookshelf, barrel, magma, glass, stained glass,
+  trapdoor, iron, copper and brass bars; walls of andesite casing and framed glass with a block taken out and put in; the same on a rope pulley at night
+  beside a glowstone; a thrown package; a named package, picked up by hand; tubes on a red, a green and a trackless signal on all four faces, by day and night. The clockwork
+  bearing and the gantry with the new light at night. Not seen: a yellow signal, a boiler's needle while it climbs, a Copycat changed by a second player, an
+  elevator and coupled carriages at night.
+- Testing: a rope pulley refuses without a word when its slime touches the motor or a second row of blocks hangs under the first. `/create train remove` wants the whole UUID
+  (`h messages` has it in the click of `[Remove]` after `/create trains`).
+
 ### Light on moving structures, glowing parts, and see-through previews (2027-01-01)
 - **A structure's blocks are lit where they are**, not by their controller (`rules/structure_light.rs`, glue `machines/structure_light.rs`). The draw wrapper
   (`compat::types::BlockEntityDraw`) follows its own pose (`stands_at`, `place`), so a new machine that draws with `contraption::draw_blocks` gets it for
@@ -421,8 +443,8 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Seen in game (2027-01-01, `native-fe2aeab-444785864e72` and `-6cbdd67265a6`, at night): a turning bearing with and without a lantern aboard and with a
   glowstone placed beside it later; a piston pushing a column towards a glowstone; a minecart's beam (slime: planks alone stay behind) lit at the glowstone's
   end, and at its lantern's; a train with a lantern; Blaze Burner heads, a Display Link's pulse, a signal's red light and a satisfied gauge's bulb in the dark;
-  the previews of a shaft, a cogwheel, a piston pole and a drill (boxes) by day and, but for the cogwheel, at night. Not seen: an elevator, a gantry, a rope
-  pulley, a clockwork bearing, coupled carriages, a structure at the edge of loaded ground.
+  the previews of a shaft, a cogwheel, a piston pole and a drill (boxes) by day and, but for the cogwheel, at night. Not seen: an elevator, coupled carriages,
+  a structure at the edge of loaded ground.
 - Testing: a bearing's and a piston's side has a value box in its middle, which takes the click: aim at a corner, or set `Assemble` to `1b` with
   `/data modify`. Agent Control refuses `mouse right up` while a screen is open, so a value board stays open there: `click-at X Y right` ends it. Counting
   frames needs a key press first (`inactivityFpsLimit` is 30 a second).

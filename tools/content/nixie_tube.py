@@ -54,4 +54,7 @@ RECIPES = {
     },
 }
 
+# What a tube on a Train Signal shows (`NixieTubeRenderer.renderAsSignal`).
+MODELS = ["block/track_signal/panel", "block/track_signal/white_cube"]
+
 TAB = ["nixie_tube"]

@@ -188,6 +188,8 @@ pub struct Drawn {
 
 /// A model of one square, a block wide in x and y at z 0, facing south, textured with all of [`UNIT_SPRITE`].
 pub const UNIT_FACE: &str = "create:block/unit_face";
+/// The same, blended with what is behind it.
+pub const UNIT_FACE_TRANSLUCENT: &str = "create:block/unit_face_translucent";
 pub const UNIT_SPRITE: &str = "minecraft:block/stone";
 
 /// Where [`UNIT_FACE`] goes to become a face: scaled, turned about its corner, moved; and where its texture does.
@@ -263,7 +265,7 @@ fn hides(own: &State, other: &State, side: Dir) -> bool {
 }
 
 /// `uv` of a face's own sprite moved into the rectangle `[u0, v0, u1, v1]` of another, in texels.
-fn moved(uv: [f32; 2], into: [f32; 4]) -> [f32; 2] {
+pub fn moved(uv: [f32; 2], into: [f32; 4]) -> [f32; 2] {
     [(into[0] + uv[0] * (into[2] - into[0])) * 16.0, (into[1] + uv[1] * (into[3] - into[1])) * 16.0]
 }
 

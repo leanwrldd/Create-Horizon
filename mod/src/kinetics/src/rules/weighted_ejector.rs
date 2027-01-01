@@ -370,8 +370,34 @@ pub fn remaining_space(setting: i32, item_max: u32, present: u32) -> i32 {
     from_setting.min(item_max as i32) - present as i32
 }
 
+/// How a thrown stack is drawn (`EjectorRenderer.renderSafe`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tumble {
+    pub raised: f32,
+    pub scale: f32,
+    /// Degrees about the upright axis, then about the one across.
+    pub around: f32,
+    pub over: f32,
+}
+
+/// An item turns head over heels on its way, a package spins like a top. `facing` is the ejector's `horizontalAngle`, `time`
+/// the ticks since the throw.
+pub fn tumble(is_package: bool, facing: f32, time: f32) -> Tumble {
+    if is_package {
+        Tumble { raised: 4.0 / 16.0, scale: 1.5, around: time * 20.0, over: 0.0 }
+    } else {
+        Tumble { raised: 0.0, scale: 0.5, around: facing, over: time * 40.0 }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_package_spins_where_an_item_tumbles() {
+        assert_eq!(super::tumble(true, 90.0, 9.0), super::Tumble { raised: 0.25, scale: 1.5, around: 180.0, over: 0.0 });
+        assert_eq!(super::tumble(false, 90.0, 9.0), super::Tumble { raised: 0.0, scale: 0.5, around: 90.0, over: 360.0 });
+    }
+
     use super::*;
 
     #[test]

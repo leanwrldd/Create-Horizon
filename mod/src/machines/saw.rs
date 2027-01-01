@@ -9,7 +9,6 @@
 //! (`machines/sequenced.rs`), then the recipes below.
 //!
 //! Known differences from Create:
-//! - Stationary saws only: the saw on a contraption (`SawMovementBehaviour`) is a later slice.
 //! - The recipe filter slot (`SawFilterSlot`, a value box, `machines/value_box.rs`) keeps the recipes whose first
 //!   result the filter accepts (`RecipeConditions.outputMatchesFilter`); a stack with several recipes left
 //!   cycles through them.

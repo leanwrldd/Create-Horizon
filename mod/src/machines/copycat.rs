@@ -1,17 +1,14 @@
 //! The Copycat Step and Copycat Panel (`CopycatBlock`, `CopycatBlockEntity`, `CopycatStepBlock`,
 //! `CopycatPanelBlock`, `CopycatModel`). Every rule is in `create_kinetics::rules::copycat`; this
-//! keeps the material in the block entity, draws what the rules plan, and applies the clicks.
+//! keeps the material in the block entity and applies the clicks; its look is `copycat_look.rs`.
 //!
 //! How it is stored: as in Create, the block entity holds `Material` (a block state as
 //! `NbtUtils.writeBlockState` writes it: `Name` and `Properties`) and `Item` (the stack used up);
 //! none means the Copycat Base. The material is sent to clients in the update tag.
 //!
 //! Known differences from Create, for the README:
-//! - The material is drawn whole, scaled into the shape, not cropped from its model, and a bars
-//!   material shows the Copycat Bars model with its own texture (see the rules' header).
 //! - Which blocks are taken is a baked list, and the material's connected textures (`getAppearance`) aren't joined. Its
 //!   light, sounds, hardness and the rest are `copycat_props.rs`.
-//! - Neighbouring Copycats don't hide each other's faces (`hidesNeighborFace`).
 //! - The item is returned when a player breaks the Copycat (not in
 //!   Creative) or an explosion does; a block removed another way keeps it.
 
@@ -130,6 +127,7 @@ fn write(host: &mut dyn Host, pos: Pos, material: &Material, item: Option<&ItemS
         }
     });
     host.block_entity_sync(pos);
+    super::copycat_look::resend_beside(host, pos);
     relight(host, pos);
 }
 
@@ -156,6 +154,8 @@ impl Hooks for Copycats {
             MATERIAL.into(),
             if material.is_custom() { material_tag(&material) } else { Tag::Compound(Compound::new()) },
         );
+        let beside = super::copycat_look::BESIDE;
+        tag.insert(beside.into(), Tag::Int(util::int(&event.entity.nbt, beside)));
         Some(tag)
     }
 
@@ -175,6 +175,11 @@ impl Hooks for Copycats {
         };
         let material = material_of(&event.entity.nbt);
         super::copycat_props::drawn(host.new_host(), event.pos, &material);
+        let own = super::copycat_look::shape_of(event.block, |key| host.block_state_property(state, key).map(|value| value.to_string()));
+        if own.is_some_and(|own| super::copycat_look::draw(host, &mut *event.draw, event.pos, own, &material)) {
+            event.draw.keep();
+            return;
+        }
         for part in rules::draw_plan(panel, shape, &material) {
             let props: Vec<(&str, &str)> = part.props.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             event.draw.push();

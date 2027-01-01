@@ -36,16 +36,22 @@ pub(crate) fn draw_shifted(
 /// Draws `model` over what is there as a light that is `strength` of 255 strong (`RenderTypes.additive()` with that grey, which
 /// the game has nothing for): see-through, as bright in the dark and from every side.
 pub(crate) fn draw_glow(host: &dyn Host, draw: &mut BlockEntityDraw, model: &str, strength: u8) {
+    draw_lit(host, draw, model, u32::from(strength) << 24 | 0xFF_FFFF);
+}
+
+/// Draws `model` in `colour` (`0xAARRGGBB`), as bright in the dark and from every side.
+pub(crate) fn draw_lit(host: &dyn Host, draw: &mut BlockEntityDraw, model: &str, colour: u32) {
     let light = draw.light();
     draw.set_light(0xF0F0);
     let mut options = mod_api::TerrainModelOptions::default();
     options.shade = mod_api::TerrainShade::Off;
-    let colour = u32::from(strength) << 24 | 0xFF_FFFF;
     // A scene takes no terrain model (`BlockEntityDraw::in_scene`).
     let drawn = !draw.in_scene
         && crate::compat::adapter::model(model).is_some_and(|model| draw.ctx().terrain_model_colored(model, options, colour).is_ok());
     if !drawn {
-        host.draw_model(draw, model, u32::from(strength) * 0x01_0101);
+        let strength = colour >> 24;
+        let part = |shift: u32| (colour >> shift & 0xFF) * strength / 0xFF << shift;
+        host.draw_model(draw, model, part(16) | part(8) | part(0));
     }
     draw.set_light(light);
 }

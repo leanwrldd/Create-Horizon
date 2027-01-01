@@ -62,6 +62,7 @@ pub mod contraption_facts;
 pub mod controller_rail;
 pub mod copper_weathering;
 pub mod copycat;
+pub mod copycat_faces;
 pub mod copycat_facts;
 pub mod copycat_material;
 pub mod copycat_particles;

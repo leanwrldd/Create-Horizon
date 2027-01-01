@@ -5,7 +5,7 @@
 //!
 //! The entity type is content made after the game's wandering trader, whose goals are taken away as each package joins a
 //! level. It is always a young one, for that offers no trades. Its way through the world, its falls, boats, carts and
-//! seats are the game's. The box is what it holds in its main hand, as in Create, so it is saved; clients aren't told what
+//! seats are the game's. The box is what it holds (in its off hand, Create has it in the main hand), so it is saved; clients aren't told what
 //! a mob holds, so which box to draw is a synced attachment ([`LOOK`]). Its pose says how big it is (`entity_size` is
 //! asked on both sides, and the pose is all a client knows by then).
 //!
@@ -13,7 +13,6 @@
 //! - a client doesn't move a package ahead of the server in its first second;
 //! - a click with something in the main hand puts it in a free off hand whatever that item is, and a food isn't eaten
 //!   while looking at one;
-//! - a name given to one isn't shown;
 //! - punching one in creative mode doesn't hold back the next punch, so a block behind it may break;
 //! - a piercing arrow doesn't fly on through a package.
 
@@ -135,6 +134,15 @@ pub(crate) fn forget() {
 
 // --- making them ------------------------------------------------------------------------------
 
+/// The hand the trader has the box in: the game draws what one has in its main hand, over a named package too.
+const KEPT_IN: EquipmentSlot = EquipmentSlot::OffHand;
+
+/// The package `entity` is, as a stack. One saved by an older version, or summoned as for Create, has it in the main hand.
+fn box_of(host: &dyn ServerHost, entity: EntityRef) -> Option<mod_api::ItemStack> {
+    let living = host.living(entity)?;
+    living.equipment(host, KEPT_IN).or_else(|| living.equipment(host, EquipmentSlot::MainHand))
+}
+
 const POSES: [mod_api::Pose; 4] = [mod_api::Pose::Standing, mod_api::Pose::Croaking, mod_api::Pose::UsingTongue, mod_api::Pose::Sitting];
 
 /// A package with `stack` in it at `at`. It faces anywhere, or along the blocks if `aligned`.
@@ -149,7 +157,7 @@ fn spawn(host: &mut dyn ServerHost, at: [f64; 3], stack: &ItemStack, velocity: [
     new.velocity = velocity;
     new.rotation = Some([yaw, 0.0]);
     let entity = level.spawn_entity(host, ENTITY, at, &new)?;
-    let kept = host.living(entity).is_some_and(|living| living.set_equipment(host, EquipmentSlot::MainHand, Some(held)).unwrap_or(false));
+    let kept = host.living(entity).is_some_and(|living| living.set_equipment(host, KEPT_IN, Some(held)).unwrap_or(false));
     if !kept {
         entity.discard(host);
         return None;
@@ -264,11 +272,12 @@ impl mod_api::EntityPart for PackagePart {
 
 /// The package `entity` as it is now, with what was known of it.
 fn read(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Live> {
-    let stack = host
-        .living(entity)?
-        .equipment(&*host, EquipmentSlot::MainHand)
-        .and_then(|stack| stack_old(&*host, &stack))
-        .filter(is_package)?;
+    let kept = box_of(&*host, entity)?;
+    let stack = stack_old(&*host, &kept).filter(is_package)?;
+    let living = host.living(entity)?;
+    if living.equipment(&*host, KEPT_IN).is_none() && living.set_equipment(host, KEPT_IN, Some(kept)).unwrap_or(false) {
+        let _ = living.set_equipment(host, EquipmentSlot::MainHand, None);
+    }
     let position = entity.position(&*host)?;
     let known = with_live(|all| all.get(&entity.id()).cloned());
     let new = known.is_none();
@@ -485,7 +494,7 @@ pub(crate) fn entity_interact(host: &mut HostSide<'_>, event: &mod_api::EntityIn
     };
     let host = &mut **host;
     let entity = host.entity(u32::try_from(event.entity).ok()?)?;
-    let stack = host.living(entity)?.equipment(&*host, EquipmentSlot::MainHand)?;
+    let stack = box_of(&*host, entity)?;
     let taker = host.players().acting_player()?.entity();
     if host.living(taker)?.equipment(&*host, slot).is_some() {
         // Nothing free to take it with, and a lead isn't tied to it.
@@ -540,7 +549,7 @@ fn pick(host: &mut dyn ServerHost, player: mod_api::PlayerRef, entity: EntityRef
     if (0..3).map(|i| (from[i] - to[i]).powi(2)).sum::<f64>() > rules::PICK_REACH.powi(2) {
         return None;
     }
-    let stack = host.living(entity)?.equipment(&*host, EquipmentSlot::MainHand)?;
+    let stack = box_of(&*host, entity)?;
     let selected = player.selected_slot(&*host)?;
     let mut slots: Vec<Option<mod_api::ItemStack>> = vec![None; 36];
     for (slot, held) in player.inventory_slots(&*host).unwrap_or_default() {
@@ -722,7 +731,10 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
     lock(&VIEW).1 = shown;
 }
 
-/// `PackageRenderer`: the box in place of the trader. The pose stands at the package's feet and is turned with its body.
+/// What the trader's model is made of (a young one may have the last).
+const TRADER: [&str; 6] = ["head", "body", "arms", "right_leg", "left_leg", "bb_main"];
+
+/// `PackageRenderer`: the box in place of the trader; true when nothing of the game's own is to be drawn. The pose stands at the package's feet and is turned with its body.
 pub(crate) fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> bool {
     if event.entity.kind != ENTITY {
         return false;
@@ -740,7 +752,8 @@ pub(crate) fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_
     draw.translate([-0.5, 0.0, -0.5]);
     super::package::draw(&Adapter::Client(host), &mut draw, &boxed, None);
     draw.pop();
-    true
+    // The game draws the name of a mob it draws, so a named one is only stripped.
+    event.entity.custom_name.is_none() || TRADER.iter().any(|part| event.hidden.hide_named(part).is_err())
 }
 
 #[cfg(test)]

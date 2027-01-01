@@ -150,6 +150,11 @@ fn is_signal(level: &dyn LevelHost, state: crate::compat::BlockStateId) -> bool 
     signal::choice(level, state, "type", &["entry_signal", "cross_signal"]).is_some()
 }
 
+/// What a signal's block entity shows; invalid until it has said so.
+pub(super) fn shown(nbt: &Compound) -> SignalState {
+    if util::has(nbt, STATE) { SignalState::from_nbt_name(&text(nbt, STATE)) } else { SignalState::Invalid }
+}
+
 impl Hooks for Signals {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         event.models.push(INDICATOR_ON.to_owned());
@@ -182,8 +187,7 @@ impl Hooks for Signals {
         if event.block != SIGNAL {
             return;
         }
-        let state = SignalState::from_nbt_name(&text(&event.entity.nbt, STATE));
-        let state = if util::has(&event.entity.nbt, STATE) { state } else { SignalState::Invalid };
+        let state = shown(&event.entity.nbt);
         let time = util::game_time(host) as f32;
         let red = state.is_red_light(time);
         let light = event.draw.light();

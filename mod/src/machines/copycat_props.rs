@@ -40,7 +40,7 @@ fn is_mine(block: Option<&str>) -> bool {
 }
 
 /// The material as `block[key=value,..]`, which the game's tables are asked by.
-fn name_of(material: &Material) -> String {
+pub(super) fn name_of(material: &Material) -> String {
     let props: Vec<String> = material.props.iter().map(|(key, value)| format!("{key}={value}")).collect();
     format!("{}[{}]", material.block, props.join(","))
 }

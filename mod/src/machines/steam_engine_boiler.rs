@@ -17,8 +17,7 @@
 //!   whistle placed or broken counts a tick or two late too (`updateBoilerState`).
 //! - The pipe organ and Full Steam advancements and the steam hiss of
 //!   a working engine (`BoilerData.sound`) are not done.
-//! - The gauge needle jumps to its value (Create's `LerpedFloat` chases it and jitters above 1),
-//!   and the gauges' occlusion is looked at every 10 ticks as in `updateOcclusion`, from the
+//! - The gauges' occlusion is looked at every 10 ticks as in `updateOcclusion`, from the
 //!   client's collision boxes.
 //! - A bucket on a boiler does nothing (Create's goes through the boiler handler); only pipes and
 //!   pumps feed it. The Creative Fluid Tank is a boiler with all the water it needs but, as in
@@ -34,7 +33,7 @@ use create_kinetics::rules::steam_engine::{self as rules, Boiler, Sampler};
 use create_kinetics::{Axis, Dir};
 use super::advancements;
 use crate::compat::{
-    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Hooks, Host,
+    BlockEntityDraw, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Hooks, Host,
     ModBlockEntity, StandaloneModelsEvent, Tag,
 };
 
@@ -492,6 +491,24 @@ fn occlusion(host: &dyn Host, pos: Pos, width: i32, now: i64) -> [bool; 4] {
     sides
 }
 
+/// Where the needles of the boilers in sight were last drawn, by whether in a Ponder scene and the controller.
+static NEEDLES: LazyLock<Mutex<HashMap<(bool, Pos), rules::Needle>>> = LazyLock::new(Mutex::default);
+
+/// Where the needle of the boiler at `pos` stands in this draw, on its way to `target`. One on a moving structure stands there.
+fn needle(draw: &BlockEntityDraw, pos: Pos, target: f32) -> f32 {
+    if draw.carried {
+        return target;
+    }
+    let now = draw.game_time as f64 + f64::from(draw.partial);
+    let mut needles = NEEDLES.lock().unwrap_or_else(PoisonError::into_inner);
+    if needles.len() > 1024 {
+        needles.retain(|_, needle| (now - needle.time).abs() < 200.0);
+    }
+    let needle = rules::needle(needles.get(&(draw.in_scene, pos)).copied(), target, now);
+    needles.insert((draw.in_scene, pos), needle);
+    needle.value
+}
+
 /// `FluidTankRenderer.renderAsBoiler`: a gauge and its needle on each free side.
 fn draw_gauges(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let nbt = &event.entity.nbt;
@@ -505,7 +522,7 @@ fn draw_gauges(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         return;
     }
     let width = width_of(nbt);
-    let progress = boiler.gauge_target(size_of(nbt));
+    let progress = needle(event.draw, event.pos, boiler.gauge_target(size_of(nbt)));
     let free = occlusion(host, event.pos, width, event.draw.game_time);
     let w = width as f32;
     let (pivot_y, pivot_z) = (6.0 / 16.0, 8.0 / 16.0);

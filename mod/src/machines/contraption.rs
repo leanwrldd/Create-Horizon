@@ -1181,6 +1181,7 @@ fn draw_each(
 impl Hooks for Contraptions {
     fn standalone_models(&self, event: &mut crate::compat::StandaloneModelsEvent<'_>) {
         event.models.push(create_kinetics::rules::ct_faces::UNIT_FACE.to_owned());
+        event.models.push(create_kinetics::rules::ct_faces::UNIT_FACE_TRANSLUCENT.to_owned());
     }
 
     fn block_entity(

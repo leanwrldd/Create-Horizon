@@ -15,8 +15,6 @@
 //! each other bump fists. Redstone power stops it between strokes.
 //!
 //! Known differences from Create:
-//! - Deployers on contraptions (`DeployerMovementBehaviour`, `DeployerMovingInteraction`) are a
-//!   later slice, like the drill's and the saw's.
 //! - The filter slot is Create's value box (`machines/value_box.rs`, on the sides the shaft doesn't cross). The
 //!   filter is the one `FilteringBehaviour.test` uses (a Filter item filters by what it holds, any other item by itself):
 //!   only a matching item goes in by a hopper or a funnel, and a held item that doesn't match is

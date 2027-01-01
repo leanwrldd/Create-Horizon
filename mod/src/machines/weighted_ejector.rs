@@ -13,8 +13,6 @@
 //! bar too). The Wrench doesn't change a target afterwards (Create's doesn't either).
 //!
 //! Known differences from Create, for the README:
-//! - The stack size setting (`ScrollValueBehaviour`, 0 to 64, "*" for any) has no value box: it is
-//!   saved as `ScrollValue` (default 0, as Create's) and can be edited with `/data`.
 //! - What stands on it is found by polling each tick rather than on landing
 //!   (`updateEntityAfterFallOn`), and is eased to the middle first as Create does. Players and mobs
 //!   are thrown by setting their position and velocity (a player is told by message, as the Encased Fan
@@ -24,7 +22,7 @@
 //!   (`enableMerging`, without the `incoming` list's slide), up to the stack size setting or the item's
 //!   limit. No output buffer or processing (nothing presses on an ejector). A belt funnel above the
 //!   ejector doesn't take the stack instead of the arc (`tryExportingToBeltFunnel`); an observer
-//!   beside it isn't pulsed; a package isn't drawn spinning.
+//!   beside it isn't pulsed.
 //! - Only the first launched item of each launch, once every 120 ticks, is traced for blocks in its
 //!   way (`ejectorScanInterval`), through the block outline rather than its collider
 //!   (`pick_block`), and an open extracting funnel doesn't count as a miss.
@@ -962,9 +960,11 @@ fn draw(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, state: Block
                 (location[2] - f64::from(pos[2])) as f32,
             ]);
             draw.translate(rot);
-            draw.scale([0.5; 3]);
-            draw.rotate_about(UP, angle_of(facing), ORIGIN);
-            draw.rotate_about([1.0, 0.0, 0.0], time * 40.0, ORIGIN);
+            let tumble = rules::tumble(super::package::is_package(&stack), angle_of(facing), time);
+            draw.translate([0.0, tumble.raised, 0.0]);
+            draw.scale([tumble.scale; 3]);
+            draw.rotate_about(UP, tumble.around, ORIGIN);
+            draw.rotate_about([1.0, 0.0, 0.0], tumble.over, ORIGIN);
             draw.translate(rot.map(|v| -v));
             host.draw_item(draw, &stack, DisplayContext::Fixed, None, 0);
             draw.pop();

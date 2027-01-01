@@ -5,7 +5,6 @@
 //! `create_kinetics::rules::drill`; this is the glue.
 //!
 //! Known differences from Create:
-//! - Stationary drills only: the drill on a contraption (`DrillMovementBehaviour`) is a later slice.
 //! - The cobblestone generator optimisation (`DrillBlockEntity.optimiseCobbleGen`) is left out:
 //!   the drops always land in the world, never straight into a belt, hopper or chute.
 //! - Horizon's `Host` cannot ask a block its hardness (`getDestroySpeed`), so it comes from a table
