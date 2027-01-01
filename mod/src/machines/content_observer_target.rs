@@ -270,7 +270,7 @@ pub fn read_slots(host: &mut dyn Host, pos: Pos) -> Option<Vec<Option<ItemStack>
     if name == belt::ID {
         return belt::stack_on(&*host, pos).map(|stack| vec![stack]);
     }
-    if name == depot::ID || name == EJECTOR {
+    if depot::is_depot(&name) || name == EJECTOR {
         let mut slots = host.mod_block_entity(pos)?.items;
         slots.resize(depot::SLOTS, None);
         return Some(slots);

@@ -188,7 +188,7 @@ pub fn can_create(ty: PointType, block: &Block<'_>) -> bool {
         PointType::Crafter => block.name == "create:mechanical_crafter",
         PointType::CrushingWheels => block.name == "create:crushing_wheel_controller",
         PointType::Deployer => block.name == "create:deployer",
-        PointType::Depot => matches!(block.name, "create:depot" | "create:weighted_ejector"),
+        PointType::Depot => matches!(block.name, "create:depot" | "create:weighted_ejector" | "create:track_station"),
         // An `AbstractFunnelBlock`, not an extracting funnel and not a belt funnel that pushes.
         PointType::Funnel => {
             matches!(
@@ -509,6 +509,7 @@ mod tests {
             ("create:mechanical_crafter", PointType::Crafter),
             ("create:weighted_ejector", PointType::Depot),
             ("create:depot", PointType::Depot),
+            ("create:track_station", PointType::Depot),
             ("create:millstone", PointType::Millstone),
             ("create:packager", PointType::Packager),
             ("create:repackager", PointType::Packager),

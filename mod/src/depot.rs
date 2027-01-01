@@ -34,6 +34,10 @@ use crate::machines::package_entity;
 use crate::{belt, float, int, press, set_float, util};
 
 pub const ID: &str = "create:depot";
+/// The Train Station holds one Schedule in a depot of its own (`StationBlockEntity.depotBehaviour`); `track_station.rs` has the rest.
+pub(crate) const STATION: &str = "create:track_station";
+/// `depotBehaviour.onlyAccepts(AllItems.SCHEDULE::isIn)`.
+const SCHEDULE: &str = "create:schedule";
 const HELD: &str = "HeldItem";
 const ITEM: &str = "Item";
 const POS: &str = "Pos";
@@ -57,10 +61,20 @@ const SPECTATOR: i32 = 3;
 /// `SoundSource` ordinals.
 const PLAYERS: usize = 7;
 
+/// Whether `block` has a `DepotBehaviour` this file runs.
+pub(crate) fn is_depot(block: &str) -> bool {
+    block == ID || block == STATION
+}
+
+/// `DepotBehaviour.acceptedItems`: whether the depot of `block` takes the item at all.
+fn accepts(block: &str, item: &str) -> bool {
+    block != STATION || item == SCHEDULE
+}
+
 /// `DepotItemHandler`: the same from every side, put into slot 0 only and taken out of any.
 /// Breaking the block drops the slots, as `DepotBehaviour.destroy` does.
 pub fn container(block: &str) -> Option<ModContainer> {
-    (block == ID).then(|| {
+    is_depot(block).then(|| {
         let all: Vec<usize> = (0..SLOTS).collect();
         ModContainer {
             slots: SLOTS,
@@ -74,10 +88,10 @@ pub fn container(block: &str) -> Option<ModContainer> {
 
 /// `DepotItemHandler.insertItem`: nothing goes in while the depot holds or has made anything.
 pub fn container_accepts(event: &mut ContainerAcceptsEvent<'_>) -> Flow {
-    if event.entity.id != ID {
+    if !is_depot(&event.entity.id) {
         return Flow::Continue;
     }
-    if event.slot != 0 || !is_empty(&event.entity.items) {
+    if event.slot != 0 || !is_empty(&event.entity.items) || !accepts(&event.entity.id, &event.stack.item) {
         return Flow::Cancel;
     }
     Flow::Continue
@@ -320,6 +334,9 @@ fn landed(host: &mut dyn Host, pos: [i32; 3], entity: &mut ModBlockEntity) {
         if !package_entity::settle(host, item.id, [x + 0.5, y + 0.5 + 5.0 / 16.0, z + 0.5]) || !is_empty(&entity.items) {
             continue;
         }
+        if !accepts(&entity.id, &item.stack.item) {
+            continue;
+        }
         let max = host.max_stack_size(&item.stack.item).unwrap_or(64);
         let mut taken = item.stack.clone();
         taken.count = taken.count.min(max);
@@ -395,11 +412,11 @@ fn insert(
     transport: Transport,
     simulate: bool,
 ) -> ItemStack {
-    let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == ID) else {
+    let Some(entity) = host.mod_block_entity(pos).filter(|e| is_depot(&e.id)) else {
         return whole;
     };
     // `isOccupied`, without merging.
-    if !is_empty(&entity.items) {
+    if !is_empty(&entity.items) || !accepts(&entity.id, &whole.item) {
         return whole;
     }
     let max = host.max_stack_size(&whole.item).unwrap_or(64);
@@ -428,7 +445,7 @@ fn insert(
 /// The stack a processor above holds on the depot at `pos`, if it holds one.
 #[allow(dead_code)] // the spout module
 pub(crate) fn locked_stack(host: &dyn Host, pos: [i32; 3]) -> Option<ItemStack> {
-    let entity = host.mod_block_entity(pos).filter(|e| e.id == ID)?;
+    let entity = host.mod_block_entity(pos).filter(|e| is_depot(&e.id))?;
     let transport = Transport::read(&entity.nbt)?;
     if !transport.locked {
         return None;
@@ -447,7 +464,7 @@ pub(crate) fn process_held(
     pos: [i32; 3],
     results: &mut dyn FnMut(&mut dyn Host, &ItemStack) -> Option<Vec<ItemStack>>,
 ) -> bool {
-    let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == ID) else {
+    let Some(entity) = host.mod_block_entity(pos).filter(|e| is_depot(&e.id)) else {
         return false;
     };
     let (Some(Some(stack)), Some(transport)) = (entity.items.first(), Transport::read(&entity.nbt))
@@ -506,7 +523,7 @@ pub(crate) fn apply_held(
     pos: [i32; 3],
     results: &mut dyn FnMut(&mut dyn Host, &ItemStack) -> Option<Vec<ItemStack>>,
 ) -> bool {
-    let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == ID) else {
+    let Some(entity) = host.mod_block_entity(pos).filter(|e| is_depot(&e.id)) else {
         return false;
     };
     let (Some(Some(stack)), Some(transport)) = (entity.items.first(), Transport::read(&entity.nbt))
@@ -548,7 +565,7 @@ pub(crate) fn blow_on(
     pos: [i32; 3],
     work: &mut dyn FnMut(&mut dyn Host, &ItemStack, &mut Carried, [f64; 3]) -> Option<Vec<ItemStack>>,
 ) {
-    let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == ID) else {
+    let Some(entity) = host.mod_block_entity(pos).filter(|e| is_depot(&e.id)) else {
         return;
     };
     let (Some(Some(stack)), Some(mut transport)) = (entity.items.first(), Transport::read(&entity.nbt))
@@ -699,6 +716,43 @@ pub fn lay_carried(data: &mut Compound, seed: i32) {
     }
 }
 
+/// `player.getInventory().placeItemBackInInventory` of all the depot at `pos` holds, with `AllSoundEvents.playItemPickup`. True
+/// when there was something.
+pub(crate) fn take_back(host: &mut dyn Host, pos: [i32; 3], player: &NativeServerPlayer) -> bool {
+    let mut taken: Vec<ItemStack> = Vec::new();
+    host.change_mod_block_entity(pos, &mut |entity| {
+        for slot in entity.items.iter_mut() {
+            taken.extend(slot.take());
+        }
+        if has(&entity.nbt, HELD) {
+            remove(&mut entity.nbt, HELD);
+        }
+    });
+    let took = !taken.is_empty();
+    for stack in taken {
+        // `Inventory.placeItemBackInInventory`: what does not fit drops at the player.
+        if let Some(rest) = host.give_stack(player.uuid, stack) {
+            let dimension = host.dimension();
+            let mut nbt = Compound::new();
+            nbt.insert(ITEM.into(), stack_tag(&rest));
+            if let Some(id) = host.summon(&dimension, "minecraft:item", player.position, nbt) {
+                host.set_item_entity(&dimension, id, rest);
+            }
+        }
+    }
+    if took {
+        let pitch = 1.0 + (random() % 1_000_000) as f32 / 1_000_000.0;
+        host.play_sound(
+            "minecraft:entity.item.pickup",
+            centre(pos),
+            PLAYERS,
+            0.2,
+            pitch,
+        );
+    }
+    took
+}
+
 /// `SharedDepotBlockMethods.onUse`, for a right-click on any face of a depot at `pos`.
 pub fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3]) -> Flow {
     if host.block(pos) != ID {
@@ -739,37 +793,7 @@ pub fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3]) -> Flow {
 
     // Whatever is on it goes back to the player first, then what a press made
     // (`processingOutputBuffer`).
-    let mut taken: Vec<ItemStack> = Vec::new();
-    host.change_mod_block_entity(pos, &mut |entity| {
-        for slot in entity.items.iter_mut() {
-            taken.extend(slot.take());
-        }
-        if has(&entity.nbt, HELD) {
-            remove(&mut entity.nbt, HELD);
-        }
-    });
-    let took = !taken.is_empty();
-    for stack in taken {
-        // `Inventory.placeItemBackInInventory`: what does not fit drops at the player.
-        if let Some(rest) = host.give_stack(uuid, stack) {
-            let dimension = host.dimension();
-            let mut nbt = Compound::new();
-            nbt.insert(ITEM.into(), stack_tag(&rest));
-            if let Some(id) = host.summon(&dimension, "minecraft:item", player.position, nbt) {
-                host.set_item_entity(&dimension, id, rest);
-            }
-        }
-    }
-    if took {
-        let pitch = 1.0 + (random() % 1_000_000) as f32 / 1_000_000.0;
-        host.play_sound(
-            "minecraft:entity.item.pickup",
-            centre(pos),
-            PLAYERS,
-            0.2,
-            pitch,
-        );
-    }
+    take_back(host, pos, &player);
 
     // Then what the hand holds goes down. Read again: what came back may have joined the
     // hand's stack, and Create puts down that same, grown, stack.
@@ -880,6 +904,13 @@ const ORIGIN: [f32; 3] = [0.0; 3];
 /// `DepotRenderer.renderItemsOf` for the held item and the output buffer. The depot's body is in
 /// the chunk mesh.
 pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &ModBlockEntity) {
+    if draw_items(host, draw, entity) {
+        draw.keep();
+    }
+}
+
+/// `DepotRenderer.renderItemsOf`. True when nothing moves, so the picture can be kept.
+pub(crate) fn draw_items(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &ModBlockEntity) -> bool {
     let held = match (
         Transport::read(&entity.nbt),
         get(&entity.nbt, HELD)
@@ -897,8 +928,7 @@ pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &ModBlockEntity
         _ => Vec::new(),
     };
     if held.is_none() && outputs.is_empty() {
-        draw.keep();
-        return;
+        return true;
     }
     let partial = draw.partial;
     let lerp = |from: f32, to: f32| from + (to - from) * partial;
@@ -946,9 +976,7 @@ pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &ModBlockEntity
         draw.pop();
     }
     draw.pop();
-    if at_rest {
-        draw.keep();
-    }
+    at_rest
 }
 
 /// Where the held item is drawn along its slide, and its turn, at `game_time + partial`.

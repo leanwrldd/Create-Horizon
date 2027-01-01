@@ -353,7 +353,7 @@ fn press_held(host: &mut dyn Host, pos: Pos, tracks: &mut u32, flat: &mut Vec<It
     let name = host.block(target);
     if name == belt::ID {
         belt::process_held(host, target, &mut results);
-    } else if name == depot::ID {
+    } else if depot::is_depot(&name) {
         depot::process_held(host, target, &mut results);
     }
 }
@@ -372,7 +372,7 @@ fn pressed(host: &dyn Host, pos: Pos, made: &[ItemStack], tracks: &mut u32) {
 fn handler_below(host: &dyn Host, pos: Pos) -> bool {
     let below = [pos[0], pos[1] - 2, pos[2]];
     let name = host.block(below);
-    name == belt::ID || name == depot::ID || basin::is_basin(host, below)
+    name == belt::ID || depot::is_depot(&name) || basin::is_basin(host, below)
 }
 
 // --- the basin (`MechanicalPressBlockEntity.tryProcessInBasin`) --------------------------------

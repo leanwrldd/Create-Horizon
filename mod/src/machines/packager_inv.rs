@@ -102,7 +102,7 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
         return Some(items.iter().map(|stack| stack.count as usize).sum::<usize>() <= super::crafter_world::room(host, pos));
     }
     // Belts and depots can be asked.
-    if name == crate::belt::ID || name == crate::depot::ID {
+    if name == crate::belt::ID || crate::depot::is_depot(&name) {
         let mut fits = true;
         for stack in items {
             fits &= crate::belt::handler_insert(host, pos, stack, true).is_some_and(|rest| rest.count == 0);

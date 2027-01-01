@@ -359,7 +359,7 @@ fn rebuild(host: &dyn Host, dimension: &'static str, pos: Pos, facing: Dir, spee
         .filter_map(|(at, air)| {
             let is_belt = match host.block(at).as_str() {
                 belt::ID => true,
-                depot::ID => false,
+                depot::ID | depot::STATION => false,
                 _ => return None,
             };
             Some((at, is_belt, cell_at(host, at).kind().or(air)?))

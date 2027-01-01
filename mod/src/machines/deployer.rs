@@ -222,7 +222,7 @@ fn add(a: Pos, b: Pos, times: i32) -> Pos {
 /// (`TransportedItemStackHandlerBehaviour`): a belt or a depot.
 fn transports(host: &dyn Host, pos: Pos) -> bool {
     let block = host.block(pos);
-    block == belt::ID || block == depot::ID
+    block == belt::ID || depot::is_depot(&block)
 }
 
 /// `start`: how far the hand reaches, by the ray through the cell two blocks in front.

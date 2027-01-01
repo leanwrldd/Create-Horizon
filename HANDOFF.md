@@ -404,7 +404,17 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   items by container slots, and the held item isn't in one.
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
-- **Station, not done:** in Create a funnel or belt brings a Schedule into it and a plain click takes it out. Here only a click with the Schedule puts it in.
+
+### The Station is a Depot for a Schedule (2027-01-01)
+- `StationBlockEntity.depotBehaviour`: the Station has a Depot's slots, which take a Schedule only. `depot.rs` runs both blocks (`is_depot`, `accepts`), so
+  dropped items, belts, funnels, chutes, hoppers, fans, arms, Presses, Spouts and Deployers meet a Station as they meet a Depot. A click with anything
+  but the Wrench takes the Schedule back, and opens the screen when there is none. An old save's `AutoSchedule` moves into the slot.
+- A train gets the Schedule when it arrives, or when one is put in while it stands there (`rules::auto_schedule_due`), with the sound and sparks. The
+  Schedule lies on the block as items lie on a Depot.
+- The client now knows that the Threshold Switch, Requester, Stock Ticker, latches, lever, crank, bell, lectern, seats, Table Cloths, a Crafter's front, a
+  Deployer's hand and a Cart Assembler's other rail take the click (`click.rs` `block_takes`, `state_takes`), so a held block no longer flashes there.
+- Played on `native-fe2aeab-a7ee2e4ece9a`, no panics: stone and a Schedule dropped on it, the click, belt funnels both ways, hoppers above and below, a chute, an
+  old save, breaking it; ten of the clicks with cobblestone in hand. **Not played:** a train taking the Schedule from the new slot, an arm or a belt bringing one.
 
 **Whole layers, fluid levels, girders** (2027-01-01):
 - `multi_place.rs`: a Fluid Tank or Item Vault clicked on the end of a wide one places the whole layer (`tryMultiPlace`), at the end of the tick, once

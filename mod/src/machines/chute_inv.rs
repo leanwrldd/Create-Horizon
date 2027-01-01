@@ -260,7 +260,7 @@ pub(crate) fn vault_parts(host: &dyn Host, pos: Pos) -> Option<Vec<(Pos, usize)>
 /// are not: they are asked for separately.)
 pub fn is_inventory(host: &mut dyn Host, pos: Pos) -> bool {
     match host.block(pos).as_str() {
-        crate::belt::ID | crate::depot::ID => true,
+        crate::belt::ID | crate::depot::ID | crate::depot::STATION => true,
         block if CONTAINERS.contains(&block) || super::postbox::is_postbox(block) => true,
         _ => items_of(host, pos).is_some(),
     }

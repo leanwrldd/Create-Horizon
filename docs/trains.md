@@ -176,7 +176,7 @@ Each block entity ensures its point in `RailNetworks` every tick and keeps the s
 the station's `StationName`), so the points come back after a load although the graphs aren't saved.
 
 Differences from Create, and what's missing (the module headers have the details):
-- No station, assembly or schedule screens: `/station` and `/schedule` stand in, and a right click prints the state.
+- No station, assembly or schedule screens in part 2: they came later (`station_screen.rs`, `schedule_screen.rs`).
 - **Assembly stopped at the track in part 2**: the scan, the bogey clicks, the errors and the wheel points on the graph; part 3 (below)
   gathers the carriages and makes the train, with disassembly, the station's train presence and the auto-schedule slot.
 - (Part 5 drew the overlays, the flag and the assembly spots, and made a point on a curve selectable.) The bogeys' wheels aren't
@@ -229,8 +229,8 @@ Content (`tools/content/train_controls.py`): the Train Controls (`create:control
   the scroll wheel sets, the prompts (`Arrived at`, `Departing from`, the approach bar) and the arrow for the forward key, drawn over the
   experience bar's layer (`gui_layer_post`); the levers of the controls held move (`ControlsRenderer`). The arrow's picture is Ponder's, which
   isn't in Create's own assets: ours is a plain arrow of the same size.
-- **Schedules**: `/train schedule` gives the held Schedule to the nearest train, a Schedule right-clicked into the station (empty hand while
-  sneaking takes it out) is the auto-schedule slot and starts `ScheduleRuntime` on a train that arrives (`applyAutoSchedule`);
+- **Schedules**: `/train schedule` gives the held Schedule to the nearest train. The Station is a Depot that takes a Schedule only: what lies on
+  it starts `ScheduleRuntime` on a train that arrives (`applyAutoSchedule`), and a click takes it back;
   `/train conductor` says a driver is aboard (Create's seated villager or blaze burner: no mob can sit on a seat here).
 
 Differences and gaps (what is *not* Create):

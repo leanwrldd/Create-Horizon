@@ -624,6 +624,8 @@ fn scene_station(nbt: &crate::compat::Compound) -> Option<SceneStation> {
 
 fn draw_station(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let pos = event.pos;
+    // `DepotRenderer.renderItemsOf`: the Schedule on top.
+    let lies_still = crate::depot::draw_items(host, event.draw, &*event.entity);
     let nbt = &event.entity.nbt;
     let target = net::load(nbt, EdgePointType::Station, pos);
     let track = target.global_position(pos);
@@ -681,7 +683,7 @@ fn draw_station(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     }
     // The flag moves until it settles (and wiggles while it does); then the picture only changes with the data. A scene's clock
     // is its own, so its geometry is drawn afresh.
-    if scene.is_none() && settled && !assembling {
+    if scene.is_none() && settled && !assembling && lies_still {
         draw.keep();
     }
 }
