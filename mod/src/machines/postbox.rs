@@ -13,10 +13,12 @@
 //! The station link is `train_mail.rs` (a Postbox picks a Track Station with a click and is linked when placed; its tick registers
 //! it with the station).
 //!
-//! Known differences from Create: the flag rises at once and doesn't wiggle.
+//! The flag goes up with a wiggle and comes down (`rules/postbox_flag.rs`). Known difference from Create: the server times it, so
+//! a box that comes into view with its flag up doesn't raise it again.
 
 use create_kinetics::rules::frogport as rules;
 use create_kinetics::rules::package as package_rules;
+use create_kinetics::rules::postbox_flag::{Cue, Flag};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent, Flow, Hooks, Host,
@@ -37,9 +39,24 @@ pub const COLOURS: [&str; 16] = [
 
 struct Postboxes;
 
-/// Whether each postbox's flag was up at its last tick (the flag's sounds play when it changes).
-static FLAGS: std::sync::Mutex<std::collections::BTreeMap<(String, [i32; 3]), bool>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
+/// `flag`: whether it is or goes up, from where and since when.
+const FLAG_UP: &str = "FlagUp";
+const FLAG_FROM: &str = "FlagFrom";
+const FLAG_AT: &str = "FlagAt";
+
+/// The postboxes that have ticked since they were loaded.
+static LOADED: std::sync::Mutex<std::collections::BTreeSet<(String, [i32; 3])>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+fn flag_of(nbt: &Compound) -> Flag {
+    Flag { up: util::boolean(nbt, FLAG_UP), from: crate::float(nbt, FLAG_FROM).unwrap_or(0.0), at: util::long(nbt, FLAG_AT) }
+}
+
+fn write_flag(nbt: &mut Compound, flag: Flag) {
+    util::put(nbt, FLAG_UP, Tag::Byte(i8::from(flag.up)));
+    util::put(nbt, FLAG_FROM, Tag::Float(flag.from.to_bits()));
+    util::put(nbt, FLAG_AT, Tag::Long(flag.at));
+}
 
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Postboxes)
@@ -85,20 +102,19 @@ impl Hooks for Postboxes {
     fn block_entity_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         if is_postbox(&event.entity.id) {
             let now = util::game_time(&*host);
-            // `PostboxBlockEntity.tick`: the flag going up rings `CONTRAPTION_ASSEMBLE` (1, 2) and going down
-            // `CONTRAPTION_DISASSEMBLE` (0.75, 1.5).
-            let up = filled(event.entity) > 0;
             let key = (host.dimension().to_owned(), event.pos);
-            let before = FLAGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, up);
-            if before.is_none() {
+            if LOADED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key) {
                 super::package_port_screen::loaded(host, event.pos);
             }
-            if before == Some(!up) {
-                if up {
-                    util::create_sound_at(host, "contraption_assemble", event.pos, 1.0, 2.0);
-                } else {
-                    util::create_sound_at(host, "contraption_disassemble", event.pos, 0.75, 1.5);
-                }
+            let (flag, cue) = flag_of(&event.entity.nbt).tick(filled(event.entity) > 0, now);
+            if let Some(flag) = flag {
+                write_flag(&mut event.entity.nbt, flag);
+                host.block_entity_sync(event.pos);
+            }
+            match cue {
+                Some(Cue::Up) => util::create_sound_at(host, "contraption_assemble", event.pos, 1.0, 2.0),
+                Some(Cue::Down) => util::create_sound_at(host, "contraption_disassemble", event.pos, 0.75, 1.5),
+                None => {}
             }
             super::train_mail::tick_postbox(host, event.pos, event.entity, now);
         }
@@ -130,17 +146,16 @@ impl Hooks for Postboxes {
         }
         let mut tag = Compound::new();
         tag.insert(ADDRESS.into(), Tag::String(address(&event.entity.nbt).as_str().into()));
-        // The client has no item slots: the flag needs only whether there are packages.
-        tag.insert("Filled".into(), Tag::Byte(i8::from(filled(event.entity) > 0)));
+        write_flag(&mut tag, flag_of(&event.entity.nbt));
         Some(tag)
     }
 
-    /// `PostboxRenderer`: the flag, up while something is inside.
+    /// `PostboxRenderer`: the flag.
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         if !is_postbox(event.block) {
             return;
         }
-        let up = util::boolean(&event.entity.nbt, "Filled");
+        let flag = flag_of(&event.entity.nbt);
         let Some(facing) = util::facing(host, event.pos, "facing") else {
             return;
         };
@@ -155,12 +170,13 @@ impl Hooks for Postboxes {
         let draw = &mut *event.draw;
         draw.push();
         draw.rotate_about([0.0, 1.0, 0.0], angle, [0.5; 3]);
-        if up {
-            draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.5, 10.0 / 16.0, 2.0 / 16.0]);
-        }
+        let (now, partial) = (draw.game_time as i64, draw.partial);
+        draw.rotate_about([1.0, 0.0, 0.0], -flag.angle(now, partial), [0.5, 10.0 / 16.0, 2.0 / 16.0]);
         host.draw_model(draw, FLAG, 0xFF_FFFF);
         draw.pop();
-        draw.still();
+        if flag.rests(now) {
+            draw.still();
+        }
     }
 
     /// `PackagePortBlockEntity.use`: a Clipboard takes its address, anything else opens its screen.

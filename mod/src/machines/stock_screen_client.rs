@@ -9,6 +9,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use create_kinetics::rules::address_box::{Anchor, Ask};
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::gui_textures::{self as tex, Blit};
 use create_kinetics::rules::gui_textures_logistics as art;
@@ -23,6 +24,7 @@ use create_kinetics::rules::trains::station_screen::TextField;
 use create_kinetics::rules::ui_sounds::UiSound;
 use crate::compat::{Flow, Hooks, Host, NetFromServerEvent, ScreenMouseButtonReleasedPreEvent};
 
+use super::address_box::AddressBox;
 use super::screen_kit::{self as kit, Ctx, ModScreen, CONTROL, SHIFT};
 use super::soundscape::ui_sound;
 
@@ -107,13 +109,14 @@ fn field(c: &mut Ctx<'_>, f: &TextField, x: i32, y: i32, rgb: u32) {
 
 struct Request {
     b: Browser,
+    suggest: AddressBox,
     close: bool,
 }
 
 impl Request {
     fn new(open: rules::Open) -> Request {
         // The window's height is set at the first frame, when the screen's size is known.
-        Request { b: Browser::new(open, 240), close: false }
+        Request { b: Browser::new(open, 240), suggest: AddressBox::new(&Ask::Addresses), close: false }
     }
 
     fn outcome(&mut self, out: rules::Outcome) {
@@ -309,6 +312,13 @@ impl ModScreen for Request {
             c.blit_all(&bar.blits(l.bar_x(), l.bar_y(), b.scroll.value));
         }
 
+        let anchor = Anchor::above(address.x, address.y, address.w);
+        let covered = self.suggest.draw(c.host, c.batch, &b.address, anchor, c.mouse);
+        self.suggest.draw_hint(c.host, c.batch, anchor, c.mouse);
+        if covered {
+            return;
+        }
+
         // Tooltips.
         match hover {
             Some(Hover::Order(i)) => {
@@ -338,6 +348,9 @@ impl ModScreen for Request {
     }
 
     fn click(&mut self, host: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, modifiers: u32) {
+        if self.suggest.click(&mut self.b.address, mouse) {
+            return;
+        }
         self.fit(size);
         let l = Layout::new(size);
         let max = |id: &str| host.max_stack_size(id).unwrap_or(64);
@@ -346,6 +359,9 @@ impl ModScreen for Request {
     }
 
     fn scroll(&mut self, _: &dyn Host, size: [i32; 2], mouse: [f32; 2], dy: f64, modifiers: u32) {
+        if self.suggest.scroll(mouse, dy) {
+            return;
+        }
         self.fit(size);
         let l = Layout::new(size);
         let out = self.b.wheel(&l, mouse, dy, modifiers & SHIFT != 0, modifiers & CONTROL != 0);
@@ -357,6 +373,9 @@ impl ModScreen for Request {
     }
 
     fn key(&mut self, _: &dyn Host, key: &str, modifiers: u32) -> bool {
+        if self.suggest.key(&mut self.b.address, key) {
+            return true;
+        }
         let out = self.b.key(key, modifiers & SHIFT != 0);
         let handled = out.handled;
         self.outcome(out);
@@ -379,6 +398,7 @@ impl ModScreen for Request {
         for up in self.b.tick() {
             say(&up);
         }
+        self.suggest.tick(&self.b.address);
     }
 
     fn closing(&mut self) {

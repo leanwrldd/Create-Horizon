@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
+use create_kinetics::rules::address_box::{Anchor, Ask};
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::gui_textures::PLAYER_INVENTORY;
 use create_kinetics::rules::gui_textures_logistics::REDSTONE_REQUESTER;
@@ -25,6 +26,7 @@ use crate::compat::{
     Hooks, Host, ItemStack, LevelTickPostEvent, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent,
 };
 
+use super::address_box::AddressBox;
 use super::redstone_requester as block;
 use super::screen_kit::{self as kit, Ctx, ModScreen};
 use crate::util;
@@ -176,12 +178,13 @@ const CURSOR: u32 = 0xFF_D0D0D0;
 
 struct RequesterScreen {
     screen: Screen,
+    suggest: AddressBox,
     close: bool,
 }
 
 impl RequesterScreen {
     fn new(view: View) -> RequesterScreen {
-        RequesterScreen { screen: Screen::new(view), close: false }
+        RequesterScreen { screen: Screen::new(view), suggest: AddressBox::new(&Ask::Addresses), close: false }
     }
 }
 
@@ -301,6 +304,12 @@ impl ModScreen for RequesterScreen {
             }
         }
 
+        let anchor = Anchor::below(ax, ay, ADDRESS_BOX.w, ADDRESS_BOX.h);
+        if self.suggest.draw(c.host, c.batch, &s.address, anchor, c.mouse) {
+            tip = None;
+        }
+        self.suggest.draw_hint(c.host, c.batch, anchor, c.mouse);
+
         // The copy on the cursor, or the tooltip.
         if let Some(id) = s.carried.and_then(|slot| s.view.inventory_item(slot)) {
             let (mx, my) = (c.mouse[0] as i32 - 8, c.mouse[1] as i32 - 8);
@@ -311,6 +320,9 @@ impl ModScreen for RequesterScreen {
     }
 
     fn click(&mut self, host: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, modifiers: u32) {
+        if self.suggest.click(&mut self.screen.address, mouse) {
+            return;
+        }
         let (left, top) = rules::corner(size);
         let shift = modifiers & kit::SHIFT != 0 || host.has_shift_down();
         if self.screen.click(left, top, mouse, button, shift) == Click::Close {
@@ -319,6 +331,9 @@ impl ModScreen for RequesterScreen {
     }
 
     fn scroll(&mut self, _host: &dyn Host, size: [i32; 2], mouse: [f32; 2], dy: f64, modifiers: u32) {
+        if self.suggest.scroll(mouse, dy) {
+            return;
+        }
         let (left, top) = rules::corner(size);
         self.screen.scroll(left, top, mouse, dy, modifiers & kit::SHIFT != 0);
     }
@@ -331,6 +346,9 @@ impl ModScreen for RequesterScreen {
 
     fn key(&mut self, _host: &dyn Host, key: &str, _modifiers: u32) -> bool {
         let address = &mut self.screen.address;
+        if self.suggest.key(address, key) {
+            return true;
+        }
         if !address.focused || key == "key.keyboard.escape" {
             return false;
         }
@@ -351,6 +369,7 @@ impl ModScreen for RequesterScreen {
 
     fn tick(&mut self, _host: &dyn Host) {
         self.screen.tick();
+        self.suggest.tick(&self.screen.address);
     }
 
     /// `removed()`: the order, the address and the switch go to the server.

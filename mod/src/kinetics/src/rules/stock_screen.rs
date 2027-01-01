@@ -13,8 +13,7 @@
 //!   components apart, each with an id number of its own for the order).
 //! - The search matches names and the id's path, `@` the mod's namespace (as Create), and `#` the item's tags: the tags come from the
 //!   server, which answers a query with the items of the stock that carry a matching tag (`Up::Tags`, `Down::Tags`).
-//! - The recipe viewer (JEI) sync button, the craftable recipes strip, the address box's
-//!   suggestions and the shopkeeper's picture are not ported. The scroll bar is dragged by following the pointer while the left
+//! - The recipe viewer (JEI) sync button, the craftable recipes strip and the shopkeeper's picture are not ported. The scroll bar is dragged by following the pointer while the left
 //!   button is down, without hiding or holding the cursor.
 //! - The text box places the cursor at the end of the text on a click.
 
