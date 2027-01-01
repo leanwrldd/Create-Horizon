@@ -618,6 +618,51 @@ pub fn fluid_bounds(width: i32, height: i32, level: f32, lighter_than_air: bool)
     Some([x_min, y_min + shift, hull, x_max, y_max + shift, hull + width as f32 - 2.0 * hull])
 }
 
+/// `FluidTankBlockEntity.onFluidStackChanged`: the light each row of the tank's blocks gives, from the bottom up, for a
+/// fluid of light `fluid_light` (`FluidType.getLightLevel`). The rows the fluid reaches, and one more, glow with the fluid;
+/// those above it with 1. `FluidTankBlock.getLightEmission`: none without windows.
+pub fn luminosities(part: &Part, fluid_light: u8) -> Vec<u8> {
+    let bright = if part.window && part.amount_held() > 0 { (f32::from(fluid_light) / 1.2) as u8 } else { 0 };
+    let max_y = (part.fill_state() * part.height as f32 + 1.0) as i32;
+    (0..part.height).map(|y| if y < max_y { bright } else { bright.min(1) }).collect()
+}
+
+/// What a tank's controller last gave its blocks as light, kept to tell when they have to be gone over again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lit {
+    pub width: i32,
+    /// [`luminosities`].
+    pub rows: Vec<u8>,
+    /// The game time the controller last looked.
+    pub seen: i64,
+}
+
+/// Which blocks of a tank the game has to be asked about again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Relight {
+    Nothing,
+    /// Those whose light is another.
+    Changed,
+    /// Those and every one that glows: the tank is new here (loaded, joined, set down by a structure), so the game may
+    /// have asked about a block before its light was known.
+    All,
+}
+
+/// A controller that hasn't looked for longer than this many ticks wasn't there in between.
+pub const LIT_KEPT: i64 = 16;
+
+impl Lit {
+    /// What `self` means for the blocks when `known` is what the controller gave them last.
+    pub fn since(&self, known: Option<&Lit>) -> Relight {
+        match known {
+            Some(known) if (0..=LIT_KEPT).contains(&(self.seen - known.seen)) => {
+                if known.width == self.width && known.rows == self.rows { Relight::Nothing } else { Relight::Changed }
+            }
+            _ => Relight::All,
+        }
+    }
+}
+
 /// `ComparatorUtil.fractionToRedstoneLevel`.
 pub fn comparator_level(fraction: f32) -> i32 {
     if fraction <= 0.0 { 0 } else { (1.0 + fraction * 14.0).floor() as i32 }
@@ -859,6 +904,56 @@ mod tests {
         assert!((y0 - 5.0 / 16.0).abs() < 1e-6);
         assert!((y1 - 0.75).abs() < 1e-6);
         assert!(fluid_bounds(1, 1, 0.0, false).is_none());
+    }
+
+    /// A tank of `height` blocks holding `amount` of lava.
+    fn lava(height: i32, amount: i32) -> Part {
+        let mut part = Part::new([0, 0, 0], false);
+        part.height = height;
+        part.capacity = height * CAPACITY;
+        part.fill("minecraft:lava", amount);
+        part
+    }
+
+    #[test]
+    fn a_tank_glows_with_its_fluid_as_far_up_as_it_reaches() {
+        // Lava's 15 / 1.2 is 12.5.
+        assert_eq!(luminosities(&lava(1, CAPACITY), 15), [12]);
+        assert_eq!(luminosities(&lava(3, 3 * CAPACITY), 15), [12, 12, 12]);
+        // Half of three blocks is one and a half: the row above the surface's glows too, the last one hardly.
+        assert_eq!(luminosities(&lava(4, 2 * CAPACITY - 1), 15), [12, 12, 1, 1]);
+        assert_eq!(luminosities(&lava(4, 1), 15), [12, 1, 1, 1]);
+    }
+
+    #[test]
+    fn a_tank_without_a_bright_fluid_or_windows_is_dark() {
+        assert_eq!(luminosities(&lava(2, 0), 15), [0, 0]);
+        assert_eq!(luminosities(&lava(2, CAPACITY), 0), [0, 0]);
+        let mut closed = lava(2, CAPACITY);
+        closed.window = false;
+        assert_eq!(luminosities(&closed, 15), [0, 0]);
+    }
+
+    #[test]
+    fn a_full_creative_tank_glows_all_the_way_up() {
+        let mut part = Part::new([0, 0, 0], true);
+        part.height = 2;
+        part.capacity = 2 * CAPACITY;
+        part.set_contained(Some("minecraft:lava".into()));
+        assert_eq!(luminosities(&part, 15), [12, 12]);
+    }
+
+    #[test]
+    fn a_tanks_blocks_are_asked_again_when_their_light_changes_or_the_tank_is_new() {
+        let lit = |rows: &[u8], seen| Lit { width: 2, rows: rows.to_vec(), seen };
+        let known = lit(&[12, 1], 100);
+        assert_eq!(lit(&[12, 1], 108).since(Some(&known)), Relight::Nothing);
+        assert_eq!(lit(&[12, 12], 108).since(Some(&known)), Relight::Changed);
+        assert_eq!(Lit { width: 3, ..lit(&[12, 1], 108) }.since(Some(&known)), Relight::Changed);
+        assert_eq!(lit(&[12, 1], 108).since(None), Relight::All);
+        // Away for a while, or another world with an earlier clock.
+        assert_eq!(lit(&[12, 1], 117).since(Some(&known)), Relight::All);
+        assert_eq!(lit(&[12, 1], 20).since(Some(&known)), Relight::All);
     }
 
     #[test]

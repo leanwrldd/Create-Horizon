@@ -26,14 +26,13 @@
 //!   drawn with their own texture; any other fluid is drawn as a tinted box. Buckets of water,
 //!   lava and milk fill and empty the basin (the other fluid containers of `GenericItemFilling`
 //!   are not ported); a sponge drains it.
-//! - Items with a crafting remainder leave nothing behind (`getRemainingItems`).
 //! - Recipes: the `create:mixing` and `create:compacting` files, and vanilla's crafting recipes
 //!   (`Host::recipes_of_type("minecraft:crafting")`, data packs included) the way
 //!   `MechanicalMixerBlockEntity.matchStaticFilters` and `MechanicalPressBlockEntity.matchStaticFilters`
 //!   take them: shapeless ones of two or more ingredients to the mixer, shaped or shapeless ones of
 //!   four or nine identical ingredients to the press (`rules::vanilla_recipes`), each as a
 //!   `BasinRecipe.convertShapeless` (one ingredient per slot, one result). Brewing in the mixer
-//!   (`allowBrewingInMixer`) is missing.
+//!   (`allowBrewingInMixer`) comes from the game's brewing recipes (`potion_recipes`, `rules::potion_mixing`).
 
 // Shared with the mixer, which doesn't use every helper.
 #![allow(dead_code)]
@@ -51,6 +50,7 @@ use create_kinetics::rules::basin_output as rules_output;
 use create_kinetics::rules::potion_mixing::{self, Brew};
 use create_kinetics::rules::vanilla_recipes;
 use create_kinetics::Dir;
+use crate::compat::events;
 use crate::compat::serde_json::Value;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityFluidsEvent, BlockEntitySubmitEvent,
@@ -790,9 +790,17 @@ fn accept_outputs(
     true
 }
 
+/// What one of `stack` leaves when a recipe takes it (`getCraftingRemainingItem`): a water bucket its bucket.
+fn remainder(host: &dyn Host, stack: &ItemStack) -> Option<ItemStack> {
+    let host = host.new_host();
+    let one = events::stack_new(host, &stack.clone().with_count(1))?;
+    events::stack_old(host, &host.item_crafting_remainder(&one)?)
+}
+
 /// `BasinRecipe.apply` on a copy of `contents`: the heat, the ingredients and room for the
-/// results. `rolled` are the results to hand out (Create rolls them once per application) or
-/// `None` to test with every result. The changed copy, or `None` where the recipe doesn't apply.
+/// results and for what the ingredients leave behind. `rolled` are the results to hand out (Create rolls
+/// them once per application) or `None` to test with every result. The changed copy, or `None` where the
+/// recipe doesn't apply.
 fn plan(
     host: &dyn Host,
     contents: &Contents,
@@ -819,6 +827,7 @@ fn plan(
         })
         .collect();
     let taken = rules::assign_items(&counts, &matrix)?;
+    let left = rules::remaining_items(&taken, |slot| remainder(host, next.items[slot].as_ref()?));
     for (slot, n) in taken.iter().enumerate() {
         if *n == 0 {
             continue;
@@ -861,7 +870,8 @@ fn plan(
         }
     }
     // Results.
-    let items: Vec<ItemStack> = rolled.unwrap_or_else(|| recipe.results.iter().map(|o| o.stack.clone()).collect());
+    let mut items: Vec<ItemStack> = rolled.unwrap_or_else(|| recipe.results.iter().map(|o| o.stack.clone()).collect());
+    items.extend(left);
     if !accept_outputs(host, &mut next, facing, &items, &recipe.fluid_results, target_has_tank) {
         return None;
     }

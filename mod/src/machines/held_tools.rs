@@ -23,6 +23,7 @@ use crate::compat::adapter::{self, Adapter};
 use crate::compat::{events, BlockEntityDraw, Hooks, Host, NetFromServerEvent, StandaloneModelsEvent, WorldPrimitivesEvent};
 
 use super::linked_controller;
+use crate::util;
 
 const CHANNEL: &str = "create:gadget_shot";
 /// The special model type the tools' item definitions name.
@@ -336,7 +337,8 @@ pub(super) fn shot(host: &mut dyn Host, shooter: u128, tool: Tool, off_hand: boo
 }
 
 pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
-    if !Adapter::Client(host).playing() {
+    // Goes on behind an open screen, as Create's handlers do.
+    if !util::in_world(host) {
         return;
     }
     let (active, _) = linked_controller::in_use();

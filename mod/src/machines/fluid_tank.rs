@@ -13,7 +13,9 @@
 //!   a wide tank is built block by block and joins when the blocks stand right.
 //! - A tank's fluid level is drawn as saved, with no easing (`LerpedFloat`), and sent to clients
 //!   at most every 8 ticks (`SYNC_RATE`).
-//! - The boiler (`BoilerData`) is `steam_engine_boiler.rs`; no light from the fluid (`luminosity`), no rotation or mirroring of windows by structures.
+//! - The boiler (`BoilerData`) is `steam_engine_boiler.rs`; no rotation or mirroring of windows by structures.
+//! - The light (`luminosity`, saved as Create's `Luminosity`) already counts the windows: a tank without them saves 0.
+//!   Create asks the controller for its windows each time.
 //! - A survival player fills and empties a tank with buckets too. Create leaves that to
 //!   NeoForge's bucket handling and does it only for creative players itself
 //!   (`FluidTankBlock.useItemOn`).
@@ -22,8 +24,11 @@
 //! - The wrench toggles the windows of the whole tank, as Create's; the click point is not
 //!   needed.
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
 use create_kinetics::rules::ct_blocks::TANK_SIDES;
-use create_kinetics::rules::fluid_tank::{self as rules, CAPACITY, Part, Region};
+use create_kinetics::rules::fluid_tank::{self as rules, CAPACITY, Lit, Part, Region, Relight};
 use create_kinetics::rules::fluids as fluid_rules;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
@@ -34,6 +39,7 @@ use crate::compat::{
     RightClickBlockEvent, Tag, UseItemEvent, UseItemOnEvent,
 };
 
+use super::copycat_props;
 use super::fluids::{CREATIVE_FLUID_TANK, FLUID_TANK};
 use crate::util;
 
@@ -46,6 +52,8 @@ const HEIGHT: &str = "Height";
 const WINDOW: &str = "Window";
 const CONTENT: &str = "TankContent";
 const UNINITIALIZED: &str = "Uninitialized";
+/// The light the block gives.
+const LUMINOSITY: &str = "Luminosity";
 /// Not Create's: the content clients were last told, to send a change every `SYNC_RATE` ticks.
 const SYNCED: &str = "Synced";
 /// `FluidTankBlockEntity.SYNC_RATE`.
@@ -300,7 +308,92 @@ fn apply(
         let controller_pos = part.controller;
         set_states(host, pos, controller_pos, &controller);
         host.block_entity_sync(pos);
+        // Other blocks, or other windows: the controller goes over the light again.
+        if let Ok(mut lit) = LIT.lock() {
+            lit.remove(&(host.dimension(), pos));
+        }
     }
+}
+
+// --- the light ------------------------------------------------------------------------------------
+
+/// What each controller last gave its blocks as light, by dimension and place.
+static LIT: LazyLock<Mutex<HashMap<(&'static str, Pos), Lit>>> = LazyLock::new(Mutex::default);
+
+/// `FluidType.getLightLevel`; 0 for a fluid the game doesn't know (a potion, tea).
+fn light_level(host: &dyn Host, fluid: &str) -> u8 {
+    use mod_api::HostFluidStates;
+    let host = host.new_host();
+    host.fluid_key(fluid)
+        .and_then(|key| host.fluid_states().type_properties(key))
+        .map_or(0, |properties| properties.light_level)
+}
+
+/// `onFluidStackChanged`'s light: the controller ticking now (`entity`) gives each block of its tank its `Luminosity`, and
+/// has the game look at the light of those where it may be another.
+fn give_light(host: &mut dyn Host, pos: Pos, part: &Part, entity: &mut ModBlockEntity, now: i64) {
+    let fluid_light = part.fluid.as_deref().map_or(0, |fluid| light_level(&*host, fluid));
+    let lit = Lit { width: part.width, rows: rules::luminosities(part, fluid_light), seen: now };
+    let dimension = host.dimension();
+    let relight = {
+        let Ok(mut all) = LIT.lock() else { return };
+        let relight = lit.since(all.get(&(dimension, pos)));
+        if relight == Relight::All {
+            // Controllers gone since, so the table doesn't grow for ever.
+            all.retain(|(of, _), known| *of != dimension || (0..=rules::LIT_KEPT).contains(&(now - known.seen)));
+        }
+        all.insert((dimension, pos), lit.clone());
+        relight
+    };
+    if relight == Relight::Nothing {
+        return;
+    }
+    let mut ask = Vec::new();
+    for (y, light) in (0..).zip(&lit.rows) {
+        let tag = Tag::Int(i32::from(*light));
+        for (x, z) in (0..part.width).flat_map(|x| (0..part.width).map(move |z| (x, z))) {
+            let at = [pos[0] + x, pos[1] + y, pos[2] + z];
+            let before = if at == pos {
+                util::int(&entity.nbt, LUMINOSITY)
+            } else {
+                match host.mod_block_entity(at) {
+                    Some(block) if block.id == entity.id => util::int(&block.nbt, LUMINOSITY),
+                    _ => continue,
+                }
+            };
+            let differs = before != i32::from(*light);
+            if differs {
+                if at == pos {
+                    entity.nbt.insert(LUMINOSITY.into(), tag.clone());
+                } else {
+                    host.change_mod_block_entity(at, &mut |block| {
+                        block.nbt.insert(LUMINOSITY.into(), tag.clone());
+                    });
+                }
+                host.block_entity_sync(at);
+            }
+            if differs || (relight == Relight::All && *light > 0) {
+                ask.push(at);
+            }
+        }
+    }
+    if !ask.is_empty() {
+        copycat_props::relight_blocks(host.new_server(), dimension, &ask);
+    }
+}
+
+/// `FluidTankBlock.getLightEmission`, asked through `copycat_props::light_emission`. None for a block that is no tank.
+pub(super) fn light_emission(host: &dyn mod_api::Host, event: &mod_api::LightEmissionEvent) -> Option<u8> {
+    let block = host.block_state_string(event.state)?;
+    if !block.split('[').next().is_some_and(is_tank) {
+        return None;
+    }
+    let light = host
+        .level(host.dimension())
+        .and_then(|level| host.block_entity(level, [event.pos.x, event.pos.y, event.pos.z]))
+        .and_then(|entity| entity.data(host))
+        .map_or(0, |data| util::int(&data, LUMINOSITY));
+    Some(light.clamp(0, 15) as u8)
 }
 
 /// The controller of the tank the block at `pos` is part of, and its state. Not for the block
@@ -383,6 +476,7 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             event.entity.nbt.insert(SYNCED.into(), shown);
             host.block_entity_sync(pos);
         }
+        give_light(host, pos, &part, event.entity, now);
     }
 }
 
@@ -459,6 +553,7 @@ fn update_tag(entity: &ModBlockEntity, pos: Pos) -> Compound {
     tag.insert(HEIGHT.into(), Tag::Int(part.height));
     tag.insert(WINDOW.into(), Tag::Byte(i8::from(part.window)));
     tag.insert(CONTENT.into(), content_tag(&part.fluid, part.amount));
+    tag.insert(LUMINOSITY.into(), Tag::Int(util::int(&entity.nbt, LUMINOSITY)));
     if let Some(api) = BOILER.get() {
         (api.update_tag)(entity, &mut tag);
     }
