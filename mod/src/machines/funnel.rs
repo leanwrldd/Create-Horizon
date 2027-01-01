@@ -159,7 +159,7 @@ fn belt_facing(host: &dyn Host, pos: Pos) -> Option<Dir> {
 /// `DirectBeltInputBehaviour.canSupportBeltFunnels` / `BeltFunnelBlock.isOnValidBelt` for the
 /// block at `pos`: a belt that carries items, or a depot.
 fn supports_belt_funnels(host: &dyn Host, pos: Pos) -> bool {
-    belt_facing(host, pos).is_some() || host.block(pos) == crate::depot::ID
+    belt_facing(host, pos).is_some() || crate::depot::is_depot(&host.block(pos))
 }
 
 /// `FunnelBlockEntity.determineCurrentMode`.
@@ -494,7 +494,7 @@ fn try_insert(
 /// `handleBeltFunnelOutput`: what is on the belt below is taken in as it reaches the funnel.
 fn pull_from_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View, now: i64) {
     let below = add(pos, Dir::Down);
-    if host.block(below) == crate::depot::ID {
+    if crate::depot::is_depot(&host.block(below)) {
         if v.shape == Shape::Pulling && !v.powered {
             take_from_depot(host, pos, entity, v, below, now);
         }

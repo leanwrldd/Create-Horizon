@@ -61,8 +61,8 @@ Still stand-ins:
 - sneaking with the Wrench picks the block up, as everywhere else;
 - an **item** in hand sets what it names (a filter), and an empty hand clears it;
 - the **Package Filter** (and any package) takes its address from `/address <text>` with it in the main hand (no
-  text clears it); a Packager reads the text of a sign touching it; a Frogport or Postbox takes the name of a renamed
-  Name Tag used on it; a Chain Conveyor takes iron chains (click one, then another; a sneaking click on a chain with the
+  text clears it); a Packager reads the text of a sign touching it; a Frogport or Postbox has its address in its
+  screen, over the packages; a Chain Conveyor takes iron chains (click one, then another; a sneaking click on a chain with the
   Wrench takes it off);
 - the **Creative Worldshaper** has Create's screen (a sneaking right-click); a left-click on a block chooses the block to use.
 

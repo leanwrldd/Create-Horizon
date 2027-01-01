@@ -15,14 +15,15 @@
 //! - **Assembling** checks the bogeys (`frontmost_bogey_at_station`, `bogeys_too_close`, `no_bogeys`), puts the wheel points on the
 //!   graph (`place_travelling_points`) and then `train_assemble.rs` gathers each carriage's blocks, makes the `Train` and takes the blocks
 //!   out of the world; `disassemble` puts them back (`Train.disassemble`) and `/station schedule` gives the train's schedule back. The
-//!   comparator reads 15 while a train stands here (`trainPresent`), and a Schedule item right-clicked into the station (an empty
-//!   sneaking hand takes it out) is the auto-schedule slot (`depotBehaviour`, `applyAutoSchedule`).
+//!   comparator reads 15 while a train stands here (`trainPresent`).
+//! - The station is a Depot for one Schedule (`depotBehaviour`, run by `depot.rs`): a belt, funnel, hopper or arm brings it, or it is
+//!   dropped on top; a click takes it back. A train that stands here follows it (`applyAutoSchedule`).
 //! - The flag (`StationRenderer`), the overlay on the track and the assembly spots (`TRACK_ASSEMBLING_OVERLAY`, the blue and green
 //!   bogey spots) are `train_overlay.rs`'s: it reads this entity's data (`TargetTrack`, `TrainPresent`) and scans the assembly itself.
 //!   `/station` still tells the bogey offsets.
 
 //! - The door control (`DoorControlBehaviour`) is `/station doors <all|north|east|south|west|none>` (saved as `DoorControl`; the
-//!   carriages' doors read it, `train_doors.rs`). No real depot behaviour (the slot holds one Schedule), no map markers (`StationMarker`), no computer
+//!   carriages' doors read it, `train_doors.rs`). No map markers (`StationMarker`), no computer
 //!   behaviour, no display sources, no package ports (`attachPackagePort`).
 
 use std::collections::HashMap;
@@ -45,8 +46,8 @@ use create_kinetics::rules::trains::targeting::{BlockEntityInfo, TargetingState}
 use create_kinetics::rules::trains::vec::{Vec3, block_containing};
 use create_kinetics::Pos;
 use crate::compat::{
-    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Flow, HasAnalogOutputEvent, Hooks,
-    Host, LevelHost, LevelTickPostEvent, NativeCommand, NativeServerPlayer, NetFromClientEvent, PerformCommandEvent, PlayerTickEvent,
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow, HasAnalogOutputEvent, Hooks,
+    Host, LevelHost, LevelTickPostEvent, NativeCommand, NativeServerPlayer, NetFromClientEvent, ParticleOptions, ParticleType, PerformCommandEvent, PlayerTickEvent,
     RegisterCommandsEvent, RightClickBlockEvent, Tag, UseItemOnEvent,
 };
 
@@ -54,14 +55,14 @@ use super::diodes_signal as signal;
 use super::train_net as net;
 use super::trains;
 use super::track as world;
-use crate::util;
+use crate::{depot, util};
 
 pub const STATION: &str = "create:track_station";
 const RAILWAY_CASING: &str = "create:railway_casing";
 const NAME: &str = "StationName";
 /// `DoorControlBehaviour.write`: `NBTHelper.writeEnum(nbt, "DoorControl", mode)`.
 const DOOR_CONTROL: &str = "DoorControl";
-/// The Schedule item left in the station's slot (`depotBehaviour`, `getAutoSchedule`).
+/// Where stations kept their Schedule before they were Depots (until 2027-01-01): moved into the slot by the first tick.
 const AUTO_SCHEDULE: &str = "AutoSchedule";
 const SMALL_BOGEY: &str = "create:small_bogey";
 const LARGE_BOGEY: &str = "create:large_bogey";
@@ -89,8 +90,8 @@ pub(super) struct Assembly {
 }
 
 /// `StationBlockEntity.assemblyAreas` and what each station last scanned, by dimension and station position.
-/// The train that stood at each station at the last tick, to tell an arrival.
-static ARRIVED: LazyLock<Mutex<HashMap<(&'static str, Pos), create_kinetics::rules::trains::graph::Uuid>>> = LazyLock::new(Mutex::default);
+/// The train that stood at each station at the last tick and whether the station held a Schedule, to tell what is new.
+static ARRIVED: LazyLock<Mutex<HashMap<(&'static str, Pos), (create_kinetics::rules::trains::graph::Uuid, bool)>>> = LazyLock::new(Mutex::default);
 
 static ASSEMBLIES: LazyLock<Mutex<HashMap<(&'static str, Pos), Assembly>>> = LazyLock::new(Mutex::default);
 
@@ -200,26 +201,31 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     } else if !lock_assemblies().is_empty() {
         lock_assemblies().remove(&(dimension, pos));
     }
-    // `trainPresent`: the comparator's 15 while a train stands here, and the schedule left in the slot goes to a train
-    // that has just arrived (`applyAutoSchedule`).
+    // `trainPresent`: the comparator's 15 while a train stands here, and the Schedule in the slot goes to a train that has
+    // just arrived, or to the one standing here when it is put in (`applyAutoSchedule`).
     let train_here = trains::train_at(dimension, target.id);
     net::set_output(level, pos, rules::station_analog_output(train_here.is_some()));
+    let slot = event.entity.items.first().cloned().flatten();
+    let now = train_here.map(|train| (train, slot.is_some()));
     let before = {
         let mut seen = net::lock(&ARRIVED);
-        match train_here {
-            Some(train) => seen.insert((dimension, pos), train),
+        match now {
+            Some(now) => seen.insert((dimension, pos), now),
             None => seen.remove(&(dimension, pos)),
         }
     };
-    if let (Some(train), true) = (train_here, before != train_here) {
-        if let Some(Tag::Compound(slot)) = util::get(&nbt, AUTO_SCHEDULE).cloned()
-            && let Some(stack) = util::stack_of(&Tag::Compound(slot))
+    if let (Some(train), true) = (train_here, rules::auto_schedule_due(before, now)) {
+        if let Some(stack) = slot
             && let Some(schedule) = super::schedule::schedule_of(&stack)
             && !schedule.entries.is_empty()
             && trains::give_schedule(host, train, schedule, true)
         {
             super::advancements::award(host, pos, create_kinetics::rules::advancements::CONDUCTOR);
-            host.play_sound("minecraft:entity.experience_orb.pickup", util::centre(pos), BLOCKS, 1.0, 1.0);
+            util::create_sound_at(host, "confirm", pos, 1.0, 1.0);
+            let [x, y, z] = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 1.0, f64::from(pos[2]) + 0.5];
+            let (happy, rod) = (ParticleOptions::simple(ParticleType::HappyVillager), ParticleOptions::simple(ParticleType::EndRod));
+            host.send_particles(&happy, None, [x, y, z], [0.35, 0.05, 0.35], 1.0, 8);
+            host.send_particles(&rod, None, [x, y + 0.25, z], [0.05, 1.0, 0.05], 0.005, 10);
         }
     }
 
@@ -408,42 +414,6 @@ fn set_assembling(host: &mut dyn Host, pos: Pos, on: bool) {
         lock_assemblies().remove(&(dimension, pos));
     }
     host.block_entity_sync(pos);
-}
-
-/// A click on the station's slot: a held Schedule goes in when it is empty, an empty sneaking hand takes it out.
-fn slot_click(host: &mut dyn Host, uuid: u128, pos: Pos, held: Option<crate::compat::ItemStack>) -> bool {
-    let Some(entity) = host.mod_block_entity(pos) else { return false };
-    let slot = match util::get(&entity.nbt, AUTO_SCHEDULE) {
-        Some(Tag::Compound(c)) => util::stack_of(&Tag::Compound(c.clone())),
-        _ => None,
-    };
-    match (held, slot) {
-        (Some(stack), None) => {
-            let mut one = stack.clone();
-            one.count = 1;
-            host.take_items(super::schedule::SCHEDULE, 1);
-            let tag = util::stack_tag(&one);
-            host.change_mod_block_entity(pos, &mut |e| {
-                e.nbt.insert(AUTO_SCHEDULE.into(), tag.clone());
-            });
-            net::tell(host, uuid, "The Schedule is in the station: trains that arrive here follow it");
-            true
-        }
-        (Some(_), Some(_)) => {
-            net::tell(host, uuid, "The station already holds a Schedule (sneak with an empty hand to take it)");
-            true
-        }
-        (None, Some(stack)) => {
-            host.change_mod_block_entity(pos, &mut |e| {
-                util::remove(&mut e.nbt, AUTO_SCHEDULE);
-            });
-            if host.give_stack(uuid, stack.clone()).is_some() {
-                util::spawn_item(host, util::centre(pos), &stack, [0.0; 3], 10);
-            }
-            true
-        }
-        (None, None) => false,
-    }
 }
 
 /// `StationBlockEntity.dropSchedule`: the train's Schedule item goes to the sender's hands, or hangs at the station.
@@ -741,8 +711,25 @@ impl Hooks for Stations {
                 super::track::strip_components(&mut event.entity.nbt);
                 host.block_entity_sync(event.pos);
             }
+            if let Some(old) = util::remove(&mut event.entity.nbt, AUTO_SCHEDULE)
+                && let Some(stack) = util::stack_of(&old)
+                && let Some(slot) = event.entity.items.first_mut()
+                && slot.is_none()
+            {
+                *slot = Some(stack);
+            }
+            depot::tick(host, event.pos, event.entity);
             tick(host, event);
         }
+    }
+
+    /// All the station's data, and what lies on it.
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        (event.entity.id == STATION).then(|| {
+            let mut tag = crate::compat::events::whole_tag(event.pos, &event.entity.nbt).unwrap_or_default();
+            tag.extend(depot::update_tag(event.entity));
+            tag
+        })
     }
 
     /// `StationBlock.getAnalogOutputSignal`: 15 while a train is here (never, until trains).
@@ -759,7 +746,7 @@ impl Hooks for Stations {
         }
     }
 
-    /// `StationBlock.useItemOn` opens the screen; here it tells the station's state and remembers it for `/station`.
+    /// `StationBlock.useItemOn`: takes back the Schedule on the station, else opens the screen.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != STATION {
@@ -767,18 +754,14 @@ impl Hooks for Stations {
         }
         let Some(player) = host.acting_player() else { return Flow::Continue };
         let held = host.held_stack(player.uuid);
-        // The station's slot (`depotBehaviour.onlyAccepts(SCHEDULE)`): a Schedule item is put in, and taken out again
-        // with an empty hand while sneaking.
-        let is_schedule = held.as_ref().is_some_and(|s| &*s.item == super::schedule::SCHEDULE);
-        if (is_schedule || (player.sneaking && held.is_none())) && util::first_click(&*host, player.uuid, pos) {
-            if slot_click(host, player.uuid, pos, held.clone()) {
-                return Flow::Cancel;
-            }
-        }
         if player.sneaking || held.as_ref().is_some_and(|s| &*s.item == util::WRENCH) {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {
+            return Flow::Cancel;
+        }
+        if depot::take_back(host, pos, &player) {
+            host.block_entity_sync(pos);
             return Flow::Cancel;
         }
         net::lock(&OPEN).insert(player.uuid, (host.dimension(), pos));

@@ -149,7 +149,7 @@ fn fill_below(host: &mut dyn Host, pos: Pos, saved: &Saved, foods: &mut i32) -> 
     let name = host.block(target);
     let held = if name == belt::ID {
         belt::locked_stack(&*host, target)?
-    } else if name == depot::ID {
+    } else if depot::is_depot(&name) {
         depot::locked_stack(&*host, target)?
     } else {
         return None;

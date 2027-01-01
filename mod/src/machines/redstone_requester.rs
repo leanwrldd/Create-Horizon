@@ -10,7 +10,7 @@
 //!   order.
 //! - A rising signal sends the order once (`onRedstonePowerChanged`); unless partial requests are allowed it sends nothing when the
 //!   network holds less than any one stack. The comparator reads 15 after a request that was sent.
-//! - Right-click it (an empty hand) to open its screen (`requester_screen.rs`), and the commands: `/requester set <item> <count>`, `remove <item>`, `clear`, `address <text>` and
+//! - Right-click it (not with the Wrench) to open its screen (`requester_screen.rs`), and the commands: `/requester set <item> <count>`, `remove <item>`, `clear`, `address <text>` and
 //!   `partial <true|false>` (`RedstoneRequesterScreen`: nine ghost slots, the address box, the partial switch).
 //!
 //! Known differences from Create:
@@ -345,7 +345,7 @@ impl Hooks for Requesters {
         }
     }
 
-    /// `RedstoneRequesterBlockEntity.use`: an empty hand opens it.
+    /// `RedstoneRequesterBlockEntity.use`: it opens, whatever is held but the Wrench.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -354,7 +354,9 @@ impl Hooks for Requesters {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.fake || player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
+        if player.fake || player.sneaking || player.game_mode == util::SPECTATOR
+            || host.held_stack(player.uuid).is_some_and(|stack| &*stack.item == util::WRENCH)
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {

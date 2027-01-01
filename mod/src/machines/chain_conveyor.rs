@@ -300,7 +300,9 @@ impl Env<ItemStack> for World<'_> {
         super::frogport::catch(self.host, offset_pos(self.pos, port), item)
     }
 
-    fn anticipate(&mut self, _port: Pos) {}
+    fn anticipate(&mut self, port: Pos) {
+        super::frogport::anticipate(self.host, offset_pos(self.pos, port));
+    }
 
     fn conveyor_at(&self, connection: Pos) -> bool {
         self.host.block(offset_pos(self.pos, connection)) == ID

@@ -9,7 +9,8 @@
 //! No Create counterpart: Create's click is consumed on the first hand.
 
 use super::trains::train_doors;
-use super::{copycat, encased, toolbox, wheel_material};
+use super::cart_assembler::RailType;
+use super::{copycat, deployer, encased, logistics_item, seat, toolbox, wheel_material};
 use crate::{Dir, Pos};
 
 /// Ticks after a taken click in which the same click, heard again, is its repeat. The two calls
@@ -89,6 +90,20 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         "create:factory_gauge" | "create:item_hatch" => true,
         // `ContraptionControlsBlock.useWithoutItem` and `DisplayLinkBlock.useWithoutItem`.
         "create:contraption_controls" | "create:display_link" => item != "create:wrench",
+        // These open their screen: `StationBlock`, `ThresholdSwitchBlock`, `RedstoneRequesterBlock`, `ClipboardBlock`; the last two
+        // flip (`ToggleLatchBlock`).
+        "create:track_station" | "create:stockpile_switch" | "create:redstone_requester" | "create:clipboard"
+        | "create:powered_latch" | "create:powered_toggle_latch" => item != "create:wrench",
+        // `StockTickerBlock.useItemOn`: a linked item is tuned to the ticker instead.
+        "create:stock_ticker" => item != "create:wrench" && !logistics_item::is_linked_item(item),
+        // `FrogportBlock.useItemOn` and `PostboxBlock.useItemOn`: the screen opens, whatever is held.
+        "create:package_frogport" => true,
+        box_ if box_.ends_with("_postbox") => true,
+        "create:hand_crank" | "create:analog_lever" | "create:desk_bell" | "create:lectern_controller" => true,
+        // `SeatBlock.useItemOn`: the player sits down.
+        seat if seat::colour_of_block(seat).is_some() => true,
+        // `TableClothBlock.useItemOn`: the item goes on sale. Another cloth is put beside it (`placement_helpers`).
+        cloth if cloth.ends_with("_table_cloth") => face != Some(Dir::Down) && !item.ends_with("_table_cloth"),
         "create:packager" | "create:repackager" => {
             !matches!(item, "create:stock_link" | "create:factory_gauge" | "create:package_frogport")
         }
@@ -97,6 +112,28 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         "create:belt" => matches!(item, "create:andesite_casing" | "create:brass_casing" | "create:shaft"),
         "create:fluid_pipe" => item == "create:copper_casing",
         _ => encased::encased_by(item, block).is_some(),
+    }
+}
+
+/// [`block_takes`] for the blocks whose answer hangs on their state: `property` reads it, and `hit` is where the click met the
+/// block, from its corner.
+pub fn state_takes(block: &str, item: &str, face: Option<Dir>, hit: [f64; 3], property: &dyn Fn(&str) -> Option<String>) -> bool {
+    let facing = || property("facing").as_deref().and_then(Dir::from_name);
+    match block {
+        // `MechanicalCrafterBlock.useItemOn`: the front takes an ingredient.
+        "create:mechanical_crafter" => {
+            face.is_some() && face == facing() && !matches!(item, "create:wrench" | "create:mechanical_arm")
+        }
+        // `DeployerBlock.useItemOn`: the hand takes what it will use. Another Deployer is put beside it (`placement_helpers`).
+        "create:deployer" => {
+            !matches!(item, "create:wrench" | "create:deployer")
+                && facing().is_some_and(|facing| deployer::is_hand(deployer::along_from_back(facing, hit, [0; 3])))
+        }
+        // `CartAssemblerBlock.useItemOn`: another kind of rail.
+        "create:cart_assembler" => {
+            RailType::of_block(item).is_some_and(|rail| property("rail_type").is_some_and(|now| now != rail.name()))
+        }
+        _ => false,
     }
 }
 
@@ -149,6 +186,35 @@ mod tests {
             assert!(block_goes_first(block), "{block}");
         }
         assert!(!block_goes_first("create:shaft") && !block_goes_first("minecraft:stone"));
+    }
+
+    #[test]
+    fn blocks_with_a_screen_or_a_seat_take_any_item() {
+        for block in ["create:track_station", "create:stockpile_switch", "create:redstone_requester", "create:stock_ticker",
+            "create:clipboard", "create:hand_crank", "create:analog_lever", "create:red_seat", "create:blue_table_cloth"] {
+            assert!(block_takes(block, "minecraft:stone", Some(Dir::Up)), "{block}");
+        }
+        assert!(!block_takes("create:track_station", "create:wrench", None));
+        // A Stock Link is tuned to the ticker; a cloth is put down beside a cloth.
+        assert!(!block_takes("create:stock_ticker", "create:stock_link", None));
+        assert!(!block_takes("create:blue_table_cloth", "create:red_table_cloth", Some(Dir::Up)));
+        assert!(!block_takes("create:blue_table_cloth", "minecraft:stone", Some(Dir::Down)));
+    }
+
+    #[test]
+    fn a_crafters_front_a_deployers_hand_and_an_assemblers_rail_take_items() {
+        let north = |key: &str| (key == "facing").then(|| "north".to_owned());
+        let takes = |block: &str, item: &str, face: Dir, z: f64| state_takes(block, item, Some(face), [0.5, 0.5, z], &north);
+        assert!(takes("create:mechanical_crafter", "minecraft:stone", Dir::North, 0.0));
+        assert!(!takes("create:mechanical_crafter", "minecraft:stone", Dir::Up, 0.0));
+        assert!(!takes("create:mechanical_crafter", "create:wrench", Dir::North, 0.0));
+        // It faces north: the hand is the block's north quarter.
+        assert!(takes("create:deployer", "minecraft:stone", Dir::Up, 0.1));
+        assert!(!takes("create:deployer", "minecraft:stone", Dir::Up, 0.6));
+        assert!(!takes("create:deployer", "create:deployer", Dir::North, 0.0));
+        let rail = |key: &str| (key == "rail_type").then(|| "regular".to_owned());
+        let rails = |item: &str| state_takes("create:cart_assembler", item, None, [0.0; 3], &rail);
+        assert!(rails("minecraft:powered_rail") && !rails("minecraft:rail") && !rails("minecraft:stone"));
     }
 
     #[test]

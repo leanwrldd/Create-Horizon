@@ -65,6 +65,23 @@ pub const USAGES: [&str; 11] = [
     "clipboard show",
 ];
 
+/// `PackagePortBlockEntity.addAddressToClipboard`: writes the address on the first page with room for it. False when there is
+/// none or the clipboard has it already.
+pub fn add_address(content: &mut Content, address: &str) -> bool {
+    /// `freePage.size() > 11`.
+    const FULL: usize = 11;
+    let (close, apart) = (format!("#{address}"), format!("# {address}"));
+    if address.trim().is_empty() || content.pages.iter().flatten().any(|entry| entry.text == close || entry.text == apart) {
+        return false;
+    }
+    let entry = Entry { text: close, ..Entry::default() };
+    match content.pages.iter_mut().find(|page| page.len() <= FULL) {
+        Some(page) => page.push(entry),
+        None => content.pages.push(vec![entry]),
+    }
+    true
+}
+
 /// A `/clipboard` line without the slash, to an edit.
 pub fn parse(line: &str) -> Result<Edit, String> {
     let rest = line.trim().strip_prefix("clipboard").ok_or_else(|| "not a clipboard command".to_owned())?;
@@ -283,6 +300,20 @@ mod tests {
 
     fn add(content: &mut Content, text: &str) -> Reply {
         apply(content, Edit::Add(text.to_owned()))
+    }
+
+    #[test]
+    fn a_ports_address_is_noted_once() {
+        let mut content = Content::default();
+        assert!(!add_address(&mut content, " "));
+        assert!(add_address(&mut content, "home") && !add_address(&mut content, "home"));
+        assert_eq!(content.pages[0][0].text, "#home");
+        content.pages[0][0].text = "# home".into();
+        assert!(!add_address(&mut content, "home"));
+        for n in 0..12 {
+            assert!(add_address(&mut content, &n.to_string()));
+        }
+        assert_eq!((content.pages[0].len(), content.pages[1].len()), (12, 1));
     }
 
     #[test]

@@ -889,7 +889,7 @@ fn update_air_flow(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, m
 /// A `TransportedItemStackHandlerBehaviour`: a belt or a depot.
 fn holds_items_on_top(host: &dyn Host, at: Pos) -> bool {
     let block = host.block(at);
-    block == crate::belt::ID || block == crate::depot::ID
+    block == crate::belt::ID || crate::depot::is_depot(&block)
 }
 
 /// `ChuteBlockEntity.findEntities`: an item entity in the air below is pulled in.
@@ -931,7 +931,7 @@ fn extract_from_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity,
     let mut accept = |stack: &ItemStack| !smart || filter.test_static(stack);
     let taken = match host.block(at).as_str() {
         crate::belt::ID => crate::belt::take_centered(host, at, &mut accept),
-        crate::depot::ID => take_from_depot(host, at, &mut accept),
+        crate::depot::ID | crate::depot::STATION => take_from_depot(host, at, &mut accept),
         _ => None,
     };
     let Some(stack) = taken else {

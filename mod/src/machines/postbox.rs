@@ -6,23 +6,21 @@
 //!
 //! How it works here: the inventory is the block's container, so hoppers, funnels and chutes put
 //! packages in (only those that don't match its own address, as the port's automation wrapper
-//! lets) and take them out. A package right-clicked on it goes in; an empty hand shows its address
-//! and packages; a sneaking empty hand takes them out; a renamed Name Tag sets the address. The
-//! flag goes up while it holds packages.
+//! lets) and take them out. A click opens its screen (`package_port_screen.rs`), where its packages and
+//! its address are set, and its door with it; a Clipboard takes the address down. The flag goes up while
+//! it holds packages.
 //!
 //! The station link is `train_mail.rs` (a Postbox picks a Track Station with a click and is linked when placed; its tick registers
 //! it with the station).
 //!
-//! Known differences from Create: no screen (the address is a Name Tag),
-//! the lid is never drawn open (`open` stays false: Create sets it while the screen is open), the
-//! flag rises at once and doesn't wiggle, no clipboard address copying.
+//! Known differences from Create: the flag rises at once and doesn't wiggle.
 
 use create_kinetics::rules::frogport as rules;
 use create_kinetics::rules::package as package_rules;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent, EquipmentSlot, Flow, Hooks, Host,
-    ModBlockEntity, ModContainer, RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
+    BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent, Flow, Hooks, Host,
+    ModBlockEntity, ModContainer, RightClickBlockEvent, StandaloneModelsEvent, Tag,
 };
 
 use super::package as items;
@@ -92,6 +90,9 @@ impl Hooks for Postboxes {
             let up = filled(event.entity) > 0;
             let key = (host.dimension().to_owned(), event.pos);
             let before = FLAGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, up);
+            if before.is_none() {
+                super::package_port_screen::loaded(host, event.pos);
+            }
             if before == Some(!up) {
                 if up {
                     util::create_sound_at(host, "contraption_assemble", event.pos, 1.0, 2.0);
@@ -162,102 +163,24 @@ impl Hooks for Postboxes {
         draw.still();
     }
 
+    /// `PackagePortBlockEntity.use`: a Clipboard takes its address, anything else opens its screen.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        let pos = event.pos;
-        if !is_postbox(&host.block(pos)) {
+        if !is_postbox(&host.block(event.pos)) {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.fake
-            || player.game_mode == util::SPECTATOR
-            || host.held_stack(player.uuid).is_some()
-            || host.player_equipment(player.uuid, EquipmentSlot::OffHand).is_some()
-        {
-            return Flow::Continue;
-        }
-        if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        let Some(entity) = host.mod_block_entity(pos) else {
-            return Flow::Cancel;
-        };
-        if player.sneaking {
-            let mut taken = 0;
-            let mut stacks: Vec<_> = entity.items.clone();
-            for slot in stacks.iter_mut() {
-                if let Some(boxed) = slot.take() {
-                    taken += 1;
-                    if let Some(rest) = host.give_stack(player.uuid, boxed) {
-                        util::spawn_item(host, player.position, &rest, [0.0; 3], 0);
-                    }
-                }
-            }
-            if taken > 0 {
-                host.change_mod_block_entity(pos, &mut |e| e.items = stacks.clone());
-                host.block_entity_sync(pos);
-            }
-            host.action_bar(player.uuid, Text::literal(format!("Took {taken} packages")));
-            return Flow::Cancel;
-        }
-        let name = address(&entity.nbt);
-        let line = format!(
-            "Postbox: {}, {} of {} packages",
-            if package_rules::is_blank(&name) { "no address".to_owned() } else { format!("\u{2192} {name}") },
-            filled(&entity),
-            rules::SLOTS
-        );
-        host.action_bar(player.uuid, Text::literal(line));
-        Flow::Cancel
+        let held = host.held_stack(player.uuid);
+        super::package_port_screen::used(host, event.pos, &player, held)
     }
+}
 
-    fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
-        let pos = event.pos;
-        if !is_postbox(&host.block(pos)) {
-            return Flow::Continue;
-        }
-        let stack = event.stack;
-        let is_tag = &*stack.item == "minecraft:name_tag";
-        if !is_tag && !items::is_package(stack) {
-            return Flow::Continue;
-        }
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if player.sneaking || player.game_mode == util::SPECTATOR {
-            return Flow::Continue;
-        }
-        if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        if is_tag {
-            let name = stack.data().and_then(|d| d.custom_name_plain()).unwrap_or_default();
-            host.change_mod_block_entity(pos, &mut |e| {
-                util::put(&mut e.nbt, ADDRESS, Tag::String(name.as_str().into()));
-            });
-            host.block_entity_sync(pos);
-            // `PackagePortBlockEntity.filterChanged`: the station's record takes the new address.
-            super::train_mail::filter_changed(host, pos);
-            let line = if name.is_empty() { "Address cleared".to_owned() } else { format!("Address: {name}") };
-            host.action_bar(player.uuid, Text::literal(line));
-            return Flow::Cancel;
-        }
-        let Some(entity) = host.mod_block_entity(pos) else {
-            return Flow::Cancel;
-        };
-        let mut slots = entity.items.clone();
-        slots.resize(rules::SLOTS, None);
-        if let Some(slot) = slots.iter_mut().find(|s| s.is_none()) {
-            let mut one = stack.clone();
-            one.count = 1;
-            *slot = Some(one);
-            host.change_mod_block_entity(pos, &mut |e| e.items = slots.clone());
-            host.block_entity_sync(pos);
-            items::shrink_held(player.uuid, &stack.item);
-        }
-        Flow::Cancel
-    }
+/// `PackagePortConfigurationPacket.applySettings`: the station's record takes the new address.
+pub(super) fn configure(host: &mut dyn Host, pos: [i32; 3], address: &str, accepts: bool) {
+    host.change_mod_block_entity(pos, &mut |e| super::frogport::set_settings(&mut e.nbt, address, accepts));
+    host.block_entity_sync(pos);
+    super::train_mail::filter_changed(host, pos);
 }
 
 #[cfg(test)]

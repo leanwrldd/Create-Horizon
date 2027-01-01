@@ -33,7 +33,7 @@ pub(crate) const fn gui(sheet: &'static str, u: i32, v: i32, w: i32, h: i32) -> 
 }
 
 /// Every sheet the mod's screens read: the staging step copies these files from the jar.
-pub const SHEETS: [&str; 15] = [
+pub const SHEETS: [&str; 16] = [
     "schedule_2",
     "assemble",
     "widgets",
@@ -48,6 +48,7 @@ pub const SHEETS: [&str; 15] = [
     "requester",
     "schedule",
     "display_link",
+    "frogport_and_mailbox",
     "threshold_switch",
 ];
 

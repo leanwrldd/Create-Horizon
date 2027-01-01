@@ -594,7 +594,7 @@ pub(crate) fn extra_processor(block: &str) -> Option<BeltProcessor> {
 fn takes_belt_input(host: &dyn Host, pos: Pos) -> bool {
     match host.block(pos).as_str() {
         ID => seg(host, pos).is_some(),
-        depot::ID | "create:basin" => true,
+        depot::ID | depot::STATION | "create:basin" => true,
         // A saw of any facing (`SawBlockEntity`'s plain `DirectBeltInputBehaviour`); which side it takes is `insert`'s.
         SAW => true,
         other => extra_input(other).is_some(),
@@ -859,7 +859,7 @@ pub(crate) fn can_insert_from_side(host: &dyn Host, pos: Pos, side: Dir) -> Opti
                 .unwrap_or(0.0);
             Some(s.slope.transports() && rpm != 0.0 && movement_facing(rpm, s.facing) != side.opposite())
         }
-        depot::ID | "create:basin" => Some(true),
+        depot::ID | depot::STATION | "create:basin" => Some(true),
         // `canInsertFromSide` is always true; the side is refused by the item handler (`handle_insertion`).
         SAW => Some(true),
         other => extra_input(other).map(|input| (input.can_insert)(host, pos, side)),
@@ -880,7 +880,7 @@ pub(crate) fn handle_insertion(
 ) -> Option<ItemStack> {
     match host.block(pos).as_str() {
         ID => belt_insert(host, pos, side, item, from_belt, simulate),
-        depot::ID => Some(depot::insert_from_side(host, pos, side, item, simulate)),
+        depot::ID | depot::STATION => Some(depot::insert_from_side(host, pos, side, item, simulate)),
         "create:basin" => {
             if simulate {
                 return Some(item.stack.clone());
@@ -939,7 +939,7 @@ pub(crate) fn handler_insert(
             }
             Some(rest)
         }
-        depot::ID => Some(depot::handler_insert(host, pos, stack, simulate)),
+        depot::ID | depot::STATION => Some(depot::handler_insert(host, pos, stack, simulate)),
         _ => None,
     }
 }

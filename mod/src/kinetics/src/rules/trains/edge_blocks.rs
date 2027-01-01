@@ -399,6 +399,12 @@ pub fn station_analog_output(train_present: bool) -> i32 {
     if train_present { 15 } else { 0 }
 }
 
+/// Whether the station runs `StationBlockEntity.applyAutoSchedule` this tick: a train has arrived where a Schedule lies, or a
+/// Schedule was put down where a train stands. Each is the train here and whether the station holds a Schedule.
+pub fn auto_schedule_due<T: PartialEq>(before: Option<(T, bool)>, now: Option<(T, bool)>) -> bool {
+    matches!(now, Some((_, true))) && before != now
+}
+
 /// `StationBlockEntity.tryEnterAssemblyMode`'s verdict on a track: it needs the station's track to be straight and
 /// along one axis, and a station that targets a track.
 pub fn can_enter_assembly_mode(has_valid_track: bool, track_axis: Option<[f64; 3]>) -> bool {
@@ -569,6 +575,18 @@ mod tests {
     use super::super::network::RailNetworks;
     use super::super::network::tests::line;
     use super::*;
+
+    #[test]
+    fn a_schedule_is_given_once_to_the_train_standing_there() {
+        // An arrival where one lies, and one put down under a train.
+        assert!(auto_schedule_due(None, Some((1, true))));
+        assert!(auto_schedule_due(Some((1, false)), Some((1, true))));
+        assert!(auto_schedule_due(Some((2, true)), Some((1, true))));
+        // Not again while both stay, nor without a Schedule or a train.
+        assert!(!auto_schedule_due(Some((1, true)), Some((1, true))));
+        assert!(!auto_schedule_due(None, Some((1, false))));
+        assert!(!auto_schedule_due(Some((1, true)), None));
+    }
 
     #[test]
     fn a_signal_entering_green_stays_out_of_red_for_fifteen_ticks() {

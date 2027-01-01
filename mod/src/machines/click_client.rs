@@ -6,9 +6,9 @@
 //! `lib.rs`'s `right_click_block` calls it. The packet still goes to the server, which decides.
 
 use create_kinetics::Dir;
-use create_kinetics::rules::click::{block_takes, never_placed, skips_block as skips, takes_sneaking};
+use create_kinetics::rules::click::{block_takes, never_placed, skips_block as skips, state_takes, takes_sneaking};
 
-use crate::compat::{Flow, Hooks};
+use crate::compat::{Flow, Hooks, Host as _};
 use crate::compat::adapter::Adapter;
 
 /// The module list wants a `Hooks` of every file; this one is called from `lib.rs`.
@@ -83,8 +83,11 @@ fn taken(host: &dyn mod_api::ClientHost, click: &mod_api::BlockClick<'_>) -> Opt
     if &*block == super::sequenced_gearshift::ID {
         return Some(super::sequenced_gearshift::takes(&Adapter::Client(host), click.pos, &item, Dir::from_normal(hit.face)));
     }
+    let adapter = Adapter::Client(host);
+    let local = [0, 1, 2].map(|i| hit.point[i] - f64::from(click.pos[i]));
     Some(
         block_takes(&block, &item, Dir::from_normal(hit.face))
+            || state_takes(&block, &item, Dir::from_normal(hit.face), local, &|key| adapter.block_property(click.pos, key))
             || super::value_box::box_at(&Adapter::Client(host), click.pos, &block, hit.point, hit.face, item == crate::util::WRENCH),
     )
 }

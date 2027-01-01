@@ -10,18 +10,13 @@
 //! How it works here:
 //! - Placed within 5 blocks of a Chain Conveyor's wheel or chain (at or below the point it works
 //!   at), it attaches to the nearest point by itself; one with no point (put there by `setblock`
-//!   or a structure) looks again every 5 seconds. The Wrench on it picks the nearest point
-//!   again. A renamed Name Tag on it sets its address (the tag's name); a Name Tag without a name
-//!   clears it. Goggles on it put the goggles on its head.
+//!   or a structure) looks again every 5 seconds. Goggles on it put the goggles on its head.
 //! - Its inventory is the block's container, so hoppers, funnels and chutes reach it from any
 //!   side; the frog also pushes the packages that match its address into the inventory below it
 //!   (a chest, a Packager) and pulls the ones that don't from its own inventory and from the one
 //!   below, every 10 ticks, and when a Packager below it finishes a box.
-//! - A package right-clicked on it goes into its inventory (to be sent); an empty hand opens it (`FrogportBlockEntity.use`
-//!   opens `PackagePortMenu`: here a two-row view of its 18 slots, titled with its address, with `frogport_open`; closing it
-//!   plays `frogport_close` and puts the packages in the view back into the frog, anything else back to the player, and a
-//!   slot the frog changed meanwhile keeps the frog's package). The frog holds still while someone looks into it. A sneaking
-//!   empty hand takes the packages out.
+//! - A click with anything else opens its screen (`package_port_screen.rs`), where its packages, its address and whether it
+//!   accepts packages are set; a Clipboard takes the address down. Its mouth stands open while somebody looks in.
 //!
 //! Known differences from Create: see `rules/frogport.rs`. One more: Create's automation wrapper
 //! lets a hopper take only packages that match the port's address; here the container is
@@ -34,8 +29,7 @@ use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
-    Flow, Hooks, Host, ItemStack, MenuInputClosedEvent, ModBlockEntity, ModContainer, PlaceBlockEvent,
-    RandomSource,
+    Flow, Hooks, Host, ItemStack, ModBlockEntity, ModContainer, PlaceBlockEvent,
     RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
 };
 
@@ -56,51 +50,17 @@ const ADDRESS: &str = "AddressFilter";
 const ACCEPTS: &str = "AcceptsPackages";
 const YAW: &str = "PlacedYaw";
 const GOGGLES: &str = "Goggles";
+/// In the update tag: when a package last came near.
+const NEARING: &str = "Nearing";
+const GOGGLES_ITEM: &str = "create:goggles";
+/// `SoundSource.BLOCKS`.
+const BLOCKS: usize = 4;
 const FAILED: &str = "FailedLastExport";
 pub(super) const START: &str = "AnimStart";
 pub(super) const DEPOSIT: &str = "Deposit";
 const ANIMATED: &str = "AnimatedPackage";
 
 struct Frogports;
-
-/// A port looked into by hand: where, what the view showed, and when it opened.
-struct Looked {
-    pos: Pos,
-    dimension: String,
-    snapshot: Vec<Option<ItemStack>>,
-    opened: i64,
-}
-
-/// The open views by window id (`open_menu_with_input`).
-static LOOKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i32, Looked>>> =
-    std::sync::LazyLock::new(Default::default);
-
-fn looked() -> std::sync::MutexGuard<'static, std::collections::HashMap<i32, Looked>> {
-    LOOKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Opens the view of the port at `pos` for a player: `PackagePortMenu`.
-fn open_view(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity) {
-    let mut snapshot = entity.items.clone();
-    snapshot.resize(rules::SLOTS, None);
-    let address = filter_of(&entity.nbt).filter(|a| !package_rules::is_blank(a));
-    let title = match address {
-        Some(address) => format!("Package Frogport \u{2192} {address}"),
-        None => "Package Frogport".to_owned(),
-    };
-    let dimension = host.dimension().to_owned();
-    let now = util::game_time(&*host);
-    if let Some(window) = host.open_menu_with_input(uuid, 2, Text::literal(title), snapshot.clone(), 0..rules::SLOTS) {
-        looked().insert(window, Looked { pos, dimension, snapshot, opened: now });
-        // `FrogportSounds.open`: 0.5, 1.
-        util::create_sound_at(host, "frogport_open", pos, 0.5, 1.0);
-    }
-}
-
-/// Whether a player is looking into the port at `pos` (it holds still).
-fn is_looked_into(pos: Pos, now: i64) -> bool {
-    looked().values().any(|l| l.pos == pos && rules::menu_pauses(l.opened, now))
-}
 
 pub fn hooks() -> Box<dyn Hooks> {
     // A Packager below a Frogport wakes it when it finishes a box (`wakeTheFrogs`).
@@ -147,11 +107,8 @@ pub fn target_of(nbt: &Compound) -> Option<Target> {
 /// `PackagePortBlockEntity.getFilterString`: the address filter, or none when the port doesn't
 /// accept packages.
 pub fn filter_of(nbt: &Compound) -> Option<String> {
-    let accepts = !util::has(nbt, ACCEPTS) || util::boolean(nbt, ACCEPTS);
-    accepts.then(|| match util::get(nbt, ADDRESS) {
-        Some(Tag::String(text)) => text.to_string_lossy(),
-        _ => String::new(),
-    })
+    let (address, accepts) = settings(nbt);
+    accepts.then_some(address)
 }
 
 /// The port as the rules see it: the container's slots and the animation.
@@ -238,6 +195,33 @@ pub fn catch(host: &mut dyn Host, pos: Pos, item: &ItemStack) -> bool {
     util::create_sound_at(host, "frogport_catch", pos, 1.0, 1.0);
     super::advancements::award(host, pos, create_kinetics::rules::advancements::FROGPORT);
     true
+}
+
+/// Each frog's last package to come near: when that was (`anticipate`). The client hears of it in the update tag.
+static NEARING_SINCE: std::sync::Mutex<std::collections::BTreeMap<Pos, i64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn nearing() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Pos, i64>> {
+    NEARING_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `FrogportBlockEntity.sendAnticipate`: a package for the frog at `pos` is about to pass it.
+pub(super) fn anticipate(host: &mut dyn Host, pos: Pos) {
+    let now = util::game_time(&*host);
+    if nearing().get(&pos).is_some_and(|since| (0..rules::ANIMATION_TICKS).contains(&(now - since))) {
+        return;
+    }
+    let Some(entity) = host.mod_block_entity(pos).filter(|entity| entity.id == ID) else { return };
+    let port = read(&entity);
+    if port.animating(now) || port.is_backed_up() {
+        return;
+    }
+    {
+        let mut nearing = nearing();
+        nearing.retain(|_, since| (0..rules::ANIMATION_TICKS).contains(&(now - *since)));
+        nearing.insert(pos, now);
+    }
+    host.block_entity_sync(pos);
 }
 
 /// `PackagerBlockEntity.wakeTheFrogs`: the frog above a packager pulls at once.
@@ -399,10 +383,6 @@ impl Hooks for Frogports {
         }
         let pos = event.pos;
         let now = util::game_time(host);
-        // Someone looks into it by hand: the view is a copy, so nothing moves meanwhile.
-        if is_looked_into(pos, now) {
-            return;
-        }
         let mut port = read(event.entity);
         let before = port.clone();
         let mut target = target_of(&event.entity.nbt);
@@ -416,6 +396,14 @@ impl Hooks for Frogports {
                 host.block_entity_sync(pos);
                 target = Some(found);
             }
+        }
+
+        if let (Some(animation), Some(target)) = (&port.animation, &target)
+            && animation.depositing
+            && now - animation.start == rules::CHAIN_SOUND_AT
+            && let Some(at) = super::chain_conveyor::exact_location(&*host, pos, target)
+        {
+            host.play_sound("minecraft:block.chain.step", at, BLOCKS, 0.25, 1.2);
         }
 
         for effect in port.tick(now) {
@@ -480,6 +468,10 @@ impl Hooks for Frogports {
         for key in [DEPOSIT, GOGGLES] {
             tag.insert(key.into(), Tag::Byte(i8::from(util::boolean(nbt, key))));
         }
+        tag.insert(super::package_port_screen::OPEN_COUNT.into(), Tag::Int(super::package_port_screen::looked_into(event.pos)));
+        if let Some(since) = nearing().get(&event.pos) {
+            tag.insert(NEARING.into(), Tag::Long(*since));
+        }
         tag.insert(YAW.into(), Tag::Float(crate::float(nbt, YAW).unwrap_or(0.0).to_bits()));
         Some(tag)
     }
@@ -524,8 +516,13 @@ impl Hooks for Frogports {
                 diff = [at[0] - (f64::from(pos[0]) + 0.5), at[1] - lower - (f64::from(pos[1]) + 0.5), at[2] - (f64::from(pos[2]) + 0.5)];
             }
         }
+        let anticipation = if util::has(nbt, NEARING) {
+            rules::anticipation((now - util::long(nbt, NEARING)) as f32 + partial)
+        } else {
+            0.0
+        };
         let yaw = if target.is_some() { rules::yaw_towards(diff[0], diff[2]) } else { passive_yaw };
-        let pose = rules::pose(diff, progress, depositing, 0.0);
+        let pose = rules::pose(diff, progress, depositing, super::package_port_screen::mouth(event), anticipation);
 
         let draw = &mut *event.draw;
         const CENTRE: [f32; 3] = [0.5; 3];
@@ -617,7 +614,7 @@ impl Hooks for Frogports {
         Flow::Continue
     }
 
-    /// `PackagePortBlockEntity.use` with an empty hand.
+    /// `FrogportBlockEntity.use`: Goggles go on its head, a Clipboard takes its address, anything else opens its screen.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -626,166 +623,56 @@ impl Hooks for Frogports {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.fake
-            || player.game_mode == util::SPECTATOR
-            || host.held_stack(player.uuid).is_some()
-            || host.player_equipment(player.uuid, crate::compat::EquipmentSlot::OffHand).is_some()
-        {
-            return Flow::Continue;
-        }
-        if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        let Some(entity) = host.mod_block_entity(pos) else {
-            return Flow::Cancel;
-        };
-        if player.sneaking {
-            let mut port = read(&entity);
-            let mut given = 0;
-            for slot in port.slots.iter_mut() {
-                if let Some(boxed) = slot.take() {
-                    given += 1;
-                    if let Some(rest) = host.give_stack(player.uuid, boxed) {
-                        util::spawn_item(host, player.position, &rest, [0.0; 3], 0);
-                    }
+        let held = host.held_stack(player.uuid);
+        if held.as_ref().is_some_and(|stack| &*stack.item == GOGGLES_ITEM) && player.game_mode != util::SPECTATOR {
+            let bare = host.mod_block_entity(pos).is_some_and(|entity| !util::boolean(&entity.nbt, GOGGLES));
+            if bare {
+                if util::first_click(host, player.uuid, pos) {
+                    host.change_mod_block_entity(pos, &mut |e| util::put(&mut e.nbt, GOGGLES, Tag::Byte(1)));
+                    host.block_entity_sync(pos);
+                    host.play_sound("minecraft:item.armor.equip_gold", util::centre(pos), BLOCKS, 0.5, 1.0);
                 }
-            }
-            if given > 0 {
-                host.change_mod_block_entity(pos, &mut |e| {
-                    store(e, &port);
-                });
-                host.block_entity_sync(pos);
-            }
-            host.action_bar(player.uuid, Text::literal(format!("Took {given} packages")));
-            return Flow::Cancel;
-        }
-        open_view(host, player.uuid, pos, &entity);
-        Flow::Cancel
-    }
-
-    /// `FrogportSounds.close` and the menu's slots: the view closes.
-    fn menu_input_closed(&self, host: &mut dyn Host, event: &mut MenuInputClosedEvent<'_>) {
-        let Some(open) = looked().remove(&event.window) else {
-            return;
-        };
-        let view: Vec<Option<ItemStack>> = event.slots.iter_mut().take(rules::SLOTS).map(Option::take).collect();
-        let (slots, back) = match host.mod_block_entity(open.pos).filter(|e| e.id == ID) {
-            Some(entity) => {
-                let mut block = entity.items.clone();
-                block.resize(rules::SLOTS, None);
-                rules::settle_menu(&open.snapshot, &block, view, items::is_package)
-            }
-            // The port is gone: everything goes back to the player.
-            None => (Vec::new(), view.into_iter().flatten().collect()),
-        };
-        if !slots.is_empty() {
-            host.change_mod_block_entity(open.pos, &mut |e| {
-                if e.items.len() != rules::SLOTS || e.items != slots {
-                    e.items = slots.clone();
-                }
-            });
-            host.block_entity_sync(open.pos);
-        }
-        let mut back = back.into_iter();
-        for slot in event.slots.iter_mut() {
-            if slot.is_none() {
-                *slot = back.next();
-            }
-        }
-        for rest in back {
-            util::spawn_item(host, util::centre(open.pos), &rest, [0.0; 3], 10);
-        }
-        let roll = host.level_random(&open.dimension).map_or(0.5, |random| random.next_float());
-        util::create_sound_at(host, "frogport_close", open.pos, 1.0, rules::close_pitch(roll));
-    }
-
-    /// A package goes into it; the Wrench picks the chain point again; a Name Tag sets the
-    /// address; goggles go on its head.
-    fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
-        let pos = event.pos;
-        if host.block(pos) != ID {
-            return Flow::Continue;
-        }
-        let stack = event.stack;
-        let Some(player) = host.acting_player() else {
-            return Flow::Continue;
-        };
-        if player.game_mode == util::SPECTATOR {
-            return Flow::Continue;
-        }
-        if &*stack.item == util::WRENCH {
-            if player.sneaking {
-                return util::wrench(host, pos, |_| {});
-            }
-            if !util::first_click(host, player.uuid, pos) {
                 return Flow::Cancel;
             }
-            let target = chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos));
-            let line = match &target {
-                Some(_) => "Frogport attached to the nearest chain point",
-                None => "No chain in range",
-            };
-            if let Some(target) = target {
-                rebind(host, pos, Some(&target), None);
-            }
-            host.action_bar(player.uuid, Text::literal(line.to_owned()));
-            return Flow::Cancel;
         }
-        let consumed = matches!(&*stack.item, "minecraft:name_tag" | "create:goggles") || items::is_package(stack);
-        if !consumed {
-            return Flow::Continue;
+        super::package_port_screen::used(host, pos, &player, held)
+    }
+
+    /// The sneaking Wrench picks it up.
+    fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
+        let sneaking = host.acting_player().is_some_and(|player| player.sneaking && player.game_mode != util::SPECTATOR);
+        if sneaking && &*event.stack.item == util::WRENCH && host.block(event.pos) == ID {
+            return util::wrench(host, event.pos, |_| {});
         }
-        if player.sneaking {
-            return Flow::Continue;
-        }
-        if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        if &*stack.item == "minecraft:name_tag" {
-            let name = stack.data().and_then(|d| d.custom_name_plain()).unwrap_or_default();
-            rebind(host, pos, None, Some(&name));
-            let line = if name.is_empty() { "Address cleared".to_owned() } else { format!("Address: {name}") };
-            host.action_bar(player.uuid, Text::literal(line));
-        } else if &*stack.item == "create:goggles" {
-            host.change_mod_block_entity(pos, &mut |e| {
-                if !util::boolean(&e.nbt, GOGGLES) {
-                    util::put(&mut e.nbt, GOGGLES, Tag::Byte(1));
-                }
-            });
-            host.block_entity_sync(pos);
-        } else if let Some(entity) = host.mod_block_entity(pos) {
-            let mut port = read(&entity);
-            let mut one = stack.clone();
-            one.count = 1;
-            if port.insert(one).is_ok() {
-                host.change_mod_block_entity(pos, &mut |e| {
-                    store(e, &port);
-                });
-                host.block_entity_sync(pos);
-                items::shrink_held(player.uuid, &stack.item);
-            }
-        }
-        Flow::Cancel
+        Flow::Continue
     }
 }
 
-/// `PackagePortBlockEntity.filterChanged` and a new target: the port leaves its old conveyor's
-/// tables and the new data is saved (`target`, or `address` where given).
-fn rebind(host: &mut dyn Host, pos: Pos, target: Option<&Target>, address: Option<&str>) {
+/// `addressFilter` and `acceptsPackages` of a package port's data; one that says nothing accepts.
+pub(super) fn settings(nbt: &Compound) -> (String, bool) {
+    let address = match util::get(nbt, ADDRESS) {
+        Some(Tag::String(text)) => text.to_string_lossy(),
+        _ => String::new(),
+    };
+    (address, !util::has(nbt, ACCEPTS) || util::boolean(nbt, ACCEPTS))
+}
+
+/// Writes them.
+pub(super) fn set_settings(nbt: &mut Compound, address: &str, accepts: bool) {
+    util::put(nbt, ADDRESS, Tag::String(address.into()));
+    util::put(nbt, ACCEPTS, Tag::Byte(i8::from(accepts)));
+}
+
+/// `PackagePortConfigurationPacket.applySettings`: the port leaves its conveyor's tables, and its next tick (`lazyTick`)
+/// registers it again under the new address.
+pub(super) fn configure(host: &mut dyn Host, pos: Pos, address: &str, accepts: bool) {
     if let Some(entity) = host.mod_block_entity(pos) {
         if let (Some(old), Some(filter)) = (target_of(&entity.nbt), filter_of(&entity.nbt)) {
             let offset = [-old.relative_pos[0], -old.relative_pos[1], -old.relative_pos[2]];
             super::chain_conveyor::deregister_port(&*host, conveyor_of(pos, &old), offset, &filter);
         }
     }
-    host.change_mod_block_entity(pos, &mut |e| {
-        if let Some(target) = target {
-            util::put(&mut e.nbt, TARGET, target_tag(target));
-        }
-        if let Some(address) = address {
-            util::put(&mut e.nbt, ADDRESS, Tag::String(address.into()));
-        }
-    });
+    host.change_mod_block_entity(pos, &mut |e| set_settings(&mut e.nbt, address, accepts));
     host.block_entity_sync(pos);
 }
 

@@ -37,7 +37,6 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Shared)
 }
 
-const DEPOT: &str = "create:depot";
 const MILLING: &str = "create:milling";
 /// `SoundSource.BLOCKS`.
 const BLOCKS: usize = 4;
@@ -236,7 +235,7 @@ fn slots(host: &dyn Host, point: &Point) -> std::ops::Range<usize> {
         // `MillstoneInventoryHandler.extractItem`: not from the input.
         PointType::Millstone => millstone::INPUT_SLOTS..millstone::INPUT_SLOTS + millstone::OUTPUT_SLOTS,
         PointType::Depot => {
-            if host.block(point.pos) == DEPOT {
+            if depot::is_depot(&host.block(point.pos)) {
                 0..DEPOT_SLOTS
             } else {
                 0..1
@@ -425,7 +424,7 @@ fn insert(host: &mut dyn Host, point: &Point, stack: ItemStack, simulate: bool) 
             put(host, pos, stack.clone(), simulate, limit.min(stack.count))
         }
         PointType::Depot => {
-            if host.block(pos) == DEPOT {
+            if depot::is_depot(&host.block(pos)) {
                 depot::handler_insert(host, pos, &stack, simulate)
             } else {
                 hand_over(host, pos, stack, simulate, true)

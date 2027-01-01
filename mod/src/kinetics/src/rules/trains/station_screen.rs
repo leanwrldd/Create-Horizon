@@ -393,6 +393,12 @@ impl TextField {
         self.cursor = 0;
     }
 
+    /// `moveCursorTo` without a selection.
+    pub fn place_cursor(&mut self, at: usize) {
+        self.selected = false;
+        self.cursor = at.min(self.chars.len());
+    }
+
     pub fn end(&mut self) {
         self.selected = false;
         self.cursor = self.chars.len();

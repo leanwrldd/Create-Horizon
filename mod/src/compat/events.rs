@@ -354,7 +354,7 @@ static SENT: std::sync::LazyLock<Mutex<std::collections::HashMap<[i32; 3], Compo
 
 /// `SyncedBlockEntity.getUpdateTag`: a block entity that names no tag of its own sends all its data. A client puts a tag over
 /// what it has, so a key that is gone from the data is sent empty, or the client would keep the old value.
-fn whole_tag(pos: [i32; 3], nbt: &Compound) -> Option<Compound> {
+pub fn whole_tag(pos: [i32; 3], nbt: &Compound) -> Option<Compound> {
     let mut sent = SENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if nbt.is_empty() && !sent.contains_key(&pos) {
         return None;
