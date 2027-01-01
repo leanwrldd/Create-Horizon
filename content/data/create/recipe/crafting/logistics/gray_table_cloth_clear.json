@@ -2,12 +2,10 @@
   "type": "minecraft:crafting_shapeless",
   "category": "misc",
   "ingredients": [
-    {
-      "item": "create:gray_table_cloth"
-    }
+    "create:gray_table_cloth"
   ],
   "result": {
-    "count": 1,
-    "id": "create:gray_table_cloth"
+    "id": "create:gray_table_cloth",
+    "count": 1
   }
 }

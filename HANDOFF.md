@@ -405,6 +405,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### CI was red from 2026-12-26 to 2027-01-01
+- Nobody looked, so a week of pushes to `develop` went out with it red. **Look at the run after each push** (`gh run list --branch develop`): a release runs the same checks and is refused.
+- `tools/check_ids.py` fails on every new channel or name of ours until it is in `tools/ids_outside_registries.txt`, with its reason.
+- `cargo horizon-mod check` compiles the mod for wasm too, though it is only built natively, and there is no way to opt out. Horizon's wasm API has no `entity_part` and no
+  `clipboard_text`: those two calls are behind `cfg(not(target_arch = "wasm32"))`. Locally: `cargo check --lib --target wasm32-unknown-unknown` in `target/check-all/mod`.
+
+### The recipe book (2027-01-01)
+- **No Create recipe ever reached the recipe book in survival:** the package had none of Create's unlock advancements. It has 1,005 now, from
+  `tools/recipe_unlocks.json` (the other 43 of Create's are for recipes that need another mod) through `tools/content/recipe_unlocks.py`. The game's condition is `recipes`; 1.21.1 says `recipe`.
+- **36 recipes have Create's ids now** (`create:crafting/kinetics/shaft`, not `create:shaft`), which the unlocks name. Data packs that replaced one under the old id must follow.
+- `gen_content.py` stops when an unlock names a recipe the mod lacks (`check_unlocks`).
+- Played on `native-fe2aeab-611c66485b72`, no panics: holding Andesite Alloy teaches its 43 recipes with the toast, the book lists them, and a click on the Shaft lays it out to craft.
+- The log says "unknown load conditions [neoforge:tag_empty]; file left out" for 27 crushing recipes of other mods' ores at every start. It is right to leave them out.
+
 ### Table Cloth shops, the stock keeper's hat, and the Weighted Ejector's funnel (2027-01-01)
 - **The price tag is a value box** (`Slot::PriceTag`, `FilterKind::Price`, `Behaviour::Price`): click it with an item to set the price, hold for the amount (1 to 100), an
   empty hand clears it; only the owner can. It hangs in front, or lies on top where a block stands in front. `/cloth price` and the sneaking click are gone. Saved as
@@ -419,10 +433,9 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - **`chute_inv::insert(.., simulate: true)` answers for any container** (it said "nothing fits"): the items are put in inside a transaction that is then taken back. The arm uses it
   too. `packager_inv.rs` still works it out from saved data.
 - **Recipes that reset an item** (`*_clear`) were in `content/` but not in the package, which is staged from `tools/content/*.py`: the 19 cloths, Requester, Gauge, Ticker and Link.
-  Compare `content/` with `target/package/` after adding content. Create's 1,048 recipe unlocks (`advancement/recipes/`) are missing the same way: no Create recipe
-  reaches the recipe book in survival.
-- Seen in game (`native-fe2aeab-6fb688796a1c`, `-a90259e7a372`), no panics: all of the above, a sale from the cloth to the package. Not seen: another player at a shop, the Clipboard's
-  white box round a cloth after its last fix, an old shop's price carried over.
+  Compare `content/` with `target/package/` after adding content.
+- Seen in game (`native-fe2aeab-6fb688796a1c`, `-a90259e7a372`), no panics: the above except what follows, and a sale from the cloth to the package. An empty
+  hand clearing the price and an Arm at a nearly full chest were played on `-611c66485b72`. Not seen: another player at a shop, the Clipboard's white box round a cloth after its last fix, an old shop's price carried over.
 
 ### Super Glue in the off hand, its sparks, and lava beside honey (2027-01-01)
 - **Super Glue in the off hand glues every block you place** to the one you put it on (`rules/super_glue.rs` `on_place`, glue `super_glue::placed`), one use

@@ -19,7 +19,7 @@ NAMES = {"block.create.turntable": "Turntable"}
 
 RECIPES = {
     # `crafting/kinetics/turntable`.
-    "turntable": {
+    "crafting/kinetics/turntable": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["P", "S"],
         "key": {"P": "#minecraft:wooden_slabs", "S": "create:shaft"},

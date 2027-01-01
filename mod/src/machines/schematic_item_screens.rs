@@ -93,7 +93,18 @@ fn pasted(host: &dyn Host, key: &str, modifiers: u32) -> Option<String> {
     if key != "key.keyboard.v" || modifiers & (CONTROL | SHIFT) != CONTROL {
         return None;
     }
-    host.new_client()?.clipboard_text().filter(|text| !text.is_empty())
+    clipboard(host).filter(|text| !text.is_empty())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn clipboard(host: &dyn Host) -> Option<String> {
+    host.new_client()?.clipboard_text()
+}
+
+/// Horizon's wasm API keeps the clipboard from a mod. The mod is built natively; `cargo horizon-mod check` compiles it for wasm too.
+#[cfg(target_arch = "wasm32")]
+fn clipboard(_: &dyn Host) -> Option<String> {
+    None
 }
 
 // --- the name of a selection ----------------------------------------------------------------------------------------

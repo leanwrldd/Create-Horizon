@@ -85,7 +85,7 @@ LOOT = {
 
 RECIPES = {
     # `recipe/crafting/kinetics/empty_blaze_burner`.
-    "empty_blaze_burner": {
+    "crafting/kinetics/empty_blaze_burner": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": [" I ", "IAI", " I "],
         "key": {"I": "#c:plates/iron", "A": "#c:netherracks"},

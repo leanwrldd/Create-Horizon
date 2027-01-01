@@ -66,7 +66,7 @@ NAMES = {
 
 RECIPES = {
     # `crafting/kinetics/speedometer`.
-    "speedometer": {
+    "crafting/kinetics/speedometer": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["C", "A"],
         "key": {"A": "create:andesite_casing", "C": "minecraft:compass"},
@@ -74,12 +74,12 @@ RECIPES = {
     },
     # `speedometer_from_conversion` and `stressometer_from_conversion` (`GAUGE_CYCLE`): the only
     # way to a Stressometer.
-    "speedometer_from_conversion": {
+    "crafting/kinetics/speedometer_from_conversion": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:stressometer"],
         "result": {"id": "create:speedometer"},
     },
-    "stressometer_from_conversion": {
+    "crafting/kinetics/stressometer_from_conversion": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:speedometer"],
         "result": {"id": "create:stressometer"},

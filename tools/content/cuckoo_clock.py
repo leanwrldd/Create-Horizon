@@ -37,14 +37,14 @@ MODELS = [f"create:block/cuckoo_clock/{name}"
 
 RECIPES = {
     # `crafting/kinetics/cuckoo_clock`.
-    "cuckoo_clock": {
+    "crafting/kinetics/cuckoo_clock": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["S", "C", "A"],
         "key": {"S": "#minecraft:planks", "C": "create:andesite_casing", "A": "minecraft:clock"},
         "result": {"id": "create:cuckoo_clock"},
     },
     # `crafting/kinetics/mysterious_cuckoo_clock`.
-    "mysterious_cuckoo_clock": {
+    "crafting/kinetics/mysterious_cuckoo_clock": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": [" C ", "CBC", " C "],
         "key": {"C": "#c:gunpowders", "B": "create:cuckoo_clock"},

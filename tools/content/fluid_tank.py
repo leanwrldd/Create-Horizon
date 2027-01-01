@@ -53,7 +53,7 @@ TAB = ["fluid_tank", "creative_fluid_tank"]
 
 RECIPES = {
     # `recipe/crafting/kinetics/fluid_tank`: the Creative Fluid Tank has none.
-    "fluid_tank": {
+    "crafting/kinetics/fluid_tank": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["B", "C", "B"],
         "key": {"B": "#c:plates/copper", "C": "#c:barrels/wooden"},

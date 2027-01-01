@@ -94,7 +94,7 @@ MODELS = [
 
 RECIPES = {
     # `recipe/crafting/kinetics/steam_engine`.
-    "steam_engine": {
+    "crafting/kinetics/steam_engine": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["P", "A", "C"],
         "key": {"P": "#c:plates/gold", "A": "create:andesite_alloy", "C": "#c:storage_blocks/copper"},

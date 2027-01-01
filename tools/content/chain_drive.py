@@ -33,20 +33,20 @@ NAMES = {
 
 RECIPES = {
     # `crafting/kinetics/encased_chain_drive` and `_from_zinc`.
-    "encased_chain_drive": {
+    "crafting/kinetics/encased_chain_drive": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:andesite_casing", "#c:nuggets/iron", "#c:nuggets/iron",
                         "#c:nuggets/iron"],
         "result": {"id": "create:encased_chain_drive"},
     },
-    "encased_chain_drive_from_zinc": {
+    "crafting/kinetics/encased_chain_drive_from_zinc": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:andesite_casing", "#c:nuggets/zinc", "#c:nuggets/zinc",
                         "#c:nuggets/zinc"],
         "result": {"id": "create:encased_chain_drive"},
     },
     # `crafting/kinetics/adjustable_chain_gearshift`.
-    "adjustable_chain_gearshift": {
+    "crafting/kinetics/adjustable_chain_gearshift": {
         "type": "minecraft:crafting_shapeless", "category": "misc",
         "ingredients": ["create:encased_chain_drive", "create:electron_tube"],
         "result": {"id": "create:adjustable_chain_gearshift"},

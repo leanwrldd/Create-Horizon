@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_postbox": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#create:postboxes"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "create:crafting/logistics/cyan_postbox_from_other_postbox"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_postbox"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create:crafting/logistics/cyan_postbox_from_other_postbox"
+    ]
+  }
+}

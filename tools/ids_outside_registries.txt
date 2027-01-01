@@ -70,3 +70,55 @@ create:track_targeting_item_selection
 create:logistics_frequency
 # The items vanilla makes fire resistant, as a tag the Encased Fan reads; the port has to declare it.
 create:fan_fire_resistant
+# More of the port's own: channels, and names it keeps block, item or player data under.
+create:address_ask
+create:address_offer
+create:blueprint_view
+create:cardboard_boxes
+create:clipboard_paste
+create:elevator_contact_edit
+create:elevator_contact_open
+create:fx
+create:gadget_shot
+create:gauge_connect
+create:gauge_edit
+create:gauge_item
+create:gauge_item_inventory
+create:gauge_item_open
+create:gauge_open
+create:gauge_view
+create:held_tool
+create:observer_stressometer
+create:outline
+create:package_port_edit
+create:package_port_view
+create:pick_package
+create:radial_wrench
+create:sand_paper_floor
+create:schematic_tool
+create:soul_pulse
+create:symmetry_effect
+create:symmetry_wand_edit
+create:symmetry_wand_open
+create:threshold_switch_edit
+create:threshold_switch_open
+create:threshold_switch_view
+create:toolbox_view
+create:track_extend
+create:track_stock
+create:worldshaper_edit
+create:worldshaper_open
+# Attribute modifiers of the Extendo Grip. Create has the first two; the entity reach is the port's.
+create:double_range_attribute_modifier
+create:extendo_grip_entity_range
+create:single_range_attribute_modifier
+# A texture of Create's (textures/misc/).
+create:misc/package_blur
+# Item definitions of the port's own, drawn by name (assets/create/items/ in the package).
+create:symmetry_mirror/crossplane_0
+create:symmetry_mirror/crossplane_1
+create:symmetry_mirror/plane_0
+create:symmetry_mirror/plane_1
+create:symmetry_mirror/tripleplane_0
+create:threshold_switch/torch_off
+create:threshold_switch/torch_on

@@ -639,6 +639,8 @@ impl mod_api::Hooks for Mod {
         }
         machines::layered_ore::register(r);
         machines::lava_contact::register(r);
+        // Horizon's wasm API has no entity parts. The mod is built natively; `cargo horizon-mod check` compiles it for wasm too.
+        #[cfg(not(target_arch = "wasm32"))]
         r.entity_part(create_kinetics::rules::package_entity::ENTITY, machines::package_entity::PackagePart);
         machines::item_copying::register(r);
         // Particle keys are issued at registration only; the glue's `send_particles` needs them later.

@@ -24,7 +24,7 @@ MODELS = ["block/mechanical_mixer/pole", "block/mechanical_mixer/head", "block/c
 
 RECIPES = {
     # `recipe/crafting/kinetics/mechanical_mixer`.
-    "mechanical_mixer": {
+    "crafting/kinetics/mechanical_mixer": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["S", "C", "I"],
         "key": {"S": "create:cogwheel", "C": "create:andesite_casing", "I": "create:whisk"},

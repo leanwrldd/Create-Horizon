@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_stone_types_tuff": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#create:stone_types/tuff"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "create:cut_tuff_bricks_from_stone_types_tuff_stonecutting"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_stone_types_tuff"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create:cut_tuff_bricks_from_stone_types_tuff_stonecutting"
+    ]
+  }
+}

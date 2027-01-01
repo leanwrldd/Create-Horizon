@@ -37,14 +37,14 @@ NAMES = {
 
 RECIPES = {
     # `crafting/kinetics/wooden_bracket`.
-    "wooden_bracket": {
+    "crafting/kinetics/wooden_bracket": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["SSS", "PCP"],
         "key": {"S": "#c:rods/wooden", "P": "#minecraft:planks", "C": "create:andesite_alloy"},
         "result": {"id": "create:wooden_bracket", "count": 4},
     },
     # `crafting/kinetics/metal_bracket`.
-    "metal_bracket": {
+    "crafting/kinetics/metal_bracket": {
         "type": "minecraft:crafting_shaped", "category": "misc",
         "pattern": ["SSS", "PCP"],
         "key": {"S": "#c:nuggets/iron", "P": "#c:ingots/iron", "C": "create:andesite_alloy"},

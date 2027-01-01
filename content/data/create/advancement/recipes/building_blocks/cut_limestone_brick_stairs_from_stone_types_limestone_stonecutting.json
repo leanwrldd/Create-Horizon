@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_stone_types_limestone": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#create:stone_types/limestone"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "create:cut_limestone_brick_stairs_from_stone_types_limestone_stonecutting"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_stone_types_limestone"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create:cut_limestone_brick_stairs_from_stone_types_limestone_stonecutting"
+    ]
+  }
+}
