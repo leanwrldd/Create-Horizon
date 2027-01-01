@@ -5,72 +5,25 @@
 //! is `machines/frogport.rs` and `machines/postbox.rs`; the chain is `rules::chain_conveyor`.
 //!
 //! Known differences from Create, for the README:
-//! - Create sets a Frogport's chain point by clicking on the chain (a client selection); here a
-//!   Frogport attaches to the nearest point of the conveyors in range when it is placed, and
-//!   the Wrench picks the nearest point again (`rules::chain_conveyor::nearest_target`).
-//! - The port's screen (address, "accepts packages" switch) is not here: the address comes from
-//!   a Name Tag, and a port always accepts packages. A Frogport's head doesn't open when it is
-//!   opened by hand or when a package is about to arrive (`anticipate`).
-//! - The Postbox's train station link isn't there (trains come last).
+//! - A Frogport placed without a click on the chain attaches to the nearest point of the conveyors in range
+//!   (`rules::chain_conveyor::nearest_target`); Create's item refuses to be placed.
 
 /// `PackagePortBlockEntity.inventory`: `SmartInventory(18)`.
 pub const SLOTS: usize = 18;
 
 /// `LerpedFloat.chase(1, 0.1, LINEAR)`: the animation's progress per tick, 10 ticks in all.
 pub const PROGRESS_PER_TICK: f32 = 0.1;
+/// A package being sent sounds on the chain at this tick (`CHAIN_STEP`, as the progress passes a fifth).
+pub const CHAIN_SOUND_AT: i64 = 2;
 /// The length of the animation in ticks.
 pub const ANIMATION_TICKS: i64 = 10;
 
 /// `lazyTick`'s period.
 pub const LAZY_PERIOD: i64 = 10;
 
-/// How long (ticks) a hand-opened port holds still for the one looking into it before it carries on whether the menu was
-/// closed or not (a player that left with the menu open): Create's menu shows the live inventory, here the view is a copy.
-pub const MENU_PAUSE_LIMIT: i64 = 6000;
-
-/// Whether a port opened at `opened` is held still at `now`.
-pub fn menu_pauses(opened: i64, now: i64) -> bool {
-    now - opened < MENU_PAUSE_LIMIT
-}
-
 /// `FrogportSounds.close`'s pitch: `1.25 + nextFloat * .25`.
 pub fn close_pitch(roll: f32) -> f32 {
     1.25 + roll * 0.25
-}
-
-/// The hand-opened menu closes (`PackagePortMenu`: 18 `SlotItemHandler`s of the port's `SmartInventory`, which takes only
-/// packages). `snapshot` is what the view showed when it opened, `block` what the port holds now, `view` what the view held
-/// at the close. A slot the player changed takes the new package (anything else goes back to the player) unless the port's own
-/// slot changed meanwhile, which then wins. Answers the port's slots and what goes back to the player.
-pub fn settle_menu<B: Clone + PartialEq>(
-    snapshot: &[Option<B>],
-    block: &[Option<B>],
-    view: Vec<Option<B>>,
-    is_package: impl Fn(&B) -> bool,
-) -> (Vec<Option<B>>, Vec<B>) {
-    let at = |list: &[Option<B>], i: usize| list.get(i).cloned().flatten();
-    let mut slots = Vec::with_capacity(SLOTS);
-    let mut back = Vec::new();
-    for i in 0..SLOTS {
-        let (before, now, shown) = (at(snapshot, i), at(block, i), view.get(i).cloned().flatten());
-        if shown == before {
-            slots.push(now);
-        } else if now != before {
-            // The port changed under the view: its slot stays, the player's stack goes back.
-            slots.push(now);
-            back.extend(shown);
-        } else {
-            match shown {
-                Some(stack) if is_package(&stack) => slots.push(Some(stack)),
-                Some(stack) => {
-                    back.push(stack);
-                    slots.push(None);
-                }
-                None => slots.push(None),
-            }
-        }
-    }
-    (slots, back)
 }
 
 /// How often a Frogport with no chain point looks for one (this port's own: Create sets the point
@@ -139,8 +92,9 @@ pub struct Pose {
 }
 
 /// The renderer's maths. `diff` is the vector to the target, from the port's centre, as the
-/// renderer takes it. `progress` is `None` when nothing is happening (the head at rest).
-pub fn pose(diff: [f64; 3], progress: Option<f32>, depositing: bool, opened_by_hand: f32) -> Pose {
+/// renderer takes it. `progress` is `None` when nothing is happening (the head at rest, or stirring as
+/// [`anticipation`] says).
+pub fn pose(diff: [f64; 3], progress: Option<f32>, depositing: bool, opened_by_hand: f32, anticipation: f32) -> Pose {
     let horizontal = (diff[0] * diff[0] + diff[2] * diff[2]).sqrt();
     let norm = (horizontal * horizontal + diff[1] * diff[1]).sqrt() as f32;
     let tongue_pitch = (diff[1].atan2(horizontal + 3.0 / 16.0)).to_degrees() as f32;
@@ -163,7 +117,7 @@ pub fn pose(diff: [f64; 3], progress: Option<f32>, depositing: bool, opened_by_h
         }
         None => {
             tongue_length = 0.0;
-            modifier = 0.0;
+            modifier = if anticipation > 0.0 { (1.0 - (anticipation * 1.25 * 2.0 - 1.0).powi(4)).max(0.0) } else { 0.0 };
             scale = 1.0;
             item_distance = 0.0;
         }
@@ -175,6 +129,11 @@ pub fn pose(diff: [f64; 3], progress: Option<f32>, depositing: bool, opened_by_h
         item_distance,
         scale,
     }
+}
+
+/// `anticipationProgress`, this many ticks after a package came near: up to 1 in ten ticks, and back to nothing.
+pub fn anticipation(ticks: f32) -> f32 {
+    if (0.0..ANIMATION_TICKS as f32).contains(&ticks) { ticks * PROGRESS_PER_TICK } else { 0.0 }
 }
 
 /// What a tick of the port's animation did.
@@ -282,36 +241,15 @@ impl<B: Clone> Port<B> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_menu_keeps_packages_and_sends_anything_else_back() {
-        let snapshot = vec![Some("a"), None, None, Some("b")];
-        let block = snapshot.clone();
-        // The player swapped slot 0's package for a stick, put a package in slot 1 and took slot 3's.
-        let view = vec![Some("stick"), Some("pkg"), None, None];
-        let (slots, back) = super::settle_menu(&snapshot, &block, view, |s| s.starts_with('p') || s.len() == 1);
-        assert_eq!(slots.len(), super::SLOTS);
-        assert_eq!(slots[0], None);
-        assert_eq!(slots[1], Some("pkg"));
-        assert_eq!(slots[3], None);
-        assert_eq!(back, vec!["stick"]);
-    }
-
-    #[test]
-    fn a_slot_the_port_changed_meanwhile_wins() {
-        let snapshot = vec![Some("a"), Some("b")];
-        // The frog sent "a" away and caught "c" in slot 1 while the menu was open.
-        let block = vec![None, Some("c")];
-        let view = vec![Some("a"), Some("x")];
-        let (slots, back) = super::settle_menu(&snapshot, &block, view, |_| true);
-        assert_eq!(slots[0], None);
-        assert_eq!(slots[1], Some("c"));
-        assert_eq!(back, vec!["x"]);
-    }
-
-    #[test]
-    fn an_unopened_pause_runs_out() {
-        assert!(super::menu_pauses(100, 150));
-        assert!(!super::menu_pauses(100, 100 + super::MENU_PAUSE_LIMIT));
+    fn the_mouth_shuts_at_a_random_pitch() {
         assert!((super::close_pitch(0.0) - 1.25).abs() < 1e-6 && (super::close_pitch(1.0) - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_head_stirs_before_a_package_arrives() {
+        let at = |ticks: f32| super::pose([0.0, 2.0, 2.0], None, false, 0.0, super::anticipation(ticks)).head_pitch;
+        assert_eq!((at(-1.0), at(0.0), at(10.0), at(99.0)), (0.0, 0.0, 0.0, 0.0));
+        assert!(at(4.0) > 59.0 && at(1.0) > 20.0 && at(8.0).abs() < 1e-3);
     }
 
     /// The in-game report: a Frogport placed by `setblock` never attached to the chain.
@@ -373,9 +311,9 @@ mod tests {
     #[test]
     fn the_tongue_reaches_out_and_back_while_sending() {
         let diff = [0.0, 2.0, 3.0];
-        let start = pose(diff, Some(0.0), true, 0.0);
-        let middle = pose(diff, Some(0.5), true, 0.0);
-        let end = pose(diff, Some(0.95), true, 0.0);
+        let start = pose(diff, Some(0.0), true, 0.0, 0.0);
+        let middle = pose(diff, Some(0.5), true, 0.0, 0.0);
+        let end = pose(diff, Some(0.95), true, 0.0, 0.0);
         assert!(start.tongue_length < 0.5);
         assert!(middle.tongue_length > start.tongue_length);
         assert!(middle.item_distance > 3.0);
@@ -383,10 +321,10 @@ mod tests {
         // The package grows as it is sent out.
         assert!(end.scale > start.scale);
         // At rest: no tongue, head up.
-        let rest = pose(diff, None, false, 0.0);
+        let rest = pose(diff, None, false, 0.0, 0.0);
         assert_eq!((rest.tongue_length, rest.head_pitch), (0.0, 0.0));
         // Held open by a click.
-        assert_eq!(pose(diff, None, false, 1.0).head_pitch, 60.0);
+        assert_eq!(pose(diff, None, false, 1.0, 0.0).head_pitch, 60.0);
     }
 
     #[test]

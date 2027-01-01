@@ -57,6 +57,8 @@ pub struct Menu {
     pub input: Range<usize>,
     /// The Toolbox's: what each compartment of the view's slots takes (`ToolboxInventory.isItemValid`).
     pub filters: Option<[Option<Item>; COMPARTMENTS]>,
+    /// A package port's: the view's slots take packages only.
+    pub packages_only: bool,
     /// The player is in creative (`hasInfiniteMaterials`).
     pub creative: bool,
     /// The drag under way, kept by the caller from click to click.
@@ -82,7 +84,7 @@ impl Menu {
         let mut player = player;
         player.resize(PLAYER_SLOTS, None);
         slots.extend(player);
-        Self { slots, cursor: None, size, input, filters: None, creative: false, drag: Drag::default(), dropped: Vec::new() }
+        Self { slots, cursor: None, size, input, filters: None, packages_only: false, creative: false, drag: Drag::default(), dropped: Vec::new() }
     }
 
     pub fn view(&self) -> &[Option<Stack>] {
@@ -94,6 +96,7 @@ impl Menu {
             return true;
         }
         self.input.contains(&slot)
+            && (!self.packages_only || super::package::is_package(&item.id))
             && self.filters.as_ref().is_none_or(|filters| {
                 item.fits && filters[slot / STACKS_PER_COMPARTMENT].as_ref().is_none_or(|filter| can_share(filter, item))
             })

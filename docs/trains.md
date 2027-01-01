@@ -376,7 +376,7 @@ Differences and what is left out:
 - **Mail** (`machines/train_mail.rs`, `postbox.rs`): Create has it (`runMailTransfer`). Only a Postbox links to a station
   (`TrainStationFrogportTarget.canSupport`); a Frogport links to a chain. Right-click a Track Station with a Postbox in hand to pick it,
   then place the Postbox within 5 blocks: its `Target` is `{type: "create:train_station", relative_pos}`. The Postbox's tick registers it
-  every 10 ticks (`lazyTick`), a Name Tag re-registers it (`filterChanged`). `TrainEvent::MailTransfer` now runs the transfer; the
+  every 10 ticks (`lazyTick`), a new address re-registers it (`filterChanged`). `TrainEvent::MailTransfer` now runs the transfer; the
   station's records and the offline buffers are saved in the station block entity as `Ports`; `port_packages` (Fetch Packages) is
   answered. Differences: no selection outline, particles are a command, no ComputerCraft events.
 - **Seating by lead**: `seat::leashed_by` (`SeatBlock.getLeashed`: a mob on the player's lead within 10 blocks, using

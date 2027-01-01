@@ -405,6 +405,21 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### The Postbox's and Frogport's screen (2027-01-01)
+- `package_port_screen.rs` (rules and glue): `PackagePortScreen`, a mod menu with Create's look for both blocks, whatever is in the hand (the Wrench too;
+  a sneaking Wrench picks the block up). 18 slots that take packages only, the address (25 letters, its tooltip), the "send and receive" or "only send"
+  switch and the target's icon when there is a target, and the confirm button. The edit goes to the server when the screen closes (`screen_closing`; a
+  container's menu name is already gone by then, so the screen is known by its id).
+- The old stand-ins are gone: the chest view, the Name Tag as address, taking packages out by sneaking. A Clipboard notes the port's address; Goggles can
+  be put on a frog. The Postbox's door and the frog's mouth stand open while somebody looks in, and a frog goes on working meanwhile.
+- A frog stirs when a package for it is four ticks away (`anticipate`), and the chain clinks as it hangs one on.
+- **The first module that answers `block_entity_update_tag` is the only one heard** (`forward.rs`): a second module can't add to another's tag.
+- `open_menu_with_input` and `compat/menu_input.rs` have no user any more.
+- Played on `native-fe2aeab-b4a56b6e2646` (and two builds before it), no panics: both screens with and without a target, packages in and out, stone refused, typing (with the inventory key),
+  Enter, Escape, the confirm button, the switch, the Clipboard, Goggles, the Name Tag, a sneaking Wrench, a package round the wheel from one frog to
+  another, a hopper filling either block while its screen is open, the block broken under an open screen, adventure mode (the address stays), the
+  mouth open and shut. **Not played:** two players looking in at once, a Postbox with a Station as its target.
+
 ### The Station is a Depot for a Schedule (2027-01-01)
 - `StationBlockEntity.depotBehaviour`: the Station has a Depot's slots, which take a Schedule only. `depot.rs` runs both blocks (`is_depot`, `accepts`), so
   dropped items, belts, funnels, chutes, hoppers, fans, arms, Presses, Spouts and Deployers meet a Station as they meet a Depot. A click with anything
@@ -1224,9 +1239,7 @@ Type-checked and unit-tested only (`tools/check_module.sh all`), **not built or 
 - **Sand Paper on copper** (`machines/sand_paper.rs`, `rules::copper_weathering::scrape_result`): right-click a weathered copper block (Create's
   shingles and tiles, and vanilla's copper family by name) scrapes one stage, a waxed one loses its wax; `sanding_long`, the paper wears by one
   (not in creative; written a tick later, either hand). No particles. Check stairs and slabs keep their state and a door.
-- **Frogport by hand** (`machines/frogport.rs`): an empty hand opens a two-row view of its 18 slots (`open_menu_with_input`), titled with its address,
-  with `frogport_open`; closing it plays `frogport_close` and puts the packages back (a non-package returns to the player). The frog holds still while
-  the view is open (up to 6000 ticks), so nothing is sent or caught under the player's hands. Address editing is still the Name Tag.
+- **Frogport by hand:** replaced by Create's own screen on 2027-01-01.
 - **Bells** (`machines/bell.rs`, the game's `bell_ring` hook): a Create bell's vanilla ring is cancelled and redone from `level_tick_post`:
   swing (block event 1), `peculiar_bell_use` (2, 0.94) or `haunted_bell_use` (4, 1). The Haunted Bell refuses a ring for 65 ticks, sends a dust pulse at dark
   spots within 10 blocks and for 20 ticks throws `soul` particles with a quiet `soul_escape`. Check that hitting, redstone and an arrow all ring
@@ -1472,7 +1485,7 @@ And what was found missing beside them: worn armour, the Cardboard Armour, stria
 
 - **Toolbox screen** (`machines/toolbox_screen.rs`, `rules/toolbox_screen.rs`): a menu type of the mod's own (`data/create/horizon/menu/toolbox.json`,
   `Registrar::menu_part`) with a slot for each compartment. The server works every click out on the box's 32 slots (`rules/menu_input.rs`) and sends
-  everyone looking in what it shows. The chest view (`open_menu_with_input`) is left to the Frogport. Played.
+  everyone looking in what it shows. Played.
 - **Diving gear** (`machines/diving.rs`): the air left above the hotbar, the boots' walk and jump under water, the netherite ones' walk through lava,
   no flames on the wearer's own screen. In third person they flicker: nothing in the render state turns off an entity's flames. Played.
 - **Worn armour** (`tools/content/worn_gear.py`, `machines/worn_gear.rs`): equipment assets name Create's sheets, which `atlases/blocks.json` takes

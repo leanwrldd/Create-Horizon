@@ -34,3 +34,6 @@ RECIPES = {
         "result": {"id": "create:package_frogport", "count": 1},
     },
 }
+
+# `AllMenuTypes.PACKAGE_PORT`: the 18 slots of a Frogport or a Postbox (`mod/src/machines/package_port_screen.rs`).
+FILES = {"data/create/horizon/menu/package_port.json": {"slots": 18, "data_slots": 0}}

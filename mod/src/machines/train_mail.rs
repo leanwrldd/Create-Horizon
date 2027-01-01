@@ -105,6 +105,11 @@ fn target_of(nbt: &Compound) -> Option<Pos> {
     }
 }
 
+/// `target != null` of a Postbox.
+pub(super) fn has_target(nbt: &Compound) -> bool {
+    target_of(nbt).is_some()
+}
+
 /// The station a player picked with a Postbox in the hand, in this dimension.
 pub(super) fn selection(host: &dyn Host, uuid: u128) -> Option<Pos> {
     lock(&SELECTED).get(&uuid).filter(|(dimension, _)| dimension == host.dimension()).map(|(_, pos)| *pos)

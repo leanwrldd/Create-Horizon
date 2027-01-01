@@ -96,6 +96,9 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
         | "create:powered_latch" | "create:powered_toggle_latch" => item != "create:wrench",
         // `StockTickerBlock.useItemOn`: a linked item is tuned to the ticker instead.
         "create:stock_ticker" => item != "create:wrench" && !logistics_item::is_linked_item(item),
+        // `FrogportBlock.useItemOn` and `PostboxBlock.useItemOn`: the screen opens, whatever is held.
+        "create:package_frogport" => true,
+        box_ if box_.ends_with("_postbox") => true,
         "create:hand_crank" | "create:analog_lever" | "create:desk_bell" | "create:lectern_controller" => true,
         // `SeatBlock.useItemOn`: the player sits down.
         seat if seat::colour_of_block(seat).is_some() => true,
