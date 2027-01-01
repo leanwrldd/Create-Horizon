@@ -106,8 +106,11 @@ fn keep(host: &dyn Host, client: bool, pos: Pos, material: Option<&Material>) {
 }
 
 /// `getLightEmission`. Asked on both sides as the chunk comes in and whenever the block or its light is looked at anew, which
-/// is when the rest is kept too.
+/// is when the rest is kept too. A Fluid Tank answers by itself: this is the one place the blocks' part asks.
 pub(crate) fn light_emission(host: &dyn Host, event: &mut mod_api::LightEmissionEvent) -> Option<u8> {
+    if let Some(light) = super::fluid_tank::light_emission(host, event) {
+        return Some(light);
+    }
     let pos = [event.pos.x, event.pos.y, event.pos.z];
     let found = in_world(host, event.state, pos).map(|(material, _)| material);
     // Only a server has handles of chunks.
@@ -134,6 +137,18 @@ pub(crate) fn relight(host: &mut dyn ServerHost, dimension: &str, pos: Pos) {
         && let Ok(mut late) = LATE.lock()
     {
         late.insert((dimension.to_owned(), [pos[0] >> 4, pos[2] >> 4]), RESEND_AFTER);
+    }
+}
+
+/// The blocks at `places` give another light, which their block entities already say: the server looks at them again, and
+/// their chunks go to the clients again once it has (see [`relight`]).
+pub(super) fn relight_blocks(host: &mut dyn ServerHost, dimension: &str, places: &[Pos]) {
+    let Some(level) = host.level(dimension) else { return };
+    for pos in places {
+        level.check_light(host, *pos);
+    }
+    if let Ok(mut late) = LATE.lock() {
+        late.extend(places.iter().map(|pos| ((dimension.to_owned(), [pos[0] >> 4, pos[2] >> 4]), RESEND_AFTER)));
     }
 }
 
