@@ -10,7 +10,7 @@
 //!   `when <n> <condition>`, `or <n> <condition>`, `unwait <n>`, `move <n> up|down`, `remove <n>`, `loop [on|off]`, `reset`,
 //!   `clear`. It works on the schedule in the main hand and writes it to the stack on the next inventory tick (a command can't
 //!   change a stack), so a second command in the same tick still sees the first.
-//! - No stop suggestions (`DestinationSuggestions`), no icons, no redstone link frequencies in a condition (it needs two item
+//! - No icons, no redstone link frequencies in a condition (it needs two item
 //!   slots), and a cargo condition's item is an id typed in the command.
 //! - Handing the schedule to a conductor (`handScheduleTo`, `ScheduleItemEntityInteraction`) needs a train with seated conductors
 //!   (part 3): a click on a seated mob does nothing special yet.

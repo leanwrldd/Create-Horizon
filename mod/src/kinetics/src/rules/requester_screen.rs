@@ -10,8 +10,7 @@
 //!   taken from the inventory. Shift-click on an inventory slot is `quickMoveStack` (the first empty ghost slot; repeats allowed).
 //! - Create sends the amounts by ghost-slot index but applies them by position in the saved list, so an order with a gap (slots 1 and 3
 //!   filled, 2 empty) gives the third item the second slot's amount. Here the amounts follow their slots.
-//! - The address box has no destination suggestions (`AddressEditBoxHelper`); the right button clears it, a click selects it all, Enter
-//!   lets go, as in `AddressEditBox`. Text longer than the box scrolls to keep the cursor in view.
+//! - Text longer than the box scrolls to keep the cursor in view.
 //! - The inventory key does not close the screen; Escape and the confirm button do. Only Shift multiplies the wheel step (as Create's
 //!   `mouseScrolled`: 1, or 10 with Shift); Ctrl does nothing.
 //! - Create's range rule (`BlockEntityConfigurationPacket`: `canInteractWithBlock(pos, 20)`) is [`can_interact`]: the block's box

@@ -10,6 +10,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use create_kinetics::rules::address_box::{Anchor, Ask};
 use create_kinetics::rules::gui_textures::{self as tex, Gui};
 use create_kinetics::rules::gui_textures_screens as art;
 use create_kinetics::rules::item_screen::{
@@ -22,6 +23,7 @@ use crate::compat::{
     ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text, TextExt,
 };
 
+use super::address_box::AddressBox;
 use super::gui_draw::{blit, blit_all};
 
 /// The mod's own screens belong to mod `create` (Ponder's, the station's and the value board's too: one is open at a time).
@@ -44,6 +46,8 @@ struct Open {
     /// The inventory slot whose item is on the cursor.
     carried: Option<usize>,
     address: TextField,
+    /// What is offered under the Package Filter's address.
+    suggest: Option<AddressBox>,
     selector: usize,
     last_options: Vec<String>,
     close: bool,
@@ -55,6 +59,7 @@ impl Open {
         address.set(&view.address);
         // `setFocused(addressBox)`.
         address.focus(view.kind == Kind::Package);
+        let suggest = (view.kind == Kind::Package).then(|| AddressBox::new(&Ask::Addresses));
         Open {
             view,
             deferred: None,
@@ -62,6 +67,7 @@ impl Open {
             size: [0, 0],
             carried: None,
             address,
+            suggest,
             selector: 0,
             last_options: Vec::new(),
             close: false,
@@ -163,6 +169,9 @@ impl Hooks for Screens {
                         open.take_view(view);
                     }
                 }
+                if let Some(suggest) = &mut open.suggest {
+                    suggest.tick(&open.address);
+                }
                 None
             } else {
                 c.take()
@@ -220,6 +229,9 @@ impl Hooks for Screens {
         }
         let mut c = client();
         let Some(open) = c.as_mut() else { return Flow::Continue };
+        if open.suggest.as_mut().is_some_and(|s| s.scroll(event.screen.mouse, event.scroll[1])) {
+            return Flow::Cancel;
+        }
         let layout = open.layout();
         if open.view.kind == Kind::Attribute
             && !open.view.options.is_empty()
@@ -248,6 +260,10 @@ impl Hooks for Screens {
         }
         let mut c = client();
         let Some(open) = c.as_mut() else { return Flow::Continue };
+        if open.suggest.as_mut().is_some_and(|s| s.key(&mut open.address, event.key)) {
+            open.address_edited();
+            return Flow::Cancel;
+        }
         if !open.address.focused || event.key == "key.keyboard.escape" {
             return Flow::Continue;
         }
@@ -265,6 +281,10 @@ impl Hooks for Screens {
 // --- clicks ------------------------------------------------------------------------------------------------------
 
 fn click(host: &dyn Host, open: &mut Open, mouse: [f32; 2], button: i32) {
+    if open.suggest.as_mut().is_some_and(|s| s.click(&mut open.address, mouse)) {
+        open.address_edited();
+        return;
+    }
     let layout = open.layout();
     let (left, top) = layout.corner();
     let kind = open.view.kind;
@@ -275,8 +295,12 @@ fn click(host: &dyn Host, open: &mut Open, mouse: [f32; 2], button: i32) {
         open.address.focus(false);
     }
     if button != 0 {
-        // The right button puts the picked item down.
+        // The right button puts the picked item down, and empties the address.
         open.carried = None;
+        if in_box {
+            open.address.set("");
+            open.address_edited();
+        }
         return;
     }
     if hit(layout.confirm_button()) {
@@ -293,7 +317,10 @@ fn click(host: &dyn Host, open: &mut Open, mouse: [f32; 2], button: i32) {
         return;
     }
     if in_box {
-        open.address.focus(true);
+        if !open.address.focused {
+            open.address.focus(true);
+            open.address.select_all();
+        }
         return;
     }
     for button in Button::of(kind) {
@@ -500,6 +527,14 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
         }
     }
 
+    if let Some(suggest) = &mut open.suggest {
+        let anchor = Anchor::below(left + ADDRESS_BOX.x, top + ADDRESS_BOX.y, ADDRESS_BOX.w, ADDRESS_BOX.h);
+        if suggest.draw(host, event.batch, &open.address, anchor, mouse) {
+            tip = None;
+        }
+        suggest.draw_hint(host, event.batch, anchor, mouse);
+    }
+
     // The copy on the cursor.
     if let Some(id) = open.carried.and_then(|slot| open.view.inventory_item(slot)) {
         host.item(event.batch, id, [mouse[0] - 8.0, mouse[1] - 8.0], 16.0);
@@ -541,6 +576,9 @@ fn trim(host: &dyn Host, text: &str, width: i32) -> String {
 /// An `EditBox` line: the text and the cursor.
 fn field(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, f: &TextField, x: i32, y: i32) {
     let text = f.value();
+    if f.is_selected() {
+        rect(host, event, x, y - 1, host.text_width(&text) as i32 + 1, 10, 0xA0_4C7FFF);
+    }
     host.text(event.batch, &text, [x as f32, y as f32], 0xFF_FFFF, false);
     if f.focused {
         let before: String = text.chars().take(f.cursor()).collect();

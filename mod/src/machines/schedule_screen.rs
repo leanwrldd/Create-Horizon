@@ -9,10 +9,11 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use create_kinetics::rules::address_box::{self, Anchor, Ask};
 use create_kinetics::rules::gui_textures::{self as tex, Blit, Gui};
-use create_kinetics::rules::trains::schedule::Schedule;
+use create_kinetics::rules::trains::schedule::{Schedule, ScheduleInstruction};
 use create_kinetics::rules::trains::schedule_screen::{
-    self as rules, Input, Out, ScheduleScreen, CARD_HEADER, CARD_WIDTH, HEIGHT, WIDTH,
+    self as rules, Input, Out, ScheduleScreen, Slot, CARD_HEADER, CARD_WIDTH, HEIGHT, WIDTH,
 };
 use create_kinetics::rules::trains::station_screen::{Rect, TextField};
 use crate::compat::{
@@ -20,6 +21,7 @@ use crate::compat::{
     ScreenClosingEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
 };
 
+use super::address_box::AddressBox;
 use super::gui_draw::blit;
 use super::schedule as item;
 use super::train_net as net;
@@ -55,9 +57,54 @@ struct Open {
     /// The window's size (GUI pixels) as of the last frame.
     size: [i32; 2],
     close: bool,
+    /// The stations offered under a stop's name, and the stop they were sorted out for.
+    suggest: AddressBox,
+    stop: Option<Slot>,
 }
 
 impl Open {
+    fn new(schedule: Schedule, items: Vec<String>) -> Open {
+        let screen = ScheduleScreen::new(schedule, items);
+        Open { screen, size: [0, 0], close: false, suggest: AddressBox::new(&Ask::Stations), stop: None }
+    }
+
+    /// The name being edited, of a stop (`DestinationInstruction`).
+    fn stop_name(&mut self) -> Option<(&mut AddressBox, &mut TextField)> {
+        let editor = self.screen.editor.as_mut()?;
+        let stop = matches!(editor.input, Input::Instruction(ScheduleInstruction::Destination { .. }));
+        stop.then_some(())?;
+        Some((&mut self.suggest, editor.text.as_mut()?))
+    }
+
+    /// `updateEditorSubwidgets`: an editor that turned to a stop offers the stations a train on this schedule can reach.
+    fn tick_stations(&mut self) {
+        let answered = self.suggest.answer();
+        let stop = self.stop_name().is_some().then(|| self.screen.editor.as_ref().map(|e| e.slot.clone())).flatten();
+        if stop.is_some() && (answered || stop != self.stop) {
+            let others = self.screen.schedule.entries.iter().enumerate().filter(|(i, _)| stop.as_ref() != Some(&Slot::Entry(*i)));
+            let filters: Vec<&str> = others
+                .filter_map(|(_, entry)| match &entry.instruction {
+                    ScheduleInstruction::Destination { text } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let offers = address_box::viable(&self.suggest.offers, &filters);
+            if let Some((suggest, name)) = self.stop_name() {
+                suggest.offer(offers, name);
+            }
+        }
+        self.stop = stop;
+        if let Some((suggest, name)) = self.stop_name() {
+            suggest.follow(name);
+        }
+    }
+
+    fn sync_name(&mut self) {
+        if let Some(editor) = &mut self.screen.editor {
+            editor.sync_text();
+        }
+    }
+
     fn corner(&self) -> (i32, i32) {
         ((self.size[0] - WIDTH) / 2, (self.size[1] - HEIGHT) / 2)
     }
@@ -86,7 +133,7 @@ impl Hooks for Screens {
         }
         let Some((schedule, items)) = std::str::from_utf8(event.data).ok().and_then(rules::decode_open) else { return };
         if host.mod_screen_open(MOD) {
-            *client() = Some(Open { screen: ScheduleScreen::new(schedule, items), size: [0, 0], close: false });
+            *client() = Some(Open::new(schedule, items));
         }
     }
 
@@ -102,6 +149,7 @@ impl Hooks for Screens {
                 && !open.close
             {
                 open.screen.tick();
+                open.tick_stations();
                 None
             } else {
                 c.take()
@@ -148,6 +196,10 @@ impl Hooks for Screens {
         if open.size[0] == 0 {
             return Flow::Cancel;
         }
+        if open.stop_name().is_some_and(|(suggest, name)| suggest.click(name, event.screen.mouse)) {
+            open.sync_name();
+            return Flow::Cancel;
+        }
         let rel = open.rel(event.screen.mouse);
         let shift = host.has_shift_down();
         let measure = |s: &str| host.text_width(s);
@@ -165,6 +217,9 @@ impl Hooks for Screens {
         }
         let mut c = client();
         let Some(open) = c.as_mut() else { return Flow::Continue };
+        if open.stop_name().is_some_and(|(suggest, _)| suggest.scroll(event.screen.mouse, event.scroll[1])) {
+            return Flow::Cancel;
+        }
         let rel = open.rel(event.screen.mouse);
         let measure = |s: &str| host.text_width(s);
         open.screen.scrolled(rel, event.scroll[1] as f32, host.has_shift_down(), &measure);
@@ -187,6 +242,10 @@ impl Hooks for Screens {
         }
         let mut c = client();
         let Some(open) = c.as_mut() else { return Flow::Continue };
+        if open.stop_name().is_some_and(|(suggest, name)| suggest.key(name, event.key)) {
+            open.sync_name();
+            return Flow::Cancel;
+        }
         if event.key == "key.keyboard.escape" {
             // Escape leaves the editor first, then the screen.
             return if open.screen.escape() { Flow::Continue } else { Flow::Cancel };
@@ -373,6 +432,17 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     } else {
         draw_list(host, event, open, (left, top), textured);
         draw_editor(host, event, open, (left, top), textured, &mut tip);
+        let mouse = event.screen.mouse;
+        let at = open.screen.editor.as_ref().and_then(|e| e.fields.iter().find(|f| matches!(f.kind, rules::FieldKind::Text { .. })));
+        if let Some((x, width)) = at.map(|f| (left + rules::LINE_X + f.x + 5, f.w - 9))
+            && let Some((suggest, name)) = open.stop_name()
+        {
+            // `topPos + 33`, and the 72 of `showSuggestions`.
+            let anchor = Anchor { x, y: top + 92, width, list_y: top + 105, up: false };
+            if suggest.draw(host, event.batch, name, anchor, mouse) {
+                tip = None;
+            }
+        }
     }
     if let Some(lines) = tip {
         let lines: Vec<Text> = lines.into_iter().map(Text::literal).collect();

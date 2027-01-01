@@ -380,6 +380,13 @@ fn restocked_packager(host: &dyn Host, pos: Pos) -> Option<Pos> {
     (host.block(behind) == PACKAGER).then_some(behind)
 }
 
+/// `FactoryPanelBehaviour.getFrogAddress`: the address of the Frogport on the Packager the gauge at `pos` is on.
+pub(super) fn port_address(host: &dyn Host, pos: Pos) -> Option<String> {
+    let above = util::add(restocked_packager(host, pos)?, [0, 1, 0]);
+    let port = host.mod_block_entity(above).filter(|e| e.id == super::frogport::ID)?;
+    Some(super::frogport::settings(&port.nbt).0).filter(|address| !address.trim().is_empty())
+}
+
 /// What the Packager at `packager` holds of `key`.
 fn held_of(host: &mut dyn Host, packager: Pos, key: &ItemStack) -> u32 {
     let Some(facing) = util::facing(&*host, packager, "facing") else {

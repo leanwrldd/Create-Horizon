@@ -405,6 +405,19 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### Suggestions under address boxes, and the Postbox's flag (2027-01-01)
+- **`rules/address_box.rs`** is Create's `DestinationSuggestions` on vanilla's `SuggestionsList`; **`machines/address_box.rs`** has the `AddressBox` a window
+  keeps. A window with such a box makes one when it opens (`AddressBox::new(&Ask::…)`) and hands it the tick, the keys, the clicks and the wheel **before** its own
+  code, and draws it last. Used by the Package Filter, Redstone Requester, Factory Gauge and Stock Keeper (addresses), and the Schedule (stations).
+- **The offers come from the server** (`create:address_ask` with a number, `create:address_offer` with the same): clipboards in the 36 slots and those standing within
+  32 blocks (`LevelRef::block_entities`), for a gauge first the address of the Frogport on its Packager (`getFrogAddress`). The Schedule gets all stations of the
+  dimension with their network, and the client keeps the networks that have every other stop (`viable`).
+- As in Create, a list put away by Escape or by leaving the box comes back with Tab or when the text changes.
+- **The Postbox's flag** (`rules/postbox_flag.rs`) is saved as where it set off, from when, and which way; the client works out the angle.
+- Seen in game (build `4a323558a62b`): all five windows with their lists (typing, arrows, Tab, wheel, click; the Stock Keeper's goes up), carried and standing
+  clipboards, ticked entries left out, the gauge's Frogport first, the second stop limited to the first's network, the Clipboard hint with its tooltip, and the flag
+  going up past its place, settling and coming down. Not seen: a second player's clipboard, a dedicated server.
+
 ### The schematic items' tools and windows, and Create's keys (2027-01-01)
 - **Everything happens on the client now** (`schematic_client.rs`), as in Create: the click, the wheel and the keys answer at once, and the server is told
   (`rules::schematic_tools::Ask` on `create:schematic_tool`). `schematic.rs` writes it to the stack, prints, saves and keeps the `/schematic` commands. The
@@ -1383,7 +1396,7 @@ could not be sent, prints the old chat summary.
 
 Differences: the lower pane is a picture of the inventory, a click picks a COPY up (as the item screens), the ghost slot takes the stack's components on
 the server; amounts follow their slots (Create sends them by slot but applies them by list position, which shifts them when a slot is left empty between
-two filled ones); no destination suggestions on the address box; the inventory key does not close; only Shift multiplies the wheel (Create has no Ctrl);
+two filled ones); the inventory key does not close; only Shift multiplies the wheel (Create has no Ctrl);
 tooltip headers are not coloured (the kit's tooltips are plain text); the block is drawn flat at `(x + 245 + 6, y + 80 + 3)` size 48 (Create's `scale(3)`
 model; the 6 and 3 are a guess from the filters' `scale(4)` at `(+8, +4)`); no click sounds, no cursor blink. The Display Link screen's range check is a
 plain 20 blocks from the centre; this one is Create's exact rule.
@@ -1457,7 +1470,7 @@ Cloth in the hand, the address remembered, the category editor (taking a filter 
 the window closes when the player walks away, the ticker is broken or the keeper leaves.
 
 Known differences from Create:
-- No JEI sync button, no craftable-recipes strip, no address suggestions, no keeper or Blaze Burner drawn beside the window,
+- No JEI sync button, no craftable-recipes strip, no keeper or Blaze Burner drawn beside the window,
   no custom cursor while dragging the scroll bar, no click-to-place cursor in the text boxes, no item tooltips beyond the name.
 - A mod screen holds no item slots: items on the wire are numbered per session (`kid`) and the server looks the stack up, so an order cannot name what the stock
   does not hold. The category editor takes a filter from a picture of the inventory, and only when the screen closes (replaced or deleted filters go back then).

@@ -6,6 +6,7 @@
 pub mod actor;
 pub mod actor_facts;
 pub mod actor_misc;
+pub mod address_box;
 pub mod advancements;
 pub mod analog_lever;
 pub mod arm;
@@ -178,6 +179,7 @@ pub mod ponder_station;
 pub mod ponder_structure;
 pub mod ponder_timeline;
 pub mod portable_interface;
+pub mod postbox_flag;
 pub mod potato_cannon;
 pub mod potato_projectile;
 pub mod potion_facts;

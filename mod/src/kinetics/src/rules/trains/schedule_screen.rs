@@ -7,7 +7,7 @@
 //! - Create's ghost item slots (cargo filters, redstone link frequencies) are filled by dragging from the inventory shown under the
 //!   editor. A mod screen has no slots, so the inventory is a grid of the player's distinct items sent with the screen: click a slot,
 //!   then an item; a right click on the slot clears it.
-//! - No stop suggestions (`DestinationSuggestions`) and no per-instruction icons; the summaries are the command stand-in's English.
+//! - No per-instruction icons; the summaries are the command stand-in's English.
 //! - Scroll inputs also step on a click (left up, right down) as well as on the wheel.
 
 use super::schedule::{Schedule, ScheduleEntry, ScheduleInstruction, WaitCondition};

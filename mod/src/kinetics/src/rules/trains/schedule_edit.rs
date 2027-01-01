@@ -7,7 +7,7 @@
 //! (5 seconds). Conditions in one column all have to be met in turn; the columns are alternatives (the first to finish
 //! ends the wait), so `when` adds to the last column of a stop and `or` starts a column.
 //!
-//! Not here: the screen's drag and drop, the instruction and condition editors' widgets, the suggestions, the icons.
+//! Not here: the screen's drag and drop, the instruction and condition editors' widgets, the stations it offers, the icons.
 //! The cargo conditions take an item id (a filter item isn't a thing a command can hold); the redstone link takes none.
 
 use super::schedule::{

@@ -59,12 +59,17 @@ Schematicannon (whatever is held), the Schematic And Quill, the Schematic (sneak
 clicks and commands below that did the same before still work, but those of the Filters, the Sequenced Gearshift and the Display
 Link are gone: a click is what it is in Create.
 
+An address box (Package Filter, Redstone Requester, Factory Gauge, Stock Keeper) offers the addresses on your clipboards: every open
+entry that starts with `#`, on a clipboard you carry or one standing within 32 blocks. A Factory Gauge offers the address of the
+Frogport on its Packager first. The Schedule offers the stations of the dimension you are in, nearest first. Tab or a click takes
+the marked line, the arrow keys and the wheel go through them, Escape puts the list away.
+
 Still stand-ins:
 
 - sneaking with the Wrench picks the block up, as everywhere else;
 - an **item** in hand sets what it names (a filter), and an empty hand clears it;
-- the **Package Filter** (and any package) takes its address from `/address <text>` with it in the main hand (no
-  text clears it); a Packager reads the text of a sign touching it; a Frogport or Postbox has its address in its
+- a **package** takes an address from `/address <text>` with it in the main hand (no text clears it), and so does the
+  Package Filter, besides its screen; a Packager reads the text of a sign touching it; a Frogport or Postbox has its address in its
   screen, over the packages; a Chain Conveyor takes iron chains (click one, then another; a sneaking click on a chain with the
   Wrench takes it off);
 - the **Creative Worldshaper** has Create's screen (a sneaking right-click); a left-click on a block chooses the block to use.

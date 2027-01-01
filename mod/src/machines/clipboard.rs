@@ -8,7 +8,6 @@
 //! - Entries are text and a checkbox: the item icon of an entry (`ClipboardEntry.icon`) is kept when
 //!   present but there is no way to set it; the text is saved as a plain string (a valid text
 //!   component). A line of text starting with `[x]` is added ticked.
-//! - No address-box completion.
 //! - Copying settings from block to block (`ClipboardValueSettingsHandler`) is `clipboard_values.rs`.
 //! - The recipe that clears a clipboard (`clipboard_clear`) is Create's: one clipboard in a crafting
 //!   grid makes a fresh one.

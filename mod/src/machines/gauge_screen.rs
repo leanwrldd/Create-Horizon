@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use create_kinetics::rules::address_box::{Anchor, Ask};
 use create_kinetics::rules::factory_gauge::{Configuration, PanelPosition};
 use create_kinetics::rules::gauge_screen::{
     self as rules, Click, Connect, Edit, Input, Recipe, Screen, SetItem, Spot, View, ADDRESS_COLOUR, BOTTOM, CELLS, CONNECT_CHANNEL,
@@ -23,6 +24,7 @@ use crate::compat::serde_json::Value;
 use crate::compat::{Hooks, Host, ItemStack, NativeServerPlayer, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent};
 use crate::util;
 
+use super::address_box::AddressBox;
 use super::factory_gauge as gauge;
 use super::package as items;
 use super::screen_kit::{self as kit, Ctx, ModScreen};
@@ -223,7 +225,8 @@ impl Hooks for Screens {
             let Some((at, view)) = text.split_once('\n').and_then(|(at, view)| Some((rules::panel_of(at)?, View::decode(view)?))) else {
                 return;
             };
-            kit::open(host, Box::new(Settings { at, screen: Screen::new(view), close: false }));
+            let ask = Ask::Gauge(rules::panel_text(&at));
+            kit::open(host, Box::new(Settings { at, screen: Screen::new(view), suggest: AddressBox::new(&ask), close: false }));
         } else if event.channel == SET_OPEN_CHANNEL {
             kit::open(host, Box::new(Choice { set: SetItem::new(text), close: false }));
         }
@@ -344,6 +347,7 @@ fn window(c: &mut Ctx<'_>, sheet: &create_kinetics::rules::gui_textures::Gui, x:
 struct Settings {
     at: PanelPosition,
     screen: Screen,
+    suggest: AddressBox,
     close: bool,
 }
 
@@ -486,13 +490,20 @@ impl ModScreen for Settings {
             c.fill(ax + c.text_width(&before) as i32, ay - 1, 1, 10, CURSOR);
         }
 
-        if let Some(spot) = s.spot(left, top, c.mouse).filter(|spot| *spot != Spot::Address || !s.address.focused) {
+        let anchor = Anchor::below(ax, ay, at.w, at.h);
+        let covered = self.suggest.draw(c.host, c.batch, &s.address, anchor, c.mouse);
+        self.suggest.draw_hint(c.host, c.batch, anchor, c.mouse);
+        let s = &self.screen;
+        if let Some(spot) = s.spot(left, top, c.mouse).filter(|spot| !covered && (*spot != Spot::Address || !s.address.focused)) {
             let tip = self.tooltip(c, spot);
             c.tooltip(tip);
         }
     }
 
     fn click(&mut self, _: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, _: u32) {
+        if self.suggest.click(&mut self.screen.address, mouse) {
+            return;
+        }
         let (left, top) = self.screen.layout.corner(size);
         let click = self.screen.click(left, top, mouse, button);
         if click != Click::Nothing {
@@ -510,6 +521,9 @@ impl ModScreen for Settings {
     }
 
     fn scroll(&mut self, _: &dyn Host, size: [i32; 2], mouse: [f32; 2], dy: f64, modifiers: u32) {
+        if self.suggest.scroll(mouse, dy) {
+            return;
+        }
         let (left, top) = self.screen.layout.corner(size);
         if dy != 0.0
             && let Some((state, min, max)) = self.screen.scroll(left, top, mouse, dy > 0.0, modifiers & kit::SHIFT != 0)
@@ -526,6 +540,9 @@ impl ModScreen for Settings {
 
     fn key(&mut self, _: &dyn Host, key: &str, _: u32) -> bool {
         let address = &mut self.screen.address;
+        if self.suggest.key(address, key) {
+            return true;
+        }
         if !address.focused || key == "key.keyboard.escape" {
             return false;
         }
@@ -543,6 +560,10 @@ impl ModScreen for Settings {
         {
             self.screen.update(view);
         }
+    }
+
+    fn tick(&mut self, _: &dyn Host) {
+        self.suggest.tick(&self.screen.address);
     }
 
     /// `removed()`.
