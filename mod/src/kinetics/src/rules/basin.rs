@@ -166,6 +166,12 @@ pub fn assign_items(counts: &[u32], matches: &[Vec<bool>]) -> Option<Vec<u32>> {
     Some(taken)
 }
 
+/// `DummyCraftingContainer` and `getRemainingItems`: what the items taken leave behind, one for each item taken, slot by
+/// slot. `remainder` is what one item of a slot leaves (`getCraftingRemainingItem`).
+pub fn remaining_items<T>(taken: &[u32], remainder: impl Fn(usize) -> Option<T>) -> Vec<T> {
+    taken.iter().enumerate().flat_map(|(slot, count)| (0..*count).map(move |_| slot)).filter_map(remainder).collect()
+}
+
 /// The fluid pass of `BasinRecipe.apply`, with its quirks: an ingredient drains the tanks that
 /// match it in order, `required[i]` millibuckets in all. In the simulation a tank is skipped once
 /// the amount already planned out of it has reached what it holds, and that amount is only
@@ -361,6 +367,19 @@ mod tests {
         assert_eq!(assign_items(&[2], &vec![vec![true]; 3]), None);
         // An ingredient nothing matches.
         assert_eq!(assign_items(&[5], &[vec![false]]), None);
+    }
+
+    #[test]
+    fn each_item_taken_leaves_its_remainder() {
+        // Four honey bottles from the first slot, flour from the second, a water bucket from the last.
+        let left = |slot| match slot {
+            0 => Some("bottle"),
+            3 => Some("bucket"),
+            _ => None,
+        };
+        assert_eq!(remaining_items(&[4, 1, 0, 1], left), ["bottle", "bottle", "bottle", "bottle", "bucket"]);
+        // What isn't taken leaves nothing.
+        assert!(remaining_items(&[0, 2, 0, 0], left).is_empty());
     }
 
     #[test]

@@ -158,13 +158,6 @@ impl Breaker {
     }
 }
 
-/// `DirectionalKineticBlock.getStateForPlacement`, without the neighbouring shaft it prefers
-/// (`getPreferredFacing`): the block faces the player, or away from them when sneaking.
-/// `look` is `Direction.orderedByNearest(player)[0]`.
-pub fn placement_facing(look: Dir, sneaking: bool) -> Dir {
-    if sneaking { look } else { look.opposite() }
-}
-
 /// `Direction.getClockWise(Axis)`: `facing` a quarter turn clockwise seen from the positive end
 /// of `axis`; unchanged when it lies along the axis.
 pub fn clockwise(facing: Dir, axis: Axis) -> Dir {
@@ -396,13 +389,6 @@ mod tests {
         assert_eq!(id, breaker_id([5, 64, -3]));
         assert_ne!(id, breaker_id([6, 64, -3]));
         assert!(breaker_id([i32::MAX, i32::MIN, 17]) < 0);
-    }
-
-    #[test]
-    fn the_drill_faces_the_player() {
-        assert_eq!(placement_facing(Dir::North, false), Dir::South);
-        assert_eq!(placement_facing(Dir::Down, false), Dir::Up);
-        assert_eq!(placement_facing(Dir::North, true), Dir::North);
     }
 
     #[test]

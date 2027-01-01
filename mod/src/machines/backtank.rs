@@ -4,7 +4,6 @@
 //! it is `diving.rs`. The numbers are `create_kinetics::rules::backtank`; this is the glue.
 //!
 //! Known differences from Create, for the README:
-//! - No air particles or fill effect.
 //! - A placed tank keeps its air in its block entity (`Air`, `Timer`) and gives it back as the
 //!   component when broken by a player, an explosion or a piston: the drop gets the air from the block
 //!   entity (untried when the block is broken by something other than a player).

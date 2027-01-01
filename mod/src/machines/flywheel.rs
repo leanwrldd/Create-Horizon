@@ -19,7 +19,7 @@ use create_kinetics::{Axis, Dir, Node, Kind};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host,
-    LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    LevelHost, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use super::encased;
@@ -189,10 +189,6 @@ impl Hooks for Flywheel {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
         encased::placement_state(level, event, &[ID])
-    }
-
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        encased::align_axis(host, event, &[ID]);
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {

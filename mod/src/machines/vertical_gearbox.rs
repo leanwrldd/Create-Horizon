@@ -3,8 +3,7 @@
 //! across the player's view. The rules are `create_kinetics::rules::vertical_gearbox`.
 //!
 //! Known differences from Create:
-//! - A placement hook can't read neighbours, so the block is placed with the player's axis and
-//!   lined up with a neighbouring shaft right after (`place_block`), as the encased shafts are.
+//! - The block is placed with the player's axis and lined up with a neighbouring shaft right after (`place_block`).
 //! - The item has Create's own name and model, and places the plain Gearbox block
 //!   (`"place_block": "create:gearbox"`); the crafting recipes are Create's
 //!   (`vertical_gearbox` and the two conversions).

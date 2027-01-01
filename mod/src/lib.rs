@@ -17,6 +17,7 @@ mod depot;
 mod draw;
 mod forward;
 pub(crate) mod kinetic;
+mod line_up;
 mod machines;
 mod parts;
 mod parts_gen;
@@ -33,14 +34,15 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use create_kinetics::rules::advancements::{HAND_CRANK, LAVA_WHEEL, WATER_WHEEL};
 use create_kinetics::generators::{
-    CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed, preferred_shaft,
+    CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed,
     wheel_score, wheel_speed,
 };
-use create_kinetics::{Axis, Dir, Kind, Networks, Node, looking};
+use create_kinetics::rules::line_up as rules;
+use create_kinetics::{Axis, Dir, Kind, Networks, Node};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, ContainerAcceptsEvent, BlockEntityRenderBoundingBoxEvent, DestroyBlockEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Direction,
-    EquipmentSlot, Flow, Hooks, Host, LevelHost, ModContainer, PlaceBlockEvent,
+    EquipmentSlot, Flow, Hooks, Host, LevelHost, ModContainer,
     RightClickBlockEvent, ServerTickEvent, ServerTickPhase, StandaloneModelsEvent,
     StateForPlacementEvent, Tag, UseItemOnEvent,
 };
@@ -454,66 +456,20 @@ impl Hooks for Core {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
         let context = event.context;
-        let (key, value) = match Block::of(&context.item)? {
+        let block = Block::of(&context.item)?;
+        let it = line_up::Placing::of(event);
+        let (key, value) = match block {
             // The shaft points out of the face clicked, as a log does.
             Block::Shaft | Block::Cogwheel | Block::LargeCogwheel | Block::Gearbox => {
                 ("axis", dir(context.face).axis().name())
             }
-            // The handle points out of the face clicked; its shaft goes into that block.
-            Block::HandCrank => ("facing", dir(context.face).name()),
-            // Facing the player (`HorizontalKineticBlock.getStateForPlacement`). Create first
-            // lines it up with a shaft beside it, which a placement hook can't read here.
-            Block::Press => ("facing", looking(context.yaw, 0.0).opposite().name()),
-            // WaterWheelBlock uses DirectionalKineticBlock's look direction as the fallback.
-            Block::WaterWheel => ("axis", looking(context.yaw, context.pitch).axis().name()),
-            // The shaft points at the player; away from them when sneaking.
-            Block::Motor => {
-                let look = looking(context.yaw, context.pitch);
-                let facing = if context.sneaking {
-                    look
-                } else {
-                    look.opposite()
-                };
-                ("facing", facing.name())
-            }
+            Block::HandCrank => ("facing", rules::crank(it.clicked, it.stance.sneaking, it.shaft()).name()),
+            Block::Press => ("facing", rules::press(it.stance, it.shaft()).name()),
+            // `WaterWheelBlock` is a `DirectionalKineticBlock`.
+            Block::WaterWheel => ("axis", rules::directional(it.stance, it.shaft()).axis().name()),
+            Block::Motor => ("facing", rules::motor(it.stance, it.shaft()).name()),
         };
         level.state_with_property(event.state, key, value).map(Some)
-    }
-
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        let (key, crank) = match Block::of(&event.stack.item) {
-            Some(Block::HandCrank) => ("facing", true),
-            Some(Block::WaterWheel) => ("axis", false),
-            _ => return,
-        };
-        if host.acting_player().is_none_or(|player| player.sneaking)
-            || matches!(event.stack.data().and_then(|data| data.other("minecraft:block_state")),
-                Some(Tag::Compound(properties)) if matches!(properties.get(&key.into()), Some(Tag::String(_))))
-        {
-            return;
-        }
-
-        // The placement context's LevelHost can't read block names. Align once
-        // after player placement, where Host can inspect each neighbor.
-        let preferred = preferred_shaft(|side| {
-            let pos = add(event.pos, side.normal());
-            let block = Block::of(&host.block(pos))?;
-            let axis = host.block_property(pos, "axis");
-            let facing = host.block_property(pos, "facing");
-            block.kind(|key| match key {
-                "axis" => axis.as_deref(),
-                "facing" => facing.as_deref(),
-                _ => None,
-            })
-        });
-        if let Some(side) = preferred {
-            let value = if crank {
-                side.opposite().name()
-            } else {
-                side.axis().name()
-            };
-            host.set_block_property(event.pos, key, value);
-        }
     }
 
     /// Turning a Hand Crank, with anything in hand or nothing, as Create's `HandCrankBlock.use`.

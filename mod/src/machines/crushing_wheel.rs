@@ -23,18 +23,17 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::advancements::{CRUSHER_MAXED, CRUSHING_WHEEL};
-use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::belt_input;
 use create_kinetics::rules::crushing_wheel::{
     self as rules, Clock, Phase, SLOTS,
 };
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 use super::advancements;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
     ContainerAcceptsEvent, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
-    PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use crate::{kinetic, recipes, util};
@@ -726,46 +725,13 @@ impl Hooks for Crushing {
         }
     }
 
-    /// `RotatedPillarKineticBlock.getStateForPlacement` without the shaft preference, which
-    /// `place_block` applies: the axis the player looks along.
+    /// `RotatedPillarKineticBlock.getStateForPlacement`.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != WHEEL {
-            return None;
-        }
-        let axis = looking(context.yaw, context.pitch).axis();
-        level
-            .state_with_property(event.state, "axis", axis.name())
-            .map(Some)
-    }
-
-    /// `RotatedPillarKineticBlock.getPreferredAxis`: a wheel set down beside shaft ends takes their axis.
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        if &*event.stack.item != WHEEL || host.acting_player().is_none_or(|p| p.sneaking) {
-            return;
-        }
-        let pos = event.pos;
-        let preferred = preferred_shaft(|side| {
-            let at = offset(pos, side, 1);
-            let id = host.block(at);
-            let axis = host.block_property(at, "axis");
-            let facing = host.block_property(at, "facing");
-            if id == WHEEL {
-                return axis.as_deref().and_then(Axis::from_name).map(Kind::Shaft);
-            }
-            crate::Block::of(&id)?.kind(|key| match key {
-                "axis" => axis.as_deref(),
-                "facing" => facing.as_deref(),
-                _ => None,
-            })
-        });
-        if let Some(side) = preferred {
-            host.set_block_property(pos, "axis", side.axis().name());
-        }
+        super::encased::placement_state(level, event, &[WHEEL])
     }
 
     /// The Wrench: sneak-click picks a wheel up, a click turns its axis.

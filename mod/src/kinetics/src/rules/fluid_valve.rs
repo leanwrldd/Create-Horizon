@@ -36,22 +36,6 @@ pub fn horizontal_direction(yaw: f32) -> Dir {
     }
 }
 
-/// `DirectionalAxisKineticBlock.getStateForPlacement` without the shaft beside it it would
-/// prefer: `(facing, axis_along_first)`. `look` is `getNearestLookingDirection`, `horizontal`
-/// `getHorizontalDirection`.
-pub fn placement(look: Dir, horizontal: Dir, sneaking: bool) -> (Dir, bool) {
-    let mut facing = look.opposite();
-    if sneaking {
-        facing = facing.opposite();
-    }
-    let along_first = if facing.axis() == Axis::Y {
-        horizontal.axis() == Axis::X
-    } else {
-        facing.axis() == Axis::Z
-    };
-    (facing, along_first)
-}
-
 /// `Direction.getClockWise(Axis)`: `facing` a quarter turn clockwise seen from the positive end of
 /// `axis`; unchanged when it lies along the axis.
 fn clockwise(facing: Dir, axis: Axis) -> Dir {
@@ -245,13 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn a_valve_is_placed_facing_the_player_with_its_shaft_across() {
-        // Looking south and level: faces north, `facing.axis == Z` so along the first coordinate.
-        assert_eq!(placement(Dir::South, Dir::South, false), (Dir::North, true));
-        assert_eq!(placement(Dir::South, Dir::South, true), (Dir::South, true));
-        // Looking down: faces up, along first when the player's horizontal direction is on X.
-        assert_eq!(placement(Dir::Down, Dir::East, false), (Dir::Up, true));
-        assert_eq!(placement(Dir::Down, Dir::South, false), (Dir::Up, false));
+    fn the_yaw_gives_the_horizontal_direction() {
         assert_eq!(horizontal_direction(-90.0), Dir::East);
     }
 

@@ -379,6 +379,18 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Blocks line up with what is beside them, and the helper's batch** (2027-01-01): `mod/src/line_up.rs` with `rules/line_up.rs`.
+- A placement hook can read its neighbours on this pin: `LevelHost::state_block` names a block, and the network's table knows the shaft ends
+  (`Placing::of(event)`, then a rule). Only what needs a `Host`, a pipe's ends, waits for `place_block` (pump, valve, Hose Pulley).
+- Bearings, Drill, Creative Motor, Hand Crank, Valve Handles, Press, Cuckoo Clocks, Hose and Rope Pulleys, both Water Wheels, Crushing Wheel, encased
+  shafts and drives, Deployer, Saw, Piston, Fluid Valve, Pump, gantry parts and Encased Fan all follow Create's `getStateForPlacement`, sneaking too.
+- A Deployer put over a depot, belt or basin faces down; before, it faced up.
+- From `fix/helper-batch`: Fluid Tanks give off their fluid's light; the Basin gives back buckets and bottles; Sand Paper shows the item it polishes
+  from the floor; mirror sparks and hand-tool animations go on behind an open screen.
+- Seen on `native-fe2aeab-d9e81b21e4d9`: each block above beside a shaft or pipe and with nothing near (several sneaking too); a lava tank at light 12, a
+  water one at 0; dough leaving the bucket, honey blocks the bottles; rose quartz on the paper. Not seen: a dedicated server's client, where the block
+  shows by the look until the server answers; the sparks behind a screen (too dark to tell); a Basin with no room for its bottles.
+
 **What used-up items leave behind, and the Encased Fan's rest** (2027-01-01): `Host::crafting_remainder` (the API's `item_crafting_remainder`).
 - The Millstone, Crushing Wheels (once a stack, as in Create), Saw, Press, washing, haunting and a Deployer's target give back the input's bucket or bottle; a used-up
   item in a Deployer's hand leaves its own there. None of Create's own recipes in these machines takes such an item, so it only shows with a data pack's.

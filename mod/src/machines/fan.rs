@@ -22,28 +22,29 @@
 //!   when its pitch has moved 0.1, as a playing sound can't change its pitch.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::advancements::{ENCASED_FAN, FAN_PROCESSING};
 use create_kinetics::rules::fan_particles::{self as particles, Particle};
 use create_kinetics::rules::fan::{
     self, Aabb, Carried, Cell, Flame, Haunted, Heat, Kind, Known, Passage, Progress, Segment,
 };
-use create_kinetics::{Dir, Kind as NodeKind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind as NodeKind, Node, Pos};
 use crate::compat::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
     EntityRef, Flow, Hooks, Holder, Host, ItemStack, LevelHost, NativeEffect, NativeServerPlayer,
-    NetFromServerEvent, ParticleOptions, PlaceBlockEvent, ParticleType, RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    NetFromServerEvent, ParticleOptions, ParticleType, RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
 
 use crate::compat::recipe_lookup::{self, Found, Input};
 use create_kinetics::rules::vanilla_recipes;
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{belt, depot, kinetic, util};
 
-use super::{advancements, chute, encased};
+use super::{advancements, chute};
 
 pub const ID: &str = "create:encased_fan";
 const PROPELLER: &str = "create:block/encased_fan/propeller";
@@ -57,8 +58,6 @@ const SMOKING: &str = "minecraft:smoking";
 const SMELTING: &str = "minecraft:smelting";
 const BLASTING: &str = "minecraft:blasting";
 
-/// Where the last fan was placed and the face clicked for it, from its placement to just after.
-static CLICKED: Mutex<Option<(Pos, Dir)>> = Mutex::new(None);
 
 struct Fan;
 
@@ -214,42 +213,21 @@ impl Hooks for Fan {
         draw(host, &mut *event.draw, facing, kinetic::speed(event.entity), event.pos);
     }
 
-    /// `EncasedFanBlock.getStateForPlacement`, without the chute and the shaft beside it: the
-    /// fan faces the player, or away from them when sneaking.
+    /// `EncasedFanBlock.getStateForPlacement`: towards a chute on the side clicked, else in line with a shaft beside it.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
+        if &*event.context.item != ID {
             return None;
         }
-        let look = looking(context.yaw, context.pitch);
-        // What lies beside it can only be read once it is placed (`place_block`).
-        let at = context.pos;
-        *CLICKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(([at.x, at.y, at.z], util::dir(context.face)));
-        let facing = fan::placement(look, context.sneaking, None, None);
-        level
-            .state_with_property(event.state, "facing", facing.name())
-            .map(Some)
-    }
-
-    /// `EncasedFanBlock.getStateForPlacement`: towards a chute on the side clicked, else in line with a shaft beside it.
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        if &*event.stack.item != ID {
-            return;
-        }
-        let (Some(player), pos) = (host.acting_player(), event.pos) else { return };
-        let clicked = CLICKED.lock().unwrap_or_else(PoisonError::into_inner).filter(|(at, _)| *at == pos).map(|(_, face)| face);
-        let chute = clicked.and_then(|face| {
-            [face.opposite(), face].into_iter().find(|side| chute::is_chute(&host.block(util::add(pos, side.normal()))))
+        let it = Placing::of(event);
+        let chute = [it.clicked.opposite(), it.clicked].into_iter().find(|side| {
+            level.state_block(level.block_state(util::add(it.pos, side.normal()))).is_some_and(|block| chute::is_chute(&block))
         });
-        let shaft = preferred_shaft(|side| encased::neighbour_kind(host, pos, side));
-        let facing = fan::placement(looking(player.yaw, player.pitch), player.sneaking, chute, shaft);
-        if util::facing(host, pos, "facing") != Some(facing) {
-            host.set_block_property(pos, "facing", facing.name());
-        }
+        let facing = fan::placement(it.stance.look, it.stance.sneaking, chute, line_up::preferred_facing(it.shaft()));
+        level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 
     /// The Wrench turns the fan round the face clicked (`IWrenchable.getRotatedBlockState`).

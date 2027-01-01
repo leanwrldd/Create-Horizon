@@ -27,8 +27,6 @@
 //!   clients). `Inventory` (the fake player's own inventory) and `Owner` are not saved: there is
 //!   no fake player, and nothing reads the owner.
 //! - No comparator.
-//! - A placed Deployer isn't lined up with a shaft beside it (`prefersConnectionTo`) and isn't set
-//!   facing down over a belt or a depot (`AssemblyOperatorBlockItem`).
 //! - The hit of a click on the hand is found from the player's eye ray (the hook doesn't give it),
 //!   against the shape's boxes; redstone is read by polling every tick (`neighborChanged`).
 //! - A swap with the player (right-click on the hand) puts the Deployer's stack in the player's
@@ -43,7 +41,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use create_kinetics::belt::Processing;
 use create_kinetics::rules::deployer::{self as rules, BeltView, Mode, Pose, State, Stroke};
 use create_kinetics::rules::drill;
-use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use super::advancements;
 use create_kinetics::rules::advancements::{DEPLOYER, FIST_BUMP as FIST_BUMP_AWARD, casing as casing_award};
 use crate::compat::{
@@ -59,6 +57,8 @@ use super::chute_inv as inv;
 use super::deployer_apply as apply;
 use super::deployer_use::{self as work, Crack, Items, SLOTS};
 use crate::belt::{self, BeltProcessor};
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{depot, kinetic, util};
 
 const ID: &str = "create:deployer";
@@ -835,23 +835,19 @@ impl Hooks for Deployers {
         }
     }
 
-    /// `DirectionalAxisKineticBlock.getStateForPlacement` without a shaft to prefer.
+    /// `DirectionalAxisKineticBlock.getStateForPlacement`: facing the player, its shaft in line with one beside it.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
+        if &*event.context.item != ID {
             return None;
         }
-        let look = looking(context.yaw, context.pitch);
-        let horizontal = rules::horizontal_direction(context.yaw);
-        let (facing, along_first) = rules::placement(look, horizontal, context.sneaking);
+        let it = Placing::of(event);
+        let (facing, along_first) = line_up::across(it.stance, it.shaft());
         let state = level.state_with_property(event.state, "facing", facing.name())?;
-        level
-            .state_with_property(state, "axis_along_first", bool_name(along_first))
-            .map(Some)
+        level.state_with_property(state, "axis_along_first", bool_name(along_first)).map(Some)
     }
 
     /// The Wrench: on the hand it toggles the mode (`DeployerBlock.onWrenched`), elsewhere it

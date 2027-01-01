@@ -13,7 +13,8 @@
 //! - Create keeps the item being polished in the paper (`SAND_PAPER_POLISHING`) and takes it out of
 //!   the other hand; here it stays in the other hand until the polish is done (see `machines/sand_paper.rs`).
 //!   The paper shows one of the other hand's items when that item polishes, and the other hand is left
-//!   out while it holds just that one item. An item polished from the floor is not shown on the paper.
+//!   out while it holds just that one item. An item polished from the floor shows on the paper (the server says which,
+//!   without its components) and still lies on the floor until the polish is done.
 //! - The use's ticks are counted from the client's own use hooks (start, tick, stop), where Create reads
 //!   `getUseItemRemainingTicks`; a use not heard of for half a second is left to the default pose.
 //! - Only the paper's own item model display (`item/generated`) is used: a resource pack's display for
@@ -27,7 +28,7 @@ use create_kinetics::rules::sandpaper as rules;
 use create_kinetics::rules::sandpaper_hand::{self as pose, Op};
 
 use crate::compat::adapter::Adapter;
-use crate::compat::events;
+use crate::compat::{events, ItemStack};
 
 /// The local player's use of a sand paper, as the client's use hooks told it.
 #[derive(Clone, Copy)]
@@ -40,6 +41,8 @@ struct InUse {
 }
 
 static IN_USE: Mutex<Option<InUse>> = Mutex::new(None);
+/// The item on the floor the use in hand polishes, as the server found it (`machines/sand_paper.rs`).
+static ON_FLOOR: Mutex<Option<String>> = Mutex::new(None);
 /// Whether each item polishes, by id: the recipes are asked once (they are reloaded rarely; a reload of a
 /// data pack that changes them is seen after a restart).
 static POLISHES: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
@@ -89,6 +92,21 @@ fn is_client(host: &mod_api::HostSide<'_>) -> bool {
     matches!(host, mod_api::HostSide::Client(_))
 }
 
+/// The server's word on a use that begins: the item it polishes from the floor, empty for none.
+pub(crate) fn found_on_floor(item: &str) {
+    *lock(&ON_FLOOR) = Some(item).filter(|item| !item.is_empty()).map(str::to_owned);
+}
+
+/// The item the paper polishes (`SandPaperItem.use`): the other hand's, else the one from the floor.
+fn target(host: &dyn mod_api::ClientHost, player: u128, other_hand: mod_api::Hand) -> Option<mod_api::ItemStack> {
+    let in_hand = held(host, player, other_hand)
+        .filter(|stack| stack.count() > 0 && !is_paper(stack) && polishes(host, stack));
+    in_hand.or_else(|| {
+        let item = lock(&ON_FLOOR).clone()?;
+        events::stack_new(host, &ItemStack::new(item.as_str(), 1))
+    })
+}
+
 /// `living_entity_use_item_start` on the client: the local player starts using a paper.
 pub(crate) fn use_start(host: &mod_api::HostSide<'_>, event: &mod_api::LivingEntityUseItemStartEvent<'_>) {
     if !is_client(host) || event.entity.is_some() || item_id(event.stack).is_none_or(|id| !rules::is_sand_paper(id)) {
@@ -121,6 +139,7 @@ pub(crate) fn use_tick(host: &mod_api::HostSide<'_>, event: &mod_api::LivingEnti
 pub(crate) fn use_over(host: &mod_api::HostSide<'_>, entity: Option<i32>) {
     if is_client(host) && entity.is_none() {
         *lock(&IN_USE) = None;
+        *lock(&ON_FLOOR) = None;
     }
 }
 
@@ -175,14 +194,9 @@ pub(crate) fn render_hand(host: &dyn mod_api::ClientHost, event: &mut mod_api::R
     draw.push();
     apply(draw, &pose::held(left, event.render.equip, use_pose));
     // `SandPaperItemRenderer`: the item being polished, a little turned, with a bob of its own.
-    if let Some(target) = held(host, event.render.player, other_hand)
-        && target.count() > 0
-        && !is_paper(&target)
-        && polishes(host, &target)
-    {
+    if let Some(mut one) = target(host, event.render.player, other_hand) {
         draw.push();
         apply(draw, &pose::polished_item(left, use_pose));
-        let mut one = target.clone();
         if one.set_count(1).is_ok() {
             draw.item(&one, mod_api::ItemDisplayContext::Gui, None, 0);
         }

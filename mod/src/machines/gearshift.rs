@@ -10,7 +10,7 @@ use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
-    PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use super::encased;
@@ -166,10 +166,6 @@ impl Hooks for SplitShaft {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
         encased::placement_state(level, event, &[self.id])
-    }
-
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        encased::align_axis(host, event, &[self.id]);
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {

@@ -33,6 +33,7 @@ DEFAULT = {"top": "true", "bottom": "true", "shape": "window", **{side: "false" 
 def _tank(map_color, components=None):
     value = block(STATES, DEFAULT, COPPER, map_color, render_shape="MODEL")
     value["properties"]["occludes"] = False  # `noOcclusion()`
+    value["properties"]["dynamic_light"] = True  # its fluid's (`machines/fluid_tank.rs` `light_emission`)
     if components:
         value["components"] = components
     return value

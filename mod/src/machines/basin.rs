@@ -20,20 +20,18 @@
 //!   beside and below is a Depot, a Belt, a Basin or a vanilla chest, barrel or hopper (Create asks
 //!   for a `DirectBeltInputBehaviour`, which funnels, tunnels and chutes also have: none exist here
 //!   yet). A Belt gets the item as an item entity dropped on it, a Depot has it put on it.
-//! - No recipe filter (the value box), no output animation, no fluid or item particles, no analog output.
 //! - Fluids are Horizon tanks: water, lava, milk (`neoforge:milk`, as Create's `c:milk` holds it),
 //!   `create:honey`, `create:chocolate` and `create:tea` hold and match. Only water and lava are
 //!   drawn with their own texture; any other fluid is drawn as a tinted box. Buckets of water,
 //!   lava and milk fill and empty the basin (the other fluid containers of `GenericItemFilling`
 //!   are not ported); a sponge drains it.
-//! - Items with a crafting remainder leave nothing behind (`getRemainingItems`).
 //! - Recipes: the `create:mixing` and `create:compacting` files, and vanilla's crafting recipes
 //!   (`Host::recipes_of_type("minecraft:crafting")`, data packs included) the way
 //!   `MechanicalMixerBlockEntity.matchStaticFilters` and `MechanicalPressBlockEntity.matchStaticFilters`
 //!   take them: shapeless ones of two or more ingredients to the mixer, shaped or shapeless ones of
 //!   four or nine identical ingredients to the press (`rules::vanilla_recipes`), each as a
 //!   `BasinRecipe.convertShapeless` (one ingredient per slot, one result). Brewing in the mixer
-//!   (`allowBrewingInMixer`) is missing.
+//!   (`allowBrewingInMixer`) comes from the game's brewing recipes (`potion_recipes`, `rules::potion_mixing`).
 
 // Shared with the mixer, which doesn't use every helper.
 #![allow(dead_code)]
@@ -791,8 +789,9 @@ fn accept_outputs(
 }
 
 /// `BasinRecipe.apply` on a copy of `contents`: the heat, the ingredients and room for the
-/// results. `rolled` are the results to hand out (Create rolls them once per application) or
-/// `None` to test with every result. The changed copy, or `None` where the recipe doesn't apply.
+/// results and for what the ingredients leave behind. `rolled` are the results to hand out (Create rolls
+/// them once per application) or `None` to test with every result. The changed copy, or `None` where the
+/// recipe doesn't apply.
 fn plan(
     host: &dyn Host,
     contents: &Contents,
@@ -819,6 +818,7 @@ fn plan(
         })
         .collect();
     let taken = rules::assign_items(&counts, &matrix)?;
+    let left = rules::remaining_items(&taken, |slot| host.crafting_remainder(next.items[slot].as_ref()?));
     for (slot, n) in taken.iter().enumerate() {
         if *n == 0 {
             continue;
@@ -861,7 +861,8 @@ fn plan(
         }
     }
     // Results.
-    let items: Vec<ItemStack> = rolled.unwrap_or_else(|| recipe.results.iter().map(|o| o.stack.clone()).collect());
+    let mut items: Vec<ItemStack> = rolled.unwrap_or_else(|| recipe.results.iter().map(|o| o.stack.clone()).collect());
+    items.extend(left);
     if !accept_outputs(host, &mut next, facing, &items, &recipe.fluid_results, target_has_tank) {
         return None;
     }

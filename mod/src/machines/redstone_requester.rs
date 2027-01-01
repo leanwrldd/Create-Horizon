@@ -14,7 +14,7 @@
 //!   `partial <true|false>` (`RedstoneRequesterScreen`: nine ghost slots, the address box, the partial switch).
 //!
 //! Known differences from Create:
-//! - The particles are not ported; the sounds are. The screen is `requester_screen.rs`.
+//! - The particles are `fx.rs`'s. The screen is `requester_screen.rs`.
 //! - The order and address are written from a player's memory, not carried in the item (see `logistics.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};

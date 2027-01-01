@@ -403,7 +403,7 @@ fn wear(host: &mut dyn Host, uuid: u128, tool: &ItemStack, by: i32) {
 /// `SymmetryHandler.onClientTick` and `drawEffect`: a spark over each of the player's mirrors every ten ticks, and the lines
 /// to what was changed.
 pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
-    if !compat::Adapter::Client(&*host).playing() {
+    if !util::in_world(&*host) {
         lock(&CLIENT).clear();
         lock(&LINES).clear();
         return;

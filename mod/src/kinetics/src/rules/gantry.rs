@@ -238,18 +238,10 @@ pub fn needs_axis_flip(facing: Dir, along_first: bool, towards: Dir, shaft: Opti
     valid_shaft_axis(facing, along_first) != shaft.axis()
 }
 
-/// `GantryCarriageBlock.getStateForPlacement`: `(facing, axis_along_first)`. The carriage faces
-/// the face clicked; `horizontal` is the player's horizontal direction and `shaft_behind` the
-/// gantry shaft's facing behind the new block.
-pub fn carriage_placement(clicked: Dir, horizontal: Dir, shaft_behind: Option<Dir>) -> (Dir, bool) {
-    // `DirectionalAxisKineticBlock.getStateForPlacement` without a neighbour it would prefer.
-    let along_first = if clicked.axis() == Axis::Y {
-        horizontal.axis() == Axis::X
-    } else {
-        clicked.axis() == Axis::Z
-    };
-    let flip = needs_axis_flip(clicked, along_first, clicked.opposite(), shaft_behind);
-    (clicked, along_first ^ flip)
+/// `GantryCarriageBlock.getStateForPlacement`: the `axis_along_first` of a carriage on the face `clicked`, from the one
+/// `DirectionalAxisKineticBlock` gives it and the facing of the gantry shaft behind it.
+pub fn carriage_placement(clicked: Dir, along_first: bool, shaft_behind: Option<Dir>) -> bool {
+    along_first ^ needs_axis_flip(clicked, along_first, clicked.opposite(), shaft_behind)
 }
 
 fn axis_dirs(axis: Axis) -> [Dir; 2] {
@@ -477,9 +469,9 @@ mod tests {
         // A shaft along the facing isn't a shaft for it.
         assert!(!needs_axis_flip(Dir::North, false, Dir::South, Some(Dir::South)));
         // Placed on a vertical shaft facing the player.
-        let (facing, along_first) = carriage_placement(Dir::North, Dir::North, Some(Dir::Up));
-        assert_eq!(facing, Dir::North);
-        assert_eq!(valid_shaft_axis(facing, along_first), Axis::Y);
+        for along_first in [true, false] {
+            assert_eq!(valid_shaft_axis(Dir::North, carriage_placement(Dir::North, along_first, Some(Dir::Up))), Axis::Y);
+        }
     }
 
     #[test]

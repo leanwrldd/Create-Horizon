@@ -8,25 +8,24 @@
 //! Its direction is its `facing`, not the rotation (`PumpBlockEntity.isPullingOnSide`): the
 //! Wrench turns it round.
 //!
-//! Known differences from Create: the pump's `facing` at placement
-//! follows the player (`DirectionalKineticBlock.getStateForPlacement`) but not the pipe beside it
-//! (`PumpBlock.getStateForPlacement` reads neighbours a placement hook can't), and what it reaches is
-//! looked at every second rather than on each neighbour's update.
+//! Known differences from Create: what it reaches is looked at every second rather than on each neighbour's update.
 
 use std::collections::HashMap;
 
 use create_kinetics::rules::pump::{
     self as rules, Cell, Side, solve_side,
 };
-use create_kinetics::{Dir, Kind, Node, looking};
+use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
-    StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
+    StandaloneModelsEvent, PlaceBlockEvent, StateForPlacementEvent, UseItemOnEvent,
 };
 
 use super::fluids::{self, MECHANICAL_PUMP};
 use super::pipe_flow;
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 type Pos = [i32; 3];
@@ -175,9 +174,19 @@ impl Hooks for Pump {
         if &*event.context.item != MECHANICAL_PUMP {
             return None;
         }
-        let look = looking(event.context.yaw, event.context.pitch);
-        let facing = if event.context.sneaking { look } else { look.opposite() };
+        let it = Placing::of(event);
+        let facing = line_up::directional(it.stance, it.shaft());
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
+    }
+
+    /// `PumpBlock.getStateForPlacement`: towards a pipe beside it, which only a `Host` can tell.
+    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
+        if &*event.stack.item != MECHANICAL_PUMP {
+            return;
+        }
+        let Some(it) = Placing::placed(host, event.pos) else { return };
+        let pipe = crate::line_up::pipes(host, event.pos);
+        crate::line_up::set(host, event.pos, "facing", line_up::pump(it.stance, it.shaft(), pipe).name());
     }
 
     /// The Wrench: sneak-click picks the pump up; a click reverses it (`PumpBlock.getRotatedBlockState`).
