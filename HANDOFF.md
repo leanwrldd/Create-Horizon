@@ -379,6 +379,16 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**What used-up items leave behind, and the Encased Fan's rest** (2027-01-01): `Host::crafting_remainder` (the API's `item_crafting_remainder`).
+- The Millstone, Crushing Wheels (once a stack, as in Create), Saw, Press, washing, haunting and a Deployer's target give back the input's bucket or bottle; a used-up
+  item in a Deployer's hand leaves its own there. None of Create's own recipes in these machines takes such an item, so it only shows with a data pack's.
+- A placed fan faces a chute on the side clicked or opposite, else lines up with a shaft beside it (`rules::fan::placement`, `fan.rs` `place_block`).
+- The wind a player in the air hears: `rules::fan::Wind`, one elytra loop of the client's (`fx.rs` `howl`, started and faded by `train_sounds::sync_loop`).
+- What is in the air no longer adds up fall distance.
+- Seen on `native-fe2aeab-3ea400ff905b` with a test data pack: every machine above but haunting; the fan beside a shaft, sneaking, under a chute, and with nothing near;
+  the loop starting once; a cow landing unhurt in the air where one beside it lost 8 health. Not seen: a player applying such an item by hand, the wind's loudness
+  (the tests are muted).
+
 **Create's own particles** (2027-01-01): `machines/fx.rs` with `rules/fx.rs`, `machines/crumbs.rs` with `rules/crumbs.rs`.
 - Three particle types of the mod (`air`, `air_flow`, `rotation_indicator`), each moved by a `ParticleProvider`. A provider gets the particle and four numbers, never a
   host: what it needs from the world is put in statics by the client's tick.

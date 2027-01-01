@@ -395,6 +395,10 @@ fn apply_recipe(host: &mut dyn Host, slots: &mut [Option<ItemStack>]) {
             util::merge(host, &mut list, made);
         }
     }
+    // Once for the whole stack, as in Create.
+    if let Some(left) = host.crafting_remainder(&input) {
+        util::merge(host, &mut list, left);
+    }
     for (index, stack) in list.into_iter().enumerate() {
         if index + 1 < SLOTS {
             slots[index + 1] = Some(stack);

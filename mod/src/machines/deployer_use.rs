@@ -149,22 +149,29 @@ pub(super) fn wear_held(host: &mut dyn Host, pos: Pos, items: &mut Items, amount
 }
 
 /// What a recipe takes of the held item, unless it is kept (`BeltDeployerCallbacks.activate`,
-/// `ManualApplicationRecipe`): a tool wears by one, anything else loses one.
-pub(super) fn use_up(host: &mut dyn Host, pos: Pos, items: &mut Items, keep_held: bool) {
-    if keep_held {
-        return;
-    }
+/// `ManualApplicationRecipe`): a tool wears by one, anything else loses one and may leave something behind.
+/// Answers whether the stack is used up.
+pub(super) fn use_up(host: &mut dyn Host, pos: Pos, items: &mut Items, keep_held: bool) -> bool {
     let Some(Some(stack)) = items.first_mut() else {
-        return;
+        return true;
     };
+    if keep_held {
+        return false;
+    }
     if rules::max_damage(&stack.item) > 0 {
         wear_held(host, pos, items, 1);
-        return;
+        return items[0].is_none();
     }
+    let left = host.crafting_remainder(stack);
     stack.count -= 1;
     if stack.count == 0 {
-        items[0] = None;
+        items[0] = left;
+        return true;
     }
+    if let Some(left) = left {
+        place_back(host, pos, items, left);
+    }
+    false
 }
 
 /// What came of a use of the held stack: the hand takes what it holds afterwards, and what else
@@ -670,6 +677,9 @@ mod tests {
             self.sounds.push(sound.to_owned());
             true
         }
+        fn crafting_remainder(&self, left: &ItemStack) -> Option<ItemStack> {
+            (&*left.item == "minecraft:honey_bottle").then(|| stack("minecraft:glass_bottle", 1))
+        }
     }
 
     fn stack(item: &str, count: u32) -> ItemStack {
@@ -723,6 +733,19 @@ mod tests {
         assert_eq!(items[0].as_ref().map(|s| s.damage), Some(0));
         use_up(&mut host, [0; 3], &mut items, false);
         assert_eq!(items[0].as_ref().map(|s| s.damage), Some(1));
+    }
+
+    #[test]
+    fn what_a_used_item_leaves_behind_stays_with_the_deployer() {
+        let mut host = World::default();
+        let mut items: Items = vec![None; SLOTS];
+        items[0] = Some(stack("minecraft:honey_bottle", 2));
+        // The bottle goes beside the honey, then into the emptied hand.
+        assert!(!use_up(&mut host, [0; 3], &mut items, false));
+        assert_eq!(items[0].as_ref().map(|s| (&*s.item, s.count)), Some(("minecraft:honey_bottle", 1)));
+        assert_eq!(items[1].as_ref().map(|s| &*s.item), Some("minecraft:glass_bottle"));
+        assert!(use_up(&mut host, [0; 3], &mut items, false));
+        assert_eq!(items[0].as_ref().map(|s| &*s.item), Some("minecraft:glass_bottle"));
     }
 
     #[test]

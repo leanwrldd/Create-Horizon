@@ -13,12 +13,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::display_link::bulb_glow;
+use create_kinetics::rules::fan::Wind;
+use create_kinetics::rules::trains::sounds::Loop;
 use create_kinetics::rules::fan_particles::{self as flow, AIR_FLOW, Emit};
 use create_kinetics::rules::fx::{self as rules, Jet, Mote, Wave};
 use create_kinetics::rules::ponder_particles::Rng;
 use create_kinetics::{Dir, Pos};
 
-use super::{backtank, chute, fan, fan_nozzle, logistics, steam_engine, steam_engine_whistle};
+use super::{backtank, chute, fan, fan_nozzle, logistics, steam_engine, steam_engine_whistle, train_sounds};
 use crate::compat::{
     self, Adapter, EquipmentSlot, Hooks, Host, NetFromServerEvent, ParticleOptions, ParticleType, PlaceBlockEvent,
     StandaloneModelsEvent, WorldPrimitivesEvent,
@@ -269,6 +271,9 @@ struct Client {
     sounding: HashSet<Pos>,
     /// `LinkWithBulbBlockEntity.pulse`: when a Stock Link last flashed.
     pulses: HashMap<Pos, i64>,
+    /// The wind of the fans the player is in, and its loop.
+    wind: Wind,
+    gust: Option<train_sounds::Playing>,
     /// Messages that wait for the client's tick, which may add particles.
     told: Vec<(Shown, Pos)>,
 }
@@ -362,6 +367,10 @@ fn blow(host: &mut dyn mod_api::ClientHost, pos: Pos, speed: f32) {
         let air = fan::client_air(&old, pos, facing, speed);
         fans().insert(pos, Air { built: now, speed, facing, air });
     }
+    if fans().get(&pos).and_then(|fan| fan.air.as_ref()).is_some_and(|air| felt(&*host, air)) {
+        let motion = host.camera_entity().and_then(|entity| entity.velocity(&*host)).unwrap_or_default();
+        client().wind.blow(speed, motion.iter().map(|v| v * v).sum::<f64>().sqrt());
+    }
     let born = {
         let fans = fans();
         fans.get(&pos).and_then(|fan| fan.air.as_ref()).and_then(|air| flow::born(&air.current(pos), &mut util::random_unit))
@@ -370,6 +379,33 @@ fn blow(host: &mut dyn mod_api::ClientHost, pos: Pos, speed: f32) {
         let [x, y, z] = pos.map(|v| v as f32);
         host.add_particle_data(&options, [x, y, z, util::random_unit()], at, [0.0; 3]);
     }
+}
+
+/// Whether the player feels a fan's air: in it, and neither a spectator nor flying in creative.
+fn felt(host: &dyn mod_api::ClientHost, air: &fan::Air) -> bool {
+    let Some(bounds) = host.camera_entity().and_then(|entity| entity.bounding_box(host)) else { return false };
+    let free = || {
+        host.local_player().is_some_and(|player| match player.game_mode(host).map(|mode| mode as i32) {
+            Some(util::SPECTATOR) => true,
+            Some(util::CREATIVE) => player.abilities(host).is_some_and(|abilities| abilities.flying),
+            _ => false,
+        })
+    };
+    air.touches(bounds) && !free()
+}
+
+/// The loop of the wind, brought to what the fans made of it this tick.
+fn howl(host: &dyn mod_api::ClientHost) {
+    let (target, mut gust) = {
+        let mut client = client();
+        (client.wind.tick(), client.gust.take())
+    };
+    if target.is_some() || gust.is_some() {
+        let at = host.camera_entity().and_then(|entity| entity.position(host)).unwrap_or_default();
+        let target = target.map(|(volume, pitch)| Loop { volume, pitch, at });
+        train_sounds::sync_loop(host, &mut gust, ("minecraft:item.elytra.flying", mod_api::SoundSource::Blocks), target, true, false, 0.0, at);
+    }
+    client().gust = gust;
 }
 
 /// The particles' own ticks (`ParticleEngine.tick`), and what the server and the flows asked for.
@@ -383,6 +419,7 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
     if host.is_paused() {
         return;
     }
+    howl(&*host);
     let (now, told) = {
         let old = Adapter::Client(&*host);
         let wearing = old.equipment(EquipmentSlot::Head).is_some_and(|stack| &*stack.item == super::goggles::GOGGLES);

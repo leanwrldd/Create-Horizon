@@ -12,19 +12,19 @@
 //!   the baked item tag `create:fan_fire_resistant` (the `minecraft:damage_resistant` of the game's
 //!   items; `FIRE_RESISTANT` in Create 1.21.1), which `recipe_for` does not cover.
 //! - Players are pushed by a message to their client (`push_player`), which a dedicated server's
-//!   movement check may not like; their fall distance and the anti-fly timer are not reset.
+//!   movement check may not like; the anti-fly timer is not reset.
 //! - A horse turning into a skeleton horse throws no flames, and drops its armour once (Create's
 //!   skeleton horse keeps a copy).
-//! - A processing recipe's crafting remainder (a bucket) is not returned.
 //! - The air is `create:air_flow` particles that each client makes itself (`fx.rs`, moved by `rules::fan_particles`). A
 //!   client looks up the current every 30 ticks, as the server does. Items in a processing segment throw their sparks from
 //!   the server.
-//! - No wind sound, no Encased Fan advancements, no chute interplay, and a placed
-//!   fan doesn't line up with a shaft beside it (`getPreferredFacing`).
+//! - The wind a player in the current hears (`AirCurrentSound`) is a loop of each client's own (`fx.rs`): it starts again
+//!   when its pitch has moved 0.1, as a playing sound can't change its pitch.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
+use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::advancements::{ENCASED_FAN, FAN_PROCESSING};
 use create_kinetics::rules::fan_particles::{self as particles, Particle};
 use create_kinetics::rules::fan::{
@@ -35,7 +35,7 @@ use crate::compat::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
     EntityRef, Flow, Hooks, Holder, Host, ItemStack, LevelHost, NativeEffect, NativeServerPlayer,
-    NetFromServerEvent, ParticleOptions, ParticleType, RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    NetFromServerEvent, ParticleOptions, PlaceBlockEvent, ParticleType, RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
 
@@ -43,7 +43,7 @@ use crate::compat::recipe_lookup::{self, Found, Input};
 use create_kinetics::rules::vanilla_recipes;
 use crate::{belt, depot, kinetic, util};
 
-use super::advancements;
+use super::{advancements, chute, encased};
 
 pub const ID: &str = "create:encased_fan";
 const PROPELLER: &str = "create:block/encased_fan/propeller";
@@ -56,6 +56,9 @@ const NEUTRAL: usize = 6;
 const SMOKING: &str = "minecraft:smoking";
 const SMELTING: &str = "minecraft:smelting";
 const BLASTING: &str = "minecraft:blasting";
+
+/// Where the last fan was placed and the face clicked for it, from its placement to just after.
+static CLICKED: Mutex<Option<(Pos, Dir)>> = Mutex::new(None);
 
 struct Fan;
 
@@ -223,10 +226,30 @@ impl Hooks for Fan {
             return None;
         }
         let look = looking(context.yaw, context.pitch);
-        let facing = if context.sneaking { look } else { look.opposite() };
+        // What lies beside it can only be read once it is placed (`place_block`).
+        let at = context.pos;
+        *CLICKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(([at.x, at.y, at.z], util::dir(context.face)));
+        let facing = fan::placement(look, context.sneaking, None, None);
         level
             .state_with_property(event.state, "facing", facing.name())
             .map(Some)
+    }
+
+    /// `EncasedFanBlock.getStateForPlacement`: towards a chute on the side clicked, else in line with a shaft beside it.
+    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
+        if &*event.stack.item != ID {
+            return;
+        }
+        let (Some(player), pos) = (host.acting_player(), event.pos) else { return };
+        let clicked = CLICKED.lock().unwrap_or_else(PoisonError::into_inner).filter(|(at, _)| *at == pos).map(|(_, face)| face);
+        let chute = clicked.and_then(|face| {
+            [face.opposite(), face].into_iter().find(|side| chute::is_chute(&host.block(util::add(pos, side.normal()))))
+        });
+        let shaft = preferred_shaft(|side| encased::neighbour_kind(host, pos, side));
+        let facing = fan::placement(looking(player.yaw, player.pitch), player.sneaking, chute, shaft);
+        if util::facing(host, pos, "facing") != Some(facing) {
+            host.set_block_property(pos, "facing", facing.name());
+        }
     }
 
     /// The Wrench turns the fan round the face clicked (`IWrenchable.getRotatedBlockState`).
@@ -562,6 +585,7 @@ fn affect_entities(
         let velocity =
             fan::push_velocity(body.velocity, flow, speed, body.sneaking, from_centre, c.reach);
         set_velocity(host, &body, velocity);
+        body.entity.reset_fall_distance(host.new_server());
 
         let distance = fan::aligned_distance_to_face(pos, facing, body.position);
         let Some(kind) = fan::kind_at_offset(&c.segments, c.reach, c.pushing, distance as f32)
@@ -618,6 +642,11 @@ pub(super) struct Air {
 }
 
 impl Air {
+    /// Whether a box `[min, max]` is in the current.
+    pub(super) fn touches(&self, bounds: [[f64; 3]; 2]) -> bool {
+        meets(bounds, self.bounds.0, self.bounds.1)
+    }
+
     pub(super) fn current(&self, fan: Pos) -> particles::Current<'_> {
         particles::Current {
             fan,
@@ -735,8 +764,9 @@ fn type_process(
             let recipe = crate::recipes::for_stack(host, recipe_type, stack)?;
             // `RecipeApplier.applyRecipeOn` (a roll of the results per item, equal stacks merged).
             let mut stacks = Vec::new();
+            let left = host.crafting_remainder(stack);
             for _ in 0..stack.count {
-                for piece in crate::recipes::roll(host, dimension, &recipe.results) {
+                for piece in crate::recipes::roll(host, dimension, &recipe.results).into_iter().chain(left.clone()) {
                     util::merge(host, &mut stacks, piece);
                 }
             }

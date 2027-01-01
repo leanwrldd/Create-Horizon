@@ -346,7 +346,7 @@ fn press_held(host: &mut dyn Host, pos: Pos, tracks: &mut u32, flat: &mut Vec<It
     let mut results = |host: &mut dyn Host, stack: &ItemStack| -> Option<Vec<ItemStack>> {
         let recipe = recipe_for(host, stack)?;
         flat.push(stack.clone());
-        let made = made_from(host, dimension, stack.count, &recipe);
+        let made = made_from(host, dimension, stack, stack.count, &recipe);
         pressed(host, pos, &made, tracks);
         Some(made)
     };
@@ -470,7 +470,7 @@ fn press_one(
     match press::in_world(stack.count) {
         InWorld::Convert => {
             // The whole stack, one roll per item (`RecipeApplier.applyRecipeOn`).
-            let made = made_from(host, dimension, stack.count, recipe);
+            let made = made_from(host, dimension, &stack, stack.count, recipe);
             pressed(host, pos, &made, tracks);
             let motion = host
                 .entity(id)
@@ -486,7 +486,7 @@ fn press_one(
             }
         }
         InWorld::TakeOne => {
-            let made = roll_once(host, dimension, recipe);
+            let made = made_from(host, dimension, &stack, 1, recipe);
             pressed(host, pos, &made, tracks);
             for made in made {
                 let motion = toss(host, dimension);
@@ -498,12 +498,13 @@ fn press_one(
     }
 }
 
-/// `RecipeApplier.applyRecipeOn(level, stack, recipe, ...)`: what `count` items of the recipe's
-/// input turn into, one roll of the results each, equal stacks topped up as they come.
-fn made_from(host: &mut dyn Host, dimension: &str, count: u32, recipe: &Recipe) -> Vec<ItemStack> {
+/// `RecipeApplier.applyRecipeOn(level, stack, recipe, ...)`: what `count` items of `stack` turn
+/// into, one roll of the results each and what the item leaves behind, equal stacks topped up as they come.
+fn made_from(host: &mut dyn Host, dimension: &str, stack: &ItemStack, count: u32, recipe: &Recipe) -> Vec<ItemStack> {
     let mut made: Vec<ItemStack> = Vec::new();
+    let left = host.crafting_remainder(stack);
     for _ in 0..count {
-        for piece in roll_once(host, dimension, recipe) {
+        for piece in roll_once(host, dimension, recipe).into_iter().chain(left.clone()) {
             merge(host, &mut made, piece);
         }
     }

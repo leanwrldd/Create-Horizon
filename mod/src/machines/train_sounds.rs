@@ -62,7 +62,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 // --- the client --------------------------------------------------------------------------------------------------------------------------
 
 /// What the glue keeps of a playing loop.
-struct Playing {
+#[derive(Clone, Copy)]
+pub(super) struct Playing {
     sound: mod_api::SoundRef,
     pitch: f32,
     at: [f64; 3],
@@ -156,10 +157,10 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 /// Brings one loop to what the rules say: started, faded to its volume, restarted when it must, or stopped.
 #[allow(clippy::too_many_arguments)]
-fn sync_loop(
+pub(super) fn sync_loop(
     host: &dyn mod_api::ClientHost,
     slot: &mut Option<Playing>,
-    event: &str,
+    (event, source): (&str, mod_api::SoundSource),
     target: Option<Loop>,
     relative: bool,
     attenuated: bool,
@@ -189,7 +190,7 @@ fn sync_loop(
         }
         None => {
             let at = if relative { camera } else { target.at };
-            let mut play = mod_api::SoundPlay::at(event, mod_api::SoundSource::Neutral, at)
+            let mut play = mod_api::SoundPlay::at(event, source, at)
                 .with_volume(target.volume)
                 .with_pitch(target.pitch)
                 .looping(0);
@@ -212,10 +213,10 @@ fn sync_train(host: &dyn mod_api::ClientHost, live: &mut Live, now: i64, camera:
         Some((a, b, c)) => (Some(a), Some(b), Some(c)),
         None => (None, None, None),
     };
-    let handles = &mut live.handles;
-    sync_loop(host, &mut handles.esque, "create:train", esque, riding, false, DRIFT, camera);
-    sync_loop(host, &mut handles.wheel, "create:train2", wheel, riding, false, DRIFT, camera);
-    sync_loop(host, &mut handles.seated, "create:train3", seated, riding, false, DRIFT, camera);
+    let (handles, source) = (&mut live.handles, mod_api::SoundSource::Neutral);
+    sync_loop(host, &mut handles.esque, ("create:train", source), esque, riding, false, DRIFT, camera);
+    sync_loop(host, &mut handles.wheel, ("create:train2", source), wheel, riding, false, DRIFT, camera);
+    sync_loop(host, &mut handles.seated, ("create:train3", source), seated, riding, false, DRIFT, camera);
     // The honk: one loop of the whistle's own sample.
     let honk = live.sounds.honk_loop;
     if let Some((low, _)) = handles.honk.as_ref() {
@@ -228,7 +229,7 @@ fn sync_train(host: &dyn mod_api::ClientHost, live: &mut Live, now: i64, camera:
     if let Some(honk) = honk {
         let mut slot = handles.honk.take().map(|(_, p)| p);
         let event = if honk.low { "create:whistle_train_manual_low" } else { "create:whistle_train_manual" };
-        sync_loop(host, &mut slot, event, Some(honk.sound), riding, true, HONK_DRIFT, camera);
+        sync_loop(host, &mut slot, (event, source), Some(honk.sound), riding, true, HONK_DRIFT, camera);
         handles.honk = slot.map(|p| (honk.low, p));
     }
 }
