@@ -17,8 +17,6 @@
 //!   seats here; mobs don't walk onto a seat of a block in the world.
 //! - `TamableAnimal.setInSittingPose` isn't done. Hostile mobs are seated too (`seatHostileMobs` defaults to true).
 //! - The Schedule item's cooldown (5 ticks) is kept per player here (Horizon's cooldown call isn't on the compat layer).
-//! - The hat (`EntityHats`, `BlazeBurnerRenderer`'s Train Hat) is decided by `schedule_hand::wears_train_hat` and
-//!   `burner_wears_hat` but not drawn: nothing here draws on a mob, and a carriage's burner head isn't drawn at all.
 //! - Messages go to the action bar in plain text (no colour: `applied_to_train` is green in Create), and the sounds are
 //!   `create:confirm` and `create:deny`.
 //!

@@ -25,7 +25,7 @@
 //! - Redstone Links and Display Links (`FactoryPanelSupportBehaviour`, `panel_support.rs`) are attached as panels are. A Redstone Link that receives a signal pauses the panel
 //!   (`checkForRedstoneInput`, every 40 ticks); a transmitting one sends 15 while a linked panel is satisfied with a target; a Display
 //!   Link with panels reads them as the "gauge status" source, one row each.
-//! - The bulb's glow isn't drawn a second time over itself (Create adds it as light).
+//! - The bulb's second glow lies over it as a see-through layer (Create adds it as light).
 //! - An untuned gauge item is refused on any block that isn't a linked block, so it doesn't open chests and the like either.
 
 use std::cell::RefCell;
@@ -1348,6 +1348,9 @@ fn draw_panels(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
             }
             place(draw, corner);
             host.draw_model(draw, &gauge_model(model), 0xFF_FFFF);
+            if let Some(strength) = geometry::bulb_light(glow) {
+                crate::draw::draw_glow(host, draw, &gauge_model(model), strength);
+            }
             draw.pop();
             draw.set_light(light);
         }

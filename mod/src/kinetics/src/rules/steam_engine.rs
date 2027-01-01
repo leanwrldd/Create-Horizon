@@ -551,6 +551,21 @@ pub fn helper_axis(yaw: f32, pitch: f32, connected: Dir) -> Axis {
     axis
 }
 
+/// Where a gauge's needle was last drawn, 0 to 1, and when (`BoilerData.gauge`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Needle {
+    pub value: f32,
+    pub time: f64,
+}
+
+/// `gauge.chase(target, 0.125, Chaser.EXP)`: each tick closes an eighth of what is left, from nothing for a boiler not seen
+/// before. (Create also lets a needle past the end tremble, but no target is past it.)
+pub fn needle(before: Option<Needle>, target: f32, now: f64) -> Needle {
+    let before = before.filter(|before| now >= before.time).unwrap_or(Needle { value: 0.0, time: now });
+    let value = target + (before.value - target) * 0.875_f32.powf((now - before.time) as f32);
+    Needle { value, time: now }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -966,6 +981,21 @@ mod tests {
         // Looking down but the only tank is at the side: it still attaches to the wall.
         let tank_north = |behind: Dir| behind == Dir::North;
         assert_eq!(placement(0.0, 50.0, Dir::Up, false, tank_north), Some(("wall", Dir::South)));
+    }
+
+    #[test]
+    fn the_needle_climbs_to_its_value() {
+        let first = needle(None, 0.8, 100.0);
+        assert_eq!(first.value, 0.0);
+        let next = needle(Some(first), 0.8, 101.0);
+        assert!((next.value - 0.1).abs() < 1e-6);
+        // However often it is drawn.
+        let halfway = needle(Some(needle(Some(first), 0.8, 100.5)), 0.8, 101.0);
+        assert!((halfway.value - next.value).abs() < 1e-6);
+        assert!((needle(Some(next), 0.8, 200.0).value - 0.8).abs() < 1e-4);
+        assert!(needle(Some(Needle { value: 0.8, time: 200.0 }), 0.0, 204.0).value < 0.5);
+        // A world left and another entered.
+        assert_eq!(needle(Some(next), 0.8, 5.0).value, 0.0);
     }
 
     #[test]

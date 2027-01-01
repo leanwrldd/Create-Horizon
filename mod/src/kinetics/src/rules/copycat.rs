@@ -5,10 +5,8 @@
 //! `CopycatSpecialCases`, `AllShapes.STEP_BOTTOM/STEP_TOP/CASING_3PX`. No game types.
 //!
 //! Known differences from Create:
-//! - Create crops the material's own model to the shape (`CopycatStepModel`, `CopycatPanelModel`,
-//!   `BakedModelHelper.cropAndMove`); here the material's whole block is drawn scaled into the shape
-//!   ([`draw_plan`]), so its texture is squashed instead of cut. A trapdoor material is drawn as
-//!   itself, and iron bars as the Copycat Bars model with its own texture, not the material's.
+//! - How the material is cut to the shape is in `copycat_faces`; [`draw_plan`] is for a material whose faces can't be had: its
+//!   whole block scaled into the shape. A trapdoor material is drawn as itself.
 //! - Which blocks are accepted is baked (`copycat_facts`): a full outline and full collision, no
 //!   block entity, no stair, not denied. `copycat_allow` (the barrel) is in.
 

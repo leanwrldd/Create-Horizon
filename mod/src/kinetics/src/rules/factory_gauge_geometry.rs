@@ -215,6 +215,11 @@ pub fn chase_glow(glow: f32, lit: bool, ticks: f64) -> f32 {
     target + (glow - target) * (1.0 - 0.175_f32).powf(ticks.max(0.0) as f32)
 }
 
+/// `renderBulb`: how strong (0 to 200) the light around a bulb of this glow is, if it shines. It is strongest on the way up.
+pub fn bulb_light(glow: f32) -> Option<u8> {
+    (glow >= 0.125).then(|| (200.0 * (1.0 - 2.0 * (glow - 0.75).powi(2)).clamp(0.0, 1.0)) as u8)
+}
+
 /// A moving piece of an arrow (`AllSpriteShifts.FACTORY_PANEL_CONNECTIONS`): the box and its top's place on the sheet, in texels.
 /// A line lies in the sheet's left half and an arrowhead in its right.
 pub fn moving_piece(head: bool, dir: Dir) -> ([f32; 3], [f32; 3], [f32; 4]) {
@@ -364,6 +369,15 @@ pub fn check_move(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bulb_shines_once_it_glows() {
+        assert_eq!(bulb_light(0.0), None);
+        assert_eq!(bulb_light(0.1), None);
+        assert_eq!(bulb_light(0.75), Some(200));
+        assert_eq!(bulb_light(1.0), Some(175));
+        assert!(bulb_light(0.2).is_some_and(|light| light < 90));
+    }
 
     #[test]
     fn a_move_is_checked() {

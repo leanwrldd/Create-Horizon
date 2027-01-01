@@ -19,7 +19,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use create_kinetics::rules::ct_blocks::{Near, TABLE, pick};
 use create_kinetics::rules::contraption::State;
-use create_kinetics::rules::ct_faces::{self, Drawn, Face, Faces};
+use create_kinetics::rules::ct_faces::{self, Drawn, Face, Faces, Place};
 use create_kinetics::{Pos, rules::ct_blocks};
 use crate::compat::{BlockEntityDraw, Host, NativeModelMaterial, NativeModelRenderOptions, NativeModelShade, NativeModelUvShift};
 use mod_api::{BlockAndTintGetter, BlockMetadata, FaceSpritePicker, PickedFace, SpritePick};
@@ -96,28 +96,46 @@ pub fn keep_faces(event: &mod_api::ModifyBakingResultEvent<'_, '_>) {
     *FACES.write().unwrap_or_else(PoisonError::into_inner) = Some(kept);
 }
 
+/// How [`lay`] shows a face one can see through.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Through {
+    /// Holes in it, as in glass.
+    Holes,
+    /// Coloured all over, as stained glass is.
+    Tinted,
+}
+
+/// Lays the unit face of `sprite` at `place`, seen from its front only, its colours times `tint`. False where it can't be (in a
+/// scene).
+pub fn lay(host: &dyn Host, draw: &mut BlockEntityDraw, sprite: &str, place: &Place, through: Through, tint: u32) -> bool {
+    let (model, material) = match through {
+        Through::Holes => (ct_faces::UNIT_FACE, NativeModelMaterial::Cutout),
+        Through::Tinted => (ct_faces::UNIT_FACE_TRANSLUCENT, NativeModelMaterial::Model),
+    };
+    draw.push();
+    draw.translate(place.at);
+    draw.rotate_about(place.axis, place.degrees, [0.0; 3]);
+    draw.scale(place.scale);
+    let options = NativeModelRenderOptions {
+        material,
+        tint,
+        shade: NativeModelShade::Entity,
+        uv_shift: Some(NativeModelUvShift {
+            source_sprite: ct_faces::UNIT_SPRITE,
+            target_sprite: sprite,
+            scale: place.uv_scale,
+            offset: place.uv_offset,
+        }),
+        ..Default::default()
+    };
+    let drawn = host.draw_terrain_model(draw, model, options);
+    draw.pop();
+    drawn
+}
+
 /// Draws one of those faces under the pose in force.
 pub fn draw_face(host: &dyn Host, draw: &mut BlockEntityDraw, face: &Drawn) {
-    let laid = face.place.is_some_and(|place| {
-        draw.push();
-        draw.translate(place.at);
-        draw.rotate_about(place.axis, place.degrees, [0.0; 3]);
-        draw.scale(place.scale);
-        let options = NativeModelRenderOptions {
-            material: NativeModelMaterial::Cutout,
-            shade: NativeModelShade::Entity,
-            uv_shift: Some(NativeModelUvShift {
-                source_sprite: ct_faces::UNIT_SPRITE,
-                target_sprite: &face.sprite,
-                scale: place.uv_scale,
-                offset: place.uv_offset,
-            }),
-            ..Default::default()
-        };
-        let drawn = host.draw_terrain_model(draw, ct_faces::UNIT_FACE, options);
-        draw.pop();
-        drawn
-    });
+    let laid = face.place.is_some_and(|place| lay(host, draw, &face.sprite, &place, Through::Holes, 0xFF_FFFF));
     if !laid {
         host.draw_quad(draw, &face.sprite, face.quad.corners, face.quad.uv, 0xFF_FFFF);
     }

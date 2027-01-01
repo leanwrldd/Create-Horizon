@@ -23,7 +23,8 @@
             16,
             16
           ],
-          "texture": "#all"
+          "texture": "#all",
+          "tintindex": 0
         }
       }
     }

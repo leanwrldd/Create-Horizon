@@ -76,6 +76,7 @@ impl BlockPart for CreateBlock {
             _ => "minecraft:overworld",
         };
         crate::signals::heard(dimension, [event.pos.x, event.pos.y, event.pos.z]);
+        crate::machines::copycat_look::neighbour_changed(&*level, dimension, event.state, [event.pos.x, event.pos.y, event.pos.z]);
         events::neighbor_changed(level, event)
     }
     fn tick_block(&self, level: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> Flow {

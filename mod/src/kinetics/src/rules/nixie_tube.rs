@@ -5,11 +5,13 @@
 //! Known differences from Create, for the README:
 //! - The block has no tube-shaped hit box (a declared shape can hang on one
 //!   state property only, and the tube needs two); the glass-like cube is used.
-//! - No train signal or ComputerCraft display (`SignalBlockEntity`, `ComputerSignal`).
+//! - The lamps of a tube on a Train Signal are see-through boxes of one colour each, not light added to what is behind them.
+//! - No ComputerCraft display (`ComputerSignal`).
 
 use crate::{Dir, Pos};
 
 use super::content_observer_target::ordered_by_nearest;
+use super::trains::signal::SignalState;
 
 /// Whether `eye` looks at the front of the glyphs of the tube at `pos`, which the renderer turned by `y_rot` degrees about
 /// the vertical. Create draws a front and a mirrored back copy and lets the game leave out whichever is seen from behind;
@@ -79,6 +81,55 @@ pub fn connected_direction(face: Face, facing: Dir) -> Dir {
         Face::Floor => Dir::Up,
         _ => facing,
     }
+}
+
+/// The block a tube hangs on or stands on, whose Train Signal it shows (`NixieTubeBlockEntity.tick`).
+pub fn held_by(pos: Pos, face: Face, facing: Dir) -> Pos {
+    let n = connected_direction(face, facing).normal();
+    [0, 1, 2].map(|i| pos[i] - n[i])
+}
+
+/// A lit lamp of a tube on a Train Signal: how far along the block it is from the middle, and its boxes from the inside out,
+/// each with its size in texels and its colour (`0xAARRGGBB`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    pub shift: f32,
+    pub boxes: [([f32; 3], u32); 3],
+}
+
+/// How high the lamps' middle is (`ms.translate(1 / 2f, 7.5f / 16f, 1 / 2f)`).
+pub const LAMP_HEIGHT: f32 = 7.5 / 16.0;
+/// The glass of a lamp (`track_signal/red_tube`), a little over the tube's.
+const LAMP: [f32; 3] = [6.0 * 17.0 / 16.0, 9.0 * 17.0 / 16.0, 6.0 * 17.0 / 16.0];
+/// The colours of `signal_glow` and `signal_glow_2`: the lamp's glow and its glass. Added to what is behind them they would
+/// leave the white middle white; blended, they are thinner so that it shows.
+const RED: [u32; 2] = [0x66_FF351E, 0x55_FF0A04];
+const YELLOW: [u32; 2] = [0x66_FFED1E, 0x55_FFDF04];
+const WHITE: [u32; 2] = [0x50_FFFFFF, 0x38_FFFFFF];
+
+/// `NixieTubeRenderer.renderAsSignal`: the lamps that are lit at `time` in a tube on a signal in `state`.
+pub fn signal_lamps(state: SignalState, face: Face, facing: Dir, time: f32) -> Vec<Lamp> {
+    let connected = connected_direction(face, facing);
+    let inverted = connected == Dir::Down || face == Face::WallReversed;
+    let lamp = |red: bool, [glow, glass]: [u32; 2], [long, long_glow]: [f32; 2]| {
+        let along = red != (connected.axis() != crate::Axis::Y);
+        let boxed = |long: f32, thick: f32| if along { [long, thick, thick] } else { [thick, long, thick] };
+        Lamp {
+            shift: if red == inverted { 4.0 / 16.0 } else { -4.0 / 16.0 },
+            boxes: [(boxed(long, 1.0), 0xFF_FFFFFF), (boxed(long_glow, 2.0), glow), (LAMP, glass)],
+        }
+    };
+    let bar = [4.0, 5.125];
+    let mut lamps = Vec::new();
+    if state.is_red_light(time) {
+        lamps.push(lamp(true, RED, bar));
+    }
+    match state {
+        SignalState::Yellow => lamps.push(lamp(false, YELLOW, [1.0, 2.0])),
+        SignalState::Green => lamps.push(lamp(false, WHITE, bar)),
+        _ => {}
+    }
+    lamps
 }
 
 /// `BlockPlaceContext.getNearestLookingDirections`: the directions nearest the look first, the
@@ -309,6 +360,33 @@ mod tests {
         assert!(seen_from_front(pos, 180.0, north) && !seen_from_front(pos, 180.0, south));
         assert!(seen_from_front(pos, 0.0, south) && !seen_from_front(pos, 0.0, north));
         assert!(seen_from_front(pos, 90.0, east) && !seen_from_front(pos, 270.0, east));
+    }
+
+    #[test]
+    fn a_tube_on_a_signal_lights_one_lamp() {
+        let lit = |state, face, facing| signal_lamps(state, face, facing, 10.0);
+        let red = lit(SignalState::Red, Face::Floor, Dir::North);
+        assert_eq!(red.len(), 1);
+        assert_eq!((red[0].shift, red[0].boxes[0].0), (-0.25, [4.0, 1.0, 1.0]));
+        // White for a free way: the other lamp, its bar across the red one's.
+        let free = lit(SignalState::Green, Face::Floor, Dir::North);
+        assert_eq!((free[0].shift, free[0].boxes[0].0), (0.25, [1.0, 4.0, 1.0]));
+        assert_eq!(lit(SignalState::Yellow, Face::Floor, Dir::North)[0].boxes[0].0, [1.0; 3]);
+        // Upside down and on the other side of a wall the lamps are swapped, for the red one to stay where it was.
+        assert_eq!(lit(SignalState::Red, Face::Ceiling, Dir::North)[0].shift, 0.25);
+        assert_eq!(lit(SignalState::Red, Face::WallReversed, Dir::North)[0].shift, 0.25);
+        // On a wall the tube lies on its side.
+        assert_eq!(lit(SignalState::Red, Face::Wall, Dir::North)[0].boxes[0].0, [1.0, 4.0, 1.0]);
+        // A signal with no track blinks red.
+        assert!(lit(SignalState::Invalid, Face::Floor, Dir::North).is_empty());
+        assert_eq!(signal_lamps(SignalState::Invalid, Face::Floor, Dir::North, 41.0).len(), 1);
+    }
+
+    #[test]
+    fn a_tube_shows_the_signal_it_hangs_on() {
+        assert_eq!(held_by([0, 5, 0], Face::Floor, Dir::North), [0, 4, 0]);
+        assert_eq!(held_by([0, 5, 0], Face::Ceiling, Dir::North), [0, 6, 0]);
+        assert_eq!(held_by([0, 5, 0], Face::Wall, Dir::East), [-1, 5, 0]);
     }
 
     #[test]

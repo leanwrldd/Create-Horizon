@@ -1,14 +1,14 @@
 //! The Nixie Tube, in sixteen colours (`NixieTubeBlock`, `NixieTubeBlockEntity`,
 //! `NixieTubeRenderer`): two glowing digits that show the redstone strength reaching the block,
-//! or the text a name tag or a Display Link gave. Tubes of one colour side by side read as one
+//! or the text a name tag or a Display Link gave; on a Train Signal they are its lamps, red, yellow or white. Tubes of one colour side by side read as one
 //! row: a name tag, a Display Link or a dye works on the whole row. The rules are
 //! `create_kinetics::rules::nixie_tube`; the glyphs are drawn with `Host::draw_text`.
 //!
 //! Known differences from Create, for the README:
 //! - Redstone is read every other tick rather than when a neighbour changes, and from all six
 //!   sides (Create adds the signal "from above" of every side but the one it hangs on).
-//! - A tube has the cube's hit box (see the rules' header); the train signal
-//!   and ComputerCraft displays are not here.
+//! - A tube has the cube's hit box (see the rules' header); ComputerCraft
+//!   displays are not here.
 //! - A Display Link reading a tube notices a change on its next tick rather than at once.
 //! - The text is plain (Create keeps a JSON text component and resolves selectors in it).
 //! - The tube glows by `Host::draw_text`'s full-bright text, in the front and back colours with
@@ -20,7 +20,7 @@ use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack,
-    PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+    PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
 
 use super::diodes_signal as signal;
@@ -33,6 +33,9 @@ const NAME_TAG: &str = "minecraft:name_tag";
 const STRENGTH: &str = "RedstoneStrength";
 const TEXT: &str = "CustomText";
 const INDEX: &str = "CustomTextIndex";
+/// `AllPartialModels.SIGNAL_PANEL` and `SIGNAL_WHITE_CUBE`, a box of one texel around nothing.
+const PANEL: &str = "create:block/track_signal/panel";
+const CUBE: &str = "create:block/track_signal/white_cube";
 /// Ticks between looks at the redstone around a tube.
 const POLL: i64 = 2;
 
@@ -143,6 +146,10 @@ fn recolour(host: &mut dyn Host, pos: Pos, dye: &str) {
 }
 
 impl Hooks for Nixie {
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        event.models.extend([PANEL, CUBE].map(str::to_owned));
+    }
+
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
         is_tube(event.block).then(|| {
             let mut nbt = Compound::new();
@@ -213,6 +220,13 @@ impl Hooks for Nixie {
         };
         draw.rotate_about([0.0, 1.0, 0.0], y_rot, CENTRE);
         draw.rotate_about([0.0, 0.0, 1.0], z_rot, CENTRE);
+        if !draw.carried && !draw.in_scene {
+            let held_by = rules::held_by(event.pos, face, facing);
+            if let Some(signal) = host.mod_block_entity(held_by).filter(|entity| entity.id == super::track_signal::SIGNAL) {
+                draw_signal(host, draw, super::track_signal::shown(&signal.nbt), face, facing);
+                return;
+            }
+        }
         draw.translate(CENTRE);
         let height = if face == Face::Ceiling { 5.0 } else { 3.0 };
         let [x, y, z] = event.pos;
@@ -323,6 +337,31 @@ impl Hooks for Nixie {
             }
         }
         Flow::Cancel
+    }
+}
+
+/// `NixieTubeRenderer.renderAsSignal`: the panels and the lamp that is lit. Under the tube's pose, from the block's corner.
+fn draw_signal(
+    host: &dyn Host,
+    draw: &mut crate::compat::BlockEntityDraw,
+    state: create_kinetics::rules::trains::signal::SignalState,
+    face: Face,
+    facing: Dir,
+) {
+    if face == Face::Ceiling {
+        draw.rotate_about([0.0, 0.0, 1.0], 180.0, CENTRE);
+    }
+    host.draw_model(draw, PANEL, 0xFF_FFFF);
+    for lamp in rules::signal_lamps(state, face, facing, util::game_time(host) as f32) {
+        draw.push();
+        draw.translate([0.5 + lamp.shift, rules::LAMP_HEIGHT, 0.5]);
+        for (size, colour) in lamp.boxes {
+            draw.push();
+            draw.scale(size);
+            crate::draw::draw_lit(host, draw, CUBE, colour);
+            draw.pop();
+        }
+        draw.pop();
     }
 }
 
