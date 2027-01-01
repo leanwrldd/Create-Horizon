@@ -999,6 +999,9 @@ pub enum ParticleType {
     ItemSlime,
     /// `ITEM`: crumbs of a stack, sent by [`item_crumbs`](super::item_crumbs).
     Item,
+    Cloud,
+    Crit,
+    EnchantedHit,
 }
 
 /// The old particle options: only what the glue builds (`simple`, `dust`).

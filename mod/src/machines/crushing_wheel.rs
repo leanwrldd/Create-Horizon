@@ -16,7 +16,7 @@
 //! - Output never goes into a belt or depot below (`DirectBeltInputBehaviour`): items are thrown
 //!   out, and a belt or depot picks them up as it picks up any item. Belts, funnels and hoppers
 //!   don't feed the controller either; a hopper above does (one item at a time).
-//! - The entity being crushed is forgotten on a reload. No particles, no crushing sound.
+//! - The entity being crushed is forgotten on a reload.
 //! - The wheel's recipe is Create's mechanical crafting one, which needs the Mechanical Crafter.
 
 use std::collections::HashMap;
@@ -40,7 +40,7 @@ use crate::compat::{
 use crate::{kinetic, recipes, util};
 
 const WHEEL: &str = "create:crushing_wheel";
-const CONTROLLER: &str = "create:crushing_wheel_controller";
+pub(super) const CONTROLLER: &str = "create:crushing_wheel_controller";
 /// `AllPartialModels.CRUSHING_WHEEL`.
 const WHEEL_MODEL: &str = "create:block/crushing_wheel/block";
 /// `AllRecipeTypes.CRUSHING` and `MILLING`.
@@ -48,7 +48,9 @@ const CRUSHING: &str = "create:crushing";
 const MILLING: &str = "create:milling";
 /// `CreateDamageSources.crush`.
 const CRUSH: &str = "create:crush";
-const SPEED: &str = "Speed";
+pub(super) const SPEED: &str = "Speed";
+/// For clients: what is being crushed (a list, maybe empty).
+pub(super) const INPUT: &str = "Input";
 /// Whether something is being crushed: sent to clients for the ambient sound (`CrushingWheelControllerBlockEntity.tickAudio`).
 const BUSY: &str = "Busy";
 const INVENTORY: &str = "Inventory";
@@ -706,6 +708,8 @@ impl Hooks for Crushing {
                     util::float(&event.entity.nbt, SPEED).unwrap_or(0.0),
                 );
                 tag.insert(BUSY.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BUSY))));
+                let input = event.entity.items.first().cloned().flatten();
+                tag.insert(INPUT.into(), util::stacks_tag(input.as_slice()));
                 Some(tag)
             }
             _ => None,

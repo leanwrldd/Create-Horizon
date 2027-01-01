@@ -22,7 +22,7 @@
 //!   against what it makes itself; a network stopped by overstress isn't counted as a source.
 //! - Placing a Shaft by clicking the engine replaces air and fluids only (not every replaceable
 //!   block), and plays the stone sound.
-//! - The steam particles (`SteamJetParticle`) are not done, and the hiss at each stroke (`BoilerData.sound`) plays once a turn of the shaft from the engine, not from the piston's drawn angle through a per-side sound pool; no Powerhouse advancement.
+//! - The steam jets are drawn by `fx.rs`. The hiss at each stroke (`BoilerData.sound`) plays once a turn of the shaft from the engine, not from the piston's drawn angle through a per-side sound pool; no Powerhouse advancement.
 //!   Goggles on an engine or its Powered
 //!   Shaft show the capacity it provides (`goggles.rs`).
 //! - A Powered Shaft can't take Shafts beside it by clicking (`PoweredShaftBlock.useItemOn`).
@@ -359,6 +359,23 @@ fn tick_engine(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
 /// `SteamEngineRenderer`: the piston, the linkage and the crank connector, moved by the angle of
 /// the shaft in front of the engine.
+/// The engine's facing and where its piston is this tick (`getTargetAngle`, degrees), while it turns its shaft: for
+/// `spawnParticles`.
+pub(super) fn stroke(host: &dyn Host, pos: Pos) -> Option<(Dir, f32)> {
+    let (connected, _) = engine_state(host, pos)?;
+    let shaft_pos = add(pos, scaled(connected, 2));
+    let shaft = host.mod_block_entity(shaft_pos).filter(|entity| entity.id == POWERED_SHAFT)?;
+    let driven = read_driven(&shaft.nbt);
+    let speed = kinetic::speed(&shaft);
+    if driven.engine != Some(sub(shaft_pos, pos)) || driven.power == 0.0 || speed == 0.0 {
+        return None;
+    }
+    let axis = axis_of(host, shaft_pos)?;
+    let offset = rules::position_offset(shaft_pos, axis) + rules::rotation_angle_offset(shaft_pos, axis);
+    let angle = rules::shaft_angle(util::game_time(host) as f64, speed, offset);
+    Some((connected, rules::target_angle(connected, axis, angle)?.to_degrees()))
+}
+
 fn draw_engine(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let pos = event.pos;
     let Some(connected) = connected(

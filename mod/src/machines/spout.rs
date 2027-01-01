@@ -12,8 +12,7 @@
 //! containers known). Also:
 //! - Create's Spout fills items on a belt or a depot only (`BeltProcessingBehaviour` over a
 //!   `TransportedItemStackHandlerBehaviour`), not items lying on the ground, and neither does this one.
-//! - The fluid in the tank rises at once where Create's `LerpedFloat` chases it; there are no
-//!   splash or stream particles (`FluidFX`, `sendSplash`).
+//! - The fluid in the tank rises at once where Create's `LerpedFloat` chases it.
 
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -38,7 +37,10 @@ type Pos = [i32; 3];
 
 pub const ID: &str = "create:spout";
 /// `SpoutBlockEntity.write`.
-const TICKS: &str = "ProcessingTicks";
+pub(super) const TICKS: &str = "ProcessingTicks";
+/// `Splash`: when it last filled something, and with what.
+pub(super) const SPLASH_AT: &str = "SplashAt";
+pub(super) const SPLASH_FLUID: &str = "SplashFluid";
 /// Which of the foods for the advancement it has made (Create saves three flags).
 const FOODS: &str = "FoodsMade";
 /// `AllPartialModels.SPOUT_TOP`, `SPOUT_MIDDLE`, `SPOUT_BOTTOM`: drawn in this order.
@@ -269,6 +271,10 @@ impl Hooks for Spouts {
             if let Some(left) = left {
                 let fluid = saved.fluid.clone();
                 fill::set_tank(&mut event.entity.nbt, fluid.as_deref(), left);
+                if let Some(fluid) = fluid {
+                    event.entity.nbt.insert(SPLASH_AT.into(), Tag::Long(util::game_time(host)));
+                    event.entity.nbt.insert(SPLASH_FLUID.into(), Tag::String(fluid.as_str().into()));
+                }
                 changed = true;
             }
         }
@@ -292,6 +298,11 @@ impl Hooks for Spouts {
         }
         let ticks = read(&event.entity.nbt).spout.processing_ticks;
         tag.insert(TICKS.into(), Tag::Int(ticks));
+        for key in [SPLASH_AT, SPLASH_FLUID] {
+            if let Some(value) = util::get(&event.entity.nbt, key) {
+                tag.insert(key.into(), value.clone());
+            }
+        }
         Some(tag)
     }
 

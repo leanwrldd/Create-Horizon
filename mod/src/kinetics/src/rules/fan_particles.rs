@@ -3,28 +3,16 @@
 //! `AirCurrent.tick`, `AirFlowParticle`, `AirFlowParticleData` and the `morphAirFlow` and
 //! `spawnProcessingParticles` of `AllFanProcessingTypes` (MIT, the Creators of Create). No game types.
 //!
-//! Create makes these on the client, one `AirFlowParticle` a tick with the chance of
-//! `CClient.fanParticleDensity` (0.5), that follows the current each tick and recolours itself. Horizon
-//! has no particle that follows a current, so the glue sends vanilla particles instead and this module
-//! plays each flow particle's whole life at once: [`spawn`] returns it as [`Run`]s, one stretch of
-//! flight per type of air it crosses, each to be sent as one dust particle that flies the stretch.
-//!
-//! Known differences from Create (for the README):
-//! - a flow particle is a vanilla dust particle (the air's `0xEEEEEE` over plain air, the type's colours
-//!   over a processing segment, drawn smaller where Create is translucent), not Create's wisp sprites.
-//!   It is sent once per stretch of one type, so it does not change colour mid-flight and may fade
-//!   before the stretch ends (vanilla dust has its own short life);
-//! - a spawn is thinned to [`PLAIN_THINNING`] when its flight crosses no processing segment, so the
-//!   server sends fewer packets than a client draws particles. The extra particles of
-//!   `morphAirFlow` are kept at Create's chances, from the particle's own flight.
+//! The air is a particle type of the mod's own (`create:air_flow`), moved by [`flow_tick`] with what the client knows of the
+//! fan's current. Create's particles add others as they fly (flames over lava); Horizon's can't, so the glue adds them.
 
 use crate::Dir;
 use super::fan::{Kind, Segment, kind_at_offset};
 
 /// `CClient.fanParticleDensity`'s default: the chance of a flow particle each tick.
 pub const SPAWN_CHANCE: f32 = 0.5;
-/// The share of flights over plain air that are sent (the server's packet budget; see above).
-pub const PLAIN_THINNING: f32 = 0.5;
+/// The particle type's name.
+pub const AIR_FLOW: &str = "create:air_flow";
 /// `AirFlowParticle.lifetime`.
 pub const LIFETIME: i32 = 40;
 /// The colour of the air over no type (`setColor(0xEEEEEE)`).
@@ -221,109 +209,53 @@ impl Current<'_> {
     }
 }
 
-/// A stretch of one flow particle's flight over one type of air.
+/// One tick of a flow particle.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Run {
-    pub kind: Option<Kind>,
-    pub start: [f64; 3],
-    /// The mean motion over the stretch, blocks per tick.
-    pub velocity: [f64; 3],
-    pub ticks: i32,
+pub struct Step {
+    /// The motion of this tick, blocks.
+    pub motion: [f64; 3],
     pub colour: u32,
     pub alpha: f32,
-    /// What `morphAirFlow` threw on the way.
+    /// The picture, of [`PICTURES`](super::fx::PICTURES).
+    pub picture: u32,
+    /// What `morphAirFlow` throws where the particle is.
     pub extras: Vec<Emit>,
 }
 
-impl Run {
-    /// The dust that flies the stretch, and its size: the translucent air is drawn small.
-    pub fn dust(&self) -> Particle {
-        let scale = match self.kind {
-            None => 0.5,
-            Some(Kind::Blasting) => 0.75,
-            Some(_) => 1.0,
-        };
-        Particle::Dust(self.colour, scale)
-    }
-}
-
-/// `AirCurrent.tick`'s chance of a flow particle, then its whole flight: empty when none is born
-/// this tick (or the flight over plain air is thinned away, see the module note).
-pub fn spawn(current: &Current<'_>, roll: &mut dyn FnMut() -> f32) -> Vec<Run> {
-    if roll() >= SPAWN_CHANCE {
-        return Vec::new();
-    }
-    let runs = fly(current, roll);
-    if runs.iter().all(|run| run.kind.is_none()) && roll() >= PLAIN_THINNING {
-        return Vec::new();
-    }
-    runs
-}
-
-/// One flow particle's life (`AirFlowParticle.tick` for up to [`LIFETIME`] ticks), cut into runs.
-pub fn fly(current: &Current<'_>, roll: &mut dyn FnMut() -> f32) -> Vec<Run> {
+/// `AirCurrent.tick`'s chance of a flow particle, and where it is born.
+pub fn born(current: &Current<'_>, roll: &mut dyn FnMut() -> f32) -> Option<[f64; 3]> {
     // `VecHelper.offsetRandomly(ZERO, random, .25f)`.
-    let mut position = current.origin();
-    for p in &mut position {
-        *p += f64::from((roll() - 0.5) * 2.0 * 0.25);
+    (roll() < SPAWN_CHANCE).then(|| super::fx::add(current.origin(), super::fx::scatter(0.25, roll)))
+}
+
+/// `AirFlowParticle.tick` for a particle at `position` that moved by `motion` last tick; none when it left the current.
+pub fn flow_tick(current: &Current<'_>, position: [f64; 3], motion: [f64; 3], roll: &mut dyn FnMut() -> f32) -> Option<Step> {
+    if !current.contains(position) {
+        return None;
     }
-    let mut runs: Vec<Run> = Vec::new();
-    let mut motion = [0.0_f64; 3];
-    let mut sums: Vec<[f64; 3]> = Vec::new();
-    let mut age = 0;
-    loop {
-        // `this.age++ >= this.lifetime`
-        let old = age;
-        age += 1;
-        if old >= LIFETIME || !current.contains(position) {
-            break;
+    let distance = current.distance(position);
+    if distance > f64::from(current.reach) + 1.0 || distance < -0.25 {
+        return None;
+    }
+    // `sprites.get(index, 8)`.
+    let picture = |index: i32| (index * 7 / 8) as u32;
+    let (colour, alpha, picture, extras) = match kind_at_offset(current.segments, current.reach, current.pushing, distance as f32) {
+        None => {
+            let index = (distance / f64::from(current.reach) * 8.0 + f64::from((roll() * 4.0) as i32)) as i32;
+            (AIR_COLOUR, AIR_ALPHA, picture(index.clamp(0, 7)), Vec::new())
         }
-        let distance = current.distance(position);
-        if distance > f64::from(current.reach) + 1.0 || distance < -0.25 {
-            break;
-        }
-        let next = current.motion(distance);
-        let kind = kind_at_offset(current.segments, current.reach, current.pushing, distance as f32);
-        let morph = kind.map(|kind| morph_air_flow(kind, roll));
-        let extend = runs.last().is_some_and(|run| run.kind == kind);
-        if !extend {
-            let (colour, alpha) = morph.as_ref().map_or((AIR_COLOUR, AIR_ALPHA), |m| (m.colour, m.alpha));
-            runs.push(Run {
-                kind,
-                start: position,
-                velocity: [0.0; 3],
-                ticks: 0,
-                colour,
-                alpha,
-                extras: Vec::new(),
-            });
-            sums.push([0.0; 3]);
-        }
-        let run = runs.last_mut().expect("a run was just pushed");
-        if let Some(morph) = morph {
+        Some(kind) => {
+            let morph = morph_air_flow(kind, roll);
             // `spawnExtraParticle` uses the particle's motion from before this tick's.
-            for (particle, share) in morph.extras {
-                run.extras.push(Emit {
-                    particle,
-                    at: position,
-                    velocity: motion.map(|v| v * f64::from(share)),
-                });
-            }
+            let extras = morph.extras.into_iter().map(|(particle, share)| Emit {
+                particle,
+                at: position,
+                velocity: motion.map(|v| v * f64::from(share)),
+            });
+            (morph.colour, morph.alpha, picture((roll() * 3.0) as i32), extras.collect())
         }
-        run.ticks += 1;
-        let sum = sums.last_mut().expect("one sum per run");
-        for i in 0..3 {
-            sum[i] += next[i];
-        }
-        motion = next;
-        for i in 0..3 {
-            position[i] += motion[i];
-        }
-    }
-    for (run, sum) in runs.iter_mut().zip(sums) {
-        run.velocity = sum.map(|v| v / f64::from(run.ticks.max(1)));
-    }
-    runs
+    };
+    Some(Step { motion: current.motion(distance), colour, alpha, picture, extras })
 }
 
 #[cfg(test)]
@@ -447,77 +379,60 @@ mod tests {
         assert_eq!(p.motion(6.0), [-1.0 * 0.5 / 8.0, 0.0, 0.0]);
     }
 
-    #[test]
-    fn a_flight_over_plain_air_is_one_run() {
-        let segments = [Segment { kind: None, start: 0, end: 6 }];
-        let c = current(6.0, true, &segments);
-        let runs = fly(&c, &mut rolls(&[0.5]));
-        assert_eq!(runs.len(), 1);
-        assert_eq!(runs[0].kind, None);
-        assert_eq!(runs[0].colour, AIR_COLOUR);
-        assert_eq!(runs[0].alpha, AIR_ALPHA);
-        assert_eq!(runs[0].start, [1.0, 64.5, 0.5]);
-        assert!(runs[0].ticks > 5 && runs[0].ticks <= LIFETIME);
-        assert!(runs[0].velocity[0] > 0.0);
-        assert_eq!(runs[0].velocity[1], 0.0);
+    /// Flies a particle to its end; its steps, and where it was before each.
+    fn fly(c: &Current<'_>, roll: &mut dyn FnMut() -> f32) -> Vec<([f64; 3], Step)> {
+        let mut at = c.origin();
+        let mut motion = [0.0; 3];
+        let mut steps = Vec::new();
+        while let Some(step) = flow_tick(c, at, motion, roll) {
+            if steps.len() as i32 == LIFETIME {
+                break;
+            }
+            motion = step.motion;
+            steps.push((at, step));
+            at = super::super::fx::add(at, motion);
+        }
+        steps
     }
 
     #[test]
-    fn a_flight_through_lava_changes_run_where_the_segment_starts() {
+    fn air_flies_to_the_end_of_the_current_as_faint_wisps() {
+        let c = current(6.0, true, &[Segment { kind: None, start: 0, end: 6 }]);
+        let steps = fly(&c, &mut rolls(&[0.5]));
+        assert!(steps.len() > 5 && steps.len() <= LIFETIME as usize);
+        assert!(steps.iter().all(|(_, s)| s.colour == AIR_COLOUR && s.alpha == AIR_ALPHA && s.motion[0] > 0.0 && s.extras.is_empty()));
+        // Its picture goes by how far it is.
+        assert!(steps[0].1.picture < steps.last().unwrap().1.picture && steps.last().unwrap().1.picture == 6);
+        assert!(steps.last().unwrap().0[0] > 6.0);
+    }
+
+    #[test]
+    fn the_air_takes_the_colour_of_the_lava_it_passes_and_throws_flames() {
         // Plain air for 2 blocks, then lava to the end (`segments(6, pushing, lava at block 3)`).
         let segments = [
             Segment { kind: None, start: 0, end: 2 },
             Segment { kind: Some(Kind::Blasting), start: 2, end: 6 },
         ];
         let c = current(6.0, true, &segments);
-        let runs = fly(&c, &mut rolls(&[0.5, 0.5, 0.5, 0.99]));
-        // Past the reach (`getTypeAt` is None beyond it) the air is plain again until the particle ends.
-        assert_eq!(runs.len(), 3);
-        assert_eq!(runs[0].kind, None);
-        assert_eq!(runs[1].kind, Some(Kind::Blasting));
-        assert_eq!(runs[2].kind, None);
-        assert!(runs[1].start[0] > 3.0, "the lava run starts past the segment's start");
-        assert_eq!(runs[1].alpha, 0.5);
-        assert_eq!(runs[1].dust(), Particle::Dust(runs[1].colour, 0.75));
-        assert_eq!(runs[0].dust(), Particle::Dust(AIR_COLOUR, 0.5));
+        let steps = fly(&c, &mut rolls(&[0.0]));
+        for (at, step) in &steps {
+            // The face is at x 1; past the reach (`getTypeAt` is none beyond it) the air is plain again.
+            let over_lava = at[0] > 3.0 && at[0] <= 7.0;
+            assert_eq!(step.alpha, if over_lava { 0.5 } else { AIR_ALPHA }, "at {at:?}");
+            assert_eq!(step.extras.len(), if over_lava { 2 } else { 0 });
+        }
+        let thrown = steps.iter().find(|(_, s)| !s.extras.is_empty()).unwrap();
+        assert!(thrown.1.extras[0].velocity[0] > 0.0, "at a quarter of its own motion");
     }
 
     #[test]
-    fn lava_runs_throw_extras_with_the_particles_own_motion() {
-        let segments = [Segment { kind: Some(Kind::Blasting), start: 0, end: 6 }];
-        let c = current(6.0, true, &segments);
-        // Every extra chance passes: the run throws on every tick, from the second tick on at 1/4 of
-        // the previous tick's motion.
-        let runs = fly(&c, &mut rolls(&[0.5, 0.5, 0.5, 0.0, 0.0, 0.0]));
-        let run = &runs[0];
-        assert!(run.extras.len() >= 2);
-        assert_eq!(run.extras[0].velocity, [0.0; 3]);
-        assert!(run.extras.iter().any(|e| e.particle == Particle::LavaBlock && e.velocity[0] > 0.0));
-    }
-
-    #[test]
-    fn a_flow_with_no_room_does_not_fly() {
-        // The origin is inside the bounds, but a fan facing a wall has no bounds at all.
-        assert!(fan::bounds([0, 64, 0], Dir::East, 0.1).is_none());
-        // A reach of one block keeps the flight to a short run that stops at the far end.
-        let c = current(1.0, true, &[]);
-        let runs = fly(&c, &mut rolls(&[0.5]));
-        assert!(runs.iter().map(|r| r.ticks).sum::<i32>() <= LIFETIME);
-        assert!(runs.iter().all(|r| r.start[0] <= 2.25));
-    }
-
-    #[test]
-    fn spawning_is_a_coin_flip_and_plain_air_is_thinned() {
+    fn air_is_born_half_the_ticks_near_the_face_and_ends_outside_the_current() {
         let c = current(6.0, true, &[]);
-        // A roll over the spawn chance: nothing.
-        assert!(spawn(&c, &mut rolls(&[0.5])).is_empty());
-        // Born, but the plain-air thinning roll fails: nothing; passes: one run.
-        let mut fail = vec![0.1, 0.5, 0.5, 0.5];
-        fail.extend([0.9; 60]);
-        assert!(spawn(&c, &mut rolls(&fail)).is_empty());
-        let segments = [Segment { kind: Some(Kind::Smoking), start: 0, end: 6 }];
-        let smoking = current(6.0, true, &segments);
-        // Over a processing segment the thinning roll is never asked.
-        assert!(!spawn(&smoking, &mut rolls(&[0.1, 0.5, 0.5, 0.5, 0.9])).is_empty());
+        assert_eq!(born(&c, &mut rolls(&[0.5])), None);
+        assert_eq!(born(&c, &mut rolls(&[0.1, 1.0, 0.5, 0.0])), Some([1.25, 64.5, 0.25]));
+        assert_eq!(flow_tick(&c, [3.0, 66.0, 0.5], [0.0; 3], &mut rolls(&[0.5])), None);
+        assert_eq!(flow_tick(&c, [0.5, 64.5, 0.5], [0.0; 3], &mut rolls(&[0.5])), None);
+        // A fan facing a wall has no current at all.
+        assert!(fan::bounds([0, 64, 0], Dir::East, 0.1).is_none());
     }
 }

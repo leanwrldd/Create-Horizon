@@ -505,8 +505,15 @@ pub fn perform(host: &mut dyn Host, dispatches: Vec<net::Dispatch<ItemStack>>, p
         };
         let at = *at;
         let mut requests = dispatch.requests;
-        // `flashLink`.
-        util::create_sound_at(host, "stock_link", at, 0.75, 1.25);
+        // `flashLink`: the first link on the packager.
+        let link = Dir::ALL.into_iter().find_map(|d| {
+            let link = util::add(at, d.normal());
+            (host.block(link) == STOCK_LINK && link_connection(&*host, link) == Some(d)).then_some(link)
+        });
+        if let Some(link) = link {
+            util::create_sound_at(host, "stock_link", link, 0.75, 1.25);
+            super::fx::show(host, super::fx::Shown::Wave, link);
+        }
         net::run_attempts(&mut requests, |list| {
             packager_glue::attempt_requests(host, at, list);
         });

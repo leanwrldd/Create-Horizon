@@ -32,7 +32,6 @@
 //! - Smart Chute filter: Create's filter slot (a value box, `machines/value_box.rs`): right-click it with an
 //!   item or an empty hand; hold for the amount while the chute pulls from an inventory.
 //!   Goggles show the chute's fans, direction and item (`goggles.rs`).
-//! - No air particles.
 //! - Collision boxes are cut to the block's own cell.
 //! - A chute is not drawn carrying its item except through a window or over a fan's pull; the
 //!   item moves smoothly there as Create's does, but a blocked item is told to clients with one
@@ -160,6 +159,26 @@ fn held(entity: &ModBlockEntity) -> Option<ItemStack> {
 
 fn motion_of(nbt: &Compound) -> f32 {
     rules::item_motion(float(nbt, PUSH).unwrap_or(0.0), float(nbt, PULL).unwrap_or(0.0))
+}
+
+/// What the air particles of the chute at `pos` need (`spawnParticles`), none while no air moves in it.
+pub(super) fn air(host: &dyn Host, pos: Pos, nbt: &Compound) -> Option<create_kinetics::rules::fx::ChuteAir> {
+    let blown = [PULL, PUSH].iter().any(|key| float(nbt, key).unwrap_or(0.0) != 0.0);
+    let motion = motion_of(nbt);
+    if !blown || motion == 0.0 {
+        return None;
+    }
+    Some(create_kinetics::rules::fx::ChuteAir {
+        motion,
+        blown,
+        open: is_open(host, pos),
+        straight: chute_facing(host, pos) == Some(Dir::Down),
+        window: shape_of(host, pos) == Some(Shape::Window),
+        free_above: host.block_collision(add(pos, Dir::Up)).is_empty(),
+        free_below: host.block_collision(add(pos, Dir::Down)).is_empty(),
+        active: can_activate(host, pos),
+        pulls_from: float(nbt, BOTTOM).unwrap_or(0.0),
+    })
 }
 
 fn filter_of(host: &dyn Host, pos: Pos, nbt: &Compound) -> Filter {

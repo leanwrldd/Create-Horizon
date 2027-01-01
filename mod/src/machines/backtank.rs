@@ -24,6 +24,8 @@ use crate::compat::{
 use crate::{kinetic, util};
 
 pub(super) const AIR: &str = "Air";
+/// Whether the tank is full, for the client (not Create's: its client counts the air itself).
+const FULL: &str = "Full";
 /// `Inventory`'s slot of the chestplate.
 const CHEST_SLOT: usize = 38;
 /// `SoundSource.PLAYERS`.
@@ -85,6 +87,13 @@ pub(crate) fn air_of(stack: &ItemStack) -> i32 {
         Some(Tag::Int(air)) => rules::air_of(*air, max_of(stack)),
         _ => 0,
     }
+}
+
+/// Whether the tank at `pos` takes air in, as a client sees it (`BacktankBlockEntity.tick`).
+pub(super) fn filling(host: &dyn Host, pos: [i32; 3], nbt: &Compound) -> bool {
+    crate::float(nbt, kinetic::SPEED).unwrap_or(0.0) != 0.0
+        && !util::boolean(nbt, FULL)
+        && host.block_property(pos, "waterlogged").as_deref() != Some("true")
 }
 
 pub(super) fn is_block(id: &str) -> bool {
@@ -177,10 +186,25 @@ impl Hooks for Backtanks {
             event.entity.nbt.insert(AIR.into(), Tag::Int(new_air));
             event.entity.nbt.insert(TIMER.into(), Tag::Int(new_timer));
         }
+        // The client draws the air going in until the tank is full.
+        let full = new_air >= max;
+        if full != util::boolean(&event.entity.nbt, FULL) {
+            event.entity.nbt.insert(FULL.into(), Tag::Byte(i8::from(full)));
+            host.block_entity_sync(pos);
+        }
+        // `playFilledEffect`.
+        if new_air != air && full {
+            util::create_sound_at(host, "confirm", pos, 0.4, 1.0);
+            super::fx::show(host, super::fx::Shown::TankFull, pos);
+        }
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        is_block(&event.entity.id).then(|| kinetic::update_tag(event.entity))
+        is_block(&event.entity.id).then(|| {
+            let mut tag = kinetic::update_tag(event.entity);
+            tag.insert(FULL.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, FULL))));
+            tag
+        })
     }
 
     /// `BacktankRenderer.renderSafe`: the shaft out of the top and the cogs turning at a quarter of the speed.

@@ -16,16 +16,9 @@
 //! - A horse turning into a skeleton horse throws no flames, and drops its armour once (Create's
 //!   skeleton horse keeps a copy).
 //! - A processing recipe's crafting remainder (a bucket) is not returned.
-//! - Particles (`fan_particles` in the rules has the numbers): Horizon has no particle that follows
-//!   a current, so the server plays each flow particle's whole flight when it is born and sends
-//!   one vanilla dust particle (with its drift as the velocity) for each stretch of one type of
-//!   air, in `0xEEEEEE` over plain air and the type's colours over lava, fire, soul fire and water,
-//!   and the type's extra particles (flame, lava drops, smoke, bubbles) at Create's chances. The
-//!   dust does not change colour mid-flight and fades on vanilla's schedule, not Create's 40
-//!   ticks; it is opaque where Create's wisps are translucent (drawn smaller instead); flights
-//!   over plain air are sent half as often. Items in a processing segment throw their sparks.
-//!   Sent only when a player is within 48 blocks (or the server can't list players). Not seen in
-//!   game yet.
+//! - The air is `create:air_flow` particles that each client makes itself (`fx.rs`, moved by `rules::fan_particles`). A
+//!   client looks up the current every 30 ticks, as the server does. Items in a processing segment throw their sparks from
+//!   the server.
 //! - No wind sound, no Encased Fan advancements, no chute interplay, and a placed
 //!   fan doesn't line up with a shaft beside it (`getPreferredFacing`).
 
@@ -341,7 +334,6 @@ fn tick_current(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32) {
         for &(at, is_belt, kind) in &current.handlers {
             blow_on(host, dimension, pos, at, is_belt, kind);
         }
-        spawn_flow(host, dimension, pos, facing, &current);
     } else {
         current.caught.clear();
     }
@@ -588,62 +580,67 @@ fn affect_entities(
 
 // --- particles (`AirCurrent.tick`, `AirFlowParticle`, `spawnProcessingParticles`) --------------
 
-/// Players the particles are worth sending for must be this near (blocks); a client far away
-/// would not draw them (Create makes them on the client, in range only). Where the server can't
-/// list its players (a single-player world) they are always sent.
-const PARTICLE_RANGE: f64 = 48.0;
-
-fn players_near(host: &mut dyn Host, dimension: &str, at: [f64; 3]) -> bool {
-    let players = host.server_players();
-    players.is_empty()
-        || players.iter().any(|p| {
-            p.dimension == dimension
-                && (0..3).map(|i| (p.position[i] - at[i]).powi(2)).sum::<f64>() <= PARTICLE_RANGE * PARTICLE_RANGE
-        })
+/// The game's particle for one of the current's, and whether it is a crumb of lava.
+pub(super) fn particle_type(particle: Particle) -> (ParticleType, bool) {
+    match particle {
+        Particle::Flame => (ParticleType::Flame, false),
+        Particle::LavaBlock => (ParticleType::Block, true),
+        Particle::Bubble => (ParticleType::Bubble, false),
+        Particle::BubblePop => (ParticleType::BubblePop, false),
+        Particle::Smoke => (ParticleType::Smoke, false),
+        Particle::LargeSmoke => (ParticleType::LargeSmoke, false),
+        Particle::SoulFireFlame => (ParticleType::SoulFireFlame, false),
+        Particle::Poof => (ParticleType::Poof, false),
+        Particle::Spit => (ParticleType::Spit, false),
+        Particle::Dust(..) => (ParticleType::Dust, false),
+    }
 }
 
 /// Sends one vanilla particle with its own motion (`send_particles`'s count of 0 takes the spread as the velocity).
 fn send_particle(host: &mut dyn Host, particle: Particle, at: [f64; 3], velocity: [f64; 3]) {
-    let simple = |ty| (ParticleOptions::simple(ty), None);
     let (options, state) = match particle {
         Particle::Dust(colour, scale) => (ParticleOptions::dust(particles::rgb(colour), scale), None),
-        Particle::Flame => simple(ParticleType::Flame),
-        Particle::LavaBlock => (ParticleOptions::simple(ParticleType::Block), host.default_state("minecraft:lava")),
-        Particle::Bubble => simple(ParticleType::Bubble),
-        Particle::BubblePop => simple(ParticleType::BubblePop),
-        Particle::Smoke => simple(ParticleType::Smoke),
-        Particle::LargeSmoke => simple(ParticleType::LargeSmoke),
-        Particle::SoulFireFlame => simple(ParticleType::SoulFireFlame),
-        Particle::Poof => simple(ParticleType::Poof),
-        Particle::Spit => simple(ParticleType::Spit),
+        _ => {
+            let (ty, lava) = particle_type(particle);
+            (ParticleOptions::simple(ty), if lava { host.default_state("minecraft:lava") } else { None })
+        }
     };
     host.send_particles(&options, state, at, velocity, 1.0, 0);
 }
 
-/// `AirCurrent.tick`'s client half: maybe one flow particle this tick, sent as its whole flight.
-fn spawn_flow(host: &mut dyn Host, dimension: &str, pos: Pos, facing: Dir, c: &Current) {
-    let Some(bounds) = c.bounds else { return };
-    let flow = particles::Current {
-        fan: pos,
-        facing,
-        pushing: c.pushing,
-        reach: c.reach,
-        segments: &c.segments,
-        bounds,
-    };
-    let runs = {
-        let Some(random) = host.level_random(dimension) else { return };
-        particles::spawn(&flow, &mut || random.next_float())
-    };
-    if runs.is_empty() || !players_near(host, dimension, util::centre(pos)) {
-        return;
-    }
-    for run in runs {
-        send_particle(host, run.dust(), run.start, run.velocity);
-        for extra in run.extras {
-            send_particle(host, extra.particle, extra.at, extra.velocity);
+/// What a client needs of a fan's current for its particles.
+pub(super) struct Air {
+    facing: Dir,
+    pushing: bool,
+    reach: f32,
+    segments: Vec<Segment>,
+    bounds: ([f64; 3], [f64; 3]),
+}
+
+impl Air {
+    pub(super) fn current(&self, fan: Pos) -> particles::Current<'_> {
+        particles::Current {
+            fan,
+            facing: self.facing,
+            pushing: self.pushing,
+            reach: self.reach,
+            segments: &self.segments,
+            bounds: self.bounds,
         }
     }
+}
+
+/// `AirCurrent.rebuild` on a client.
+pub(super) fn client_air(host: &dyn Host, pos: Pos, facing: Dir, speed: f32) -> Option<Air> {
+    let mut current = Current::default();
+    rebuild(host, host.dimension(), pos, facing, speed, &mut current);
+    Some(Air {
+        facing,
+        pushing: current.pushing,
+        reach: current.reach,
+        segments: current.segments,
+        bounds: current.bounds?,
+    })
 }
 
 /// `spawnProcessingParticles` for an item entity in a processing segment (every tick, whether or

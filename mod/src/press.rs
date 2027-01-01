@@ -27,7 +27,6 @@
 //! - Crafting recipes of four or nine identical ingredients (Create's `canCompress`,
 //!   `allowShapedSquareInPress`) run in a basin like compacting recipes (`machines/basin.rs`,
 //!   `rules::vanilla_recipes`).
-//! - No particles.
 
 use create_kinetics::belt::Processing;
 use create_kinetics::press::{
@@ -46,6 +45,7 @@ use std::collections::BTreeMap;
 
 use crate::machines::advancements;
 use crate::machines::basin::{self, Kind as RecipeKind};
+use crate::machines::crumbs;
 use crate::machines::sequenced;
 use crate::{belt, depot, float, int, util};
 
@@ -59,7 +59,7 @@ const CENTRE: [f32; 3] = [0.5; 3];
 const RUNNING: &str = "Running";
 const TICKS: &str = "Ticks";
 const FINISHED: &str = "Finished";
-const MODE: &str = "Mode";
+pub(crate) const MODE: &str = "Mode";
 /// Not saved in Create (`entityScanCooldown`); kept here so the block entity holds all its state.
 const SCAN: &str = "ScanCooldown";
 /// The game time at which `Ticks` was true, for clients to run the head on from.
@@ -230,19 +230,24 @@ pub fn tick(
         Step::Apply => {
             sync = true;
             let mut tracks = 0;
+            // `particleItems`: what was pressed.
+            let mut flat = Vec::new();
             match state.mode {
                 Mode::World => {
-                    if press_items(host, pos, &mut tracks) {
+                    if press_items(host, pos, &mut tracks, &mut flat) {
                         state.pressed();
                     }
                 }
-                Mode::Belt => press_held(host, pos, &mut tracks),
+                Mode::Belt => press_held(host, pos, &mut tracks, &mut flat),
                 Mode::Basin => {
                     if apply_basin(host, basin_pos, recipe_id(&entity.nbt)) {
                         advancements::award(host, pos, COMPACTING);
+                        // `tryProcessInBasin` looks after the recipe has run: what is left of the ingredients.
+                        flat = basin::inputs(host, basin_pos);
                     }
                 }
             }
+            crumbs::stamp(&mut entity.nbt, now, &flat);
             // `onItemPressed`.
             if tracks > 0 {
                 let all = int(&entity.nbt, TRACKS) + tracks as i32;
@@ -289,6 +294,7 @@ pub fn update_tag(nbt: &Compound, tag: &mut Compound) {
     tag.insert(MODE.into(), Tag::Int(state.mode.id()));
     tag.insert(TICKS.into(), Tag::Int(state.ticks));
     tag.insert(SINCE.into(), Tag::Long(long(nbt, SINCE)));
+    crumbs::copy(nbt, tag);
 }
 
 // --- the press and the belts and depots under it (`BeltPressingCallbacks`) ---------------------
@@ -333,12 +339,13 @@ pub(crate) fn holding(host: &dyn Host, press: Pos) -> Option<Processing> {
 
 /// The head is down over a belt or a depot: presses the item held in the middle of the block two
 /// under the press (`BeltPressingCallbacks.whenItemHeld` at `runningTicks == CYCLE / 2`).
-fn press_held(host: &mut dyn Host, pos: Pos, tracks: &mut u32) {
+fn press_held(host: &mut dyn Host, pos: Pos, tracks: &mut u32, flat: &mut Vec<ItemStack>) {
     let target = [pos[0], pos[1] - 2, pos[2]];
     let dimension = host.dimension();
     // `tryProcessOnBelt`: the results for `stack`, one roll per item.
     let mut results = |host: &mut dyn Host, stack: &ItemStack| -> Option<Vec<ItemStack>> {
         let recipe = recipe_for(host, stack)?;
+        flat.push(stack.clone());
         let made = made_from(host, dimension, stack.count, &recipe);
         pressed(host, pos, &made, tracks);
         Some(made)
@@ -420,7 +427,7 @@ fn something_to_press(host: &mut dyn Host, pos: Pos) -> bool {
 
 /// The head is down: presses the first item on the ground under it that a recipe takes, or
 /// every one with Create's `bulkPressing`. Answers whether any item lay there on the ground.
-fn press_items(host: &mut dyn Host, pos: Pos, tracks: &mut u32) -> bool {
+fn press_items(host: &mut dyn Host, pos: Pos, tracks: &mut u32, flat: &mut Vec<ItemStack>) -> bool {
     let (min, max) = below(pos, 0.0);
     let dimension = host.dimension();
     let mut found = false;
@@ -430,6 +437,7 @@ fn press_items(host: &mut dyn Host, pos: Pos, tracks: &mut u32) -> bool {
         }
         found = true;
         if let Some(recipe) = recipe_for(host, &item.stack) {
+            flat.push(item.stack.clone());
             press_one(
                 host,
                 pos,

@@ -9,7 +9,7 @@
 //! - The slots are the block entity's own item slots (`Items`: 0 is the input, 1 to 9 the
 //!   outputs), saved as Horizon saves them, not Create's `InputInventory` / `OutputInventory`
 //!   compounds. `Timer` is Create's key.
-//! - No grinding particles or sound, and no `getCraftingRemainingItem` leftovers.
+//! - No `getCraftingRemainingItem` leftovers.
 
 use create_kinetics::rules::advancements::MILLSTONE;
 use create_kinetics::rules::millstone::{
@@ -26,14 +26,17 @@ use crate::compat::{
 
 use crate::{kinetic, recipes, util};
 
-const ID: &str = "create:millstone";
+pub(super) const ID: &str = "create:millstone";
 /// `AllRecipeTypes.MILLING`.
 const RECIPE_TYPE: &str = "create:milling";
 /// `AllPartialModels.MILLSTONE_COG`.
 const INNER: &str = "create:block/millstone/inner";
-const TIMER: &str = "Timer";
+pub(super) const TIMER: &str = "Timer";
 /// Whether the input slot holds something: sent to clients for the ambient sound (`MillstoneBlockEntity.tickAudio`).
 const BUSY: &str = "Busy";
+/// For clients: the input (a list, maybe empty) and whether an output slot is full, which stops it.
+pub(super) const INPUT: &str = "Input";
+pub(super) const FULL: &str = "Full";
 const SLOTS: usize = INPUT_SLOTS + OUTPUT_SLOTS;
 const CENTRE: [f32; 3] = [0.5; 3];
 
@@ -304,6 +307,11 @@ impl Hooks for Millstone {
             let mut tag = kinetic::update_tag(event.entity);
             tag.insert(TIMER.into(), Tag::Int(util::int(&event.entity.nbt, TIMER)));
             tag.insert(BUSY.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BUSY))));
+            let input = event.entity.items.first().cloned().flatten();
+            tag.insert(INPUT.into(), util::stacks_tag(input.as_slice()));
+            // No host here to ask how far a stack goes: over results that stack to less than 64 the crumbs go on.
+            let full = event.entity.items.iter().skip(INPUT_SLOTS).flatten().any(|stack| stack.count >= 64);
+            tag.insert(FULL.into(), Tag::Byte(i8::from(full)));
             tag
         })
     }
