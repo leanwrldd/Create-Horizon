@@ -11,7 +11,6 @@
 //!
 //! Known differences from Create:
 //! - `tryReconnect` of `splitMultiAndInvalidate` is never used by Create and is left out.
-//! - `ItemVaultItem.tryMultiPlace` (placing a whole layer of a wide vault at once) is not done.
 //! - [`serve`] is not Create's: see it.
 
 use std::collections::{BTreeMap, BTreeSet};

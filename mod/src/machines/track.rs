@@ -99,6 +99,16 @@ pub fn shape_named(name: &str) -> Option<TrackShape> {
     TrackShape::ALL.into_iter().find(|s| s.serialized_name() == name)
 }
 
+/// `TrackBlock.updateGirders`.
+fn update_girders(host: &dyn Host, pos: Pos) {
+    let along = match shape_at(host, pos) {
+        Some(TrackShape::Xo) => create_kinetics::Axis::X,
+        Some(TrackShape::Zo) => create_kinetics::Axis::Z,
+        _ => return,
+    };
+    super::girder::track_changed(host.dimension(), pos, along);
+}
+
 /// The shape of the track block at `pos`, `None` when it is not one.
 pub fn shape_at(host: &dyn Host, pos: Pos) -> Option<TrackShape> {
     if host.block(pos) != TRACK {
@@ -861,6 +871,7 @@ impl Hooks for Tracks {
             host.change_mod_block_entity(pos, &mut |e| strip_components(&mut e.nbt));
         }
         queue_added(&host.dimension().to_owned(), pos);
+        update_girders(&*host, pos);
     }
 
     /// `TrackBlock.playerWillDestroy` and `onRemove`: the curves are cut, and the block leaves the graph.
@@ -880,6 +891,7 @@ impl Hooks for Tracks {
         }
         cut_curves(host, pos, Some(!creative));
         queue_removed(&dimension, pos);
+        update_girders(&*host, pos);
         Flow::Continue
     }
 

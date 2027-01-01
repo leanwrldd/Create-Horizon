@@ -7,16 +7,9 @@
 //! The state is Create's: a girder has `x`, `z`, `top`, `bottom` and `axis`, the encased shaft
 //! `top`, `bottom` and its `axis` (`HORIZONTAL_AXIS`, x or z).
 //!
-//! What a [`Side`] cannot say (`LevelReader` hands Create a whole block state; Horizon's shape
-//! updates hand a mod only a state id), so these differ from Create:
-//! - `isConnected` asks a neighbour for a full, solid face on the side towards the girder
-//!   (`Block.isFaceFull`, `BlockState.isSolid`): every block that isn't air, a fluid or another
-//!   girder counts as one, so a beam stays beside a flower or a torch that Create would let go.
-//! - The nixie tube, the placard, the flap display, a bracket on the neighbour and a girdable track
-//!   (`NixieTubeBlock`, `PlacardBlock`, `FlapDisplayBlock`, `isFacingBracket`, `GIRDABLE_TRACKS`)
-//!   never attach a girder; the wall, lantern, chain and attached-face (button, lever) rules do.
-//! - `getBlockSupportShape().isEmpty()` is "air or a fluid".
+//! Known difference from Create: a neighbour's support shape and its outline are both its collision shape.
 
+use super::contraption::State as Block;
 use crate::{Axis, Dir, Pos};
 
 /// `AllBlocks.METAL_GIRDER`.
@@ -124,12 +117,84 @@ pub struct Side {
     pub chain_y: bool,
     /// `FaceAttachedHorizontalDirectionalBlock.FACE`.
     pub face: Option<Face>,
+    /// `getConnectedDirection` of a Nixie Tube or a Placard.
+    pub facing: Option<Dir>,
+    /// `FlapDisplayBlock`.
+    pub display: bool,
+    /// `AbstractChuteBlock.getChuteFacing` is down.
+    pub chute: bool,
+    /// The way the bracket on the neighbour faces (`isFacingBracket`).
+    pub bracket: Option<Dir>,
+    /// Its face towards the girder is full.
+    pub full: bool,
+    /// Its support shape is empty.
+    pub open: bool,
+    /// The way a girdable track runs on top of the neighbour (`GIRDABLE_TRACKS`, `XO` or `ZO`).
+    pub rail: Option<Axis>,
+}
+
+/// The way a flat straight track runs, when `block` is one.
+pub fn rail_axis(block: &Block) -> Option<Axis> {
+    if block.name != "create:track" {
+        return None;
+    }
+    match block.get("shape") {
+        Some("xo") => Some(Axis::X),
+        Some("zo") => Some(Axis::Z),
+        _ => None,
+    }
+}
+
+/// The girder or encased shaft `block` is.
+pub fn girder_at(block: &Block) -> Option<State> {
+    let encased = block.name == ENCASED_SHAFT;
+    if !encased && block.name != GIRDER {
+        return None;
+    }
+    let on = |key: &str| block.get(key) == Some("true");
+    let axis = block.get("axis").and_then(Axis::from_name)?;
+    Some(State { encased, x: on("x"), z: on("z"), top: on("top"), bottom: on("bottom"), axis })
 }
 
 impl Side {
-    /// `getBlockSupportShape().isEmpty()`, as far as it can be known.
+    /// What `block` is by its state alone.
+    pub fn of(block: &Block) -> Side {
+        let on = |key: &str| block.get(key) == Some("true");
+        let name = block.name.as_str();
+        let facing = || block.get("facing").and_then(Dir::from_name);
+        // `DoubleFaceAttachedBlock.getConnectedDirection`, `FaceAttachedHorizontalDirectionalBlock.getConnectedDirection`.
+        let connected = |key: &str| match block.get(key) {
+            Some("ceiling") => Some(Dir::Down),
+            Some("floor") => Some(Dir::Up),
+            _ => facing(),
+        };
+        Side {
+            air: matches!(name, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"),
+            fluid: matches!(name, "minecraft:water" | "minecraft:lava"),
+            girder: girder_at(block),
+            up: on("up"),
+            hanging: block.get("hanging").map(|hanging| hanging == "true"),
+            chain_y: is_chain(name) && block.get("axis") == Some("y"),
+            face: match block.get("face") {
+                Some("floor") => Some(Face::Floor),
+                Some("wall") => Some(Face::Wall),
+                Some("ceiling") => Some(Face::Ceiling),
+                _ => None,
+            },
+            facing: match name {
+                "create:placard" => connected("face"),
+                _ if name.starts_with("create:") && name.ends_with("nixie_tube") => connected("double_face"),
+                _ => None,
+            },
+            display: name == "create:display_board",
+            chute: name == "create:smart_chute" || (name == "create:chute" && facing() == Some(Dir::Down)),
+            ..Side::default()
+        }
+    }
+
+    /// `getBlockSupportShape().isEmpty()`.
     pub fn support_empty(&self) -> bool {
-        self.air || self.fluid
+        self.air || self.fluid || self.open
     }
 }
 
@@ -142,7 +207,7 @@ pub fn update_vertical(state: State, prop: Prop, side: &Side, d: Dir) -> State {
     } else if side.girder.is_some() {
         // `isGirder(sideState)` with or without `isXGirder == isZGirder`.
         can_attach = true;
-    } else if side.up {
+    } else if side.up || side.facing == Some(d) || side.display {
         can_attach = true;
     } else if side.hanging.is_some_and(|hanging| (d == Dir::Down) == hanging) {
         // `LanternBlock`: a lantern hangs below a girder or stands on top of one.
@@ -151,22 +216,33 @@ pub fn update_vertical(state: State, prop: Prop, side: &Side, d: Dir) -> State {
         can_attach = true;
     } else if let Some(face) = side.face {
         can_attach = (face == Face::Ceiling && d == Dir::Down) || (face == Face::Floor && d == Dir::Up);
+    } else if side.bracket == Some(d) {
+        can_attach = true;
     }
     if can_attach { state.with(prop, true) } else { state }
 }
 
 /// `GirderBlock.updateState` for a girder (never an encased shaft): the property on side `d` is
 /// switched on when the neighbour there asks for it.
-pub fn update_state(state: State, d: Dir, side: &Side) -> State {
+pub fn update_state(state: State, d: Dir, side: &dyn Fn(Dir) -> Side) -> State {
     let axis = d.axis();
     let prop = Prop::of(d);
+    let there = &side(d);
     if axis == Axis::Y {
-        return update_vertical(state, prop, side, d);
+        return update_vertical(state, prop, there, d);
+    }
+    // A track on the blocks beside it that runs the way `d` does: the girder is its sleeper.
+    let across = directions_in_axis(if axis == Axis::X { Axis::Z } else { Axis::X });
+    if across.into_iter().any(|beside| side(beside).rail == Some(axis)) {
+        return state.with(prop, true);
     }
     if state.axis == axis {
         return state.with(prop, true);
     }
-    if let Some(other) = side.girder {
+    if there.facing == Some(d) || there.bracket == Some(d) {
+        return state.with(prop, true);
+    }
+    if let Some(other) = there.girder {
         // An encased girder shaft across this axis, or a girder beam on the same property.
         if other.encased && other.axis != axis {
             return state.with(prop, true);
@@ -187,11 +263,7 @@ pub fn is_connected(state: &State, d: Dir, side: &Side) -> bool {
     if state.encased && state.axis == axis {
         return false;
     }
-    if side.air || side.fluid || side.girder.is_some() {
-        return false;
-    }
-    // `isFaceFull(shape, side.getOpposite()) && isSolid()`: any other block, see the header.
-    true
+    !side.air && (side.facing == Some(d) || side.bracket == Some(d) || side.full || side.chute)
 }
 
 /// `Iterate.directionsInAxis`: the negative direction first.
@@ -236,7 +308,7 @@ pub fn update_shape(mut state: State, direction: Dir, side: &dyn Fn(Dir) -> Side
         }
     }
     for d in directions_in_axis(axis) {
-        state = update_state(state, d, &side(d));
+        state = update_state(state, d, side);
     }
     state
 }
@@ -251,7 +323,7 @@ pub fn for_placement(face_axis: Axis, side: &dyn Fn(Dir) -> Side) -> State {
         ..State::GIRDER
     };
     for d in Dir::ALL {
-        state = update_state(state, d, &side(d));
+        state = update_state(state, d, side);
     }
     state
 }
@@ -551,7 +623,51 @@ mod tests {
     }
 
     fn solid() -> Side {
-        Side::default()
+        Side { full: true, ..Side::default() }
+    }
+
+    #[test]
+    fn a_neighbour_is_read_from_its_state() {
+        let of = |text: &str| Side::of(&Block::parse(text));
+        assert!(of("minecraft:air").support_empty());
+        assert_eq!(of("create:nixie_tube[double_face=ceiling,facing=north]").facing, Some(Dir::Down));
+        assert_eq!(of("create:red_nixie_tube[double_face=wall,facing=north]").facing, Some(Dir::North));
+        assert_eq!(of("create:placard[face=floor,facing=east,powered=false]").facing, Some(Dir::Up));
+        assert!(of("create:chute[facing=down,shape=normal]").chute && !of("create:chute[facing=east]").chute);
+        assert!(of("create:metal_girder[axis=x,bottom=false,top=true,x=true,z=false]").girder.is_some_and(|it| it.x && it.top));
+        assert_eq!(rail_axis(&Block::parse("create:track[shape=zo]")), Some(Axis::Z));
+        assert_eq!(rail_axis(&Block::parse("create:track[shape=pd]")), None);
+    }
+
+    #[test]
+    fn only_a_full_face_a_tube_a_bracket_or_a_chute_holds_a_beam() {
+        let beam = State { x: true, axis: Axis::Z, ..State::GIRDER };
+        let keeps = |side: Side| is_connected(&beam, Dir::East, &side);
+        assert!(!keeps(Side::default()), "a flower");
+        assert!(keeps(solid()));
+        assert!(keeps(Side { chute: true, ..Side::default() }));
+        assert!(keeps(Side { facing: Some(Dir::East), ..Side::default() }));
+        assert!(!keeps(Side { facing: Some(Dir::Up), ..Side::default() }));
+        assert!(keeps(Side { bracket: Some(Dir::East), ..Side::default() }));
+    }
+
+    #[test]
+    fn a_track_beside_it_lies_on_the_girder() {
+        // A track one up and to the north that runs along x.
+        let side = |d: Dir| Side { rail: (d == Dir::North).then_some(Axis::X), ..nothing(d) };
+        let state = for_placement(Axis::Y, &side);
+        assert!(state.x && !state.z);
+        // Gone again.
+        assert!(!settle(state, &nothing).x);
+    }
+
+    #[test]
+    fn signs_and_displays_take_a_pole() {
+        let beam = State { x: true, axis: Axis::X, ..State::GIRDER };
+        assert!(update_vertical(beam, Prop::Top, &Side { display: true, ..Side::default() }, Dir::Up).top);
+        assert!(update_vertical(beam, Prop::Top, &Side { facing: Some(Dir::Up), ..Side::default() }, Dir::Up).top);
+        assert!(!update_vertical(beam, Prop::Top, &Side { facing: Some(Dir::Down), ..Side::default() }, Dir::Up).top);
+        assert!(update_vertical(beam, Prop::Bottom, &Side { bracket: Some(Dir::Down), ..Side::default() }, Dir::Down).bottom);
     }
 
     #[test]
@@ -577,16 +693,16 @@ mod tests {
             if d == Dir::East { Side { girder: Some(neighbour), ..Side::default() } } else { Side::default() }
         };
         // A state across a different axis whose east side has an x girder takes `x`.
-        let state = update_state(State { axis: Axis::Z, ..State::GIRDER }, Dir::East, &side(Dir::East));
+        let state = update_state(State { axis: Axis::Z, ..State::GIRDER }, Dir::East, &side);
         assert!(state.x);
-        let state = update_state(State { axis: Axis::Z, ..State::GIRDER }, Dir::West, &side(Dir::West));
+        let state = update_state(State { axis: Axis::Z, ..State::GIRDER }, Dir::West, &side);
         assert!(!state.x);
     }
 
     #[test]
     fn an_encased_shaft_across_the_axis_joins_a_beam() {
         let encased = State { encased: true, axis: Axis::X, ..State::GIRDER };
-        let side = Side { girder: Some(encased), ..Side::default() };
+        let side = move |_: Dir| Side { girder: Some(encased), ..Side::default() };
         // The shaft runs along x: a beam along z reaches out to it from north and south, not
         // along x.
         assert!(update_state(State { axis: Axis::Y, ..State::GIRDER }, Dir::North, &side).z);

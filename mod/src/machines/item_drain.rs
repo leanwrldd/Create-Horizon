@@ -14,8 +14,7 @@
 //! - Create's item handler exists on the four horizontal sides only; here the top takes items too (the
 //!   natural place for a chute to end), the item moving north as one that falls straight onto the drain does.
 //! - A hopper beside the drain can't take its item (`ItemDrainItemHandler.extractItem`).
-//! - The fluid in the tank rises at once where Create's `LerpedFloat` chases it, and there are no
-//!   advancements.
+//! - There are no advancements.
 //! - The block drops what it holds when a player breaks it; an explosion or a piston doesn't.
 
 
@@ -23,6 +22,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use create_kinetics::belt::Item;
+use create_kinetics::rules::fluid_level::Kind;
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::rules::item_drain::{self as rules, Export, Processing, Slide};
 use create_kinetics::{Axis, Dir};
@@ -647,12 +647,14 @@ impl Hooks for Drains {
         let processing = processing_of(nbt);
         let partial = event.draw.partial;
         let draw = &mut *event.draw;
-        if let Some(fluid) = fluid.as_deref() {
+        let full = amount as f32 / rules::CAPACITY as f32;
+        let seen = super::fluid_levels::level(draw, event.pos, 0, fluid.as_deref(), full, Kind::Behaviour);
+        if let Some(fluid) = seen.fluid.as_deref().filter(|_| seen.value > 0.0) {
             // `yMin = 5/16`, `min = 2/16`, a box `12/16` wide that rises `7/16` with the level.
-            let level = (amount as f32 / rules::CAPACITY as f32).clamp(0.0, 1.0);
+            let level = seen.value;
             let (y_min, min) = (5.0 / 16.0, 2.0 / 16.0);
             let max = min + 12.0 / 16.0;
-            fluids::draw_fluid(host, draw, fluid, amount, [min, y_min, min, max, y_min + 7.0 / 16.0 * level, max], false);
+            fluids::draw_fluid(host, draw, fluid, amount.max(1), [min, y_min, min, max, y_min + 7.0 / 16.0 * level, max], false);
         }
         if let Some(held) = &held {
             let hint = match util::get(nbt, HELD_FLUID) {
@@ -672,7 +674,7 @@ impl Hooks for Drains {
             draw_held(host, draw, held, partial);
         }
         // Mid-wait and mid-slide the picture reads the partial tick.
-        if held.is_none() {
+        if held.is_none() && seen.settled() {
             draw.keep();
         }
     }

@@ -46,6 +46,7 @@ use create_kinetics::rules::basin::{
     TANK_CAPACITY,
 };
 use create_kinetics::rules::basin_output as rules_output;
+use create_kinetics::rules::fluid_level::{Kind as Tanks, Level};
 use create_kinetics::rules::potion_mixing::{self, Brew};
 use create_kinetics::rules::vanilla_recipes;
 use create_kinetics::Dir;
@@ -1376,30 +1377,29 @@ fn fluid_tint(fluid: &str) -> u32 {
 
 /// `BasinRenderer.renderFluids`: the fluids as boxes side by side along x, level with the total.
 /// Answers the height of the top (`yMax`), 0 without fluid.
-fn draw_fluids(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, tanks: &[Tank]) -> f32 {
-    let total: i32 = tanks
-        .iter()
-        .filter(|t| t.fluid.is_some() && t.amount >= 1)
-        .map(|t| t.amount)
-        .sum();
-    if total < 1 {
+fn draw_fluids(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, tanks: &[Level]) -> f32 {
+    // `TankSegment.getTotalUnits`.
+    let units = |tank: &Level| tank.value * 1000.0;
+    let total: f32 = tanks.iter().filter(|tank| tank.fluid.is_some()).map(units).sum();
+    if total < 1.0 {
         return 0.0;
     }
-    let fill = rules::fluid_fill(total as f32);
+    let fill = rules::fluid_fill(total);
     let (y_min, z_min, z_max) = (2.0 / 16.0, 2.0 / 16.0, 14.0 / 16.0);
     let y_max = y_min + 12.0 / 16.0 * fill;
     let mut x_min = 2.0 / 16.0;
     let mut x_max = 2.0 / 16.0;
     for tank in tanks {
         let Some(fluid) = &tank.fluid else { continue };
-        if tank.amount < 1 {
+        let units = units(tank);
+        if units < 1.0 {
             continue;
         }
-        x_max += (tank.amount as f32 / total as f32).clamp(0.0, 1.0) * 12.0 / 16.0;
+        x_max += (units / total).clamp(0.0, 1.0) * 12.0 / 16.0;
         let bounds = [x_min, y_min, z_min, x_max, y_max, z_max];
         let stack = NativeFluidStack {
             fluid: fluid.clone(),
-            amount: tank.amount,
+            amount: units as i32,
             components: Compound::new(),
         };
         let options = NativeFluidRenderOptions {
@@ -1492,6 +1492,7 @@ fn draw_items(
     }
     let count = items.len();
     let partition = 360.0 / count as f32;
+    let time = draw.game_time as f64 + f64::from(draw.partial);
     for (index, stack) in items.iter().enumerate() {
         // Create counts `itemCount` down from the number of stacks.
         let n = (count - index) as f32;
@@ -1500,6 +1501,9 @@ fn draw_items(
         let (sin, cos) = angle.to_radians().sin_cos();
         let at = [base[0] * cos + base[2] * sin, base[1], -base[0] * sin + base[2] * cos];
         draw.push();
+        if fluid_top > 0.0 {
+            draw.translate([0.0, rules::afloat(time, angle), 0.0]);
+        }
         draw.translate(at);
         draw.rotate_about([0.0, 1.0, 0.0], angle + 35.0, [0.0; 3]);
         draw.rotate_about([1.0, 0.0, 0.0], 65.0, [0.0; 3]);
@@ -1648,11 +1652,19 @@ impl Hooks for Basin {
         let [x, y, z] = event.pos;
         let seed = (x.wrapping_mul(31).wrapping_add(y).wrapping_mul(31).wrapping_add(z)) as u32;
         let draw = &mut *event.draw;
-        let top = draw_fluids(host, draw, &tanks);
+        let levels: Vec<Level> = (0u8..)
+            .zip(&tanks)
+            .map(|(number, tank)| {
+                let full = tank.amount as f32 / 1000.0;
+                super::fluid_levels::level(draw, event.pos, number, tank.fluid.as_deref(), full, Tanks::Behaviour)
+            })
+            .collect();
+        let top = draw_fluids(host, draw, &levels);
         draw_items(host, draw, &items, top, seed, moving);
         let flying = draw_output(host, draw, event.state, &event.entity.nbt, event.pos);
-        // Nothing here reads the partial tick or the game time but the stacks flying out: the whirl turns through `spin`.
-        if !flying {
+        // The whirl turns through `spin`. What else moves: stacks flying out, stacks afloat, a fluid on its way up or down.
+        let afloat = top > 0.0 && !items.is_empty();
+        if !flying && !afloat && levels.iter().all(Level::settled) {
             draw.keep();
         }
     }

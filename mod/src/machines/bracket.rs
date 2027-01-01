@@ -56,7 +56,7 @@ fn is_bracket(item: &str) -> bool {
 
 /// `BracketedBlockEntityBehaviour.canHaveBracket` for the block named: a shaft or cogwheel
 /// (`AbstractSimpleShaftBlock`) or a fluid pipe that isn't encased.
-fn can_have_bracket(block: &str) -> bool {
+pub(super) fn can_have_bracket(block: &str) -> bool {
     matches!(block, SHAFT | COGWHEEL | LARGE_COGWHEEL | FLUID_PIPE)
 }
 
@@ -118,6 +118,12 @@ fn from_tag(nbt: &Compound) -> Option<(String, Vec<(String, String)>)> {
 /// Whether a block entity's saved data holds a bracket (`BracketedBlockEntityBehaviour.isBracketPresent`).
 pub(crate) fn in_nbt(nbt: &Compound) -> bool {
     from_tag(nbt).is_some()
+}
+
+/// The way the bracket in this saved data faces (`BracketBlock.FACING`).
+pub(super) fn facing(nbt: &Compound) -> Option<Dir> {
+    let (_, properties) = from_tag(nbt)?;
+    properties.iter().find(|(key, _)| key == "facing").and_then(|(_, value)| Dir::from_name(value))
 }
 
 /// The bracket on the block at `pos`: its item's name.

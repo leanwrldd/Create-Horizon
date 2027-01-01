@@ -9,10 +9,7 @@
 //! controller whichever block of the tank they touch.
 //!
 //! Known differences from Create:
-//! - `FluidTankItem.tryMultiPlace` (placing a whole layer of a wide tank at once) is not done:
-//!   a wide tank is built block by block and joins when the blocks stand right.
-//! - A tank's fluid level is drawn as saved, with no easing (`LerpedFloat`), and sent to clients
-//!   at most every 8 ticks (`SYNC_RATE`).
+//! - A tank's fluid level is sent to clients at most every 8 ticks (`SYNC_RATE`).
 //! - The boiler (`BoilerData`) is `steam_engine_boiler.rs`; no rotation or mirroring of windows by structures.
 //! - The light (`luminosity`, saved as Create's `Luminosity`) already counts the windows: a tank without them saves 0.
 //!   Create asks the controller for its windows each time.
@@ -29,7 +26,10 @@ use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::ct_blocks::TANK_SIDES;
 use create_kinetics::rules::fluid_tank::{self as rules, CAPACITY, Lit, Part, Region, Relight};
+use create_kinetics::rules::fluid_level::Kind;
 use create_kinetics::rules::fluids as fluid_rules;
+use create_kinetics::rules::multi_place::Whole;
+use super::fluid_levels;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound,
@@ -407,6 +407,12 @@ fn controller_of(host: &dyn Host, kind: &str, pos: Pos) -> Option<(Pos, Part)> {
     (controller.controller == part.controller).then_some((part.controller, controller))
 }
 
+/// The tank the block at `pos` is part of (`ConnectivityHandler.partAt`, `getControllerBE`).
+pub(super) fn whole(host: &dyn Host, kind: &str, pos: Pos) -> Option<Whole> {
+    let (controller, part) = controller_of(host, kind, pos)?;
+    Some(Whole { controller, axis: create_kinetics::Axis::Y, width: part.width, length: part.height })
+}
+
 fn view(part: &Part) -> NativeFluidTankView {
     NativeFluidTankView {
         tank: 0,
@@ -706,15 +712,16 @@ impl Hooks for Tanks {
         if !part.is_controller(event.pos) || !part.window {
             return;
         }
-        let Some(fluid) = part.fluid.clone() else {
-            return;
-        };
-        let Some(bounds) = rules::fluid_bounds(part.width, part.height, part.fill_state(), false) else {
-            return;
-        };
-        super::fluids::draw_fluid(host, &mut *event.draw, &fluid, part.amount_held(), bounds, false);
-        // Nothing here reads the partial tick or the game time.
-        event.draw.keep();
+        let level =
+            fluid_levels::level(event.draw, event.pos, 0, part.fluid.as_deref(), part.fill_state(), Kind::FluidTank);
+        if let Some(fluid) = &level.fluid
+            && let Some(bounds) = rules::fluid_bounds(part.width, part.height, level.value, false)
+        {
+            super::fluids::draw_fluid(host, &mut *event.draw, fluid, part.amount_held(), bounds, false);
+        }
+        if level.settled() {
+            event.draw.keep();
+        }
     }
 
     fn custom_block_fluids(&self, _: &dyn Host, event: &mut CustomBlockFluidsEvent<'_>) {

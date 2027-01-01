@@ -37,6 +37,7 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEve
 /// modules read and change the placed block), with the pre-shrink stack.
 pub fn on_block_placed_by(host: &mut dyn ServerHost, event: &mut mod_api::OnBlockPlacedByEvent<'_>) {
     placed(host, event.stack, event.pos, event.state, event.placer.map(|placer| placer.uuid()));
+    crate::machines::multi_place::placed(host, event);
 }
 
 /// The same for a block the mod placed for a player itself (`PlayerRef::place_block` tells no item part).

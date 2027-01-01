@@ -22,6 +22,9 @@ pub struct Level<'a> {
 }
 
 impl LevelHost for Level<'_> {
+    fn inner(&self) -> Option<&dyn mod_api::LevelHost> {
+        Some(self.inner)
+    }
     fn block_state(&self, pos: [i32; 3]) -> BlockStateId {
         self.inner.block_state(pos).map_or_else(|| air(self.inner), Into::into)
     }
@@ -42,6 +45,9 @@ pub struct LevelTicks<'a> {
 }
 
 impl LevelHost for LevelTicks<'_> {
+    fn inner(&self) -> Option<&dyn mod_api::LevelHost> {
+        Some(&*self.inner)
+    }
     fn block_state(&self, pos: [i32; 3]) -> BlockStateId {
         let level: &dyn mod_api::LevelHost = &*self.inner;
         level.block_state(pos).map_or_else(|| air(level), Into::into)
@@ -412,6 +418,7 @@ pub fn block_entity_submit(host: &dyn ClientHost, event: &mut mod_api::BlockEnti
     let carried = CARRIED.get();
     draw.in_scene =
         old.nbt.contains_key(&crate::ponder::ANGLE.into()) || carried.is_some_and(|(_, in_scene)| in_scene);
+    draw.carried = carried.is_some();
     let mut adapter = Adapter::Client(host);
     let mut e = BlockEntitySubmitEvent {
         pos: carried.map_or(event.pos, |(at, _)| at),

@@ -4,6 +4,8 @@
 //! `startAnimation`, `CuckooClockRenderer.renderSafe`, `AllBlocks.CUCKOO_CLOCK`
 //! (`CStress.setImpact(1)`). No game types.
 
+use super::burner_head::Head;
+
 /// Stress units per RPM (`BuilderTransformers.cuckooClock`: `CStress.setImpact(1)`).
 pub const IMPACT: f32 = 1.0;
 
@@ -194,8 +196,50 @@ pub fn model_angle(facing: &str) -> f32 {
     }
 }
 
+/// The hands as a client last drew them (`hourHand`, `minuteHand`), in degrees, and when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hands {
+    pub hour: f32,
+    pub minute: f32,
+    pub time: f64,
+}
+
+/// `CuckooClockBlockEntity.moveHands` for the ticks since `before`: the hands go the short way round to the `target`
+/// angles, a fifth of the gap each tick and the hour hand two fifths, one after the other. Without a target (a clock that
+/// stands still) they stay; those of a clock not drawn before start at twelve.
+pub fn move_hands(before: Option<Hands>, target: Option<(f32, f32)>, now: f64) -> Hands {
+    let before = before.unwrap_or(Hands { hour: 0.0, minute: 0.0, time: now });
+    let Some((hour, minute)) = target else {
+        return Hands { time: now, ..before };
+    };
+    let chase = |angle: f32, target: f32, speed: f32| {
+        super::burner_head::chase(Some(Head { angle, time: before.time }), target, now, speed, f32::INFINITY).angle.rem_euclid(360.0)
+    };
+    Hands { hour: chase(before.hour, hour, 1.0 - 0.8 * 0.8), minute: chase(before.minute, minute, 0.2), time: now }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_hands_ease_towards_the_time_and_stay_when_the_clock_stops() {
+        let start = move_hands(None, Some((90.0, 90.0)), 10.0);
+        assert_eq!((start.hour, start.minute), (0.0, 0.0));
+        let next = move_hands(Some(start), Some((90.0, 90.0)), 11.0);
+        assert!((next.minute - 18.0).abs() < 1e-3 && (next.hour - 32.4).abs() < 1e-3);
+        let stopped = move_hands(Some(next), None, 500.0);
+        assert_eq!((stopped.hour, stopped.minute), (next.hour, next.minute));
+        // It goes on from there, not by all the time it stood.
+        let on = move_hands(Some(stopped), Some((90.0, 90.0)), 501.0);
+        assert!((on.minute - 32.4).abs() < 1e-3);
+    }
+
+    #[test]
+    fn past_the_hour_the_minute_hand_goes_on_over_twelve() {
+        let late = Hands { hour: 0.0, minute: 354.0, time: 0.0 };
+        let next = move_hands(Some(late), Some((30.0, 0.0)), 1.0);
+        assert!((next.minute - 355.2).abs() < 1e-3);
+    }
+
     use super::*;
 
     #[test]

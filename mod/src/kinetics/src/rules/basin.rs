@@ -308,8 +308,22 @@ pub fn fluid_fill(total_units: f32) -> f32 {
     1.0 - (1.0 - level) * (1.0 - level)
 }
 
+/// `BasinRenderer.renderSafe`: how far a stack at `angle` bobs up in the fluid at the render time `time`. (Create takes the
+/// sine of an angle in degrees too.)
+pub fn afloat(time: f64, angle: f32) -> f32 {
+    ((time / 12.0 + f64::from(angle)).sin() as f32 + 1.5) / 32.0
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stacks_bob_above_the_place_they_would_lie_at() {
+        for tick in 0..100 {
+            let up = super::afloat(f64::from(tick), 120.0);
+            assert!((0.5 / 32.0 - 1e-6..=2.5 / 32.0 + 1e-6).contains(&up));
+        }
+    }
+
     use super::*;
 
     #[test]
