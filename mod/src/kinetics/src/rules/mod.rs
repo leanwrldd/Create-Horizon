@@ -150,6 +150,7 @@ pub mod menu_input;
 pub mod metal_scaffolding;
 pub mod millstone;
 pub mod mixer;
+pub mod mounted_dispense;
 pub mod moved_multiblock;
 pub mod multi_place;
 pub mod nixie_tube;
