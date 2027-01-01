@@ -9,26 +9,20 @@
 //! - **Campfires:** Create spawns the smoke on the client (`isClientSide`, `addAlwaysVisibleParticle`); here the
 //!   server sends the particles to everyone near, with the same positions and the 0.07 rise as the speed of a
 //!   `count: 0` packet (not played: whether the new API reads it so).
-//! - **Dispensers:** the dispense sound and smoke (`levelEvent` 1000, 1001 and 2000) are a `play_sound` and a
-//!   few smoke particles. Behaviours ported: the default (`DefaultMountedDispenseBehavior`, also the
-//!   Dropper's), TNT and spawn eggs. Not reached (they dispense as plain items): the vanilla behaviours Create
-//!   wraps (`DispenserBehaviorConverter`: arrows, eggs, snowballs, boats, armour, shears, bone meal, flint and
-//!   steel, minecarts and the rest), fire charges, fireworks, buckets, glass bottles and the potions (Horizon
-//!   gives a mod no way to throw, shoot or use them). A primed TNT starts with the vanilla fuse and has the
-//!   structure's motion only (not the small hop `PrimedTnt` gives itself). A spawn egg's mob is the egg's name
-//!   (`cow_spawn_egg` makes a `cow`). With a container in front the item goes into it; a full container is
-//!   not told from none, so the item is thrown out then (Create leaves it in the dispenser).
+//! - **Dispensers:** see `mounted_dispense.rs`. A chest minecart in front isn't a container to them.
 
 use create_kinetics::rules::actor::Kind;
 use create_kinetics::rules::actor_misc::{self as misc, BellKind, Rng};
 use create_kinetics::rules::bell;
+use create_kinetics::rules::mounted_dispense as mounted;
 use create_kinetics::rules::redstone_contact as rules;
-use create_kinetics::{Dir, Pos};
+use create_kinetics::Pos;
 use crate::compat::{Compound, Hooks, Host, ItemStack, ParticleOptions, ParticleType, RandomSource, Tag};
 
 use super::actor::{Actor, Cx};
 use super::actor_tools::Extra;
 use super::diodes_signal as signal;
+use super::mounted_dispense::{self, Mount};
 use super::redstone_contact as contact;
 use crate::util;
 
@@ -52,7 +46,7 @@ fn last_of(actor: &Actor) -> Option<Pos> {
 }
 
 /// The level's random as the rules' dice.
-struct Dice<'a>(&'a mut dyn Host);
+pub(super) struct Dice<'a>(pub &'a mut dyn Host);
 
 impl Rng for Dice<'_> {
     fn unit(&mut self) -> f64 {
@@ -291,7 +285,7 @@ fn dispense_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, dropper: bool) 
     let Some(index) = misc::pick_slot(&filled, &mut Dice(cx.host)) else {
         write_back(cx, local, &slots);
         // `failDispense`.
-        play(cx.host, misc::FAIL_SOUND, util::centre(cell));
+        level_event(cx.host, mounted::FAILED, cell, 0);
         return;
     };
     let normal = {
@@ -301,57 +295,71 @@ fn dispense_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, dropper: bool) 
     };
     // The behaviours take a copy and answer what is left.
     let Some(stack) = slots[index].clone() else { return };
-    let rest = dispense(cx, stack, cell, normal, actor.ctx.motion, dropper);
+    let at = Mount { cell, normal, motion: actor.ctx.motion };
+    let rest = dispense(cx, stack, at, dropper, &mut slots, index);
     slots[index] = Some(rest).filter(|s| s.count > 0);
     write_back(cx, local, &slots);
 }
 
-fn motion_tag(motion: [f64; 3]) -> Tag {
-    Tag::List(motion.iter().map(|m| Tag::Double(m.to_bits())).collect())
+/// `DefaultMountedDispenseBehavior.dispense`, and `MountedDispenseBehavior.REGISTRY`'s for a Dispenser: the stack that is left.
+/// What it gains goes into `slots`, those but `own`, or the structure's storage.
+fn dispense(cx: &mut Cx<'_>, mut stack: ItemStack, at: Mount, dropper: bool, slots: &mut [Option<ItemStack>], own: usize) -> ItemStack {
+    let dir = misc::closest(at.normal);
+    // A container in front takes one item as a hopper would (`HopperBlockEntity.addItem`).
+    let target = mounted::front(at.cell, at.normal);
+    if mounted::may_be_container(&cx.host.block(target)) {
+        let rest = cx.host.insert_item(target, util::direction(dir.opposite()), stack.with_count(1));
+        if rest.is_none_or(|r| r.count == 0) {
+            stack.count = stack.count.saturating_sub(1);
+            return stack;
+        }
+        // A full one leaves it in the dispenser.
+        if super::chute_inv::items_of(cx.host, target).is_some() {
+            return stack;
+        }
+    }
+    let done = if dropper { mounted_dispense::throw(cx.host, stack, at) } else { mounted_dispense::run(cx.host, stack, at) };
+    if let Some(gained) = done.gained {
+        keep(cx, gained, at, slots, own);
+    }
+    for (event, data) in [(done.event, 0), (mounted::SMOKE, mounted::data_value(dir))] {
+        level_event(cx.host, event, at.cell, data);
+    }
+    done.rest
 }
 
-/// `DefaultMountedDispenseBehavior.dispense` and the behaviours Create registers that are ported here: the
-/// stack that is left.
-fn dispense(cx: &mut Cx<'_>, mut stack: ItemStack, cell: Pos, normal: [f64; 3], motion: [f64; 3], dropper: bool) -> ItemStack {
-    let dir: Dir = misc::closest(normal);
-    let step = dir.normal();
-    // A container in front takes one item as a hopper would (`HopperBlockEntity.addItem`).
-    let target = [cell[0] + step[0], cell[1] + step[1], cell[2] + step[2]];
-    let mut one = stack.clone();
-    one.count = 1;
-    let rest = cx.host.insert_item(target, util::direction(dir.opposite()), one);
-    if rest.is_none_or(|r| r.count == 0) {
-        stack.count = stack.count.saturating_sub(1);
-        return stack;
+fn level_event(host: &mut dyn Host, event: i32, pos: Pos, data: i32) {
+    let dimension = host.dimension();
+    let server = host.new_server();
+    if let Some(level) = server.level(dimension) {
+        level.level_event(server, event, pos, data);
     }
-    let centre = util::centre(cell);
-    let item = stack.item.to_string();
-    let dimension = cx.host.dimension().to_owned();
-    if !dropper && item == "minecraft:tnt" {
-        // `AllMountedDispenseItemBehaviors.TNT`.
-        let at = misc::tnt_origin(cell, normal);
-        let mut nbt = Compound::new();
-        nbt.insert("Motion".into(), motion_tag(motion));
-        cx.host.summon(&dimension, "minecraft:tnt", at, nbt);
-        play(cx.host, misc::TNT_SOUND, at);
-    } else if let Some(mob) = misc::egg_entity(&item).filter(|_| !dropper) {
-        // `AllMountedDispenseItemBehaviors.SPAWN_EGG`: the mob appears at the bottom centre of the block.
-        let egg = misc::spawn_egg_cell(cell, normal);
-        let at = [f64::from(egg[0]) + 0.5, f64::from(egg[1]), f64::from(egg[2]) + 0.5];
-        let mut nbt = Compound::new();
-        nbt.insert("Motion".into(), motion_tag(misc::spawn_egg_motion(motion)));
-        cx.host.summon(&dimension, &mob, at, nbt);
-    } else {
-        // `execute`: one item, thrown out in front.
-        let mut thrown = stack.clone();
-        thrown.count = 1;
-        let (at, speed) = misc::spawn_item(cell, normal, motion, &mut Dice(cx.host));
-        util::spawn_item(cx.host, at, &thrown, speed, 0);
+}
+
+/// `MountedDispenseBehavior.placeItemInInventory`: into the dispenser, then the structure's storage, else thrown out.
+fn keep(cx: &mut Cx<'_>, mut stack: ItemStack, at: Mount, slots: &mut [Option<ItemStack>], own: usize) {
+    let max = cx.host.max_stack_size(&stack.item).unwrap_or(64);
+    for (index, slot) in slots.iter_mut().enumerate() {
+        if index == own || stack.count == 0 {
+            continue;
+        }
+        match slot {
+            Some(held) if same_item(held, &stack) && held.count < max => {
+                let moved = stack.count.min(max - held.count);
+                held.count += moved;
+                stack.count -= moved;
+            }
+            None => {
+                *slot = Some(stack.clone());
+                stack.count = 0;
+            }
+            _ => {}
+        }
     }
-    stack.count = stack.count.saturating_sub(1);
-    // `playSound` (levelEvent 1000) and `playAnimation` (2000, smoke towards the facing).
-    play(cx.host, misc::DISPENSE_SOUND, centre);
-    let front = [0, 1, 2].map(|a| centre[a] + f64::from(step[a]) * 0.6);
-    cx.host.send_particles(&ParticleOptions::simple(ParticleType::Smoke), None, front, [0.1, 0.1, 0.1], 0.02, 10);
-    stack
+    if stack.count > 0 {
+        stack = cx.store.insert(&*cx.host, stack);
+    }
+    if stack.count > 0 {
+        mounted_dispense::throw(cx.host, stack, at);
+    }
 }

@@ -153,8 +153,6 @@ pub fn campfire_smoke(lit: bool, disabled: bool, signal: bool, position: Vec3, r
 
 // --- dispensers ------------------------------------------------------------------------------------
 
-pub const DISPENSE_SOUND: Sound = Sound { id: "minecraft:block.dispenser.dispense", volume: 1.0, pitch: 1.0 };
-pub const FAIL_SOUND: Sound = Sound { id: "minecraft:block.dispenser.fail", volume: 1.0, pitch: 1.2 };
 pub const TNT_SOUND: Sound = Sound { id: "minecraft:entity.tnt.primed", volume: 1.0, pitch: 1.0 };
 
 /// The dispenser's slots (`DispenserBlockEntity`: 3 by 3).

@@ -172,6 +172,10 @@ pub(crate) fn items_of(host: &mut dyn Host, pos: Pos) -> Option<Vec<(usize, Item
     if host.block(pos) == super::portable_interface::ITEMS {
         return super::portable_interface::items_view(&*host, pos);
     }
+    // A campfire saves what cooks on it the same way, but it is no container.
+    if matches!(host.block(pos).as_str(), "minecraft:campfire" | "minecraft:soul_campfire") {
+        return None;
+    }
     let toolbox = is_toolbox(&host.block(pos));
     let dimension = host.dimension();
     let mut out = Vec::new();

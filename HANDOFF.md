@@ -393,6 +393,22 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
   another holds it. Check the listening process' world and build, not that it is offscreen.
 
+### Dispensers on moving structures (2027-01-02)
+
+- A Dispenser on a structure threw out everything but TNT and spawn eggs as an item. Now it does what Create's does (`AllMountedDispenseItemBehaviors`, and the
+  game's own behaviours through `DispenserBehaviorConverter`): `rules/mounted_dispense.rs` says what each item does, with which power and spread and where it
+  starts; `machines/mounted_dispense.rs` does it; `actor_more.rs` picks the slot and puts away what is left.
+- Filled buckets and bottles go into the Dispenser, then the structure's storage, else out. So one filled at one cell may be dispensed at the next, as in Create.
+- **A campfire counted as an inventory** for the Dispenser, chutes and funnels (it saves what cooks on it as `Items`). `chute_inv::items_of` leaves it out now.
+  Only the Dispenser was checked with it in the game.
+- A full container in front now keeps the item in the Dispenser. Create's own blocks (Depot, Vault) aren't containers to it, as in Create.
+- Played on `native-fe2aeab-d37d90114032` and `c49908401a38`, no panics, a piston carrying up to nine Dispensers: every projectile, picking a tipped arrow up
+  again, buckets with water, lava and powder snow both ways, bottles on a nest and water, fire and soul fire, campfires, candles, a flint and steel breaking,
+  bone meal on wheat, shears on a hive and a sheep, helmets on a zombie and an armour stand, minecarts on and over a rail, armour stands, rockets, fire
+  charges, TNT, cows, full hoppers, chests, a Dropper.
+- Not seen: a boat put down from the side (one facing down over water was), TNT lit by flint and steel, a filled bucket going into the structure's storage,
+  dispensers on trains and carts. What is still thrown out as an item is listed at the top of `machines/mounted_dispense.rs`.
+
 ### How items lie on belts, depots and the like (2027-01-01)
 
 - `rules/lying_item.rs` and `machines/item_look.rs` say how an item is drawn on a belt, depot, ejector, Item Drain and saw, as Create's renderers do:
