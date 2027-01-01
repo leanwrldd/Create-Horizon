@@ -40,6 +40,8 @@ use super::contraption::{
 };
 use super::portable_interface_motion as psi_motion;
 use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const PULLEY: &str = pulley_rules::PULLEY;
@@ -648,18 +650,17 @@ impl Hooks for Pulley {
         }
     }
 
-    /// `HorizontalAxisKineticBlock.getStateForPlacement` without the shaft beside it.
+    /// `HorizontalAxisKineticBlock.getStateForPlacement`: along the shaft beside it, else across the player's look.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != PULLEY {
+        if &*event.context.item != PULLEY {
             return None;
         }
-        let horizontal = create_kinetics::rules::saw::horizontal_direction(context.yaw);
-        let axis = pulley_rules::placement_axis(horizontal);
+        let it = Placing::of(event);
+        let axis = line_up::horizontal_axis(it.stance, it.shaft());
         level.state_with_property(event.state, "axis", axis.name()).map(Some)
     }
 

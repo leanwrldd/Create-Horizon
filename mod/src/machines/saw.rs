@@ -42,7 +42,7 @@ use create_kinetics::rules::saw::{self as rules, Cut, SLOTS, Step, TOP_SCAN};
 use create_kinetics::rules::saw_tree::{self as tree, Class, World};
 use create_kinetics::rules::sequenced::Machine;
 use create_kinetics::rules::vanilla_recipes;
-use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId,
@@ -53,6 +53,8 @@ use crate::compat::{
 
 use super::drill::{self, Tool};
 use super::sequenced;
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{belt, kinetic, recipes, util};
 
 pub(super) const ID: &str = "create:mechanical_saw";
@@ -747,26 +749,22 @@ impl Hooks for Saw {
         }
     }
 
-    /// `SawBlock.getStateForPlacement` (`DirectionalAxisKineticBlock`), without the shaft beside
-    /// it that Create lines up with.
+    /// `DirectionalAxisKineticBlock.getStateForPlacement`: facing the player, its shaft in line with one beside it.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
+        if &*event.context.item != ID {
             return None;
         }
-        let look = looking(context.yaw, context.pitch);
-        let horizontal = rules::horizontal_direction(context.yaw);
-        let (facing, along_first, flipped) = rules::placement(look, horizontal, context.sneaking);
+        let it = Placing::of(event);
+        let (facing, along_first) = line_up::across(it.stance, it.shaft());
         let state = level.state_with_property(event.state, "facing", facing.name())?;
-        let state =
-            level.state_with_property(state, "axis_along_first", bool_name(along_first))?;
-        level
-            .state_with_property(state, "flipped", bool_name(flipped))
-            .map(Some)
+        // `SawBlock.getStateForPlacement`.
+        let flipped = rules::placed_flipped(facing, it.stance.horizontal);
+        let state = level.state_with_property(state, "flipped", bool_name(flipped))?;
+        level.state_with_property(state, "axis_along_first", bool_name(along_first)).map(Some)
     }
 
     /// The Wrench turns the saw round the face clicked (`IWrenchable.getRotatedBlockState`).

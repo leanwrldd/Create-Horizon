@@ -20,7 +20,6 @@
 //!   beside and below is a Depot, a Belt, a Basin or a vanilla chest, barrel or hopper (Create asks
 //!   for a `DirectBeltInputBehaviour`, which funnels, tunnels and chutes also have: none exist here
 //!   yet). A Belt gets the item as an item entity dropped on it, a Depot has it put on it.
-//! - No recipe filter (the value box), no output animation, no fluid or item particles, no analog output.
 //! - Fluids are Horizon tanks: water, lava, milk (`neoforge:milk`, as Create's `c:milk` holds it),
 //!   `create:honey`, `create:chocolate` and `create:tea` hold and match. Only water and lava are
 //!   drawn with their own texture; any other fluid is drawn as a tinted box. Buckets of water,
@@ -50,7 +49,6 @@ use create_kinetics::rules::basin_output as rules_output;
 use create_kinetics::rules::potion_mixing::{self, Brew};
 use create_kinetics::rules::vanilla_recipes;
 use create_kinetics::Dir;
-use crate::compat::events;
 use crate::compat::serde_json::Value;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityFluidsEvent, BlockEntitySubmitEvent,
@@ -790,13 +788,6 @@ fn accept_outputs(
     true
 }
 
-/// What one of `stack` leaves when a recipe takes it (`getCraftingRemainingItem`): a water bucket its bucket.
-fn remainder(host: &dyn Host, stack: &ItemStack) -> Option<ItemStack> {
-    let host = host.new_host();
-    let one = events::stack_new(host, &stack.clone().with_count(1))?;
-    events::stack_old(host, &host.item_crafting_remainder(&one)?)
-}
-
 /// `BasinRecipe.apply` on a copy of `contents`: the heat, the ingredients and room for the
 /// results and for what the ingredients leave behind. `rolled` are the results to hand out (Create rolls
 /// them once per application) or `None` to test with every result. The changed copy, or `None` where the
@@ -827,7 +818,7 @@ fn plan(
         })
         .collect();
     let taken = rules::assign_items(&counts, &matrix)?;
-    let left = rules::remaining_items(&taken, |slot| remainder(host, next.items[slot].as_ref()?));
+    let left = rules::remaining_items(&taken, |slot| host.crafting_remainder(next.items[slot].as_ref()?));
     for (slot, n) in taken.iter().enumerate() {
         if *n == 0 {
             continue;

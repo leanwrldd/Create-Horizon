@@ -6,22 +6,22 @@
 //! Known differences from Create: see `rules/fluid_valve.rs`. Also:
 //! - A pump re-reads the valve's state every second (`pump.rs`), where Create's valve tells the
 //!   network the moment it changes (`FluidPropagator.propagateChangedPipe`).
-//! - The placement doesn't line the valve up with a shaft or a pipe beside it
-//!   (`DirectionalAxisKineticBlock.getStateForPlacement`, `prefersConnectionTo`: the placement
-//!   hook can't read neighbours), no bracket.
+//! - No bracket.
 //! - The pointer's turn on the client is read from the last sent `Pointer`, sent each tick.
 //! - Handles are in `fluid_valve_handle.rs`, the Encased Fluid Pipe in `smart_fluid_pipe_encased.rs`.
 
 use create_kinetics::rules::fluid_pipe::{valve_pipe_axis, valve_rotation_axis};
 use create_kinetics::rules::fluid_valve as rules;
-use create_kinetics::{Axis, Dir, Kind, Node, looking};
+use create_kinetics::{Axis, Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
-    StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
+    StandaloneModelsEvent, PlaceBlockEvent, StateForPlacementEvent, UseItemOnEvent,
 };
 
 use super::fluids::FLUID_VALVE;
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{float, kinetic, set_float, util};
 
 /// `AllPartialModels.FLUID_VALVE_POINTER`.
@@ -158,22 +158,30 @@ impl Hooks for Valves {
         draw.keep();
     }
 
-    /// `DirectionalAxisKineticBlock.getStateForPlacement`, without the shaft beside it Create
-    /// lines the valve up with.
+    /// `DirectionalAxisKineticBlock.getStateForPlacement`: facing the player, its shaft in line with one beside it.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != FLUID_VALVE {
+        if &*event.context.item != FLUID_VALVE {
             return None;
         }
-        let look = looking(context.yaw, context.pitch);
-        let horizontal = rules::horizontal_direction(context.yaw);
-        let (facing, along_first) = rules::placement(look, horizontal, context.sneaking);
+        let it = Placing::of(event);
+        let (facing, along_first) = line_up::across(it.stance, it.shaft());
         let state = level.state_with_property(event.state, "facing", facing.name())?;
         level.state_with_property(state, "axis_along_first", bool_name(along_first)).map(Some)
+    }
+
+    /// `FluidValveBlock.prefersConnectionTo`: a pipe beside it counts too, which only a `Host` can tell.
+    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
+        if &*event.stack.item != FLUID_VALVE {
+            return;
+        }
+        let pos = event.pos;
+        let (Some(it), Some(facing)) = (Placing::placed(host, pos), util::facing(&*host, pos, "facing")) else { return };
+        let pipe = crate::line_up::pipes(host, pos);
+        crate::line_up::set(host, pos, "axis_along_first", bool_name(line_up::along_first(facing, it.stance, it.shaft(), pipe)));
     }
 
     /// The Wrench turns the valve round the face clicked (`IWrenchable.getRotatedBlockState`).

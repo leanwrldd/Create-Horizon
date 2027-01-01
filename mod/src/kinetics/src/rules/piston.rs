@@ -376,22 +376,6 @@ pub fn shaft_faces(facing: Dir, along_first: bool) -> [Dir; 2] {
     }
 }
 
-/// `DirectionalAxisKineticBlock.getStateForPlacement` without the shaft beside it it would
-/// prefer (`prefersConnectionTo` needs a neighbour's class): `(facing, axis_along_first)`.
-/// `look` is `getNearestLookingDirection`, `horizontal` is `getHorizontalDirection`.
-pub fn placement(look: Dir, horizontal: Dir, sneaking: bool) -> (Dir, bool) {
-    let mut facing = look.opposite();
-    if sneaking {
-        facing = facing.opposite();
-    }
-    let along_first = if facing.axis() == Axis::Y {
-        horizontal.axis() == Axis::X
-    } else {
-        facing.axis() == Axis::Z
-    };
-    (facing, along_first)
-}
-
 /// The turn a Wrench click on `clicked` gives the piston (`IWrenchable.getRotatedBlockState` of
 /// a `DirectionalAxisKineticBlock`): `(facing, axis_along_first)`.
 pub fn wrench(facing: Dir, along_first: bool, clicked: Dir) -> (Dir, bool) {
@@ -654,10 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn placement_and_wrench_follow_the_directional_axis_block() {
-        assert_eq!(placement(Dir::South, Dir::South, false), (Dir::North, true));
-        assert_eq!(placement(Dir::Down, Dir::East, false), (Dir::Up, true));
-        assert_eq!(placement(Dir::Down, Dir::North, true), (Dir::Down, false));
+    fn the_shaft_and_the_wrench_follow_the_directional_axis_block() {
         assert_eq!(rotation_axis(Dir::Up, true), Axis::X);
         assert_eq!(rotation_axis(Dir::North, false), Axis::Y);
         assert_eq!(shaft_faces(Dir::East, false), [Dir::North, Dir::South]);

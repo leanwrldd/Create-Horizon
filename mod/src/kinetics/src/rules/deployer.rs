@@ -370,22 +370,6 @@ pub fn horizontal_direction(yaw: f32) -> Dir {
     }
 }
 
-/// `DirectionalAxisKineticBlock.getStateForPlacement` without the shaft beside it that Create
-/// would line up with: `(facing, axis_along_first)`. `look` is `getNearestLookingDirection`,
-/// `horizontal` is `getHorizontalDirection`.
-pub fn placement(look: Dir, horizontal: Dir, sneaking: bool) -> (Dir, bool) {
-    let mut facing = look.opposite();
-    if sneaking {
-        facing = facing.opposite();
-    }
-    let along_first = if facing.axis() == Axis::Y {
-        horizontal.axis() == Axis::X
-    } else {
-        facing.axis() == Axis::Z
-    };
-    (facing, along_first)
-}
-
 /// `IWrenchable.getRotatedBlockState` for `facing` and `axis_along_first`, clicked on `clicked`.
 pub fn wrench(facing: Dir, along_first: bool, clicked: Dir) -> (Dir, bool) {
     if facing.axis() == clicked.axis() {
@@ -940,15 +924,7 @@ mod tests {
     }
 
     #[test]
-    fn placement_faces_the_player_and_aligns_the_shaft() {
-        // Looking south at a wall: the deployer faces north, shaft along first for Z.
-        assert_eq!(placement(Dir::South, Dir::South, false), (Dir::North, true));
-        assert_eq!(placement(Dir::South, Dir::South, true), (Dir::South, true));
-        // East or west: not along the first coordinate.
-        assert_eq!(placement(Dir::East, Dir::East, false), (Dir::West, false));
-        // Looking down: faces up, along first when the player faces east or west.
-        assert_eq!(placement(Dir::Down, Dir::East, false), (Dir::Up, true));
-        assert_eq!(placement(Dir::Down, Dir::North, false), (Dir::Up, false));
+    fn the_yaw_gives_the_horizontal_direction() {
         assert_eq!(horizontal_direction(0.0), Dir::South);
         assert_eq!(horizontal_direction(90.0), Dir::West);
         assert_eq!(horizontal_direction(180.0), Dir::North);

@@ -26,7 +26,7 @@ use create_kinetics::rules::bearing as bearing_rules;
 use create_kinetics::rules::clockwork::{self as rules, Clock, Hands};
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
-use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
@@ -38,6 +38,8 @@ use crate::compat::{
 use super::contraption::{
     self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, Moving, RUNNING, SYNC_TIME,
 };
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const ID: &str = rules::ID;
@@ -412,17 +414,17 @@ impl Hooks for Clockwork {
         }
     }
 
-    /// `DirectionalKineticBlock.getStateForPlacement` without a preferred shaft.
+    /// `DirectionalKineticBlock.getStateForPlacement`: its back to the shaft beside it, else facing the player.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
+        if &*event.context.item != ID {
             return None;
         }
-        let facing = drill_rules::placement_facing(looking(context.yaw, context.pitch), context.sneaking);
+        let it = Placing::of(event);
+        let facing = line_up::directional(it.stance, it.shaft());
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 

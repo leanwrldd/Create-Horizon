@@ -17,8 +17,6 @@
 //!   `contraption_facts`), at the clicked place or one block further out along the clicked face
 //!   (`LargeWaterWheelBlockItem.place`); the click that fails says so on the action bar and outlines
 //!   the space. The second try looks only at the player who places it for something in the way.
-//! - The wheel takes the axis the player looks along; it doesn't line up with a shaft beside it
-//!   (`getPreferredAxis`).
 //! - Breaking a structure block as a player breaks the wheel (`playerWillDestroy`); one removed
 //!   another way (an explosion, a piston) leaves the wheel standing until its own check puts it back.
 //! - The wheel isn't drawn lit from inside its own blocks and its render bounds are a fixed box.
@@ -28,7 +26,7 @@ use create_kinetics::rules::contraption_facts::REPLACEABLE;
 use create_kinetics::rules::large_water_wheel as rules;
 use create_kinetics::rules::outliner::Outline;
 use create_kinetics::rules::wheel_material;
-use create_kinetics::{Axis, Dir, Kind, Node, looking};
+use create_kinetics::{Axis, Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
@@ -37,6 +35,7 @@ use crate::compat::{
 };
 
 use super::outliner;
+use crate::line_up::Placing;
 use crate::{kinetic, util};
 
 pub const WHEEL: &str = "create:large_water_wheel";
@@ -339,7 +338,7 @@ impl Hooks for Wheel {
         if &*event.context.item != WHEEL {
             return None;
         }
-        let axis = looking(event.context.yaw, event.context.pitch).axis();
+        let axis = Placing::of(event).pillar();
         level.state_with_property(event.state, "axis", axis.name()).map(Some)
     }
 
@@ -361,20 +360,23 @@ impl Hooks for Wheel {
         };
         // Where the block would go: the clicked block if it can be replaced, else beside it.
         let target = if replaceable(&host.block(pos)) { pos } else { add(pos, clicked.normal()) };
-        let axis = looking(player.yaw, player.pitch).axis();
-        let free = |host: &dyn Host, target: Pos| {
+        let stance = crate::line_up::stance(player.yaw, player.pitch, player.sneaking);
+        let dimension = host.dimension();
+        let axis = Placing::at(stance, clicked, dimension, target).pillar();
+        let free = |host: &dyn Host, target: Pos, axis: Axis| {
             rules::footprint(axis).iter().all(|offset| replaceable(&host.block(add(target, *offset))))
         };
-        if !free(&*host, target) {
+        if !free(&*host, target, axis) {
             // Create's second try, unless the click was along the axle.
             let further = add(target, clicked.normal());
             let further =
                 if replaceable(&host.block(further)) { further } else { add(further, clicked.normal()) };
+            let axis_there = Placing::at(stance, clicked, dimension, further).pillar();
             if clicked.axis() != axis
                 && replaceable(&host.block(further))
-                && free(&*host, further)
+                && free(&*host, further, axis_there)
                 && !rules::stands_in(further, player.position)
-                && place(host, further, axis)
+                && place(host, further, axis_there)
             {
                 if player.game_mode != util::CREATIVE {
                     host.take_items(WHEEL, 1);

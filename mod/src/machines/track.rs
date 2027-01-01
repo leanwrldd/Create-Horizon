@@ -824,8 +824,7 @@ impl Hooks for Tracks {
         note_present(host.dimension(), event.pos);
     }
 
-    /// `TrackBlock.getStateForPlacement`: the shape from the player's look; the slope fix is `place_block`'s (a
-    /// placement hook can't read neighbours).
+    /// `TrackBlock.getStateForPlacement`: the shape from the player's look; the slope fix is `place_block`'s.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,

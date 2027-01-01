@@ -29,7 +29,7 @@ use create_kinetics::rules::contraption::{self as rules, Transform, add, relativ
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::gantry::{self as gantry, Part, ShaftState};
 use create_kinetics::rules::piston as piston_rules;
-use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
@@ -45,6 +45,8 @@ use super::contraption::{
 };
 use super::portable_interface_motion as psi_motion;
 use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const SHAFT: &str = gantry::SHAFT;
@@ -576,10 +578,14 @@ impl Hooks for Gantries {
     ) -> Option<Option<BlockStateId>> {
         let context = event.context;
         let item: &str = &context.item;
+        if item != SHAFT && item != CARRIAGE {
+            return None;
+        }
+        let it = Placing::of(event);
         let pos = [context.pos.x, context.pos.y, context.pos.z];
         let read = |p: Pos| shaft_facing(level, level.block_state(p));
         if item == SHAFT {
-            let base = drill_rules::placement_facing(looking(context.yaw, context.pitch), context.sneaking);
+            let base = line_up::directional(it.stance, it.shaft());
             let face = util::dir(context.face);
             let behind = read(relative(pos, base, -1));
             let clicked_on = read(relative(pos, face, -1));
@@ -587,10 +593,10 @@ impl Hooks for Gantries {
             return level.state_with_property(event.state, "facing", facing.name()).map(Some);
         }
         if item == CARRIAGE {
-            let clicked = util::dir(context.face);
-            let horizontal = create_kinetics::rules::saw::horizontal_direction(context.yaw);
-            let (facing, along_first) = gantry::carriage_placement(clicked, horizontal, read(relative(pos, clicked, -1)));
-            let state = level.state_with_property(event.state, "facing", facing.name())?;
+            let clicked = it.clicked;
+            let along_first = line_up::along_first(clicked, it.stance, it.shaft(), |_| false);
+            let along_first = gantry::carriage_placement(clicked, along_first, read(relative(pos, clicked, -1)));
+            let state = level.state_with_property(event.state, "facing", clicked.name())?;
             return level
                 .state_with_property(state, "axis_along_first", if along_first { "true" } else { "false" })
                 .map(Some);

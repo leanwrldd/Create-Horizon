@@ -4,9 +4,6 @@
 //! clicked, for a Fluid Valve to open or close. The numbers are `create_kinetics::rules::fluid_valve`.
 //!
 //! Known differences from Create:
-//! - The handle lines up with a shaft beside it only through `place_block` of the hand crank
-//!   (not done here): it faces away from the face clicked (`HandCrankBlock.getStateForPlacement`
-//!   without `getPreferredFacing`).
 //! - `canSurvive` (the block behind must have a collision shape) is checked at placement, then every ten ticks.
 //! - A handle doesn't take food (`HandCrankBlock.useItemOn` does for the plain crank; the valve
 //!   handle's `clicked` doesn't), and has no ponder.
@@ -20,6 +17,8 @@ use crate::compat::{
     RightClickBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{int, kinetic, util};
 
 const CENTRE: [f32; 3] = [0.5; 3];
@@ -259,8 +258,7 @@ impl Hooks for Handles {
         }
     }
 
-    /// `HandCrankBlock.getStateForPlacement`, without the shaft beside it Create prefers: facing
-    /// away from the face clicked.
+    /// `HandCrankBlock.getStateForPlacement`: on the shaft beside it, else on the face clicked.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
@@ -269,7 +267,8 @@ impl Hooks for Handles {
         if !is_handle(&event.context.item) {
             return None;
         }
-        let facing = util::dir(event.context.face);
+        let it = Placing::of(event);
+        let facing = line_up::crank(it.clicked, it.stance.sneaking, it.shaft());
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 

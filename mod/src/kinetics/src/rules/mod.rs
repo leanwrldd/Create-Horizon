@@ -136,6 +136,7 @@ pub mod item_vault;
 pub mod large_water_wheel;
 pub mod layered_ore;
 pub mod lectern_controller;
+pub mod line_up;
 pub mod linked_controller;
 pub mod logistics_item;
 pub mod logistics_network;

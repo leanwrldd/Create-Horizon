@@ -18,18 +18,19 @@
 //! - A drill is not told when a neighbour changes (`neighborChanged` -> `destroyNextTick`): a
 //!   wait between two crack stages runs out first. The crack of a drill that is broken or
 //!   unloaded mid-way fades by itself after 20 seconds.
-//! - A placed drill does not line up with a shaft beside it (`getPreferredFacing`).
 
 use create_kinetics::rules::drill::{
     self as rules, Breaker, DAMAGE_SCAN, DROP_SPREAD, PICKUP_DELAY, Step, Target,
 };
-use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, ModBlockEntity,
     RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const ID: &str = "create:mechanical_drill";
@@ -311,21 +312,18 @@ impl Hooks for Drill {
         draw.keep();
     }
 
-    /// `DirectionalKineticBlock.getStateForPlacement` without a preferred shaft.
+    /// `DirectionalKineticBlock.getStateForPlacement`: its back to the shaft beside it, else facing the player.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if &*context.item != ID {
+        if &*event.context.item != ID {
             return None;
         }
-        let look = looking(context.yaw, context.pitch);
-        let facing = rules::placement_facing(look, context.sneaking);
-        level
-            .state_with_property(event.state, "facing", facing.name())
-            .map(Some)
+        let it = Placing::of(event);
+        let facing = line_up::directional(it.stance, it.shaft());
+        level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 
     /// The Wrench turns the drill round the face clicked (`IWrenchable.getRotatedBlockState`).

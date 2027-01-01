@@ -14,8 +14,6 @@
 //!   began, where Create saves a counter it increments each tick; the client derives its progress
 //!   from the game time.
 //! - "natural" dimensions are the Overworld; a custom dimension type is not read.
-//! - No shaft preference on placement (`getPreferredHorizontalFacing`), and no "Is it Time?"
-//!   advancement or time-of-day display source.
 
 use create_kinetics::rules::cuckoo_clock::{self as rules, Animation};
 use create_kinetics::{Dir, Kind, Node};
@@ -25,6 +23,8 @@ use crate::compat::{
     ParticleType, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const CLOCK: &str = "create:cuckoo_clock";
@@ -244,8 +244,7 @@ impl Hooks for Clock {
         // Not kept: the hands read the time of day and the doors the game time.
     }
 
-    /// `HorizontalKineticBlock.getStateForPlacement`: the clock faces the player (without lining up
-    /// with a shaft beside it, which a placement hook can't read).
+    /// `CuckooClockBlock.getStateForPlacement`: its back to the shaft beside it, else facing the player.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
@@ -254,7 +253,8 @@ impl Hooks for Clock {
         if !is_clock(&event.context.item) {
             return None;
         }
-        let facing = create_kinetics::looking(event.context.yaw, 0.0).opposite();
+        let it = Placing::of(event);
+        let facing = line_up::clock(it.stance, it.shaft());
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 

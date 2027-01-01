@@ -3,21 +3,19 @@
 //! (clutch, gearshift, chain drive, gauges) share: placement along a neighbouring shaft, the
 //! Wrench's quarter turn, switching a block for another, and the turning shaft.
 //!
-//! The rules are `create_kinetics::rules::encased`; its header lists the known differences. One
-//! more here: a sneaking player placing one of these beside a shaft gets the axis they look along,
-//! where Create gives the face clicked (a placement hook can't read the face).
+//! The rules are `create_kinetics::rules::encased`; its header lists the known differences.
 
-use create_kinetics::generators::preferred_shaft;
 use create_kinetics::rules::encased::{
     self, ANDESITE_CASING, BRASS_CASING, CogWrench, VARIANTS, cog_wrench, encased_by,
 };
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host,
-    LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
+    LevelHost, StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
 };
 
+use crate::line_up::Placing;
 use crate::{kinetic, util};
 
 const CENTRE: [f32; 3] = [0.5; 3];
@@ -89,46 +87,18 @@ pub(crate) fn neighbour_kind(host: &dyn Host, pos: Pos, side: Dir) -> Option<Kin
     kinetic::networks().kind_at(host.dimension(), util::add(pos, side.normal()))
 }
 
-/// `RotatedPillarKineticBlock.getPreferredAxis`: the axis the shaft ends beside `pos` point
-/// along, when they agree.
-fn preferred_axis(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    preferred_shaft(|side| neighbour_kind(host, pos, side)).map(Dir::axis)
-}
-
-/// `state_for_placement` of a block with an `axis`, when its item is one of `ids`: the axis the
-/// player looks along (`getNearestLookingDirection`); the shaft beside it is looked for after
-/// placing ([`align_axis`]).
+/// `state_for_placement` of a block with an `axis`, when its item is one of `ids` (`RotatedPillarKineticBlock`): along the
+/// shaft ends beside it (for a sneaking player the face clicked), else the axis the player looks along.
 pub(crate) fn placement_state(
     level: &dyn LevelHost,
     event: &StateForPlacementEvent<'_>,
     ids: &[&str],
 ) -> Option<Option<BlockStateId>> {
-    let context = event.context;
-    if !ids.contains(&context.item.as_str()) {
+    if !ids.contains(&event.context.item.as_str()) {
         return None;
     }
-    let axis = looking(context.yaw, context.pitch).axis();
-    level
-        .state_with_property(event.state, "axis", axis.name())
-        .map(Some)
-}
-
-/// After a block with an `axis` is placed in `ids`: lines it up with the shaft ends beside it
-/// (`RotatedPillarKineticBlock.getStateForPlacement`; not for a sneaking player, see the module
-/// note).
-pub(crate) fn align_axis(host: &mut dyn Host, event: &PlaceBlockEvent<'_>, ids: &[&str]) {
-    if !ids.contains(&&*event.stack.item) {
-        return;
-    }
-    if host.acting_player().is_none_or(|player| player.sneaking) {
-        return;
-    }
-    let Some(axis) = preferred_axis(host, event.pos) else {
-        return;
-    };
-    if host.block_property(event.pos, "axis").as_deref() != Some(axis.name()) {
-        host.set_block_property(event.pos, "axis", axis.name());
-    }
+    let axis = Placing::of(event).pillar();
+    level.state_with_property(event.state, "axis", axis.name()).map(Some)
 }
 
 /// The Wrench's quarter turn of a block with an `axis`, about the axis of the face clicked.
@@ -294,11 +264,6 @@ impl Hooks for Encased {
     ) -> Option<Option<BlockStateId>> {
         let ids: Vec<&str> = VARIANTS.iter().map(|(id, _, _)| *id).collect();
         placement_state(level, event, &ids)
-    }
-
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        let ids: Vec<&str> = VARIANTS.iter().map(|(id, _, _)| *id).collect();
-        align_axis(host, event, &ids);
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {

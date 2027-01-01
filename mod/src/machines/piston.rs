@@ -26,7 +26,7 @@ use create_kinetics::rules::sequence_context::{self as sequence, Limit};
 use create_kinetics::rules::sequenced_gearshift::Op;
 use create_kinetics::rules::contraption::{self as rules, State, Transform, add, relative};
 use create_kinetics::rules::piston as piston_rules;
-use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
@@ -42,6 +42,8 @@ use super::actor;
 use super::actor_draw;
 use super::portable_interface_motion as psi_motion;
 use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const NORMAL: &str = "create:mechanical_piston";
@@ -585,27 +587,19 @@ impl Hooks for Piston {
         }
     }
 
-    /// `DirectionalAxisKineticBlock.getStateForPlacement` without the shaft beside it.
+    /// `DirectionalAxisKineticBlock.getStateForPlacement`: facing the player, its shaft in line with one beside it.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if !is_piston(&context.item) {
+        if !is_piston(&event.context.item) {
             return None;
         }
-        let look = looking(context.yaw, context.pitch);
-        let horizontal = create_kinetics::rules::saw::horizontal_direction(context.yaw);
-        let (facing, along_first) = piston_rules::placement(look, horizontal, context.sneaking);
+        let it = Placing::of(event);
+        let (facing, along_first) = line_up::across(it.stance, it.shaft());
         let state = level.state_with_property(event.state, "facing", facing.name())?;
-        level
-            .state_with_property(
-                state,
-                "axis_along_first",
-                if along_first { "true" } else { "false" },
-            )
-            .map(Some)
+        level.state_with_property(state, "axis_along_first", if along_first { "true" } else { "false" }).map(Some)
     }
 
     /// The Wrench turns a retracted piston (`MechanicalPistonBlock.onWrenched`); a slime ball

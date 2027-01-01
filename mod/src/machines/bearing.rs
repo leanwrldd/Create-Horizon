@@ -33,7 +33,7 @@ use create_kinetics::rules::carried_block;
 use create_kinetics::rules::windmill as windmill_rules;
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
-use create_kinetics::{Dir, Kind, Node, Pos, looking};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
@@ -49,6 +49,8 @@ use super::actor;
 use super::actor_draw;
 use super::portable_interface_motion as psi_motion;
 use create_kinetics::rules::actor::{Carrier, Structure};
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const MECHANICAL: &str = "create:mechanical_bearing";
@@ -538,21 +540,18 @@ impl Hooks for Bearing {
         }
     }
 
-    /// `DirectionalKineticBlock.getStateForPlacement` without a preferred shaft.
+    /// `DirectionalKineticBlock.getStateForPlacement`: its back to the shaft beside it, else facing the player.
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
-        let context = event.context;
-        if !is_bearing(&context.item) {
+        if !is_bearing(&event.context.item) {
             return None;
         }
-        let look = looking(context.yaw, context.pitch);
-        let facing = drill_rules::placement_facing(look, context.sneaking);
-        level
-            .state_with_property(event.state, "facing", facing.name())
-            .map(Some)
+        let it = Placing::of(event);
+        let facing = line_up::directional(it.stance, it.shaft());
+        level.state_with_property(event.state, "facing", facing.name()).map(Some)
     }
 
     /// The Wrench turns the bearing and sets its structure down (`BearingBlock.onWrenched`).

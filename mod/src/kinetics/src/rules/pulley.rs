@@ -124,12 +124,6 @@ pub fn picks_up(world: &dyn World, state: &State, pos: Pos) -> bool {
     movement_necessary(world, state, pos) && !is_brittle(world, state)
 }
 
-/// `HorizontalAxisKineticBlock.getStateForPlacement` without a shaft beside it it would prefer:
-/// the pulley's axis is the horizontal direction's, a quarter turn clockwise.
-pub fn placement_axis(horizontal: Dir) -> Axis {
-    if horizontal.axis() == Axis::X { Axis::Z } else { Axis::X }
-}
-
 /// What `AbstractPulleyRenderer.renderSafe` draws below the pulley for a rope `offset` out:
 /// heights below the pulley (positive down) of the magnet (and whether it is the half magnet), of
 /// the half rope that shows as the magnet passes a block boundary, and of each rope block.
@@ -274,12 +268,6 @@ mod tests {
         assert_eq!(rise(4, 4.0), 0.0);
         assert_eq!(rise(4, 6.5), -2.5);
         assert_eq!(rise(4, 0.0), 4.0);
-    }
-
-    #[test]
-    fn the_pulley_sits_across_the_way_the_player_faces() {
-        assert_eq!(placement_axis(Dir::North), Axis::X);
-        assert_eq!(placement_axis(Dir::East), Axis::Z);
     }
 
     #[test]

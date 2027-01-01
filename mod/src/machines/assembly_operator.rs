@@ -10,17 +10,17 @@
 //!
 //! Known differences from Create:
 //! - The state is worked out here, not by the block's `getStateForPlacement` with Create's adjusted context: the
-//!   press faces the player (it doesn't line up with a shaft beside it, as at its ordinary placement here), the
-//!   Deployer follows its own look rule, the Mixer and Spout take their default state.
+//!   press and the Deployer line up with a shaft beside them, the Mixer and Spout take their default state.
 //! - The placed-block trigger and statistic are left out.
 
 use create_kinetics::rules::assembly_operator::{self as rules, Outcome};
-use create_kinetics::rules::deployer as deployer_rules;
-use create_kinetics::{Dir, Pos, looking};
+use create_kinetics::rules::line_up;
+use create_kinetics::{Dir, Pos};
 
 use mod_api::{BlockMetadata, HostBlockStates};
 
 use crate::compat::Hooks;
+use crate::line_up::Placing;
 
 /// The module list wants a `Hooks` of every file; this one is called from `parts.rs`.
 struct Shared;
@@ -49,22 +49,20 @@ fn decide(host: &dyn mod_api::Host, stack: &mod_api::ItemStack, pos: Pos, face: 
     Some((item, outcome))
 }
 
-/// The placed block's state: its default, with the press facing the player and the Deployer as its own placement
-/// sets it (`DirectionalAxisKineticBlock`).
-fn state_of(host: &dyn mod_api::Host, item: &str, rotation: [f32; 2], sneaking: bool) -> Option<mod_api::BlockState> {
+/// The state of the block placed at `at`: its default, with the press as its own placement sets it and the Deployer
+/// facing down (`DeployerBlock.getFacingForPlacement` of an `AssemblyOperatorUseContext`).
+fn state_of(host: &dyn mod_api::Host, item: &str, at: Pos, rotation: [f32; 2], sneaking: bool) -> Option<mod_api::BlockState> {
     let default = host.block_state_id(item)?;
     let facts = host.block_states();
     let set = |state: mod_api::BlockState, key: &str, value: &str| -> Option<mod_api::BlockState> {
         facts.with(mod_api::BlockStateRecord::from(&state), key, value).ok().map(Into::into)
     };
-    let [yaw, pitch] = rotation;
+    let it = Placing::at(crate::line_up::stance(rotation[0], rotation[1], sneaking), Dir::Up, host.dimension(), at);
     match item {
-        "create:mechanical_press" => set(default, "facing", looking(yaw, 0.0).opposite().name()),
+        "create:mechanical_press" => set(default, "facing", line_up::press(it.stance, it.shaft()).name()),
         "create:deployer" => {
-            let look = looking(yaw, pitch);
-            let horizontal = deployer_rules::horizontal_direction(yaw);
-            let (facing, along_first) = deployer_rules::placement(look, horizontal, sneaking);
-            let state = set(default, "facing", facing.name())?;
+            let along_first = line_up::along_first(Dir::Down, it.stance, it.shaft(), |_| false);
+            let state = set(default, "facing", Dir::Down.name())?;
             set(state, "axis_along_first", if along_first { "true" } else { "false" })
         }
         _ => Some(default),
@@ -102,7 +100,7 @@ fn place_on_server(
     }
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     let rotation = player.entity().rotation(&*host).unwrap_or([0.0; 2]);
-    let state = state_of(&*host, &item, rotation, sneaking)?;
+    let state = state_of(&*host, &item, at, rotation, sneaking)?;
     // `BlockItem.canPlace`: nobody stands in the way.
     let level = host.level(host.dimension())?;
     let placed = level.is_unobstructed(&*host, at, state) != Ok(false)

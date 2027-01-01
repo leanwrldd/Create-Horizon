@@ -59,22 +59,9 @@ pub fn horizontal_direction(yaw: f32) -> Dir {
     }
 }
 
-/// The state a placed saw gets (`DirectionalAxisKineticBlock.getStateForPlacement` and
-/// `SawBlock.getStateForPlacement`) without the shaft beside it it would prefer:
-/// `(facing, axis_along_first, flipped)`. `look` is `getNearestLookingDirection`,
-/// `horizontal` is `getHorizontalDirection`.
-pub fn placement(look: Dir, horizontal: Dir, sneaking: bool) -> (Dir, bool, bool) {
-    let mut facing = look.opposite();
-    if sneaking {
-        facing = facing.opposite();
-    }
-    let along_first = if is_horizontal(facing) {
-        facing.axis() == Axis::Z
-    } else {
-        horizontal.axis() == Axis::X
-    };
-    let flipped = !is_horizontal(facing) && horizontal.sign() > 0;
-    (facing, along_first, flipped)
+/// `SawBlock.getStateForPlacement`: whether a saw placed facing `facing` is `flipped`.
+pub fn placed_flipped(facing: Dir, horizontal: Dir) -> bool {
+    !is_horizontal(facing) && horizontal.sign() > 0
 }
 
 /// The turn a Wrench click gives the saw (`IWrenchable.getRotatedBlockState` as
@@ -343,29 +330,11 @@ mod tests {
     }
 
     #[test]
-    fn a_saw_placed_looking_down_stands_upright() {
-        // Looking down at the floor, facing east: the saw faces up.
-        let (facing, along_first, flipped) = placement(Dir::Down, Dir::East, false);
-        assert_eq!(facing, Dir::Up);
-        assert!(along_first);
-        assert!(flipped);
-        let (_, along_first, flipped) = placement(Dir::Down, Dir::North, false);
-        assert!(!along_first);
-        assert!(!flipped);
-        let (_, _, flipped) = placement(Dir::Down, Dir::South, false);
-        assert!(flipped);
-    }
-
-    #[test]
-    fn a_saw_placed_looking_sideways_faces_the_player() {
-        let (facing, along_first, flipped) = placement(Dir::North, Dir::North, false);
-        assert_eq!(facing, Dir::South);
-        // Facing along Z: along the first coordinate.
-        assert!(along_first);
-        assert!(!flipped);
-        let (facing, along_first, _) = placement(Dir::East, Dir::East, true);
-        assert_eq!(facing, Dir::East);
-        assert!(!along_first);
+    fn an_upright_saw_is_flipped_for_a_player_who_faces_east_or_south() {
+        assert!(placed_flipped(Dir::Up, Dir::East));
+        assert!(placed_flipped(Dir::Down, Dir::South));
+        assert!(!placed_flipped(Dir::Up, Dir::North));
+        assert!(!placed_flipped(Dir::North, Dir::South));
     }
 
     #[test]

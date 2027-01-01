@@ -11,7 +11,7 @@ use create_kinetics::{Axis, Chain, ChainPart, Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
-    PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use super::encased;
@@ -156,11 +156,13 @@ impl Hooks for ChainDrive {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
         // `part` and `axis_along_first` settle in the block entity's first tick.
-        encased::placement_state(level, event, &IDS)
-    }
-
-    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        encased::align_axis(host, event, &IDS);
+        if !IDS.contains(&event.context.item.as_str()) {
+            return None;
+        }
+        // `ChainDriveBlock.getStateForPlacement`: a sneaking player's look counts, not the face clicked.
+        let it = crate::line_up::Placing::of(event);
+        let axis = if it.stance.sneaking { it.stance.look.axis() } else { it.pillar() };
+        level.state_with_property(event.state, "axis", axis.name()).map(Some)
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {

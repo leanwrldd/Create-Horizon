@@ -16,9 +16,7 @@
 //! Horizon draws as water; they are placed and drained as the liquid blocks `create:honey` and
 //! `create:chocolate`, as water is.
 //!
-//! Known differences from Create: see `rules/hose_pulley.rs`. Also, a hose placed beside a shaft or
-//! a pipe doesn't turn to meet it (`getPreferredHorizontalFacing` reads neighbours a placement hook
-//! can't; it faces away from the player); the pulley's pipe side answers for any side asked of a
+//! Known differences from Create: see `rules/hose_pulley.rs`. Also, the pulley's pipe side answers for any side asked of a
 //! pump's probe, so a pipe beside its other faces connects; the hose offset is saved as a float
 //! and a time, not Create's `LerpedFloat`.
 
@@ -31,7 +29,6 @@ use create_kinetics::rules::hose_pulley::{
     self as rules, Cell, Change, Config, Drainer, Edit, Filler, Level, Motion, Tank,
 };
 use create_kinetics::rules::pulley as pulley_rules;
-use create_kinetics::rules::saw::horizontal_direction;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 use super::advancements;
 use crate::compat::{
@@ -39,9 +36,11 @@ use crate::compat::{
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, CustomBlockFluidsEvent,
     CustomFluidDrainEvent, CustomFluidFillEvent, CustomFluidTanksEvent, Flow, Hooks, Host, LevelHost,
     ModBlockEntity, NativeFluidAction, NativeFluidDrain, NativeFluidStack, NativeFluidTankView,
-    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    StandaloneModelsEvent, PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
+use crate::line_up::Placing;
+use create_kinetics::rules::line_up;
 use crate::{kinetic, util};
 
 const ID: &str = rules::HOSE_PULLEY;
@@ -592,8 +591,20 @@ impl Hooks for Hose {
         if &*event.context.item != ID {
             return None;
         }
-        let facing = horizontal_direction(event.context.yaw).opposite();
+        let it = Placing::of(event);
+        let facing = line_up::hose(it.stance, it.shaft(), |_| false);
         level.state_with_property(event.state, "facing", facing.name()).map(Some)
+    }
+
+    /// `HosePulleyBlock.getPreferredHorizontalFacing`: with no shaft beside it its pipe side goes to a pipe there, which
+    /// only a `Host` can tell.
+    fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
+        if &*event.stack.item != ID {
+            return;
+        }
+        let Some(it) = Placing::placed(host, event.pos) else { return };
+        let pipe = crate::line_up::pipes(host, event.pos);
+        crate::line_up::set(host, event.pos, "facing", line_up::hose(it.stance, it.shaft(), pipe).name());
     }
 
     /// The Wrench (`IWrenchable.getRotatedBlockState`): a click on the top or bottom turns the
