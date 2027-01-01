@@ -541,54 +541,7 @@ impl AttributeFilter {
     }
 }
 
-// --- the stand-in for the screens ---------------------------------------------------------------
-
-/// What a click with a reference item does to a List Filter's items.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Toggle {
-    Added,
-    Removed,
-    /// All 18 slots are in use.
-    Full,
-}
-
-/// Adds `item` to the list, or takes it out if the list holds it already (`same` says whether two
-/// entries are the same).
-pub fn toggle_item<S>(items: &mut Vec<S>, item: S, same: impl Fn(&S, &S) -> bool) -> Toggle {
-    if let Some(at) = items.iter().position(|have| same(have, &item)) {
-        items.remove(at);
-        return Toggle::Removed;
-    }
-    if items.len() >= LIST_SLOTS {
-        return Toggle::Full;
-    }
-    items.push(item);
-    Toggle::Added
-}
-
-/// The List Filter's mode buttons as one cycle: allow, allow and respect data, deny, deny and
-/// respect data. Answers the new `(blacklist, respect_nbt)`.
-pub fn next_list_mode(blacklist: bool, respect_nbt: bool) -> (bool, bool) {
-    match (blacklist, respect_nbt) {
-        (false, false) => (false, true),
-        (false, true) => (true, false),
-        (true, false) => (true, true),
-        (true, true) => (false, false),
-    }
-}
-
-/// The attribute to add for a reference item: the first of its attributes that the filter doesn't
-/// hold yet with the same `inverted` (the screen shows them all and lets a player pick).
-pub fn next_attribute(
-    candidates: &[Attribute],
-    selected: &[(Attribute, bool)],
-    inverted: bool,
-) -> Option<Attribute> {
-    candidates
-        .iter()
-        .find(|candidate| !selected.iter().any(|(have, flag)| have == *candidate && *flag == inverted))
-        .cloned()
-}
+// --- the tooltip -------------------------------------------------------------------------------
 
 /// `ListFilterItem.makeSummary`: the lines under the item's name. `names` are the display names of
 /// the items in the list; empty when the list is.
@@ -780,43 +733,6 @@ mod tests {
         assert_eq!(Attribute::ShulkerFill(Fill::Partial).describe(false), "is shulker partially filled");
         assert_eq!(Attribute::BookCopy(3).describe(false), "is a tattered mess");
         assert_eq!(Attribute::AddedBy("create".into()).describe(true), "was not added by Create");
-    }
-
-    #[test]
-    fn the_list_toggles_an_item_and_holds_eighteen() {
-        let mut items = Vec::new();
-        let same = |a: &u32, b: &u32| a == b;
-        for n in 0..18 {
-            assert_eq!(toggle_item(&mut items, n, same), Toggle::Added);
-        }
-        assert_eq!(toggle_item(&mut items, 99, same), Toggle::Full);
-        assert_eq!(toggle_item(&mut items, 3, same), Toggle::Removed);
-        assert_eq!(items.len(), 17);
-        assert_eq!(toggle_item(&mut items, 99, same), Toggle::Added);
-    }
-
-    #[test]
-    fn the_modes_cycle() {
-        let mut state = (false, false);
-        let mut seen = Vec::new();
-        for _ in 0..4 {
-            state = next_list_mode(state.0, state.1);
-            seen.push(state);
-        }
-        assert_eq!(seen, [(false, true), (true, false), (true, true), (false, false)]);
-        assert_eq!(Mode::WhitelistDisj.next().next().next(), Mode::WhitelistDisj);
-    }
-
-    #[test]
-    fn the_next_attribute_skips_the_ones_the_filter_holds() {
-        let a = Attribute::Singleton(Singleton::Placeable);
-        let b = Attribute::Singleton(Singleton::Damaged);
-        let candidates = [a.clone(), b.clone()];
-        assert_eq!(next_attribute(&candidates, &[], false), Some(a.clone()));
-        assert_eq!(next_attribute(&candidates, &[(a.clone(), false)], false), Some(b.clone()));
-        // The same attribute may be added once inverted.
-        assert_eq!(next_attribute(&candidates, &[(a.clone(), false)], true), Some(a.clone()));
-        assert_eq!(next_attribute(&candidates, &[(a, false), (b, false)], false), None);
     }
 
     #[test]

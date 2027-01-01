@@ -151,7 +151,7 @@ impl Hooks for Screens {
         let mut c = client();
         let Some(open) = c.as_mut() else { return Flow::Continue };
         let rel = open.rel(event.screen.mouse);
-        open.screen.scrolled(rel, event.scroll[1] as f32);
+        open.screen.scrolled(rel, event.scroll[1] as f32, host.has_shift_down());
         Flow::Cancel
     }
 
@@ -238,8 +238,8 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     } else if TARGET_SELECT.contains(left, top, mouse) && s.view.rows > 1 {
         tip = Some(vec!["Display on".to_owned(), "Scroll or click to change".to_owned()]);
     }
-    for (row, kind, width) in s.settings() {
-        let r = DisplayLinkScreen::setting_rect(row, width, 0);
+    for (row, kind, along, width) in s.settings() {
+        let r = DisplayLinkScreen::setting_rect(row, width, along);
         let (x, y) = (left + r.x, top + r.y);
         if textured {
             blit_all(host, event.batch, &tex::data_area(x, y, width, false));
@@ -266,6 +266,17 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
                 host.text(event.batch, &s.option_label(), [(x + 5) as f32, (y + 5) as f32], 0xFF_FFFF, true);
                 if r.contains(left, top, mouse) {
                     tip = Some(vec!["Display mode".to_owned(), "Scroll or click to change".to_owned()]);
+                }
+            }
+            Setting::NameColumn | Setting::PlatformColumn => {
+                let (value, title) = if kind == Setting::NameColumn {
+                    (format!("{}%", s.columns.name), "Train Name Column Size")
+                } else {
+                    (s.columns.platform.to_string(), "Platform Column Size")
+                };
+                host.text(event.batch, &value, [(x + 5) as f32, (y + 5) as f32], 0xFF_FFFF, true);
+                if r.contains(left, top, mouse) {
+                    tip = Some(vec![title.to_owned(), "Scroll to Modify".to_owned(), "Shift to Scroll Faster".to_owned()]);
                 }
             }
         }

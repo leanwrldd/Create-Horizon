@@ -6,14 +6,7 @@
 //! is carried through the network is `Kind::sequenced`; this reads the world, asks the rules, and writes
 //! what they say. The rules' header lists the known differences; the ones that live here:
 //!
-//! - **The screen** (`sequencer_screen.rs`) opens on an empty-hand click. The older stand-in stays: an empty hand while
-//!   sneaking moves a cursor over the fields of the
-//!   program (a sneaking one back) and shows the program on the action bar with the field in
-//!   brackets. The Wrench steps the field under the cursor: forward on a face pointing the positive
-//!   way (up, south, east), back on a negative one (down, north, west), through the values in
-//!   `Op::steps`; sneaking with it picks the block up. Editing stops a running sequence
-//!   (`ConfigureSequencedGearshiftPacket`). The Wrench therefore doesn't turn this block as Create's does
-//!   (`onWrenched` toggles `vertical`): place it again, or sneak-place it, to change its axis.
+//! - Editing in the screen (`sequencer_screen.rs`) stops a running sequence (`ConfigureSequencedGearshiftPacket`).
 //! - Redstone is read every tick, but the block acts only when the signal changes, as it does
 //!   after a neighbour update in Create.
 //! - Placement along the axis the player looks, or a shaft beside it, is done as the other axis
@@ -25,14 +18,14 @@ use std::collections::BTreeMap;
 use create_kinetics::rules::gearshift::{clutch_input, ends};
 use create_kinetics::rules::line_up::preferred_facing;
 use create_kinetics::rules::sequenced_gearshift::{
-    self as rules, Cursor, Instruction, Modifier, Op, OVERSHOOT, Sequence,
+    self as rules, Instruction, Modifier, Op, OVERSHOOT, Sequence,
 };
 use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign};
 use crate::compat::{
     AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow,
     HasAnalogOutputEvent, Hooks, Host, LevelHost, RightClickBlockEvent,
-    StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use super::encased;
@@ -49,8 +42,6 @@ const TIMER: &str = "Timer";
 const SERIAL: &str = "InstructionSerial";
 const PREV_POWERED: &str = "PrevPowered";
 const INSTRUCTIONS: &str = "Instructions";
-/// The stand-in's cursor (`Cursor::to_int`): where the edits go.
-const CURSOR: &str = "Cursor";
 /// Sent to clients for the drawing: the output end's multiple of the input's, and the input end.
 const MODIFIER: &str = "Modifier";
 const INPUT: &str = "InputFace";
@@ -167,11 +158,20 @@ fn set_state(host: &mut dyn Host, pos: Pos, value: Option<u8>) {
     }
 }
 
+/// The block's `axis` and whether it is `vertical`.
+fn lies(host: &dyn Host, pos: Pos) -> Option<(Axis, bool)> {
+    let axis = host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)?;
+    Some((axis, host.block_property(pos, "vertical").as_deref() == Some("true")))
+}
+
 /// `getRotationAxis`: the state's `axis`, or up when `vertical`.
 fn axis_at(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    let horizontal = host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)?;
-    let vertical = host.block_property(pos, "vertical").as_deref() == Some("true");
-    Some(rules::rotation_axis(horizontal, vertical))
+    lies(host, pos).map(|(axis, vertical)| rules::rotation_axis(axis, vertical))
+}
+
+/// Whether the block at `pos` takes a click with `item` on `face` instead of letting it be placed; a client asks too.
+pub(super) fn takes(host: &dyn Host, pos: Pos, item: &str, face: Option<Dir>) -> bool {
+    axis_at(host, pos).is_some_and(|axis| rules::opens(item, axis, face))
 }
 
 /// The speed of the shaft end the block at `side` of `pos` points at it, if it has one.
@@ -325,7 +325,7 @@ impl Hooks for Sequencer {
             .map(Some)
     }
 
-    /// An empty hand moves the cursor over the program's fields.
+    /// `useItemOn`: a click opens the screen (`sequencer_screen.rs`). A sneaking player's item skips the block.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -335,34 +335,19 @@ impl Hooks for Sequencer {
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        let held = host.held_stack(player.uuid).filter(|stack| stack.count > 0);
+        if let Some(stack) = held
+            && (player.sneaking || !takes(&*host, pos, &stack.item, Dir::from_normal(event.face)))
+        {
             return Flow::Continue;
         }
-        if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        if !player.sneaking {
-            // `SequencedGearshiftBlock.useItemOn`: an empty hand opens the screen (`sequencer_screen.rs`).
+        if util::first_click(host, player.uuid, pos) {
             super::sequencer_screen::open(host, player.uuid, pos);
-            return Flow::Cancel;
-        }
-        let mut shown = None;
-        host.change_mod_block_entity(pos, &mut |entity| {
-            let seq = read_sequence(&entity.nbt);
-            let cursor = Cursor::from_int(util::int(&entity.nbt, CURSOR));
-            let cursor = rules::move_cursor(&seq.instructions, cursor, !player.sneaking);
-            if util::int(&entity.nbt, CURSOR) != cursor.to_int() {
-                entity.nbt.insert(CURSOR.into(), Tag::Int(cursor.to_int()));
-            }
-            shown = Some(rules::describe(&seq.instructions, cursor));
-        });
-        if let Some(line) = shown {
-            host.action_bar(player.uuid, Text::literal(line));
         }
         Flow::Cancel
     }
 
-    /// The Wrench steps the field under the cursor, and picks the block up while sneaking.
+    /// `onWrenched`: stands it up, lays it down or turns it; sneaking picks it up.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         let pos = event.pos;
         if &*event.stack.item != util::WRENCH || host.block(pos) != ID {
@@ -374,23 +359,13 @@ impl Hooks for Sequencer {
             return Flow::Cancel;
         }
         util::wrench(host, pos, |host| {
-            let signal = host.neighbor_signal(host.dimension(), pos) > 0;
-            let theory = kinetic::stress_at(host, pos).1;
-            let mut result = None;
-            host.change_mod_block_entity(pos, &mut |entity| {
-                let mut seq = read_sequence(&entity.nbt);
-                let before = seq.clone();
-                let cursor = Cursor::from_int(util::int(&entity.nbt, CURSOR));
-                // `ConfigureSequencedGearshiftPacket`: stop the sequence, then replace the program.
-                let state = seq.run(-1, theory, signal);
-                rules::step_field(&mut seq.instructions, cursor, face.sign() > 0);
-                write_sequence(&mut entity.nbt, &seq, &before);
-                result = Some((state, rules::describe(&seq.instructions, cursor)));
-            });
-            if let Some((state, line)) = result {
-                set_state(host, pos, state);
-                host.block_entity_sync(pos);
-                host.action_bar(player.uuid, Text::literal(line));
+            let Some((axis, vertical)) = lies(&*host, pos) else { return };
+            let (new_axis, new_vertical) = rules::wrenched(axis, vertical, face.axis());
+            if new_axis != axis {
+                host.set_block_property(pos, "axis", new_axis.name());
+            }
+            if new_vertical != vertical {
+                host.set_block_property(pos, "vertical", if new_vertical { "true" } else { "false" });
             }
         })
     }

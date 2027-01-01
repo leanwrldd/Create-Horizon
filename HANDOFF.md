@@ -393,6 +393,19 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
   another holds it. Check the listening process' world and build, not that it is offscreen.
 
+### The old click controls are gone
+
+- **Sequenced Gearshift, Display Link and Filters** take the clicks they take in Create. Before their screens worked, a cursor, the Wrench, a name tag and
+  an item in the other hand edited them. Now any item opens the gearshift's and the link's screen (not the Wrench, nor a kinetic block clicked on a shaft end),
+  the Wrench turns both, and a Filter opens its own whatever the other hand holds. A client is told too (`rules::click`, `click_client.rs`).
+- **A station summary's two columns** are two number inputs, saved as Create's `NameColumn` and `PlatformColumn`. A link saved with the old `Layout` number
+  keeps its columns (`trains::display::old_layout`).
+- **Item Drain:** a funnel on a side takes the item out (`item_drain::handler_extract`, `chute_inv::{slots, take}`). A hopper still can't: the game moves its
+  items by container slots, and the held item isn't in one.
+- Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
+  it (takes nothing).
+- **Station, not done:** in Create a funnel or belt brings a Schedule into it and a plain click takes it out. Here only a click with the Schedule puts it in.
+
 **Whole layers, fluid levels, girders** (2027-01-01):
 - `multi_place.rs`: a Fluid Tank or Item Vault clicked on the end of a wide one places the whole layer (`tryMultiPlace`), at the end of the tick, once
   the hand has paid for the block clicked. Not when sneaking, with a Wand of Symmetry in the hotbar, or with too few in hand.
@@ -1261,8 +1274,7 @@ Type-checked and unit-tested only, **not built or played**. Real mod screens (`m
 | `SequencedGearshiftScreen`, `ConfigureSequencedGearshiftPacket` | rules `sequencer_screen.rs`, `machines/sequencer_screen.rs` (client and server), `sequenced_gearshift.rs` (`program_at`, `configure`) |
 
 Opening: List, Attribute and Package Filter on a click without sneaking (a reference item in the off hand still edits by clicks, as
-before); Linked Controller on a sneaking click; Sequenced Gearshift on an empty-hand click (sneaking empty hand still moves the old
-cursor, the Wrench still steps it). `/address` and the other commands are untouched.
+before, until 2027-01-01); Linked Controller on a sneaking click; Sequenced Gearshift on a click. `/address` and the other commands are untouched.
 
 Differences: a mod screen can't hold the real inventory, so the lower pane is a picture of the 36 slots (server snapshot) and a
 click picks a COPY up on the cursor; ghost slots take a copy of one (components read from the real stack by the server), an empty

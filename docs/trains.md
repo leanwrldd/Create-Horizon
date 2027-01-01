@@ -255,9 +255,8 @@ Wrench session), and the changes in `display_link.rs`, `display_link_source.rs`,
 - **Station summary**: a flap-display-only source (`provideText` is `EMPTY`, so a sign or lectern gets one empty line). Its rows are
   `display::station_summary_rows` (minutes, unit, train, title and, when the filter has a `*`, the platform) and its layout
   `station_summary_layout` (`StationSummary<name column><has platform><platform column>`), which needed the board's width: `load_flap_layout`
-  now takes `x_size`. The filter starts as the station's name (`populateData`, taken when the source is chosen) and is set with a
-  **name tag**; the two column scroll inputs (`NameColumn` 0 to 73, `PlatformColumn` 0 to 16) are one option the Wrench steps through
-  (`display::LAYOUTS`: 50/3, 25/3, 73/3, 50/0, 50/6, 0/3).
+  now takes `x_size`. The filter starts as the station's name (`populateData`, taken when the source is chosen) and is edited in
+  the link's screen with the two columns (`NameColumn` 0 to 72, `PlatformColumn` 0 to 15).
 - **Train status**: the waiting status of the train standing at the station (`getPresentTrain`), empty unless it has a running schedule
   waiting at a stop that isn't the last of a non-cyclic one. "Players Seated" shows 0 passengers (no carriage entities).
 - **Observed train name**: the train the observer's edge point is activated by (`TrackObserver.getCurrentTrain`), refreshed every 400
@@ -592,7 +591,7 @@ Branch `worktree-agent-a6693d0b09fd85aea`; type-checked and unit-tested only. Ru
 
 `ScheduleScreen` is `machines/schedule_screen.rs` (logic: `rules/trains/schedule_screen.rs`), `DisplayLinkScreen` is `machines/display_link_screen.rs`
 (logic: `rules/display_link_screen.rs`). Both are mod screens like the station's: the server opens them with a custom message, the screen edits its own copy
-and sends the result when it closes. `/schedule` and the Display Link's Wrench and name tag clicks still work.
+and sends the result when it closes. `/schedule` still works.
 
 What to check in game:
 - **Schedule editor.** Right-click a Schedule: the window (`schedule.png`) lists the stops as cards. Check: `+` at the end adds a stop through the editor

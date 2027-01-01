@@ -1,4 +1,4 @@
-//! The Sequenced Gearshift's instruction machine and the edits that stand in for its screen
+//! The Sequenced Gearshift's instruction machine and what a click on the block does
 //! (`SequencedGearshiftBlockEntity`, `Instruction`, `SequencerInstructions`,
 //! `InstructionSpeedModifiers`, `SequencedGearshiftBlock`). How the output side's speed is carried
 //! through the network is `create_kinetics::Kind::sequenced` (`Joint::Sequenced`).
@@ -14,7 +14,6 @@
 //!   modifier; here it is counted at the output's, which is what the instruction measures.
 //! - A turn at zero speed can't finish: Create's duration overflows to a negative number and the
 //!   instruction hangs; here it is simply as long as can be counted.
-//! - Besides Create's screen (`sequencer_screen`), clicks edit the program (see [`Cursor`]), in steps rather than by any number.
 
 use super::sequence_context::Target;
 use crate::{Axis, Dir};
@@ -118,16 +117,6 @@ impl Op {
         }
     }
 
-    /// The values a click steps through (the screen takes any number up to `max_value`): the
-    /// multiples of the shift step for an angle, and short lists for the other two.
-    pub const fn steps(self) -> &'static [i32] {
-        match self {
-            Op::TurnAngle => &[45, 90, 135, 180, 225, 270, 315, 360],
-            Op::TurnDistance => &[1, 2, 3, 4, 5, 8, 10, 16, 20, 32, 64, 128],
-            Op::Delay => &[10, 20, 40, 60, 100, 200, 300, 400, 600],
-            _ => &[],
-        }
-    }
 }
 
 /// `InstructionSpeedModifiers`, in the order of the enum.
@@ -453,145 +442,22 @@ impl Sequence {
     }
 }
 
-// --- the stand-in for the screen ---------------------------------------------------------------
+// --- clicks --------------------------------------------------------------------------------------
 
-/// One thing a click can change.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Field {
-    #[default]
-    Type,
-    Value,
-    Modifier,
-}
-
-/// Where the edits are: the instruction (0 to 4) and which of its fields.
-///
-/// An empty hand moves it to the next field (a sneaking one to the previous), skipping fields
-/// the instruction doesn't have and slots after the first `End`; the Wrench steps the field
-/// forward on a face pointing the positive way and back on one pointing the negative way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Cursor {
-    pub slot: usize,
-    pub field: Field,
-}
-
-impl Cursor {
-    /// Saved as one number: `slot * 3 + field`.
-    pub fn to_int(self) -> i32 {
-        (self.slot * 3 + self.field as usize) as i32
-    }
-
-    pub fn from_int(value: i32) -> Cursor {
-        let value = value.clamp(0, (MAX_INSTRUCTIONS * 3 - 1) as i32) as usize;
-        Cursor {
-            slot: value / 3,
-            field: [Field::Type, Field::Value, Field::Modifier][value % 3],
-        }
+/// `SequencedGearshiftBlock.onWrenched`: the block's `axis` and `vertical` after the Wrench clicks `face`. A side it doesn't
+/// point its `axis` at stands it up or lays it down; the top or the bottom turns `axis` a quarter.
+pub fn wrenched(axis: Axis, vertical: bool, face: Axis) -> (Axis, bool) {
+    match face {
+        Axis::Y => (super::encased::rotate_axis(axis, Axis::Y), vertical),
+        side => (axis, vertical != (side != axis)),
     }
 }
 
-/// The cursor positions of a program in order: each slot up to and including the first `End`.
-pub fn positions(program: &[Instruction]) -> Vec<Cursor> {
-    let program = padded(program);
-    let mut out = Vec::new();
-    for (slot, instruction) in program.iter().enumerate() {
-        out.push(Cursor { slot, field: Field::Type });
-        if instruction.op.has_value() {
-            out.push(Cursor { slot, field: Field::Value });
-        }
-        if instruction.op.has_speed() {
-            out.push(Cursor { slot, field: Field::Modifier });
-        }
-        if instruction.op == Op::End {
-            break;
-        }
-    }
-    out
-}
-
-/// Moves the cursor one field on, round the end; one that isn't on a field any more (the
-/// instruction changed under it) goes to its slot's type, or the first.
-pub fn move_cursor(program: &[Instruction], cursor: Cursor, forward: bool) -> Cursor {
-    let all = positions(program);
-    let Some(index) = all.iter().position(|c| *c == cursor) else {
-        return all
-            .iter()
-            .copied()
-            .find(|c| c.slot == cursor.slot)
-            .unwrap_or(all[0]);
-    };
-    let count = all.len();
-    all[if forward { (index + 1) % count } else { (index + count - 1) % count }]
-}
-
-fn step_in(list: &[i32], current: i32, forward: bool) -> i32 {
-    if forward {
-        list.iter().copied().find(|v| *v > current).unwrap_or(list[0])
-    } else {
-        list.iter().rev().copied().find(|v| *v < current).unwrap_or(list[list.len() - 1])
-    }
-}
-
-/// Steps the field under the cursor, in place on the five-slot program.
-pub fn step_field(program: &mut Vec<Instruction>, cursor: Cursor, forward: bool) {
-    *program = padded(program);
-    let instruction = &mut program[cursor.slot];
-    match cursor.field {
-        Field::Type => {
-            let index = Op::ALL.iter().position(|op| *op == instruction.op).unwrap_or(0);
-            let count = Op::ALL.len();
-            let next = Op::ALL[if forward { (index + 1) % count } else { (index + count - 1) % count }];
-            instruction.op = next;
-            // `SequencedGearshiftScreen`: a new type starts from its default value.
-            instruction.value = if next.has_value() { next.default_value() } else { 1 };
-        }
-        Field::Value => {
-            if instruction.op.has_value() {
-                instruction.value = step_in(instruction.op.steps(), instruction.value, forward);
-            }
-        }
-        Field::Modifier => {
-            if instruction.op.has_speed() {
-                let index = Modifier::ALL
-                    .iter()
-                    .position(|m| *m == instruction.modifier)
-                    .unwrap_or(1);
-                let count = Modifier::ALL.len();
-                instruction.modifier =
-                    Modifier::ALL[if forward { (index + 1) % count } else { (index + count - 1) % count }];
-            }
-        }
-    }
-}
-
-/// The program on one line for the action bar, with the field under the cursor in brackets:
-/// `1: Turn [90°] ->  2: End`.
-pub fn describe(program: &[Instruction], cursor: Cursor) -> String {
-    let program = padded(program);
-    let mut parts = Vec::new();
-    for (slot, instruction) in program.iter().enumerate() {
-        let focus = |field: Field, text: String| {
-            if cursor.slot == slot && cursor.field == field {
-                format!("[{text}]")
-            } else {
-                text
-            }
-        };
-        let mut line = format!("{}: {}", slot + 1, focus(Field::Type, instruction.op.label().to_owned()));
-        if instruction.op.has_value() {
-            line.push(' ');
-            line.push_str(&focus(Field::Value, instruction.format_value()));
-        }
-        if instruction.op.has_speed() {
-            line.push(' ');
-            line.push_str(&focus(Field::Modifier, instruction.modifier.arrows().to_owned()));
-        }
-        parts.push(line);
-        if instruction.op == Op::End {
-            break;
-        }
-    }
-    parts.join("  ")
+/// `SequencedGearshiftBlock.useItemOn`: whether a click with `item` on `face` opens the screen. The Wrench doesn't, nor does a
+/// kinetic block clicked on a shaft end, which is placed there.
+pub fn opens(item: &str, turns_about: Axis, face: Option<Dir>) -> bool {
+    let at_shaft = face.is_some_and(|face| face.axis() == turns_about);
+    item != "create:wrench" && !(at_shaft && super::soundscape::is_kinetic(item))
 }
 
 // --- placement ---------------------------------------------------------------------------------
@@ -783,101 +649,23 @@ mod tests {
     }
 
     #[test]
-    fn the_cursor_visits_each_field_up_to_the_first_end() {
-        let program = default_program();
-        let all = positions(&program);
-        assert_eq!(
-            all,
-            vec![
-                Cursor { slot: 0, field: Field::Type },
-                Cursor { slot: 0, field: Field::Value },
-                Cursor { slot: 0, field: Field::Modifier },
-                Cursor { slot: 1, field: Field::Type },
-            ]
-        );
-        let mut cursor = Cursor::default();
-        let mut seen = Vec::new();
-        for _ in 0..5 {
-            cursor = move_cursor(&program, cursor, true);
-            seen.push(cursor);
-        }
-        assert_eq!(seen[2], Cursor { slot: 1, field: Field::Type });
-        // Round to the start, and backwards from it round to the end.
-        assert_eq!(seen[3], Cursor::default());
-        assert_eq!(move_cursor(&program, Cursor::default(), false), Cursor { slot: 1, field: Field::Type });
+    fn the_wrench_stands_it_up_and_lays_it_down() {
+        // A side across its axis toggles it, its own end does nothing, and the top turns it.
+        assert_eq!(wrenched(Axis::X, false, Axis::Z), (Axis::X, true));
+        assert_eq!(wrenched(Axis::X, true, Axis::Z), (Axis::X, false));
+        assert_eq!(wrenched(Axis::X, true, Axis::X), (Axis::X, true));
+        assert_eq!(wrenched(Axis::X, false, Axis::Y), (Axis::Z, false));
+        assert_eq!(wrenched(Axis::Z, true, Axis::Y), (Axis::X, true));
     }
 
     #[test]
-    fn a_cursor_off_its_field_goes_back_to_the_slot() {
-        let mut program = default_program();
-        let cursor = Cursor { slot: 0, field: Field::Modifier };
-        program[0].op = Op::Delay;
-        assert_eq!(
-            move_cursor(&program, cursor, true),
-            Cursor { slot: 0, field: Field::Type }
-        );
-        assert_eq!(Cursor::from_int(cursor.to_int()), cursor);
-        assert_eq!(Cursor::from_int(99).slot, 4);
+    fn any_item_opens_the_screen_but_the_wrench_and_a_kinetic_block_at_a_shaft() {
+        assert!(opens("minecraft:stone", Axis::X, Some(Dir::East)) && opens("create:shaft", Axis::X, Some(Dir::Up)));
+        assert!(!opens("create:shaft", Axis::X, Some(Dir::East)) && !opens("create:wrench", Axis::X, Some(Dir::Up)));
     }
 
     #[test]
-    fn a_click_steps_the_field_under_the_cursor() {
-        let mut program = default_program();
-        let value = Cursor { slot: 0, field: Field::Value };
-        step_field(&mut program, value, true);
-        assert_eq!(program[0].value, 135);
-        step_field(&mut program, value, false);
-        step_field(&mut program, value, false);
-        assert_eq!(program[0].value, 45);
-        // Round the ends.
-        step_field(&mut program, value, false);
-        assert_eq!(program[0].value, 360);
-        step_field(&mut program, value, true);
-        assert_eq!(program[0].value, 45);
-        // A value that isn't a step (set by `/data`) goes to the next one up.
-        program[0].value = 100;
-        step_field(&mut program, value, true);
-        assert_eq!(program[0].value, 135);
-
-        let modifier = Cursor { slot: 0, field: Field::Modifier };
-        step_field(&mut program, modifier, true);
-        assert_eq!(program[0].modifier, Modifier::Back);
-        step_field(&mut program, modifier, false);
-        step_field(&mut program, modifier, false);
-        assert_eq!(program[0].modifier, Modifier::ForwardFast);
-        // The program grows to five slots.
-        assert_eq!(program.len(), MAX_INSTRUCTIONS);
-    }
-
-    #[test]
-    fn a_new_type_starts_from_its_default() {
-        let mut program = default_program();
-        let kind = Cursor::default();
-        step_field(&mut program, kind, true);
-        assert_eq!(program[0].op, Op::TurnDistance);
-        assert_eq!(program[0].value, 5);
-        step_field(&mut program, kind, true);
-        assert_eq!((program[0].op, program[0].value), (Op::Delay, 10));
-        step_field(&mut program, kind, true);
-        assert_eq!(program[0].op, Op::Await);
-        step_field(&mut program, kind, false);
-        step_field(&mut program, kind, false);
-        step_field(&mut program, kind, false);
-        assert_eq!((program[0].op, program[0].value), (Op::TurnAngle, 90));
-        // A slot after the End can be given an instruction, and the cursor then reaches it.
-        let second = Cursor { slot: 1, field: Field::Type };
-        step_field(&mut program, second, false); // End -> Await
-        assert_eq!(program[1].op, Op::Await);
-        assert_eq!(positions(&program).last().unwrap().slot, 2);
-    }
-
-    #[test]
-    fn the_action_bar_line_marks_the_field() {
-        let program = default_program();
-        let line = describe(&program, Cursor { slot: 0, field: Field::Value });
-        assert_eq!(line, "1: Turn by angle [90\u{b0}] ->  2: End");
-        let line = describe(&program, Cursor { slot: 1, field: Field::Type });
-        assert_eq!(line, "1: Turn by angle 90\u{b0} ->  2: [End]");
+    fn a_value_reads_as_the_screen_shows_it() {
         assert_eq!(Instruction::with(Op::Delay, 60).format_value(), "3s");
         assert_eq!(Instruction::with(Op::Delay, 10).format_value(), "10t");
         assert_eq!(Instruction::with(Op::TurnDistance, 5).format_value(), "5m");

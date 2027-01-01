@@ -5,24 +5,11 @@
 //! when its redstone power falls. A link with power on it stops writing.
 //!
 //! How it is aimed is `display_link_select.rs` (click the target with the link in hand, then
-//! place it). The source, its options and the target line are set by clicks in place of Create's
-//! screen. What the sources and targets are is `create_kinetics::rules::display_link`; reading
+//! place it). The source, its options and the target line are set in its screen (`display_link_screen.rs`), which any click but the
+//! Wrench's opens. What the sources and targets are is `create_kinetics::rules::display_link`; reading
 //! the source is `display_link_source.rs`, writing the target `display_link_target.rs`.
 //!
-//! The screen itself is `display_link_screen.rs` (an empty-handed right click opens it). These clicks still work, and stand in
-//! for it where it cannot open (a link with no target yet):
-//! - Right-click: the next "type of information" among those the block it reads offers; the first
-//!   click on a new link picks the first.
-//! - The Wrench on the face the link looks out of: the next line of the target to start at
-//!   (`targetLine`); on any other face: the next value of the source's option (display mode, time
-//!   format, number format...). Sneaking with the Wrench picks the link up.
-//! - A name tag sets the label that goes before a single-line source's text; sneak-right-click with
-//!   an empty hand clears it.
-//!
 //! Known differences from Create, for the README:
-//! - Besides the screen, the Wrench doesn't turn the link (Create's `WrenchableDirectionalBlock`).
-//! - A train station's summary takes its station filter from a name tag (the text input of its screen) and its two column
-//!   scroll inputs are one list the Wrench steps through (`trains::display::LAYOUTS`).
 //! - The sources that are in this port only (see the rules' header); a link reading a redstone
 //!   power or a nixie tube notices a change on the tick after, not at once.
 //! - The remembered first lines of sign and lectern runs are kept in memory, not saved.
@@ -36,10 +23,11 @@ use std::sync::Mutex;
 
 use create_kinetics::rules::advancements::{DISPLAY_BOARD, DISPLAY_LINK};
 use create_kinetics::rules::arm_points::block_title;
-use create_kinetics::rules::display_link::{Config, Source, bulb_glow, sources_for};
+use create_kinetics::rules::display_link::{Columns, Config, Source, bulb_glow, sources_for};
 use create_kinetics::rules::display_link_screen::{self, Edit as ScreenEdit, View as ScreenView};
+use create_kinetics::rules::wrench::turned;
 use create_kinetics::rules::steam_engine::{horizontal_angle, vertical_angle};
-use create_kinetics::rules::trains::display::has_departures;
+use create_kinetics::rules::trains::display::{has_departures, old_layout};
 use create_kinetics::{Dir, Pos};
 use super::advancements;
 use crate::compat::TextExt;
@@ -60,13 +48,15 @@ use crate::util;
 pub const ID: &str = "create:display_link";
 pub(super) const TUBE: &str = "create:block/display_link/tube";
 pub(super) const GLOW: &str = "create:block/display_link/glow";
-const NAME_TAG: &str = "minecraft:name_tag";
 const CENTRE: [f32; 3] = [0.5; 3];
 
 const OFFSET: &str = "TargetOffset";
 const LINE: &str = "TargetLine";
 const SOURCE: &str = "Source";
 const PULSE: &str = "Pulse";
+/// `StationSummaryDisplaySource`'s.
+const NAME_COLUMN: &str = "NameColumn";
+const PLATFORM_COLUMN: &str = "PlatformColumn";
 
 struct DisplayLink;
 
@@ -118,6 +108,9 @@ fn read_source(tag: &Compound) -> Option<(Source, Config)> {
     if let Some((key, _)) = source.option() {
         config.option = util::int(tag, key);
     }
+    let (name, platform) = old_layout(util::int(tag, "Layout"));
+    let column = |key: &str, old: i32| if util::has(tag, key) { util::int(tag, key) } else { old };
+    config.columns = Columns { name: column(NAME_COLUMN, name), platform: column(PLATFORM_COLUMN, platform) }.clamped();
     if let Some(Tag::String(filter)) = util::get(tag, "Filter") {
         config.filter = Some(filter.to_string_lossy());
     }
@@ -143,6 +136,10 @@ fn source_tag(source: Source, config: &Config) -> Tag {
     tag.insert("Label".into(), Tag::String(config.label.as_str().into()));
     if let Some((key, _)) = source.option() {
         tag.insert(key.into(), Tag::Int(config.option));
+    }
+    if source == Source::StationSummary {
+        tag.insert(NAME_COLUMN.into(), Tag::Int(config.columns.name));
+        tag.insert(PLATFORM_COLUMN.into(), Tag::Int(config.columns.platform));
     }
     if let Some(filter) = &config.filter {
         tag.insert("Filter".into(), Tag::String(filter.as_str().into()));
@@ -373,48 +370,10 @@ fn is_polled(source: Source) -> bool {
     matches!(source, Source::RedstonePower | Source::NixieTube | Source::GaugeStatus)
 }
 
-// --- messages ------------------------------------------------------------------------------------------
-
-fn say(host: &mut dyn Host, line: String) {
-    if let Some(player) = host.acting_player() {
-        host.action_bar(player.uuid, Text::literal(line));
-    }
-}
-
 fn say_red(host: &mut dyn Host, line: &str) {
     if let Some(player) = host.acting_player() {
         host.action_bar(player.uuid, Text::colored(line.to_owned(), 0xFF5555));
     }
-}
-
-/// A line telling what the link now does.
-fn describe(host: &dyn Host, pos: Pos, facing: Dir, link: &Link) -> String {
-    let src = host.block(source_of(link, pos, facing));
-    let mut line = match &link.source {
-        Some((source, config)) => {
-            let mut text = format!("{}: {}", block_title(&src), source.name());
-            if let Some((_, values)) = source.option() {
-                let at = (config.option.max(0) as usize).min(values.len() - 1);
-                text.push_str(&format!(" ({})", values[at]));
-            }
-            if !config.label.is_empty() {
-                text.push_str(&format!(", label \"{}\"", config.label));
-            }
-            if let Some(filter) = &config.filter {
-                text.push_str(&format!(", {} \"{filter}\"", source.text_name().to_lowercase()));
-            }
-            text
-        }
-        None => format!("{}: not a display source", block_title(&src)),
-    };
-    let tgt = [pos[0] + link.offset[0], pos[1] + link.offset[1], pos[2] + link.offset[2]];
-    match targets::target_at(host, tgt) {
-        Some(target) => {
-            line.push_str(&format!(" -> {} ({})", block_title(&host.block(tgt)), target.line_text(link.line)));
-        }
-        None => line.push_str(" -> not a display target"),
-    }
-    line
 }
 
 // --- the hooks -------------------------------------------------------------------------------------------
@@ -558,7 +517,7 @@ impl Hooks for DisplayLink {
         level.state_with_property(event.state, "facing", util::dir(context.face).name()).map(Some)
     }
 
-    /// `DisplayLinkBlock.useWithoutItem`: the screen, here the next type of information.
+    /// `DisplayLinkBlock.useWithoutItem`: the screen. A sneaking player's click isn't the link's.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
@@ -567,97 +526,38 @@ impl Hooks for DisplayLink {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.game_mode == util::SPECTATOR {
+        let wrench = host.held_stack(player.uuid).is_some_and(|stack| &*stack.item == util::WRENCH);
+        if player.game_mode == util::SPECTATOR || player.sneaking || wrench {
             return Flow::Continue;
         }
-        let held = host.held_stack(player.uuid);
-        let tool = held.as_ref().is_some_and(|s| &*s.item == util::WRENCH || &*s.item == NAME_TAG);
-        if tool {
-            return Flow::Continue;
-        }
-        if player.sneaking {
-            // Sneaking passes to the item: with an empty hand, clear the label.
-            if held.is_some() || !signal::hands_empty(host) {
-                return Flow::Continue;
-            }
-            if !util::first_click(host, player.uuid, pos) {
-                return Flow::Cancel;
-            }
-            edit(host, pos, |link| {
-                if let Some((_, config)) = &mut link.source {
-                    config.label.clear();
-                }
-            });
-            say(host, "Label cleared".to_owned());
-            return Flow::Cancel;
-        }
-        if !util::first_click(host, player.uuid, pos) {
-            return Flow::Cancel;
-        }
-        // `DisplayLinkBlock.useWithoutItem`: the screen; where it can't open, the next type of information.
-        if !super::display_link_screen::open(host, player.uuid, pos) {
-            cycle_source(host, pos);
+        if util::first_click(host, player.uuid, pos) && !super::display_link_screen::open(host, player.uuid, pos) {
+            say_red(host, "Link has no valid target, try placing it again");
         }
         Flow::Cancel
     }
 
-    /// The Wrench and the name tag on a link.
+    /// `WrenchableDirectionalBlock.getRotatedBlockState`: the Wrench turns the link, which then reads the block it turned to;
+    /// sneaking picks it up.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         let pos = event.pos;
-        if host.block(pos) != ID {
+        if &*event.stack.item != util::WRENCH || host.block(pos) != ID {
             return Flow::Continue;
         }
-        let item = &*event.stack.item;
-        if item == util::WRENCH {
-            let Some(player) = host.acting_player() else {
-                return Flow::Continue;
-            };
-            if player.sneaking {
-                return util::wrench(host, pos, |_| {});
-            }
-            if !util::first_click(host, player.uuid, pos) {
-                return Flow::Cancel;
-            }
-            let Some(facing) = util::facing(&*host, pos, "facing") else {
-                return Flow::Cancel;
-            };
-            if event.face == facing.normal() {
-                step_line(host, pos);
-            } else {
-                step_option(host, pos);
-            }
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
+        if !util::first_click(host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        if item == NAME_TAG {
-            let name = event.stack.extra.as_ref().and_then(|d| d.custom_name_plain());
-            let Some(name) = name else {
-                return Flow::Continue;
-            };
-            let Some(player) = host.acting_player() else {
-                return Flow::Continue;
-            };
-            if player.sneaking {
-                return Flow::Continue;
-            }
-            if !util::first_click(host, player.uuid, pos) {
-                return Flow::Cancel;
-            }
-            let active = host.mod_block_entity(pos).and_then(|e| load(&e.nbt).source).map(|(source, _)| source);
-            let filters = active.is_some_and(Source::text_is_filter);
-            edit(host, pos, |link| {
-                if let Some((_, config)) = &mut link.source {
-                    // A station summary has no label: the name is its station filter, or a scoreboard's objective.
-                    if filters {
-                        config.filter = Some(name.clone());
-                    } else {
-                        config.label = name.clone();
-                    }
-                }
-            });
-            say(host, format!("{}: {name}", active.map_or("Label", Source::text_name)));
+        let Some(face) = Dir::from_normal(event.face) else {
             return Flow::Cancel;
-        }
-        Flow::Continue
+        };
+        util::wrench(host, pos, |host| {
+            let Some(facing) = host.block_property(pos, "facing") else { return };
+            if let Some(next) = turned("facing", &facing, false, face) {
+                host.set_block_property(pos, "facing", next);
+            }
+        })
     }
 }
 
@@ -671,76 +571,6 @@ fn edit(host: &mut dyn Host, pos: Pos, change: impl FnOnce(&mut Link)) {
     host.change_mod_block_entity(pos, &mut |e| store(&mut e.nbt, &link));
     gather_now(host, pos);
     host.block_entity_sync(pos);
-}
-
-/// The screen's "type of information" scroll: the next source the block it reads offers.
-fn cycle_source(host: &mut dyn Host, pos: Pos) {
-    let Some(entity) = host.mod_block_entity(pos) else {
-        return;
-    };
-    let Some(facing) = util::facing(&*host, pos, "facing") else {
-        return;
-    };
-    let link = load(&entity.nbt);
-    if link.offset == [0; 3] {
-        say_red(host, "Link has no valid target, try placing it again");
-        return;
-    }
-    let offered = sources_for(&host.block(source_of(&link, pos, facing)));
-    if offered.is_empty() {
-        say_red(host, "Not a Display Source");
-        return;
-    }
-    let next = match &link.source {
-        Some((active, _)) => offered.iter().position(|s| s == active).map_or(0, |i| (i + 1) % offered.len()),
-        None => 0,
-    };
-    // `populateData`: a station summary starts with the name of the station it reads.
-    let station = train_display::station_name(&*host, source_of(&link, pos, facing));
-    edit(host, pos, |link| {
-        let mut config = Config::default();
-        config.populate(offered[next], station.as_deref());
-        link.source = Some((offered[next], config));
-    });
-    let Some(entity) = host.mod_block_entity(pos) else {
-        return;
-    };
-    let text = describe(&*host, pos, facing, &load(&entity.nbt));
-    say(host, text);
-}
-
-/// The screen's line scroll (`targetLineSelector`): the next row of the target to start at.
-fn step_line(host: &mut dyn Host, pos: Pos) {
-    let Some(entity) = host.mod_block_entity(pos) else {
-        return;
-    };
-    let link = load(&entity.nbt);
-    let tgt = [pos[0] + link.offset[0], pos[1] + link.offset[1], pos[2] + link.offset[2]];
-    let rows = targets::target_at(&*host, tgt).map_or(1, |t| targets::stats(&*host, tgt, t).rows).max(1);
-    edit(host, pos, |link| link.line = (link.line + 1) % rows);
-    let Some(facing) = util::facing(&*host, pos, "facing") else {
-        return;
-    };
-    if let Some(entity) = host.mod_block_entity(pos) {
-        let text = describe(&*host, pos, facing, &load(&entity.nbt));
-        say(host, text);
-    }
-}
-
-/// The source's option widget (`initConfigurationWidgets`): its next value.
-fn step_option(host: &mut dyn Host, pos: Pos) {
-    let Some(facing) = util::facing(&*host, pos, "facing") else {
-        return;
-    };
-    edit(host, pos, |link| {
-        if let Some((source, config)) = &mut link.source {
-            config.step_option(*source);
-        }
-    });
-    if let Some(entity) = host.mod_block_entity(pos) {
-        let text = describe(&*host, pos, facing, &load(&entity.nbt));
-        say(host, text);
-    }
 }
 
 /// What the Display Link screen shows of the link at `pos` (`DisplayLinkScreen.initGathererOptions`); none while the link has no target.
@@ -802,10 +632,6 @@ pub(super) fn screen_apply(host: &mut dyn Host, pos: Pos, change: &ScreenEdit) {
         }
         link.line = line;
     });
-    if let Some(entity) = host.mod_block_entity(pos) {
-        let text = describe(&*host, pos, facing, &load(&entity.nbt));
-        say(host, text);
-    }
 }
 
 /// Used by the item: the target is written once the link is placed.

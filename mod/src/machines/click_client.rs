@@ -80,6 +80,9 @@ fn taken(host: &dyn mod_api::ClientHost, click: &mod_api::BlockClick<'_>) -> Opt
         return Some(takes_sneaking(&block, &item));
     }
     let hit = &click.hit;
+    if &*block == super::sequenced_gearshift::ID {
+        return Some(super::sequenced_gearshift::takes(&Adapter::Client(host), click.pos, &item, Dir::from_normal(hit.face)));
+    }
     Some(
         block_takes(&block, &item, Dir::from_normal(hit.face))
             || super::value_box::box_at(&Adapter::Client(host), click.pos, &block, hit.point, hit.face, item == crate::util::WRENCH),

@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Axis, Dir, Ends, Joint, Kind, Network, Node, Pos, Solution, solve_once};
+use crate::{Axis, Ends, Joint, Kind, Network, Node, Pos, Solution, solve_once};
 
 /// `SpeedControllerBlockEntity.DEFAULT_SPEED`.
 pub const DEFAULT_SPEED: i32 = 16;

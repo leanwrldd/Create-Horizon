@@ -15,11 +15,8 @@
 //!   (train name). ComputerCraft's computers are not here.
 //! - The deaths and the scoreboard list the players who are online: a mod can ask Horizon for one holder's score, not for
 //!   an objective's holders. An objective none of them has a score on reads as not found.
-//! - A station summary's two column scroll inputs are a short list of pairs the Wrench steps through
-//!   (`trains::display::LAYOUTS`), and its station filter is set with a name tag.
 //! - Text is plain: Create's translatable names become plain strings, and a name is the item's id's last part where the game's own
 //!   name for it can't be asked.
-//! - The configuration screen is replaced by clicks (see the glue's header).
 
 use super::display_link_readings::{BOILER_LABEL, Passed, boiler_fits, boiler_rows, boiler_text};
 use super::flap_display::{Layout, MONOSPACE, Section, WIDE_MONOSPACE};
@@ -288,21 +285,10 @@ impl Source {
             Source::RedstonePower => ("Mode", &["Number", "Progress Bar"]),
             Source::ItemThroughput => ("Interval", &["per Second", "per Minute", "per Hour"]),
             Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::Scoreboard => ("Format", &["Shortened", "Full Number"]),
-            Source::StationSummary => ("Layout", &STATION_LAYOUT_NAMES),
             _ => return None,
         })
     }
 }
-
-/// The names of `trains::display::LAYOUTS`, in the same order.
-pub const STATION_LAYOUT_NAMES: [&str; 6] = [
-    "Train column 50%, platform column 3",
-    "Train column 25%, platform column 3",
-    "Train column 73%, platform column 3",
-    "Train column 50%, platform column 0",
-    "Train column 50%, platform column 6",
-    "Train column 0%, platform column 3",
-];
 
 /// `DisplaySource.BY_BLOCK` and `BY_BLOCK_ENTITY`: the sources that read the block `block`, in
 /// the order Create registers them (the order the screen lists them in).
@@ -395,6 +381,27 @@ impl Stats {
 
 // --- configuration -------------------------------------------------------------------------------
 
+/// A station summary's two column widths (`NameColumn`: percent of what the board has left for the train's name, 0 to 72;
+/// `PlatformColumn`: characters, 0 to 15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Columns {
+    pub name: i32,
+    pub platform: i32,
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Columns { name: train_display::DEFAULT_NAME_COLUMN, platform: train_display::DEFAULT_PLATFORM_COLUMN }
+    }
+}
+
+impl Columns {
+    /// `withRange(0, 73)` and `withRange(0, 16)`, whose ends aren't taken.
+    pub fn clamped(self) -> Columns {
+        Columns { name: self.name.clamp(0, 72), platform: self.platform.clamp(0, 15) }
+    }
+}
+
 /// The source's saved configuration (`DisplayLinkBlockEntity.sourceConfig`): the label, the one
 /// option, the stopwatch's start and the station summary's filter.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -402,26 +409,17 @@ pub struct Config {
     pub label: String,
     pub option: i32,
     pub start_time: Option<i64>,
-    /// `Filter` of a station summary: a glob of station names; absent until `populateData` (or a name tag) sets it. `Objective`
+    /// `Filter` of a station summary: a glob of station names; absent until `populateData` sets it. `Objective`
     /// of a scoreboard.
     pub filter: Option<String>,
+    /// Of a station summary.
+    pub columns: Columns,
     /// What a link on a tunnel counted.
     pub passed: Passed,
 }
 
 impl Config {
-    /// The next value of the source's option (the stand-in for its scroll input).
-    pub fn step_option(&mut self, source: Source) -> bool {
-        match source.option() {
-            Some((_, values)) => {
-                self.option = (self.option + 1).rem_euclid(values.len() as i32);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// `StationSummaryDisplaySource.populateData` (the columns are the option's defaults already): the filter is the name of
+    /// `StationSummaryDisplaySource.populateData` (the columns have their defaults already): the filter is the name of
     /// the station the source block is, when it has none.
     pub fn populate(&mut self, source: Source, station_name: Option<&str>) {
         if source == Source::StationSummary && self.filter.is_none() {
@@ -883,12 +881,11 @@ pub fn load_flap_layout(
     let numeric_text = matches!(reading, Reading::Text(t) if t.parse::<i32>().is_ok());
     match shape {
         Shape::Stations => {
-            let (name_column, platform_column) = train_display::layout_columns(config.option);
             train_display::station_summary_layout(
                 layout,
                 config.filter.as_deref().unwrap_or(""),
-                name_column,
-                platform_column,
+                config.columns.name,
+                config.columns.platform,
                 x_size,
             );
         }
@@ -1319,16 +1316,6 @@ mod tests {
     }
 
     #[test]
-    fn options_wrap_around() {
-        let mut cfg = Config::default();
-        for expected in [1, 2, 3, 4, 0] {
-            assert!(cfg.step_option(Source::KineticStress));
-            assert_eq!(cfg.option, expected);
-        }
-        assert!(!cfg.step_option(Source::CountItems));
-    }
-
-    #[test]
     fn a_sign_takes_four_lines_and_stops_at_a_reserved_one() {
         let text: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|s| s.to_string()).collect();
         let mut reserved = Vec::new();
@@ -1459,9 +1446,6 @@ mod tests {
         assert!(!Source::TrainStatus.allows_labeling(Target::Sign));
         assert!(!Source::StationSummary.allows_labeling(Target::DisplayBoard));
         assert!(Source::ObservedTrainName.allows_labeling(Target::Sign));
-        // The Wrench's layouts are the display module's list.
-        assert_eq!(STATION_LAYOUT_NAMES.len(), train_display::LAYOUTS.len());
-        assert_eq!(Source::StationSummary.option().map(|(_, values)| values.len()), Some(train_display::LAYOUTS.len()));
     }
 
     #[test]
@@ -1508,7 +1492,7 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_layout_follows_the_layout_option() {
+    fn the_summary_layout_follows_its_columns() {
         let max: &dyn Fn(i32) -> i32 = &|gaps| 30 - gaps;
         let mut layout = Layout::new(30);
         let mut cfg = Config { filter: Some("Central *".to_owned()), ..Config::default() };
@@ -1516,8 +1500,8 @@ mod tests {
         load_flap_layout(Source::StationSummary, &cfg, &reading, &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("StationSummary50true3"));
         assert_eq!(layout.sections.len(), 5);
-        // The fourth layout drops the platform column, which the board then has no room for.
-        cfg.option = 3;
+        // No platform column: the board has no room for it.
+        cfg.columns.platform = 0;
         load_flap_layout(Source::StationSummary, &cfg, &reading, &mut layout, 0, &stats(20), 4, max);
         assert!(layout.is_layout("StationSummary50true0"));
         assert_eq!(layout.sections[4].flaps(), 0);

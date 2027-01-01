@@ -377,7 +377,7 @@ pub fn picking_up() -> bool {
 
 /// The properties a Wrench turns, to tell whether a click changed the block (`level.getBlockState(pos) != state`).
 fn wrench_look(host: &dyn Host, pos: Pos) -> Vec<Option<String>> {
-    ["axis", "facing", "axis_along_first", "horizontal_axis", "face", "half", "shape", "type", "top_shaft", "bottom_shaft"]
+    ["axis", "facing", "axis_along_first", "horizontal_axis", "vertical", "face", "half", "shape", "type", "top_shaft", "bottom_shaft"]
         .iter()
         .map(|key| host.block_property(pos, key))
         .collect()
