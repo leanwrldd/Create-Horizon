@@ -13,7 +13,8 @@
 //!   plain stack, and not on the paper itself), so nothing is taken until the use is over: the
 //!   item is looked for again then, and polished if it is still in the other hand or on the floor
 //!   within reach. Letting go early costs nothing; swapping the item away during the use
-//!   cancels the polish. The paper does not show the item it is polishing.
+//!   cancels the polish. The paper shows the item in first person only, not on its icon or in another player's hand.
+//! - A client can't read the items on the floor, so the server tells the player which one a use found (`FLOOR`).
 //! - The use starts only when there is something to polish (`use_item` claims the click
 //!   otherwise, as `FAIL`), but a client predicts the eating pose for the click and shows it until
 //!   the server's answer; the pose may run its 32 ticks with nothing to polish.
@@ -34,7 +35,7 @@ use create_kinetics::rules::nixie_tube::look_vector;
 use create_kinetics::rules::sandpaper::{self as rules, Wear};
 use crate::compat::{
     EquipmentSlot, Flow, Hand, Hooks, Host, ItemStack, LivingEntityUseItemFinishEvent,
-    LevelTickPostEvent, LivingEntityUseItemTickEvent, NativeInventoryKind, NativeServerPlayer, RandomSource, UseAnimation,
+    LevelTickPostEvent, LivingEntityUseItemTickEvent, NativeInventoryKind, NativeServerPlayer, NetFromServerEvent, RandomSource, UseAnimation,
     UseAnimationEvent, UseDurationEvent, UseItemEvent, UseItemOnEvent,
 };
 
@@ -42,6 +43,8 @@ use crate::{recipes, util};
 
 /// `AllRecipeTypes.SANDPAPER_POLISHING`.
 pub const POLISHING: &str = "create:sandpaper_polishing";
+/// What a use found on the floor, server to the player: the item's id, or nothing.
+const FLOOR: &str = "create:sand_paper_floor";
 /// `SoundSource.PLAYERS`.
 const PLAYERS: usize = 7;
 
@@ -195,7 +198,20 @@ impl Hooks for SandPaper {
         };
         // The paper is in the main hand unless the main hand holds something else.
         let main = host.held_stack(player.uuid).is_some_and(|held| rules::is_sand_paper(&held.item));
-        if find_target(host, &player, main).is_some() { Flow::Continue } else { Flow::Cancel }
+        let target = find_target(host, &player, main);
+        // What is in a hand the client sees for itself.
+        let floor = match &target {
+            Some(Target::Floor { stack, .. }) => &*stack.item,
+            _ => "",
+        };
+        let _ = host.net_send_to_player(player.uuid, FLOOR, floor.as_bytes());
+        if target.is_some() { Flow::Continue } else { Flow::Cancel }
+    }
+
+    fn net_from_server(&self, host: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
+        if event.channel == FLOOR && host.window() {
+            crate::sand_paper_hand::found_on_floor(std::str::from_utf8(event.data).unwrap_or(""));
+        }
     }
 
     /// `SandPaperItem.triggerUseEffects`: the sanding sound after six ticks, every seventh.
