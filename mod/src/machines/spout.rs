@@ -12,13 +12,13 @@
 //! containers known). Also:
 //! - Create's Spout fills items on a belt or a depot only (`BeltProcessingBehaviour` over a
 //!   `TransportedItemStackHandlerBehaviour`), not items lying on the ground, and neither does this one.
-//! - The fluid in the tank rises at once where Create's `LerpedFloat` chases it.
 
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::advancements::{SPOUT, FOODS as FOODS_AWARD};
 use create_kinetics::belt::Processing;
+use create_kinetics::rules::fluid_level::Kind;
 use create_kinetics::rules::spout::{self as rules, Held, Item, Spout};
 use create_kinetics::rules::spout_blocks as blocks;
 use super::advancements;
@@ -326,13 +326,15 @@ impl Hooks for Spouts {
         let saved = read(&event.entity.nbt);
         let ticks = saved.spout.processing_ticks;
         let draw = &mut *event.draw;
-        if let Some(fluid) = saved.fluid.as_deref() {
+        let full = saved.amount as f32 / rules::CAPACITY as f32;
+        let seen = super::fluid_levels::level(draw, event.pos, 0, saved.fluid.as_deref(), full, Kind::Behaviour);
+        if let Some(fluid) = seen.fluid.as_deref().filter(|_| seen.value > 0.0) {
             // `level = Math.max(level, 0.175f)`; the box is `min..max` wide and `11/16 * level` tall.
-            let level = (saved.amount as f32 / rules::CAPACITY as f32).max(0.175);
+            let level = seen.value.max(0.175);
             let min = 2.5 / 16.0;
             let max = min + 11.0 / 16.0;
             let height = 11.0 / 16.0 * level;
-            fluids::draw_fluid(host, draw, fluid, saved.amount, [min, min, min, max, min + height, max], false);
+            fluids::draw_fluid(host, draw, fluid, saved.amount.max(1), [min, min, min, max, min + height, max], false);
         }
         let (radius, squeeze) = rules::stroke(ticks, draw.partial);
         if let Some(fluid) = saved.fluid.as_deref()
@@ -356,7 +358,7 @@ impl Hooks for Spouts {
         }
         draw.pop();
         // At rest the picture depends on the saved data only; mid-fill it reads the partial tick.
-        if ticks == -1 {
+        if ticks == -1 && seen.settled() {
             draw.keep();
         }
     }

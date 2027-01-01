@@ -206,6 +206,19 @@ pub(crate) fn place_for(
     pos: Pos,
     state: mod_api::BlockState,
 ) -> bool {
+    place_with(host, hand, stack, player, pos, state, None)
+}
+
+/// [`place_for`] with another volume and pitch than the block's own sound has.
+pub(crate) fn place_with(
+    host: &mut dyn mod_api::ServerHost,
+    hand: mod_api::Hand,
+    stack: &mod_api::ItemStack,
+    player: mod_api::PlayerRef,
+    pos: Pos,
+    state: mod_api::BlockState,
+    loudness: Option<(f32, f32)>,
+) -> bool {
     let Some(level) = host.level(host.dimension()) else { return false };
     if player.may_interact(&*host, pos) == Some(false) {
         return false;
@@ -219,7 +232,8 @@ pub(crate) fn place_for(
     let sound = host.block_states().sound(state);
     if let Some(sound) = sound {
         let at = pos.map(|c| f64::from(c) + 0.5);
-        level.play_sound(host, &sound.place, at, mod_api::SoundSource::Blocks, (sound.volume + 1.0) / 2.0, sound.pitch * 0.8);
+        let (volume, pitch) = loudness.unwrap_or((sound.volume, sound.pitch));
+        level.play_sound(host, &sound.place, at, mod_api::SoundSource::Blocks, (volume + 1.0) / 2.0, pitch * 0.8);
     }
     // `if (!player.isCreative()) context.getItemInHand().shrink(1);`
     if player.game_mode(&*host) != Some(mod_api::GameMode::Creative) {

@@ -138,6 +138,11 @@ fn hotbar(now: i64, uuid: u128) -> Vec<Mirror> {
     }
 }
 
+/// `SymmetryWandItem.presentInHotbar`.
+pub(super) fn in_hotbar(host: &dyn Host, uuid: u128) -> bool {
+    host.player_stacks(uuid).is_some_and(|stacks| stacks.iter().take(9).flatten().any(|stack| &*stack.item == ID))
+}
+
 enum Job {
     /// `SymmetryWandItem.apply`.
     Place {

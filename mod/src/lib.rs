@@ -779,6 +779,7 @@ impl mod_api::Hooks for Mod {
             machines::copycat_props::level_tick(&mut **server, event.level);
             machines::structure_click::level_tick(&mut **server);
             machines::package_entity::level_tick(&mut **server);
+            machines::multi_place::level_tick(&mut **server);
             machines::fx::level_tick(&mut **server);
         }
         compat::events::level_tick_post(host)

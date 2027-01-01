@@ -26,7 +26,6 @@
 //!   smooth lighting), and the blocks beside a vault draw their faces against it.
 //! - A block saves `Items` (Horizon's container) rather than Create's `Inventory`, and no
 //!   `LastKnownPos` (a vault moved by a contraption); nothing here moves a vault.
-//! - `ItemVaultItem.tryMultiPlace` (a whole layer of a wide vault placed at once) is not done.
 //! - Joining happens at the block entity's first tick, and a vault that lost a block without a
 //!   player breaking it (an explosion) notices within a second (`VERIFY`), not at once.
 //! - The comparator reads the whole vault from a table the blocks keep (a comparator can't read a
@@ -41,6 +40,7 @@ use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::connected_textures as ct;
 use create_kinetics::rules::item_vault::{self as rules, Axis, Need, Part, Region, SLOTS};
+use create_kinetics::rules::multi_place::Whole;
 use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
     AnalogOutputEvent, BlockEntityContainerEvent, BlockEntityEvent, BlockEntityTickEvent,
@@ -167,6 +167,17 @@ fn load_part(host: &dyn Host, pos: Pos) -> Option<Part> {
         return None;
     }
     Some(read_part(&entity.nbt, pos, axis_of(host, pos)?))
+}
+
+/// The vault the block at `pos` is part of (`ConnectivityHandler.partAt`, `getControllerBE`).
+pub(super) fn whole(host: &dyn Host, pos: Pos) -> Option<Whole> {
+    let controller = load_part(host, pos)?.controller;
+    let part = load_part(host, controller).filter(|part| part.controller == controller)?;
+    let axis = match part.axis {
+        Axis::X => create_kinetics::Axis::X,
+        Axis::Z => create_kinetics::Axis::Z,
+    };
+    Some(Whole { controller, axis, width: part.width, length: part.length })
 }
 
 /// A block that changed and its new state.

@@ -8,15 +8,17 @@
 //!   from a progress counter it keeps there. A Horizon block entity ticks on the server only, so the
 //!   server plays them (`play_sound`, `send_particles`), from the same timeline counted from the
 //!   tick the animation started; a player far away hears nothing, as for any block sound.
-//! - The hands show the exact time each frame, not eased towards it (`LerpedFloat.chase`), and a
-//!   clock that isn't turning draws them at twelve rather than where they stopped.
+//! - On a moving structure the hands show the time at once, and stand at twelve without a turning shaft.
 //! - The animation is saved as `Animation` (Create's name) and `AnimationStart`, the game time it
 //!   began, where Create saves a counter it increments each tick; the client derives its progress
 //!   from the game time.
 //! - "natural" dimensions are the Overworld; a custom dimension type is not read.
 
-use create_kinetics::rules::cuckoo_clock::{self as rules, Animation};
-use create_kinetics::{Dir, Kind, Node};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use create_kinetics::rules::cuckoo_clock::{self as rules, Animation, Hands};
+use create_kinetics::{Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, ExplosionInteraction, Flow, Hooks, Host, LevelHost, ParticleOptions,
@@ -57,6 +59,20 @@ fn animation(entity: &crate::compat::ModBlockEntity) -> Animation {
         Some(Tag::String(name)) => Animation::from_name(&name.to_string_lossy()).unwrap_or(Animation::None),
         _ => Animation::None,
     }
+}
+
+/// The hands of the clocks drawn, by whether they are in a Ponder scene and their place.
+static HANDS: LazyLock<Mutex<HashMap<(bool, Pos), Hands>>> = LazyLock::new(Mutex::default);
+
+/// Moves the hands of the clock `key` and answers their angles.
+fn hands(key: (bool, Pos), target: Option<(f32, f32)>, now: f64) -> (f32, f32) {
+    let mut all = HANDS.lock().unwrap_or_else(PoisonError::into_inner);
+    if all.len() > 512 {
+        all.retain(|_, hands| (now - hands.time).abs() < 200.0);
+    }
+    let moved = rules::move_hands(all.get(&key).copied(), target, now);
+    all.insert(key, moved);
+    (moved.hour, moved.minute)
 }
 
 /// `Direction.getClockWise()` for a horizontal direction.
@@ -205,8 +221,16 @@ impl Hooks for Clock {
         kinetic::draw_shaft_half(host, draw, facing.opposite(), rpm, event.pos);
 
         let natural = host.dimension() == OVERWORLD;
-        let (hours, minutes) = if rpm != 0.0 { rules::clock_time(host.day_time(), natural) } else { (0, 0) };
-        let (hour, minute) = rules::hand_angles(hours, minutes);
+        let target = (rpm != 0.0).then(|| {
+            let (hours, minutes) = rules::clock_time(host.day_time(), natural);
+            rules::hand_angles(hours, minutes)
+        });
+        let (hour, minute) = if draw.carried {
+            target.unwrap_or_default()
+        } else {
+            let now = draw.game_time as f64 + f64::from(draw.partial);
+            hands((draw.in_scene, event.pos), target, now)
+        };
         let turn = rules::model_angle(facing.name());
         let y = [0.0, 1.0, 0.0];
 

@@ -379,6 +379,19 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Whole layers, fluid levels, girders** (2027-01-01):
+- `multi_place.rs`: a Fluid Tank or Item Vault clicked on the end of a wide one places the whole layer (`tryMultiPlace`), at the end of the tick, once
+  the hand has paid for the block clicked. Not when sneaking, with a Wand of Symmetry in the hotbar, or with too few in hand.
+- `fluid_levels.rs`: the fluid in Basins, Spouts, Item Drains and Fluid Tanks rises and falls as Create's does, worked out from the time since the last
+  draw. A draw may be `keep()`ed only once the level has settled. Stacks float in a Basin's fluid. A tank on a structure has no easing
+  (`BlockEntityDraw::carried`: two structures can share a place).
+- The Cuckoo Clock's hands ease, and stay where they were when it stops.
+- `girder.rs` reads its neighbours in full through `LevelHost::inner()` (the new API's level: state text, collision shape, saved data): Nixie Tubes,
+  Placards, Display Boards, brackets, chutes and tracks hold a girder, and a torch or flower doesn't. A track only tells the girders beside it when a player places or breaks it.
+- Played on `native-fe2aeab-6f41eed302ac`: layers (3 and 2 wide tanks, a vault's end, too few in hand, a taken cell, sneaking, creative), girders beside
+  each of the blocks above, levels rising in a Spout, Item Drain and Basin and falling in a Basin, the clock's hands with and without power. Not seen:
+  a Fluid Tank's level part of the way (it is full within a few ticks), a tank on a structure.
+
 **Blocks line up with what is beside them, and the helper's batch** (2027-01-01): `mod/src/line_up.rs` with `rules/line_up.rs`.
 - A placement hook can read its neighbours on this pin: `LevelHost::state_block` names a block, and the network's table knows the shaft ends
   (`Placing::of(event)`, then a rule). Only what needs a `Host`, a pipe's ends, waits for `place_block` (pump, valve, Hose Pulley).

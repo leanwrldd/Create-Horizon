@@ -248,6 +248,8 @@ pub struct BlockEntityDraw {
     /// Drawn in a Ponder scene. The game puts a scene on the GUI's atlas, but its terrain models and fluid boxes name a
     /// layer of the world's block textures: there they would show whatever the atlas holds at those numbers.
     pub in_scene: bool,
+    /// Carried by a structure, in the world or in a scene: its place is the one in the structure.
+    pub carried: bool,
     /// Where the scene moved the block (`ponder::submit`), which a spin's pivot has to follow.
     pub scene_pose: Option<create_kinetics::rules::ponder_pose::Pose>,
 }
@@ -260,7 +262,7 @@ impl BlockEntityDraw {
         let animation = ctx.animation_time();
         // SAFETY: only the trait object's lifetime bound is erased; the caller keeps the borrow alive.
         let ctx: &mut (dyn BlockEntityDrawContext + 'static) = unsafe { std::mem::transmute(ctx) };
-        Self { partial, game_time, animation, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, scene_pose: None }
+        Self { partial, game_time, animation, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, carried: false, scene_pose: None }
     }
     pub(crate) fn ctx(&mut self) -> &mut dyn BlockEntityDrawContext {
         // SAFETY: see `new`.
@@ -836,6 +838,10 @@ impl BlockStateId {
 pub trait LevelHost {
     fn block_state(&self, pos: [i32; 3]) -> BlockStateId;
     fn is_client_side(&self) -> bool;
+    /// The new API's level behind this one; none in test doubles.
+    fn inner(&self) -> Option<&dyn mod_api::LevelHost> {
+        None
+    }
     /// The name of the block `state` is of.
     fn state_block(&self, _state: BlockStateId) -> Option<String> {
         None

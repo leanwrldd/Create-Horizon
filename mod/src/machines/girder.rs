@@ -1,29 +1,26 @@
 //! Metal Girders and the Metal Girder Encased Shaft (`GirderBlock`, `GirderEncasedShaftBlock`,
 //! `GirderWrenchBehavior`, `GirderPlacementHelper`, `ShaftBlock.useItemOn`). Every rule is in
 //! `create_kinetics::rules::girder`; this reads the world, asks the rules and writes what they say.
-//! The header there lists what a girder cannot see of its neighbours.
 //!
 //! Known differences from Create, for the README:
-//! - A girder's connections are worked out from neighbours' block state ids only (Horizon's shape
-//!   updates hand a mod no more): see the rules' header for what that leaves out (nixie tubes,
-//!   placards, brackets, tracks; any block that isn't air, fluid or a girder counts as solid).
 //! - The point the Wrench clicked is worked out from the player's look (a hook doesn't carry it).
 //! - The Extendo Grip's longer placement-assist range isn't there.
 //! - The encased shaft carries rotation like an Encased Shaft: no stress of its own
 //!   (`BlockStressValues.getImpact` of an unregistered block is 0).
 
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
-use create_kinetics::rules::girder::{self as rules, ENCASED_SHAFT, GIRDER, Face, Side, State};
+use create_kinetics::rules::contraption::State as Block;
+use create_kinetics::rules::girder::{self as rules, ENCASED_SHAFT, GIRDER, Side, State};
+use create_kinetics::rules::standing::is_face_full;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
-    LevelTicksHost, StateForPlacementEvent, UpdateShapeEvent, UseItemOnEvent,
+    LevelTickPostEvent, LevelTicksHost, StateForPlacementEvent, UpdateShapeEvent, UseItemOnEvent,
 };
 
-use crate::machines::encased;
+use crate::machines::{bracket, encased};
 use crate::{kinetic, util};
 
 const SHAFT: &str = "create:shaft";
@@ -40,76 +37,71 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 // --- reading the world -------------------------------------------------------------------------
 
-/// What a block state is to a girder, by state id: the answer never changes for a state, so it
-/// is kept.
-static SIDES: Mutex<Option<HashMap<u32, Side>>> = Mutex::new(None);
-
-fn is(level: &dyn LevelHost, id: BlockStateId, key: &str, value: &str) -> bool {
-    level.state_with_property(id, key, value) == Some(id)
+/// What a girder asks of the world around it.
+trait Around {
+    fn block(&self, pos: Pos) -> Option<Block>;
+    fn collision(&self, pos: Pos) -> Option<Vec<[f64; 6]>>;
+    fn data(&self, pos: Pos) -> Option<Compound>;
 }
 
-fn has(level: &dyn LevelHost, id: BlockStateId, key: &str) -> bool {
-    ["true", "false", "x", "floor", "0"]
-        .iter()
-        .any(|v| level.state_with_property(id, key, v).is_some())
-}
+/// The level a placement or a shape update is lent.
+struct Lent<'a>(&'a dyn mod_api::LevelHost);
 
-/// A girder or encased shaft's state, when `id` is one: they are the blocks with `top`, `bottom`
-/// and an `axis`, a girder with `x` and `z` as well.
-fn girder_state(level: &dyn LevelHost, id: BlockStateId) -> Option<State> {
-    if level.state_with_property(id, "top", "true").is_none()
-        || level.state_with_property(id, "bottom", "true").is_none()
-    {
-        return None;
+impl Around for Lent<'_> {
+    fn block(&self, pos: Pos) -> Option<Block> {
+        Some(Block::parse(&self.0.state_string(self.0.block_state(pos)?)?))
     }
-    let axis = Axis::ALL.into_iter().find(|a| is(level, id, "axis", a.name()))?;
-    let encased = level.state_with_property(id, "x", "true").is_none();
-    Some(State {
-        encased,
-        x: is(level, id, "x", "true"),
-        z: is(level, id, "z", "true"),
-        top: is(level, id, "top", "true"),
-        bottom: is(level, id, "bottom", "true"),
-        axis,
-    })
-}
-
-fn classify(level: &dyn LevelHost, id: BlockStateId) -> Side {
-    let girder = girder_state(level, id);
-    let face = if has(level, id, "face") {
-        [("floor", Face::Floor), ("wall", Face::Wall), ("ceiling", Face::Ceiling)]
-            .into_iter()
-            .find(|(name, _)| is(level, id, "face", name))
-            .map(|(_, face)| face)
-    } else {
-        None
-    };
-    Side {
-        // Air is the first state of the registry.
-        air: id.0 == 0,
-        // A fluid block has a `level` and nothing else of a girder's interest.
-        fluid: girder.is_none() && has(level, id, "level"),
-        girder,
-        up: is(level, id, "up", "true"),
-        hanging: has(level, id, "hanging").then(|| is(level, id, "hanging", "true")),
-        chain_y: level.state_block(id).is_some_and(|block| rules::is_chain(&block)) && is(level, id, "axis", "y"),
-        face,
+    fn collision(&self, pos: Pos) -> Option<Vec<[f64; 6]>> {
+        self.0.collision_shape(pos)
+    }
+    fn data(&self, pos: Pos) -> Option<Compound> {
+        self.0.block_entity_data_at(pos)
     }
 }
 
-fn side_of(level: &dyn LevelHost, id: BlockStateId) -> Side {
-    if let Some(side) = SIDES.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&id.0).copied())) {
+/// The world, for a block that isn't being placed by the game.
+struct World<'a>(&'a dyn Host);
+
+impl Around for World<'_> {
+    fn block(&self, pos: Pos) -> Option<Block> {
+        let mut block = Block::new(&self.0.block(pos));
+        for key in ["up", "hanging", "axis", "face", "double_face", "facing", "shape", "x", "z", "top", "bottom"] {
+            if let Some(value) = self.0.block_property(pos, key) {
+                block.set(key, &value);
+            }
+        }
+        Some(block)
+    }
+    fn collision(&self, pos: Pos) -> Option<Vec<[f64; 6]>> {
+        Some(self.0.block_collision(pos))
+    }
+    fn data(&self, pos: Pos) -> Option<Compound> {
+        Some(self.0.mod_block_entity(pos)?.nbt)
+    }
+}
+
+/// What the block beside `pos` in the direction `d` is.
+fn side(around: &dyn Around, pos: Pos, d: Dir) -> Side {
+    let at = util::add(pos, d.normal());
+    let Some(block) = around.block(at) else { return Side::default() };
+    let mut side = Side::of(&block);
+    if d.axis() != Axis::Y {
+        side.rail = around.block(util::add(at, Dir::Up.normal())).as_ref().and_then(rules::rail_axis);
+    }
+    if side.air || side.fluid || side.girder.is_some() {
         return side;
     }
-    let side = classify(level, id);
-    if let Ok(mut guard) = SIDES.lock() {
-        guard.get_or_insert_with(HashMap::new).insert(id.0, side);
+    match around.collision(at) {
+        Some(boxes) => {
+            side.open = boxes.is_empty();
+            side.full = is_face_full(&boxes, d.opposite());
+        }
+        None => side.full = true,
+    }
+    if bracket::can_have_bracket(&block.name) {
+        side.bracket = around.data(at).and_then(|nbt| bracket::facing(&nbt));
     }
     side
-}
-
-fn side_at(level: &dyn LevelHost, pos: Pos, d: Dir) -> Side {
-    side_of(level, level.block_state(util::add(pos, d.normal())))
 }
 
 /// `state` with the girder properties of `new` set.
@@ -149,30 +141,6 @@ fn write(host: &mut dyn Host, pos: Pos, state: &State, quiet: bool) {
     }
 }
 
-/// What the world around `pos` is, for the rules.
-fn sides(host: &dyn Host, pos: Pos) -> impl Fn(Dir) -> Side + '_ {
-    move |d| {
-        let at = util::add(pos, d.normal());
-        let block = host.block(at);
-        let mut side = Side { air: block == "minecraft:air", ..Side::default() };
-        if let Some(girder) = read(host, at) {
-            side.girder = Some(girder);
-        }
-        side.fluid = matches!(block.as_str(), "minecraft:water" | "minecraft:lava");
-        let property = |key: &str| host.block_property(at, key);
-        side.up = property("up").as_deref() == Some("true");
-        side.hanging = property("hanging").map(|v| v == "true");
-        side.chain_y = rules::is_chain(&block) && property("axis").as_deref() == Some("y");
-        side.face = property("face").and_then(|v| match v.as_str() {
-            "floor" => Some(Face::Floor),
-            "wall" => Some(Face::Wall),
-            "ceiling" => Some(Face::Ceiling),
-            _ => None,
-        });
-        side
-    }
-}
-
 /// `BlockState.canBeReplaced` of the block at `pos`, as far as the world says: air and fluids.
 fn replaceable(host: &dyn Host, pos: Pos) -> bool {
     matches!(host.block(pos).as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:water" | "minecraft:lava")
@@ -192,6 +160,29 @@ fn place(host: &mut dyn Host, pos: Pos, block: &str, state: &State) -> bool {
 fn consume(host: &mut dyn Host, item: &str) {
     if host.acting_player().is_some_and(|p| p.game_mode != util::CREATIVE) {
         host.take_items(item, 1);
+    }
+}
+
+/// `Block.updateFromNeighbourShapes` for the girder at `pos`, one tick after a track beside it came or went
+/// (`TrackBlock.updateGirders`).
+fn refresh(host: &mut dyn Host, pos: Pos) {
+    let Some(state) = read(host, pos).filter(|state| !state.encased) else { return };
+    let new = rules::settle(state, &|d| side(&World(&*host), pos, d));
+    if new != state {
+        write(host, pos, &new, true);
+    }
+}
+
+/// The girders to look at again at the end of the next tick, with the dimension.
+static STALE: Mutex<Vec<(String, Pos, bool)>> = Mutex::new(Vec::new());
+
+/// A track that runs along `along` at `pos` came or goes: the girders under its two sides look again.
+pub(super) fn track_changed(dimension: &str, pos: Pos, along: Axis) {
+    let sides = rules::directions_in_axis(if along == Axis::X { Axis::Z } else { Axis::X });
+    let mut stale = STALE.lock().unwrap_or_else(PoisonError::into_inner);
+    for d in sides {
+        let at = util::add(util::add(pos, Dir::Down.normal()), d.normal());
+        stale.push((dimension.to_owned(), at, false));
     }
 }
 
@@ -240,6 +231,27 @@ impl Hooks for Girders {
         event.draw.keep();
     }
 
+    /// The girders beside tracks that came or went, once the track itself is in or out of the world.
+    fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
+        if host.window() {
+            return;
+        }
+        let dimension = host.dimension();
+        let mut due = Vec::new();
+        STALE.lock().unwrap_or_else(PoisonError::into_inner).retain_mut(|(level, pos, seen)| {
+            if level != dimension {
+                return true;
+            }
+            if *seen {
+                due.push(*pos);
+            }
+            !std::mem::replace(seen, true)
+        });
+        for pos in due {
+            refresh(host, pos);
+        }
+    }
+
     /// `GirderBlock.getStateForPlacement`.
     fn state_for_placement(
         &self,
@@ -251,16 +263,22 @@ impl Hooks for Girders {
             return None;
         }
         let pos = [context.pos.x, context.pos.y, context.pos.z];
-        let state = rules::for_placement(util::dir(context.face).axis(), &|d| side_at(level, pos, d));
+        let around = Lent(level.inner()?);
+        let state = rules::for_placement(util::dir(context.face).axis(), &|d| side(&around, pos, d));
         apply(level, event.state, &state).map(Some)
     }
 
     /// `GirderBlock.updateShape`, `GirderEncasedShaftBlock.updateShape`.
     fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockStateId> {
         let level: &dyn LevelHost = &*level;
-        let state = girder_state(level, event.state)?;
+        // Every block of the game asks here: the name is looked at first.
+        if !matches!(level.state_block(event.state)?.as_str(), GIRDER | ENCASED_SHAFT) {
+            return None;
+        }
+        let around = Lent(level.inner()?);
+        let state = rules::girder_at(&Block::parse(&around.0.state_string(event.state.state()?)?))?;
         let pos = [event.pos.x, event.pos.y, event.pos.z];
-        let new = rules::update_shape(state, util::dir(event.direction), &|d| side_at(level, pos, d));
+        let new = rules::update_shape(state, util::dir(event.direction), &|d| side(&around, pos, d));
         if new == state {
             return Some(event.state);
         }
@@ -377,7 +395,7 @@ fn extend(host: &mut dyn Host, pos: Pos, hit: [f64; 3]) -> Flow {
     let mut new = rules::with_axis(&State::GIRDER, axis);
     {
         let world = &*host;
-        new = rules::settle(new, &sides(world, at));
+        new = rules::settle(new, &|d| side(&World(world), at, d));
     }
     if !place(host, at, GIRDER, &new) {
         return Flow::Continue;

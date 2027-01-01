@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use crate::belt::SpriteShift;
 use crate::rules::contraption::{Config, Fail, Found, State, World, is_brittle, movement_necessary, search};
 use crate::rules::piston::convert_to_linear;
-use crate::{Axis, Dir, Pos};
+use crate::Pos;
 
 pub const PULLEY: &str = "create:rope_pulley";
 pub const ROPE: &str = "create:rope";
