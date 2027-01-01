@@ -12,5 +12,5 @@ How far each module has been tried in game is on [Status](Status.md).
 
 Broad gaps across these modules:
 
-- Honey and chocolate flow and pour, but Horizon draws a mod fluid as its template (water), and an empty bucket
+- Honey and chocolate flow and pour, and lava beside them turns to limestone, scoria or (a source) obsidian, but Horizon draws a mod fluid as its template (water), and an empty bucket
   didn't pick them back up in the test.

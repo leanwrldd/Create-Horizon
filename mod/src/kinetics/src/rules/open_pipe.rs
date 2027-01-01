@@ -160,6 +160,14 @@ pub fn reaction(poured: &str, there: &str, source: bool) -> Option<&'static str>
     }
 }
 
+/// The sides lava looks at for a fluid it turns to stone with (`LiquidBlock.POSSIBLE_FLOW_DIRECTIONS`, seen from the lava).
+pub const LAVA_LOOKS: [Dir; 5] = [Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
+
+/// `AllFluids.registerFluidInteractions`: what lava turns into with `beside` on one of [`LAVA_LOOKS`]. `source`: a source of lava.
+pub fn lava_hardens(beside: &str, source: bool) -> Option<&'static str> {
+    lava_interaction(beside).map(|stone| if source { "minecraft:obsidian" } else { stone })
+}
+
 // --- the bucket's worth an open end holds ------------------------------------------------------------------
 
 /// `OpenEndFluidHandler`: what was taken from the world and not yet pumped on, or poured and not yet a block.
@@ -565,6 +573,16 @@ mod tests {
         // Honey over a lava source, and honey into water, do nothing.
         assert_eq!(meet(HONEY, LAVA, true), Pour::Refused);
         assert_eq!(meet(HONEY, WATER, true), Pour::Refused);
+    }
+
+    #[test]
+    fn lava_in_the_world_hardens_beside_honey_and_chocolate() {
+        assert_eq!(lava_hardens(HONEY, true), Some("minecraft:obsidian"));
+        assert_eq!(lava_hardens(HONEY, false), Some("create:limestone"));
+        assert_eq!(lava_hardens(CHOCOLATE, false), Some("create:scoria"));
+        // Water is the game's own business.
+        assert_eq!(lava_hardens(WATER, false), None);
+        assert!(!LAVA_LOOKS.contains(&Dir::Down));
     }
 
     #[test]

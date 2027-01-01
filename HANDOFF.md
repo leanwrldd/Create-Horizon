@@ -405,6 +405,21 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### Super Glue in the off hand, its sparks, and lava beside honey (2027-01-01)
+- **Super Glue in the off hand glues every block you place** to the one you put it on (`rules/super_glue.rs` `on_place`, glue `super_glue::placed`), one use
+  each. As in Create a block that isn't on what you look at is refused, and a Wrench or a placement helper keeps the glue out of it. Asked in `entity_place`,
+  before the block is written; the glue is made at the end of the tick, when the block is there.
+- **Glue sparks** (`fx::Shown::Glue`): the first corner picked, a block glued by the off hand, a block put on a glued side, and a Sticker's head when it
+  arrives. Its squelch is heard then too, not as it starts.
+- **Lava beside honey or chocolate turns to stone** (`machines/lava_contact.rs`, a part on the game's own lava): a source to obsidian, flowing lava to
+  limestone or scoria. Water still does what it did.
+- **Goggles on a Brass Tunnel** list what its group holds; the stack is in the block's update tag now.
+- **The Potato Cannon's muzzle** throws two crumbs of the item and two puffs of air; **Sand Paper** on copper shows the scrape and wax-off sparks.
+- A look that passes a plant starts just inside the next block, where the game gives a wrong side: `rules::beyond` says by which side it went in.
+- Seen in game (`native-fe2aeab-2ff3e13f05b1`, `-0246e6e2564f`, `-653f1b56e705`): all of the above, lava flowing into honey by itself too. A second slab on a slab is
+  refused with the glue, as by Create's own look. Not seen: a second player's view of the muzzle.
+- Testing: a tunnel falls off a belt set by command without `casing=true`.
+
 ### Copycats drawn from their block's faces, and a Nixie Tube as a signal's lamps (2027-01-01)
 - **A Copycat crops the faces of the block it copies** (`rules/copycat_faces.rs`, glue `machines/copycat_look.rs`): the API's `block_sprites` gives a block's faces,
   `quad_on` cuts them to a box, so a step or a panel has the pieces of Create's `CopycatModel`, with biome tint, holes and see-through glass. Bars are drawn
@@ -1338,7 +1353,7 @@ Type-checked and unit-tested only (`tools/check_module.sh all`), **not built or 
     to the way it goes and to you when it stops. The `Aim` of a carriage reverses the carriage's own pose ops (`rules::burner_head::to_local`).
 - **Sand Paper on copper** (`machines/sand_paper.rs`, `rules::copper_weathering::scrape_result`): right-click a weathered copper block (Create's
   shingles and tiles, and vanilla's copper family by name) scrapes one stage, a waxed one loses its wax; `sanding_long`, the paper wears by one
-  (not in creative; written a tick later, either hand). No particles. Check stairs and slabs keep their state and a door.
+  (not in creative; written a tick later, either hand). Check stairs and slabs keep their state and a door.
 - **Frogport by hand:** replaced by Create's own screen on 2027-01-01.
 - **Bells** (`machines/bell.rs`, the game's `bell_ring` hook): a Create bell's vanilla ring is cancelled and redone from `level_tick_post`:
   swing (block event 1), `peculiar_bell_use` (2, 0.94) or `haunted_bell_use` (4, 1). The Haunted Bell refuses a ring for 65 ticks, sends a dust pulse at dark

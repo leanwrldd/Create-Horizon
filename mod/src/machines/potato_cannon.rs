@@ -152,6 +152,7 @@ impl Hooks for Cannon {
             projectile::fire(host, &stack, kind, player.entity_id as u32, barrel, motion, if i == 0 { recovery } else { 0.0 });
         }
         util::create_sound(host, "fwoomp", barrel, 1.0, kind.sound_pitch + (pitch_roll - 0.5) / 4.0);
+        projectile::muzzle(host, dimension, barrel, look, &stack.item);
         held_tools::shot(host, uuid, held_item::Tool::PotatoCannon, off_hand, barrel, None);
         lock(&READY).insert(uuid, now + i64::from(rules::cooldown(kind, two)));
         diving::use_tool(uuid, rules::POTATO_CANNON, hand(off_hand), rules::backtank_cost(tank::AIR_IN_BACKTANK));

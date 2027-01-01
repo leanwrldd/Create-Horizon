@@ -11,7 +11,6 @@
 //!
 //! Known differences from Create, for the README (more in the rules' header):
 //! - A player's hidden sleeve still shows on the arm that holds a gadget.
-//! - The Potato Cannon's muzzle shows no item crumbs and no air puffs.
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;

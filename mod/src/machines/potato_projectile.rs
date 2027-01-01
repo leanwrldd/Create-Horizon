@@ -6,7 +6,6 @@
 //! (`projectile_impact`). Each client near is told what the shot carries, that it has stuck and where it burst.
 //!
 //! Known differences from Create, for the README:
-//! - no trail of air behind it (Create's air particle isn't in the port);
 //! - a shot in the air when its world is closed is gone when it opens;
 //! - two shots never burst each other;
 //! - extra knockback is a push along the flight, not `LivingEntity.knockback`, which would add half the target's own motion.
@@ -15,6 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::advancements::{POTATO_CANNON, POTATO_CANNON_COLLIDE};
+use create_kinetics::rules::fx as fx_rules;
 use create_kinetics::rules::potato_cannon::{self as ammo, Type};
 use create_kinetics::rules::potato_projectile::{self as rules, BlockHit, EntityHit, Stuck};
 
@@ -25,7 +25,7 @@ use crate::compat::{
 };
 use crate::util;
 
-use super::held_tools;
+use super::{fx, held_tools};
 
 const CHANNEL: &str = "create:potato_projectile";
 /// The item the entity type is declared with (each needs one of its own). Using it throws nothing.
@@ -42,6 +42,7 @@ const CARRIES: u8 = 0;
 const STUCK: u8 = 1;
 const LOOSE: u8 = 2;
 const BURST: u8 = 3;
+const MUZZLE: u8 = 4;
 
 struct Projectile;
 
@@ -94,6 +95,16 @@ fn tell(host: &mut dyn Host, dimension: &str, at: [f64; 3], data: &[u8]) {
             let _ = host.net_send_to_player(player.uuid, CHANNEL, data);
         }
     }
+}
+
+/// `PotatoCannonPacket`: everyone near sees the shot of `item` leave the muzzle `at` along `look`.
+pub(super) fn muzzle(host: &mut dyn Host, dimension: &str, at: [f64; 3], look: [f64; 3], item: &str) {
+    let mut told = vec![MUZZLE];
+    for c in at.into_iter().chain(look) {
+        told.extend_from_slice(&c.to_le_bytes());
+    }
+    told.extend_from_slice(item.as_bytes());
+    tell(host, dimension, at, &told);
 }
 
 /// `pop`: crumbs and the sound.
@@ -424,6 +435,14 @@ impl Hooks for Projectile {
             }
             return;
         }
+        if *what == MUZZLE {
+            let Some((at, rest)) = rest.split_first_chunk::<24>() else { return };
+            let Some((look, item)) = rest.split_first_chunk::<24>() else { return };
+            if let Ok(item) = std::str::from_utf8(item) {
+                client.muzzles.push((point(at), point(look), item.to_owned()));
+            }
+            return;
+        }
         let Some((id, rest)) = rest.split_first_chunk::<4>() else { return };
         let id = u32::from_le_bytes(*id);
         match *what {
@@ -473,21 +492,40 @@ struct Seen {
 struct Client {
     shots: BTreeMap<u32, Seen>,
     bursts: Vec<([f64; 3], String)>,
+    /// Where a shot left, which way, and what it was.
+    muzzles: Vec<([f64; 3], [f64; 3], String)>,
     camera: [f64; 3],
 }
 
-static CLIENT: Mutex<Client> = Mutex::new(Client { shots: BTreeMap::new(), bursts: Vec::new(), camera: [0.0; 3] });
+static CLIENT: Mutex<Client> = Mutex::new(Client { shots: BTreeMap::new(), bursts: Vec::new(), muzzles: Vec::new(), camera: [0.0; 3] });
 
 fn seen() -> MutexGuard<'static, Client> {
     CLIENT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `pop`: seven crumbs of the item for each burst.
+/// Crumbs of an item (`new ItemParticleOption(ParticleTypes.ITEM, stack)`).
+fn crumb_of(host: &dyn mod_api::ClientHost, item: &str) -> Option<mod_api::ParticleOptions> {
+    let old = ItemStack { item: item.into(), count: 1, damage: 0, extra: None };
+    events::stack_new(host, &old).and_then(|stack| host.item_particle_options(&stack))
+}
+
+/// `pop`: seven crumbs of the item for each burst; `beforeShoot`: crumbs and air for each shot.
 pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
-    let bursts = std::mem::take(&mut seen().bursts);
+    let (bursts, muzzles) = {
+        let mut client = seen();
+        (std::mem::take(&mut client.bursts), std::mem::take(&mut client.muzzles))
+    };
+    for (at, look, item) in muzzles {
+        let crumb = crumb_of(&*host, &item);
+        for (motion, air) in fx_rules::muzzle(at, look, &mut util::random_unit) {
+            if let Some(crumb) = &crumb {
+                host.add_particle(crumb, at, motion);
+            }
+            fx::add_drift(host, air);
+        }
+    }
     for (at, item) in bursts {
-        let old = ItemStack { item: item.as_str().into(), count: 1, damage: 0, extra: None };
-        let Some(crumb) = events::stack_new(&*host, &old).and_then(|stack| host.item_particle_options(&stack)) else { continue };
+        let Some(crumb) = crumb_of(&*host, &item) else { continue };
         for _ in 0..7 {
             // `VecHelper.offsetRandomly(ZERO, random, .25f)`.
             let motion = std::array::from_fn(|_| (f64::from(util::random_unit()) - 0.5) * 2.0 * 0.25);

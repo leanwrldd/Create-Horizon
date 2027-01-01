@@ -13,7 +13,7 @@
 //! - A glue is a box of whole blocks (`min` and `max`, both inclusive) in integers; Create's is an
 //!   entity with a `double` bounding box that always lies on the grid.
 //! - The corners are picked on the server from the click, not from the client's ray, and the
-//!   selection is shown with dust, not Create's outline (see the glue module).
+//!   selection is shown by the outliner (see the glue module).
 
 use std::collections::{HashSet, VecDeque};
 
@@ -287,6 +287,48 @@ pub fn search_group(
         return None;
     }
     Some(attached)
+}
+
+// --- the glue in the off hand -------------------------------------------------------------------------
+
+/// What the glue in the off hand does for a block that is placed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnPlace {
+    /// The block goes down without glue.
+    Nothing,
+    /// The block may not be placed: it isn't on what the placer looks at.
+    Deny,
+    Glue(GlueBox),
+}
+
+/// `SuperGlueHandler.glueInOffHandAppliesOnBlockPlace`: the glue a block placed at `placed` gets, by what the placer's look
+/// meets (a block and the side of it): a box of the two, unless the side is glued already or nothing holds on there.
+pub fn on_place(world: &dyn World, set: &GlueSet, placed: Pos, met: Pos, side: Dir) -> OnPlace {
+    if relative(met, side, 1) != placed {
+        OnPlace::Deny
+    } else if set.glued(met, side) || !is_valid_face(world, met, side) {
+        OnPlace::Nothing
+    } else {
+        OnPlace::Glue(GlueBox::span(met, placed))
+    }
+}
+
+/// `glueListensForBlockPlacement`: the sides a block placed at `placed` is glued on, with something there that moves along.
+pub fn held_sides(world: &dyn World, set: &GlueSet, placed: Pos) -> Vec<Dir> {
+    let moves = |at: Pos| world.state(at).is_some_and(|state| movement_necessary(world, &state, at));
+    Dir::ALL.into_iter().filter(|side| set.glued(placed, *side) && moves(relative(placed, *side, 1))).collect()
+}
+
+/// Where a look from `eye` leaves the cell `cell`, which it enters, and the side of the next block it goes in by: for a look
+/// that must not stop at the block there.
+pub fn beyond(cell: Pos, eye: [f64; 3], look: [f64; 3]) -> Option<([f64; 3], Dir)> {
+    let (out, axis) = (0..3)
+        .filter(|i| look[*i].abs() > 1e-9)
+        .map(|i| ((f64::from(cell[i]) + if look[i] > 0.0 { 1.0 } else { 0.0 } - eye[i]) / look[i], i))
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let mut back = [0; 3];
+    back[axis] = if look[axis] > 0.0 { -1 } else { 1 };
+    Some((std::array::from_fn(|i| eye[i] + look[i] * (out.max(0.0) + 1e-4)), Dir::from_normal(back)?))
 }
 
 // --- the clicks ---------------------------------------------------------------------------------------
@@ -579,6 +621,39 @@ mod tests {
         let turned = local.transformed(&Transform { offset: [5, 5, 5], axis: Axis::Y, quarters: 1 });
         assert_eq!((turned.min, turned.max), ([5, 5, 4], [5, 5, 5]));
         assert_eq!(local.moved([1, 0, 0]), shrunk);
+    }
+
+    #[test]
+    fn a_block_placed_with_the_glue_in_the_off_hand_is_glued_to_what_it_was_put_on() {
+        struct Stones;
+        impl World for Stones {
+            fn state(&self, pos: Pos) -> Option<State> {
+                Some(State::new(if pos[1] <= 0 && pos[0] < 5 { "minecraft:stone" } else { "minecraft:air" }))
+            }
+            fn collision_empty(&self, _: Pos) -> bool {
+                false
+            }
+        }
+        let mut set = GlueSet::new(Vec::new());
+        let glue = GlueBox::span([1, 0, 0], [1, 1, 0]);
+        assert_eq!(on_place(&Stones, &set, [1, 1, 0], [1, 0, 0], Dir::Up), OnPlace::Glue(glue));
+        // The look met another side, or nothing that holds.
+        assert_eq!(on_place(&Stones, &set, [1, 1, 0], [1, 0, 0], Dir::North), OnPlace::Deny);
+        assert_eq!(on_place(&Stones, &set, [7, 1, 0], [7, 0, 0], Dir::Up), OnPlace::Nothing);
+        assert!(held_sides(&Stones, &set, [1, 1, 0]).is_empty());
+        set.add(glue);
+        assert_eq!(on_place(&Stones, &set, [1, 1, 0], [1, 0, 0], Dir::Up), OnPlace::Nothing);
+        assert_eq!(held_sides(&Stones, &set, [1, 1, 0]), vec![Dir::Down]);
+    }
+
+    #[test]
+    fn a_look_goes_on_behind_the_plant_it_replaces() {
+        let (at, side) = beyond([0, 0, 0], [0.5, 2.0, 0.5], [0.0, -1.0, 0.0]).unwrap();
+        assert!((at[1] - -1e-4).abs() < 1e-9 && at[0] == 0.5);
+        assert_eq!(side, Dir::Up);
+        let (slant, side) = beyond([0, 0, 0], [-0.1, 0.5, 0.5], [0.6, 0.0, 0.8]).unwrap();
+        assert!(slant[2] > 1.0 && slant[0] < 1.0);
+        assert_eq!(side, Dir::North);
     }
 
     #[test]

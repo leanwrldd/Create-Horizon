@@ -16,7 +16,7 @@
 //!   a filter is one item (no amount). The Wrench closes and opens a window as in Create; sneaking with it picks
 //!   the tunnel up.
 //! - An empty-hand click on a Brass Tunnel takes the stacks of its group, as Create's does. There
-//!   is no goggle tooltip (the group's held stacks aren't sent to clients), no item handler (a hopper or funnel can't insert into a tunnel, and a
+//!   is no item handler (a hopper or funnel can't insert into a tunnel, and a
 //!   Smart Observer or comparator doesn't see what it holds), and no Display Link support.
 //! - A tunnel is placed on a horizontal belt only and puts a casing on the belt where there is
 //!   none (`BeltTunnelItem`); a tunnel whose belt loses its casing or is broken breaks a few ticks
@@ -222,6 +222,11 @@ impl Hooks for Tunnels {
             None => Tag::List(Vec::new()),
         };
         tag.insert(world::SWINGS.into(), swings);
+        // What it holds, for the goggles; sent when empty too, as a client merges what it is sent.
+        if event.entity.id == BRASS {
+            let held = util::get(nbt, world::STACK).cloned().unwrap_or_else(|| Tag::Compound(Compound::new()));
+            tag.insert(world::STACK.into(), held);
+        }
         Some(tag)
     }
 

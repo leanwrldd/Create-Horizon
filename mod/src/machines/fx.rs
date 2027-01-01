@@ -43,7 +43,6 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 /// What one message shows at a block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
 pub(super) enum Shown {
     /// `WiFiEffectPacket` and a requester's success.
     Wave,
@@ -51,15 +50,34 @@ pub(super) enum Shown {
     Refused,
     /// `BacktankBlockEntity.playFilledEffect`.
     TankFull,
+    /// `GlueEffectPacket`: glue on this side of the block.
+    Glue(Dir),
+}
+
+impl Shown {
+    const PLAIN: [Shown; 3] = [Shown::Wave, Shown::Refused, Shown::TankFull];
+
+    fn every() -> impl Iterator<Item = Shown> {
+        Self::PLAIN.into_iter().chain(Dir::ALL.into_iter().map(Shown::Glue))
+    }
+
+    fn code(self) -> Option<u8> {
+        Self::every().position(|shown| shown == self).map(|i| i as u8)
+    }
+
+    /// How near a player must be to be told.
+    fn seen_from(self) -> f64 {
+        if matches!(self, Shown::Glue(_)) { 100.0 } else { SEEN_FROM }
+    }
 }
 
 fn encode(shown: Shown, at: Pos) -> Vec<u8> {
-    std::iter::once(shown as u8).chain(at.iter().flat_map(|n| n.to_le_bytes())).collect()
+    shown.code().into_iter().chain(at.iter().flat_map(|n| n.to_le_bytes())).collect()
 }
 
 fn decode(data: &[u8]) -> Option<(Shown, Pos)> {
     let (&kind, rest) = data.split_first()?;
-    let shown = [Shown::Wave, Shown::Refused, Shown::TankFull].into_iter().find(|shown| *shown as u8 == kind)?;
+    let shown = Shown::every().nth(usize::from(kind))?;
     if rest.len() != 12 {
         return None;
     }
@@ -72,10 +90,15 @@ pub(super) fn show(host: &mut dyn Host, shown: Shown, at: Pos) {
     let dimension = host.dimension();
     for player in host.server_players() {
         let away = (0..3).map(|i| (player.position[i] - f64::from(at[i])).powi(2)).sum::<f64>();
-        if player.dimension == dimension && away < SEEN_FROM * SEEN_FROM {
+        if player.dimension == dimension && away < shown.seen_from().powi(2) {
             let _ = host.net_send_to_player(player.uuid, CHANNEL, &data);
         }
     }
+}
+
+/// Shows it to one player.
+pub(super) fn show_to(host: &mut dyn Host, player: u128, shown: Shown, at: Pos) {
+    let _ = host.net_send_to_player(player, CHANNEL, &encode(shown, at));
 }
 
 /// `KineticEffectHandler`'s countdowns on the server: when, by dimension and block.
@@ -296,7 +319,7 @@ pub(crate) fn listens(id: &str) -> bool {
         || backtank::is_block(id)
 }
 
-fn add_drift(host: &mut dyn mod_api::ClientHost, drift: rules::Drift) {
+pub(super) fn add_drift(host: &mut dyn mod_api::ClientHost, drift: rules::Drift) {
     if let Some(options) = compat::own_particle(rules::AIR) {
         host.add_particle_data(&options, drift.data, drift.at, drift.way);
     }
@@ -449,6 +472,13 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
             Shown::Refused => {
                 compat::add_client_particle(host, ParticleType::EnchantedHit, rules::add(util::centre(at), [0.0, 1.0, 0.0]), [0.0; 3]);
             }
+            Shown::Glue(side) => {
+                let slime = compat::ItemStack::new("minecraft:slime_ball", 1);
+                let Some(options) = compat::events::stack_new(&*host, &slime).and_then(|stack| host.item_particle_options(&stack)) else { continue };
+                for (at, motion) in rules::glue_sparks(at, side, &mut util::random_unit) {
+                    host.add_particle(&options, at, motion);
+                }
+            }
             Shown::TankFull => {
                 for (at, motion) in rules::tank_full(util::centre(at)) {
                     compat::add_client_particle(host, ParticleType::Spit, at, motion);
@@ -510,7 +540,7 @@ mod tests {
 
     #[test]
     fn a_message_is_read_back_as_it_was_sent() {
-        for shown in [Shown::Wave, Shown::Refused, Shown::TankFull] {
+        for shown in Shown::every() {
             assert_eq!(decode(&encode(shown, [3, -64, 700_000])), Some((shown, [3, -64, 700_000])));
         }
         assert_eq!(decode(&[]), None);

@@ -7,8 +7,7 @@
 //! - The signal is read by the block entity's tick (a poll, as the Controls do), not by
 //!   `neighborChanged`; a Sticker placed beside a signal takes its first reading as its powered
 //!   state without extending, as `getStateForPlacement` does.
-//! - The hit sound (`playSound`) plays as the head starts to move, not when it arrives; no glue particles (`SuperGlueItem.spawnParticles`) when the head
-//!   meets a block. An upright one throws back what lands on it (`bounce.rs`).
+//! - An upright one throws back what lands on it (`bounce.rs`).
 //! - The head's animation is worked out from the game time of the change (`Since`), the same for
 //!   every client, not a per-client `LerpedFloat`.
 
@@ -41,6 +40,21 @@ fn state_of(host: &dyn Host, pos: Pos) -> Option<(Dir, Sticker)> {
     Some((facing, Sticker { powered: flag("powered"), extended: flag("extended") }))
 }
 
+/// The ticks the head takes out (`piston.chase(1, .4f, LINEAR)`).
+const TRAVEL: i64 = 3;
+
+/// `isAttachedToBlock`: the head has a block before it that glue holds.
+fn attached(host: &dyn Host, pos: Pos, facing: Dir) -> bool {
+    super::contraption::HostWorld::new(host).is_some_and(|world| {
+        create_kinetics::rules::super_glue::is_valid_face(&world, util::add(pos, facing.normal()), facing.opposite())
+    })
+}
+
+/// `StickerBlockEntity.playSound`.
+fn squelch(host: &mut dyn Host, pos: Pos, attach: bool) {
+    util::create_sound_at(host, "slime_added", pos, 0.35, if attach { 0.75 } else { 0.2 });
+}
+
 impl Hooks for Stickers {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         event.models.push(HEAD.to_owned());
@@ -67,6 +81,11 @@ impl Hooks for Stickers {
         }
         let pos = event.pos;
         let Some((facing, state)) = state_of(&*host, pos) else { return };
+        // The head has just met its block.
+        if state.extended && util::game_time(&*host) - util::long(&event.entity.nbt, SINCE) == TRAVEL && attached(&*host, pos, facing) {
+            super::fx::show(host, super::fx::Shown::Glue(facing), pos);
+            squelch(host, pos, true);
+        }
         let signal = crate::signals::read(host, &mut event.entity.nbt, pos) > 0;
         let first = !util::boolean(&event.entity.nbt, SEEN);
         if first {
@@ -86,13 +105,9 @@ impl Hooks for Stickers {
             host.set_block_property(pos, "extended", if next.extended { "true" } else { "false" });
             event.entity.nbt.insert(SINCE.into(), Tag::Long(util::game_time(&*host)));
             host.block_entity_sync(pos);
-            // `StickerBlockEntity.playSound`: `SLIME_ADDED.play(.., 0.35, attach ? 0.75 : 0.2)` when the head meets a
-            // block it can glue (`isAttachedToBlock`).
-            let attached = super::contraption::HostWorld::new(&*host).is_some_and(|world| {
-                create_kinetics::rules::super_glue::is_valid_face(&world, util::add(pos, facing.normal()), facing.opposite())
-            });
-            if attached {
-                util::create_sound_at(host, "slime_added", pos, 0.35, if next.extended { 0.75 } else { 0.2 });
+            // Letting go is heard at once, taking hold once the head is there (above).
+            if !next.extended && attached(&*host, pos, facing) {
+                squelch(host, pos, false);
             }
         }
     }
