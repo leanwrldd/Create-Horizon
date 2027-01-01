@@ -15,9 +15,7 @@
 //! - A recipe lookup is remembered by the two item ids (`stack`, `held`), so a recipe whose
 //!   ingredients ask for components isn't told apart; none of Create's do. It is dropped when the
 //!   number of recipes changes.
-//! - The remainder of a used-up held item (`getCraftingRemainingItem`) is not returned, as in
-//!   the saw (Horizon's `Host` has no way to ask an item for it), and a held item with the
-//!   `unbreakable` component still wears.
+//! - A held item with the `unbreakable` component still wears.
 //! - A player's manual application works for stackable plain items only (`take_items`): inside a
 //!   player's own hook the held stack can't be worn or replaced, so a damageable or component-
 //!   carrying item is not applied by hand (none of Create's `item_application` recipes holds one).
@@ -161,7 +159,7 @@ pub(super) fn apply(host: &mut dyn Host, stack: &ItemStack, held: &ItemStack) ->
     if !polishing && let Some(step) = sequenced_step(&*host, stack, held) {
         // `RecipeApplier.applyRecipeOn`: one roll of the step, equal stacks merged.
         let mut results = Vec::new();
-        for out in step.roll(host) {
+        for out in step.roll(host).into_iter().chain(host.crafting_remainder(stack)) {
             util::merge(&*host, &mut results, out);
         }
         return Some(Applied { results, keep_held: step.keep_held, polishing: false });
@@ -171,7 +169,7 @@ pub(super) fn apply(host: &mut dyn Host, stack: &ItemStack, held: &ItemStack) ->
     let dimension = host.dimension();
     let rolled = recipes::roll(host, dimension, &processing.results);
     let mut results = Vec::new();
-    for out in rolled {
+    for out in rolled.into_iter().chain(host.crafting_remainder(stack)) {
         util::merge(&*host, &mut results, out);
     }
     Some(Applied { results, keep_held, polishing: kind == POLISHING })
@@ -295,6 +293,11 @@ impl Hooks for Apply {
             // `heldItem.shrink(1)`; a tool would wear instead, which isn't done.
             if rules::max_damage(&held.item) > 0 || host.take_items(&held.item, 1) == 0 {
                 return Flow::Continue;
+            }
+            if let Some(left) = host.crafting_remainder(&held)
+                && let Some(rest) = host.give_stack(player.uuid, left)
+            {
+                let _ = util::spawn_item(host, player.position, &rest, [0.0; 3], 0);
             }
         }
         util::click_taken(host, player.uuid, event.pos);

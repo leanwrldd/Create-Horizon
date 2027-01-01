@@ -106,7 +106,7 @@ fn is_smart(block: &str) -> bool {
     block == SMART_CHUTE
 }
 
-fn is_chute(block: &str) -> bool {
+pub(super) fn is_chute(block: &str) -> bool {
     block == CHUTE || block == SMART_CHUTE
 }
 

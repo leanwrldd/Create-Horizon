@@ -425,9 +425,9 @@ fn apply_on_belt(host: &mut dyn Host, pos: Pos, clicked: Pos, items: &mut Items)
     if let Some(casing) = casing {
         advancements::award(host, pos, casing);
     }
-    work::use_up(host, pos, items, keep);
+    let used_up = work::use_up(host, pos, items, keep);
     let at = util::centre(pos);
-    if items.first().is_none_or(Option::is_none) {
+    if used_up {
         let (sound, volume, pitch) = rules::BREAK_SOUND;
         host.play_sound(sound, at, BLOCKS, volume, pitch);
     }

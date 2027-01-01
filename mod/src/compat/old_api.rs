@@ -1370,6 +1370,11 @@ pub trait Host {
         gap("max_stack_size");
         None
     }
+    /// What one of `stack` leaves behind when it is used up (`getCraftingRemainingItem`): a water bucket its bucket.
+    fn crafting_remainder(&self, stack: &ItemStack) -> Option<ItemStack> {
+        gap("crafting_remainder");
+        None
+    }
     fn mod_block_entity(&self, pos: [i32; 3]) -> Option<ModBlockEntity> {
         gap("mod_block_entity");
         None

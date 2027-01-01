@@ -26,7 +26,6 @@
 //! - Cut items keep Create's `ProcessingTime`, `RecipeTime`, `AppliedRecipe` and `RecipeIndex`
 //!   keys, but at the top of the block entity's data, and the stacks are the block entity's own
 //!   item slots (`Items`: slot 0 is the input) as Horizon saves them, not an `Inventory` compound.
-//! - A crafting remainder of the input (a bucket) is not returned with the results.
 //! - No Workshop's Most Feared advancement, and a broken saw does
 //!   not drop what it holds.
 //! - Felled trees show a break effect for every block, not by chance (`effectChance`).
@@ -414,12 +413,13 @@ fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::c
     let recipe = &found[*index];
     let dimension = host.dimension();
     let mut list: Vec<ItemStack> = Vec::new();
+    let left = host.crafting_remainder(&input);
     for _ in 0..input.count {
         let rolled = match &recipe.step {
             Some(step) => step.roll(host),
             None => recipes::roll(host, dimension, &recipe.processing.results),
         };
-        for made in rolled {
+        for made in rolled.into_iter().chain(left.clone()) {
             util::merge(host, &mut list, made);
         }
     }

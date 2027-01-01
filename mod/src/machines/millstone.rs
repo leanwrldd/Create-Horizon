@@ -9,7 +9,6 @@
 //! - The slots are the block entity's own item slots (`Items`: 0 is the input, 1 to 9 the
 //!   outputs), saved as Horizon saves them, not Create's `InputInventory` / `OutputInventory`
 //!   compounds. `Timer` is Create's key.
-//! - No `getCraftingRemainingItem` leftovers.
 
 use create_kinetics::rules::advancements::MILLSTONE;
 use create_kinetics::rules::millstone::{
@@ -189,7 +188,8 @@ fn process(host: &mut dyn Host, slots: &mut [Option<ItemStack>]) -> bool {
         have.count -= 1;
     }
     let dimension = host.dimension();
-    for made in recipes::roll(host, dimension, &recipe.results) {
+    let left = host.crafting_remainder(&input);
+    for made in recipes::roll(host, dimension, &recipe.results).into_iter().chain(left) {
         let limit = rules::SLOT_LIMIT.min(max_stack(host, &made));
         // `ItemHandlerHelper.insertItemStacked`: what no slot takes is lost, as in Create.
         let _ = rules::insert_stacked(

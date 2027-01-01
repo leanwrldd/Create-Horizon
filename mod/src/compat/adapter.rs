@@ -551,6 +551,11 @@ impl Host for Adapter<'_> {
     fn max_stack_size(&self, item: &str) -> Option<u32> {
         host_services::max_stack(self.base()?, item)
     }
+    fn crafting_remainder(&self, stack: &ItemStack) -> Option<ItemStack> {
+        let host = self.base()?;
+        let one = events::stack_new(host, &stack.with_count(1))?;
+        events::stack_old(host, &host.item_crafting_remainder(&one)?)
+    }
     fn take_items(&mut self, item: &str, count: u32) -> u32 {
         let Some(host) = self.server_mut() else { return 0 };
         let Some(player) = host.players().acting_player() else { return 0 };

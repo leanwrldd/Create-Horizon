@@ -11,8 +11,7 @@
 //! Known differences from Create (for the README):
 //! - the air current is rebuilt every [`BLOCK_CHECK_RATE`] ticks and when the speed changes, not
 //!   also when a neighbour changes (Horizon's neighbour hook can't reach a block entity);
-//! - `fallDistance` isn't reset for entities in the current (the Host can't set it);
-//! - the wind sound is left out; the particles are `fan_particles`.
+//! - a player's anti-fly timer isn't reset; the particles are `fan_particles`.
 
 use crate::{Axis, Dir};
 
@@ -159,6 +158,44 @@ pub fn limit(max_distance: f32) -> i32 {
         max_distance as i32
     } else {
         max_distance as i32 + 1
+    }
+}
+
+/// `EncasedFanBlock.getStateForPlacement`: where a placed fan faces. `look` is the way the player looks most, `chute` the
+/// side of a chute it was placed against or opposite of, `shaft` the side a shaft beside it points in from
+/// (`getPreferredFacing`).
+pub fn placement(look: Dir, sneaking: bool, chute: Option<Dir>, shaft: Option<Dir>) -> Dir {
+    if let Some(chute) = chute {
+        return chute;
+    }
+    let preferred = shaft.unwrap_or(look);
+    if sneaking { preferred } else { preferred.opposite() }
+}
+
+/// The wind a player hears in a current (`AirCurrent.Client`, `AirCurrentSound`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wind {
+    /// The loop's volume and pitch, while it plays.
+    playing: Option<(f32, f32)>,
+    felt: bool,
+}
+
+impl Wind {
+    /// `enableClientPlayerSound`: one current at `rpm` has the player, who moves `motion` blocks a tick.
+    pub fn blow(&mut self, rpm: f32, motion: f64) {
+        let most = (rpm.abs() / 128.0 * 0.4).clamp(0.01, 0.4);
+        let pitch = (motion * 0.5).clamp(0.5, 2.0) as f32;
+        let volume = self.playing.map_or(0.01, |(volume, _)| volume);
+        self.playing = Some((most.min(volume + 0.05), pitch));
+        self.felt = true;
+    }
+
+    /// `tickClientPlayerSounds`, once a tick: the loop's volume and pitch now, `None` where it is silent.
+    pub fn tick(&mut self) -> Option<(f32, f32)> {
+        if !std::mem::take(&mut self.felt) {
+            self.playing = self.playing.map(|(volume, pitch)| (volume - 0.05, pitch)).filter(|(volume, _)| *volume > 0.0);
+        }
+        self.playing
     }
 }
 
@@ -1074,6 +1111,38 @@ mod tests {
         // Straight down there is nothing below but the line itself.
         let down = handler_cells([0, 5, 0], Dir::Down, &air, 2.0, true);
         assert_eq!(down.iter().map(|(at, _)| *at).collect::<Vec<_>>(), vec![[0, 4, 0], [0, 3, 0]]);
+    }
+
+    #[test]
+    fn a_placed_fan_lines_up() {
+        // Nothing beside it: it blows at the player, or away from a sneaking one.
+        assert_eq!(placement(Dir::North, false, None, None), Dir::South);
+        assert_eq!(placement(Dir::North, true, None, None), Dir::North);
+        // A shaft to the west goes into its back, or its front for a sneaking player.
+        assert_eq!(placement(Dir::North, false, None, Some(Dir::West)), Dir::East);
+        assert_eq!(placement(Dir::North, true, None, Some(Dir::West)), Dir::West);
+        // A chute comes before both.
+        assert_eq!(placement(Dir::North, true, Some(Dir::Up), Some(Dir::West)), Dir::Up);
+    }
+
+    #[test]
+    fn the_wind_swells_and_dies_down() {
+        let mut wind = Wind::default();
+        assert_eq!(wind.tick(), None);
+        let mut last = 0.0;
+        for _ in 0..20 {
+            wind.blow(-64.0, 0.3);
+            let (volume, pitch) = wind.tick().unwrap();
+            assert!(volume >= last && pitch == 0.5);
+            last = volume;
+        }
+        // Half of 128 RPM, half as loud.
+        assert!((last - 0.2).abs() < 1e-6);
+        // Out of the current it is gone within a few ticks.
+        let left = std::iter::from_fn(|| wind.tick()).count();
+        assert!((3..=4).contains(&left), "{left}");
+        wind.blow(256.0, 9.0);
+        assert_eq!(wind.tick().unwrap().1, 2.0);
     }
 
     #[test]
