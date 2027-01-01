@@ -22,8 +22,8 @@
 //!   player's eye ray and the blocks' collision boxes for `hasBlockSolidSide`; there are no
 //!   outlines.
 //! - Breaking a crafter ejects its grid and parts its group, but a crafter destroyed by an
-//!   explosion or another mod loses what it held. No crit particles, no item particles while crafting, and the "was powered" memory is
-//!   saved (`Powered`), where Create's isn't.
+//!   explosion or another mod loses what it held. The "was powered" memory is saved
+//!   (`Powered`), where Create's isn't.
 //! - Placing one against another copies its facing and pointing as Create does, but not
 //!   `getPreferredHorizontalFacing`; no `onRemove` for a crafter moved by a contraption, and
 //!   no `TransformableBlockEntity`.

@@ -57,8 +57,8 @@ const ACCEPTS: &str = "AcceptsPackages";
 const YAW: &str = "PlacedYaw";
 const GOGGLES: &str = "Goggles";
 const FAILED: &str = "FailedLastExport";
-const START: &str = "AnimStart";
-const DEPOSIT: &str = "Deposit";
+pub(super) const START: &str = "AnimStart";
+pub(super) const DEPOSIT: &str = "Deposit";
 const ANIMATED: &str = "AnimatedPackage";
 
 struct Frogports;

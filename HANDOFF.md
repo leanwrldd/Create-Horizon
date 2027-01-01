@@ -379,6 +379,19 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   ids), a Factory Gauge with its filter and network, sideways and vertical belts (they turn), track up a slope, and a train driven over a
   printed curve.
 
+**Create's own particles** (2027-01-01): `machines/fx.rs` with `rules/fx.rs`, `machines/crumbs.rs` with `rules/crumbs.rs`.
+- Three particle types of the mod (`air`, `air_flow`, `rotation_indicator`), each moved by a `ParticleProvider`. A provider gets the particle and four numbers, never a
+  host: what it needs from the world is put in statics by the client's tick.
+- Steam jets and the stock blocks' waves don't face the camera, so they are models drawn in `world_primitives`, named by `tools/content/fx.py`.
+- The server tells clients of a wave, a refused request and a full Backtank on the channel `create:fx`. The rings and the smoke of a kinetic block wait two ticks
+  in `fx::QUEUE`.
+- The machines' crumbs are made by each client from the update tags. What happens once (a press, a cut, a splash) is stamped with the game time, and a client shows
+  a stamp once. Gauge dust and the Crushing Wheels' sparks come from `block_animate_tick`.
+- Seen on `native-fe2aeab-42696d4c0cca` and the build before it: fan air (plain, over a campfire, over a soul campfire), Nozzles, chute air, a tank filling and
+  full, engine and whistle steam, overstress smoke, rings with goggles on, the waves and the bulb; the crumbs of every machine above, a crafter's sparks and burst,
+  the Speedometer's dust. Not seen: a requester refused, rings of a block placed by hand, a fan over lava or water, air stopped by a block, the Press over a Basin,
+  a crafter's spark when it hands on, the rope at a Frogport, the Stressometer's dust.
+
 **Comparators read Create's machines** (2026-12-27, played on `native-fe2aeab-63e9e44769d4`): `machines/comparator.rs`.
 - Backtank, Basin (its nine inputs), Blaze Burner (and a lit one), Depot, Weighted Ejector (against its stack size), Fluid Tank (every block of it),
   Frogport, Postbox, Speedometer, Stressometer, Item Drain, Spout, Packager and Repackager; the numbers are in `rules/comparator.rs`.
@@ -1343,35 +1356,12 @@ Known differences from Create:
 - Not tested yet: Toolbox radial menu (needs the person's physical Left Alt), and the earlier screens.
 
 
-## Encased Fan particles 2026-12-03
+## Encased Fan particles
 
-Play-test: "an encased fan blowing through lava doesnt have particles". Ported from Create 6.0.10 (`AirCurrent.tick`,
-`AirFlowParticle`, `AllFanProcessingTypes.morphAirFlow` and `spawnProcessingParticles`).
-
-**Ported**
-- `rules/fan_particles.rs` (pure, unit-tested): the spawn chance (`fanParticleDensity` .5), the start point (face when
-  pushing, far end when pulling, +-.25 random), the flight (motion = direction/8 x (reach - (distance - 1)) x .5, lifetime
-  40, removed outside the bounds inflated by .25 or past reach + 1), the type per distance (`kind_at_offset`), each type's
-  `morphAirFlow` colours (blasting 0xFF4400..0xFF8855, haunting 0..0x126568, smoking 0..0x555555, splashing
-  0x4499FF..0x2277FF) and extra particles at Create's chances and speed shares, and each type's `spawnProcessingParticles`
-  (1 tick in 8: large smoke, soul flame + smoke, poof, water dust + spit).
-- `machines/fan.rs`: each server tick a fan with a current may spawn one flow particle; its whole flight is played at once
-  and sent as vanilla particles (`send_particles` with count 0, spread = velocity). Items in a processing segment throw
-  their sparks every tick (item entities only). Sent only with a player within 48 blocks (or no player list).
-- `compat`: seven more `ParticleType`s (flame, block, bubble, bubble_pop, soul_fire_flame, poof, spit), keys registered with
-  the others. The lava drop is `minecraft:block` with the lava default state.
-
-**Untested in game.** Whether vanilla dust honours the velocity of a count-0 send (so it drifts along the current), how long
-it lives, and whether the packet rate is comfortable with many fans.
-
-**Differences from Create**
-- No custom particle that follows the current: one dust particle per stretch of one type of air, so no colour change
-  mid-flight, vanilla dust's life instead of 40 ticks, opaque (drawn smaller: .5 plain, .75 lava) where Create is translucent
-  (alpha .25 / .5), no Create sprites.
-- Flights over plain air are sent half as often (`PLAIN_THINNING`) to save packets; flights through a processing segment are
-  sent at Create's rate.
-- Items on belts and depots are not processed by the port, so they throw no sparks.
-- Particles are made on the server and sent to everyone near, not on each client.
+Since 2027-01-01 a fan's air is Create's own `air_flow` particle: the client works out the fan's current itself (`fan::client_air`, looked up
+again every 30 ticks), adds the particles and moves each of them along it (`machines/fx.rs`, `Flows`), with `morphAirFlow`'s colours, Create's pictures and the
+extra particles each type throws. The rules are `rules/fan_particles.rs`. The server only sends the sparks of the items being processed.
+See "Create's own particles" above.
 
 ## Blaze Burner effects 2026-12-03
 

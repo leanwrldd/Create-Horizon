@@ -828,6 +828,10 @@ impl mod_api::Hooks for Mod {
         compat::events::level_tick_post(host)
     }
 
+    fn block_animate_tick(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::BlockAnimateTickEvent<'_>) {
+        machines::crumbs::animate(host, event)
+    }
+
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         machines::cog_placement::client_tick(&*host);
         machines::held_tools::client_tick(&*host);
@@ -836,6 +840,7 @@ impl mod_api::Hooks for Mod {
         machines::outliner::client_tick(&*host);
         machines::soul_pulse::client_tick(&*host);
         machines::fx::client_tick(&mut *host);
+        machines::crumbs::client_tick(&*host);
         machines::symmetry_wand::client_tick(&mut *host);
         machines::train_overlay::client_tick(&mut *host);
         machines::track_preview::client_tick(&*host);

@@ -27,7 +27,7 @@
 //!   keys, but at the top of the block entity's data, and the stacks are the block entity's own
 //!   item slots (`Items`: slot 0 is the input) as Horizon saves them, not an `Inventory` compound.
 //! - A crafting remainder of the input (a bucket) is not returned with the results.
-//! - No particles, no Workshop's Most Feared advancement, and a broken saw does
+//! - No Workshop's Most Feared advancement, and a broken saw does
 //!   not drop what it holds.
 //! - Felled trees show a break effect for every block, not by chance (`effectChance`).
 //! - Dynamic Trees and Tinkers' slimy logs are not supported (the tag `create:slimy_logs` is
@@ -56,7 +56,7 @@ use super::drill::{self, Tool};
 use super::sequenced;
 use crate::{belt, kinetic, recipes, util};
 
-const ID: &str = "create:mechanical_saw";
+pub(super) const ID: &str = "create:mechanical_saw";
 /// `AllRecipeTypes.CUTTING`.
 const RECIPE_TYPE: &str = "create:cutting";
 /// `CreateDamageSources.saw`.
@@ -77,14 +77,14 @@ const UP: [f32; 3] = [0.0, 1.0, 0.0];
 const STORED: usize = 9;
 
 // Saved under the keys Create's `ProcessingInventory` and `SawBlockEntity.write` use.
-const PROCESSING_TIME: &str = "ProcessingTime";
-const RECIPE_TIME: &str = "RecipeTime";
-const APPLIED: &str = "AppliedRecipe";
+pub(super) const PROCESSING_TIME: &str = "ProcessingTime";
+pub(super) const RECIPE_TIME: &str = "RecipeTime";
+pub(super) const APPLIED: &str = "AppliedRecipe";
 const RECIPE_INDEX: &str = "RecipeIndex";
 /// The game time `ProcessingTime` was true at, for clients to run the cut on from.
-const SINCE: &str = "Since";
+pub(super) const SINCE: &str = "Since";
 /// What is on the blade, for the update tag: the input and the results.
-const INPUT: &str = "Input";
+pub(super) const INPUT: &str = "Input";
 const OUTPUT: &str = "Output";
 
 struct Saw;
@@ -564,6 +564,7 @@ fn process(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32,
         Step::Apply => {
             // `tickAudio` of the shown `PlayEvent`: the wood or the stone cut.
             if let Some(input) = &slots[0] {
+                super::crumbs::stamp(&mut entity.nbt, now, std::slice::from_ref(input));
                 let (name, volume, pitch) = create_kinetics::rules::sound_entries::saw_activation(
                     create_kinetics::rules::sound_entries::is_wood_item(&input.item),
                 );
@@ -694,6 +695,7 @@ impl Hooks for Saw {
         }
         tag.insert(APPLIED.into(), Tag::Byte(i8::from(util::boolean(&entity.nbt, APPLIED))));
         tag.insert(SINCE.into(), Tag::Long(util::long(&entity.nbt, SINCE)));
+        super::crumbs::copy(&entity.nbt, &mut tag);
         Some(tag)
     }
 

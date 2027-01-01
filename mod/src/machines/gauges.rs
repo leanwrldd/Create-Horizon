@@ -20,8 +20,8 @@ use crate::compat::{
 use super::encased;
 use crate::{kinetic, util};
 
-const SPEEDOMETER: &str = "create:speedometer";
-const STRESSOMETER: &str = "create:stressometer";
+pub(super) const SPEEDOMETER: &str = "create:speedometer";
+pub(super) const STRESSOMETER: &str = "create:stressometer";
 pub(super) const IDS: [&str; 2] = [SPEEDOMETER, STRESSOMETER];
 
 const DIAL: &str = "create:block/gauge/dial";

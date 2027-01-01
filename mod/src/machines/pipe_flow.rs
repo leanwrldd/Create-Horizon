@@ -473,7 +473,7 @@ pub(crate) fn listens(id: &str) -> bool {
 
 /// The sprite and tint of a drop (`FluidStackParticle`: the still texture at 0.8 of the tint); a fluid with no texture
 /// of the game's is water in its colour, as a potion is.
-fn drop_look(fluid: &str) -> (&'static str, u32) {
+pub(super) fn drop_look(fluid: &str) -> (&'static str, u32) {
     let (sprite, tint) = match fluid {
         "minecraft:lava" => ("block/lava_still", 0xFF_FFFF),
         fluid_rules::WATER => ("block/water_still", 0x3F_76E4),

@@ -70,6 +70,7 @@ pub mod crafter;
 pub mod crafter_grid;
 pub mod crafter_recipes;
 pub mod creative_crate;
+pub mod crumbs;
 pub mod crushing_wheel;
 pub mod ct_blocks;
 pub mod ct_faces;

@@ -1349,6 +1349,19 @@ fn drawn_items(entity: &ModBlockEntity) -> Vec<ItemStack> {
     entity.items.iter().flatten().cloned().collect()
 }
 
+/// What a client knows is in the basin at `pos`: its stacks, and its fluids by name.
+pub(super) fn shown(host: &dyn Host, pos: Pos) -> Option<(Vec<ItemStack>, Vec<String>)> {
+    let entity = host.mod_block_entity(pos).filter(|entity| entity.id == ID)?;
+    let fluids = read_tanks(&entity.nbt).into_iter().filter(|tank| tank.amount > 0).filter_map(|tank| tank.fluid).collect();
+    Some((util::stacks_of(&entity.nbt, DRAWN), fluids))
+}
+
+/// The stacks in the input slots of the basin at `pos`.
+pub(crate) fn inputs(host: &dyn Host, pos: Pos) -> Vec<ItemStack> {
+    let Some(entity) = host.mod_block_entity(pos).filter(|entity| entity.id == ID) else { return Vec::new() };
+    entity.items.iter().take(9).flatten().cloned().collect()
+}
+
 /// The fluid colours for what Horizon can't draw itself: ARGB-free RGB tints of a white texture.
 fn fluid_tint(fluid: &str) -> u32 {
     match fluid {

@@ -14,8 +14,7 @@
 //!   read by `machines/basin.rs`); brewing (`PotionMixingRecipes`,
 //!   `allowBrewingInMixer`) is made from `minecraft:brewing` recipes in `basin.rs`/`rules::potion_mixing`.
 //! - `currentRecipe` is kept as `RecipeId`, so a cycle survives a reload; Create forgets it.
-//! - Only the whirlpool sound plays; no ingredient or fluid particles, no mixing sound, no
-//!   advancement. The block's shape is the player's (14 pixel casing) for everything.
+//! - The block's shape is the player's (14 pixel casing) for everything.
 //! - The block entity keeps its `Running` and `Ticks` keys; clients also get `Since`, the game time
 //!   `Ticks` was true at, and move the head on from there.
 
@@ -32,7 +31,7 @@ use crate::compat::{
 use super::basin::{self, Kind as RecipeKind};
 use crate::{kinetic, util};
 
-const ID: &str = "create:mechanical_mixer";
+pub(super) const ID: &str = "create:mechanical_mixer";
 /// `AllPartialModels.MECHANICAL_MIXER_POLE` / `MECHANICAL_MIXER_HEAD` / `SHAFTLESS_COGWHEEL`.
 const POLE: &str = "create:block/mechanical_mixer/pole";
 const HEAD: &str = "create:block/mechanical_mixer/head";
@@ -40,12 +39,12 @@ const COG: &str = "create:block/cogwheel_shaftless";
 const CENTRE: [f32; 3] = [0.5; 3];
 
 // Create's keys (`MechanicalMixerBlockEntity.write`).
-const RUNNING: &str = "Running";
-const TICKS: &str = "Ticks";
+pub(super) const RUNNING: &str = "Running";
+pub(super) const TICKS: &str = "Ticks";
 // Kept here: `processingTicks`, `currentRecipe`, the sync time and the basin check state.
 const PROCESSING: &str = "ProcessingTicks";
 const RECIPE: &str = "RecipeId";
-const SINCE: &str = "Since";
+pub(super) const SINCE: &str = "Since";
 const RECHECK: &str = "Recheck";
 const SIGNATURE: &str = "BasinSignature";
 
