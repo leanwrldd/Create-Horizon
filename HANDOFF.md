@@ -405,6 +405,12 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-701ec110c4d5`: each click above, the columns scrolled and saved, an old link; andesite, brass and belt funnels on a drain, one below
   it (takes nothing).
 
+### CI was red from 2026-12-26 to 2027-01-01
+- Nobody looked, so a week of pushes to `develop` went out with it red. **Look at the run after each push** (`gh run list --branch develop`): a release runs the same checks and is refused.
+- `tools/check_ids.py` fails on every new channel or name of ours until it is in `tools/ids_outside_registries.txt`, with its reason.
+- `cargo horizon-mod check` compiles the mod for wasm too, though it is only built natively, and there is no way to opt out. Horizon's wasm API has no `entity_part` and no
+  `clipboard_text`: those two calls are behind `cfg(not(target_arch = "wasm32"))`. Locally: `cargo check --lib --target wasm32-unknown-unknown` in `target/check-all/mod`.
+
 ### The recipe book (2027-01-01)
 - **No Create recipe ever reached the recipe book in survival:** the package had none of Create's unlock advancements. It has 1,005 now, from
   `tools/recipe_unlocks.json` (the other 43 of Create's are for recipes that need another mod) through `tools/content/recipe_unlocks.py`. The game's condition is `recipes`; 1.21.1 says `recipe`.
