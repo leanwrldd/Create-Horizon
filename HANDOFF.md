@@ -436,7 +436,14 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   bone meal on wheat, shears on a hive and a sheep, helmets on a zombie and an armour stand, minecarts on and over a rail, armour stands, rockets, fire
   charges, TNT, cows, full hoppers, chests, a Dropper.
 - Not seen: a boat put down from the side (one facing down over water was), TNT lit by flint and steel, a filled bucket going into the structure's storage,
-  dispensers on trains and carts. What is still thrown out as an item is listed at the top of `machines/mounted_dispense.rs`.
+  dispensers on trains and carts.
+- **The rest of the game's behaviours**: a bucket with a creature in it (with its name, age, colours and size), shulker boxes with what is in them, heads and
+  skulls on whoever can wear them, a pumpkin or a wither skeleton skull that finishes a golem or a wither (`rules::waits_for_head`, in any direction), glowstone in a
+  respawn anchor, honeycomb on copper (Create's too, the block's shape kept), a brush on an armadillo, chests on tame donkeys, mules and llamas, saddles, horse
+  armour, llama carpets, a bottle of water on dirt. A hive that is emptied lets its bees out, by day, in the dry and with its front free.
+- Played on `10e350e9c8e2`, no panics, all of the above with a piston. Not seen: harnesses, nautilus armour, skulls on a player. Known differences are at the top of
+  `machines/mounted_dispense.rs`.
+- For a test rig: a Dispenser keeps the last item of a stackable kind unless the structure can refill it, as in Create. Give it more than one.
 
 ### How items lie on belts, depots and the like (2027-01-01)
 
