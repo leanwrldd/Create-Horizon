@@ -393,6 +393,18 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
   another holds it. Check the listening process' world and build, not that it is offscreen.
 
+### Shadows under items on belts, and the Deployer's moving hand (2027-01-02)
+
+- Items on belts have Create's round shadow (`ShadowRenderHelper`), level and sloped: `rules/lying_item.rs` makes the picture, `item_look::draw_shadow` draws it
+  with a dynamic texture (`create:item_shadow`). **Not in Ponder**: in a GUI scene the game draws a `textured_quad` of a dynamic texture from the item
+  atlas, which gave stray coloured pixels round each item.
+- A Deployer on a moving structure is drawn as `DeployerRenderer.renderInContraption` does: its hand reaches out over the middle of each block it passes, and knocks
+  while the structure is held still. Its shaft turns at the actor's speed. What it holds isn't drawn there, as in Create.
+- Played on `native-fe2aeab-427dfb51e781` (shadows) and `fa70cd9e78fa`, no panics: Deployers facing up, south and east, both modes, on a piston; on a bearing;
+  held still with a wooden pickaxe at obsidian; the Funnel's and the Deployer's first Ponder scenes.
+- Not seen: a Deployer on a train, a cart, a gantry, a pulley or an elevator, and its Ponder scene on a structure. One switched off by Contraption Controls still
+  moves its hand: clients aren't told which actors are off.
+
 ### Dispensers on moving structures (2027-01-02)
 
 - A Dispenser on a structure threw out everything but TNT and spawn eggs as an item. Now it does what Create's does (`AllMountedDispenseItemBehaviors`, and the
@@ -422,7 +434,7 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - Played on `native-fe2aeab-2113d2fefe0f` and `9f22e2022e98`, no panics: thirteen items on depots, upright ones from three sides, a level and a sloped belt,
   the drain, an ejector, funnels' filter slots, Ponder's Item Drain, Depot and saw scenes.
 - Not seen: a package on a saw, a depot's output ring with bottles, the Arm's claw and the Deployer's hand with a flat block, a Table Cloth after the change,
-  Ponder's sloped belts. Item shadows on belts aren't drawn.
+  Ponder's sloped belts.
 
 ### Hoppers on belts, the tunnels' item handler, belt funnels on a saw (2027-01-01)
 

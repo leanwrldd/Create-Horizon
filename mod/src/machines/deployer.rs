@@ -595,6 +595,27 @@ fn draw_part(
     draw.pop();
 }
 
+/// `DeployerRenderer.renderInContraption`: the shaft turned by `turn` degrees, and the pole and the hand `distance` out. What it
+/// holds isn't drawn on a structure.
+pub(super) fn draw_on_structure(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    data: Option<&Compound>,
+    (facing, along_first): (Dir, bool),
+    turn: f32,
+    distance: f32,
+) {
+    let axis = rules::rotation_axis(facing, along_first);
+    draw.push();
+    draw.rotate_about(axis.unit(), turn, CENTRE);
+    host.draw_block(draw, "create:shaft", &[("axis", axis.name())]);
+    draw.pop();
+    let mode = data.map_or(Mode::Use, |data| read(data).mode);
+    let offset = facing.normal().map(|n| n as f32 * distance);
+    draw_part(host, draw, POLE, facing, along_first, true, offset);
+    draw_part(host, draw, &format!("create:{}", Pose::of(mode, false).model()), facing, along_first, false, offset);
+}
+
 /// `DeployerRenderer.renderItem`. True when the item turns with the time (a floating item).
 fn draw_held(
     host: &dyn Host,

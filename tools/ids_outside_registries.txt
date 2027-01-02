@@ -124,3 +124,5 @@ create:threshold_switch/torch_off
 create:threshold_switch/torch_on
 # A tag Create reads but ships no file for (AllItemTags.NOT_UPRIGHT_ON_BELT): packs fill it.
 create:not_upright_on_belt
+# A picture the port paints itself, under items on belts (`item_look::draw_shadow`).
+create:item_shadow

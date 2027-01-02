@@ -814,6 +814,7 @@ impl mod_api::Hooks for Mod {
         machines::minecart_view::client_tick(&*host);
         machines::coupling::client_tick(&*host);
         machines::chain_interaction::client_tick(&mut *host);
+        machines::item_look::client_tick(&mut *host);
         machines::worldshaper::client_tick(&*host);
         machines::gauge_connect::client_tick(&mut *host);
         machines::clipboard_values::client_tick(&*host);

@@ -5,6 +5,7 @@
 //! `builtin/generated` is a flat picture.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use create_kinetics::rules::held_item::flat_block_item;
@@ -113,6 +114,36 @@ pub(crate) fn look(host: &dyn Host, stack: &ItemStack) -> Look {
 /// `BakedModel.isGui3d` for `stack`'s model.
 pub(crate) fn solid(host: &dyn Host, stack: &ItemStack) -> bool {
     look(host, stack).solid
+}
+
+// --- its shadow on a belt ---------------------------------------------------------------------------------------
+
+const SHADOW: &str = "create:item_shadow";
+/// Whether the shadow's picture was made, or refused.
+static SHADOW_TRIED: AtomicBool = AtomicBool::new(false);
+
+/// Makes the shadow's picture once the client runs. It outlives a resource reload.
+pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
+    if SHADOW_TRIED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if let Ok(id) = mod_api::Identifier::parse(SHADOW) {
+        // Refused, items ride without one.
+        let _ = host.create_dynamic_texture(&id, rules::SHADOW_SIDE, rules::SHADOW_SIDE, &rules::shadow_picture());
+    }
+}
+
+/// `ShadowRenderHelper.renderShadow` under what lies at the pose in force. A Ponder scene goes without: the game draws such a
+/// picture's quads there with the item atlas instead.
+pub(crate) fn draw_shadow(host: &dyn Host, draw: &mut BlockEntityDraw) {
+    if draw.in_scene {
+        return;
+    }
+    let (Some(client), Ok(id)) = (host.new_client(), mod_api::Identifier::parse(SHADOW)) else { return };
+    let (r, y) = (rules::SHADOW_RADIUS, rules::SHADOW_LIFT);
+    let corners = [[-r, y, -r], [-r, y, r], [r, y, r], [r, y, -r]];
+    let kind = client.render_assets().entity_translucent(&id);
+    draw.ctx().textured_quad(kind, corners, [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]], 0xFF_FFFF);
 }
 
 // --- lying on something ----------------------------------------------------------------------------------------

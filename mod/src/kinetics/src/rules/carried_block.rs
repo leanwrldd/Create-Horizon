@@ -15,9 +15,9 @@ pub fn draws_entity(name: &str) -> bool {
     }
     !matches!(
         path,
-        // `disableBlockEntityRendering`. (A Deployer has it too, but its moving renderer isn't ported: at rest it is
-        // drawn by its block entity.)
+        // `disableBlockEntityRendering`.
         "mechanical_drill"
+            | "deployer"
             | "mechanical_saw"
             | "mechanical_harvester"
             | "mechanical_roller"
@@ -32,9 +32,9 @@ pub fn draws_entity(name: &str) -> bool {
 }
 
 /// Whether clients are sent the block entity's data with the structure: the ones it draws, and the Blaze Burner's
-/// (its goggles).
+/// (its goggles) and the Deployer's (its mode).
 pub fn sends_data(name: &str) -> bool {
-    draws_entity(name) || name == "create:blaze_burner"
+    draws_entity(name) || matches!(name, "create:blaze_burner" | "create:deployer")
 }
 
 /// How full a tank on a structure looks, in sixteenths (an almost empty one shows its first): the clients are sent the
@@ -77,7 +77,7 @@ pub fn entity_is_whole(name: &str) -> bool {
 /// Whether the block has a part that turns while the structure moves (a Drill's head, a Harvester's blade, a Roller's
 /// wheel): its geometry can't be kept from frame to frame.
 pub fn has_turning_part(name: &str) -> bool {
-    matches!(name, "create:mechanical_drill" | "create:mechanical_harvester" | "create:mechanical_roller")
+    matches!(name, "create:deployer" | "create:mechanical_drill" | "create:mechanical_harvester" | "create:mechanical_roller")
 }
 
 /// An angle in degrees, `rate` a tick for `ticks` ticks from `start`, within a turn. Worked out in f64: the clocks run
@@ -98,13 +98,14 @@ mod tests {
 
     #[test]
     fn actors_have_renderers_of_their_own() {
-        for name in ["create:mechanical_drill", "create:train_door", "create:mechanical_saw", "create:blaze_burner", "minecraft:chest"] {
+        for name in ["create:mechanical_drill", "create:deployer", "create:train_door", "create:mechanical_saw", "create:blaze_burner", "minecraft:chest"] {
             assert!(!draws_entity(name), "{name}");
         }
         for name in ["create:fluid_tank", "create:analog_lever", "create:copycat_step", "create:shaft"] {
             assert!(draws_entity(name), "{name}");
         }
         assert!(sends_data("create:blaze_burner"));
+        assert!(sends_data("create:deployer"));
         assert!(!sends_data("create:mechanical_drill"));
     }
 
