@@ -39,7 +39,7 @@ use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, ContainerAcceptsEvent, DisplayContext,
-    EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
+    Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
     LevelTicksHost, PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, UpdateShapeEvent, UseItemOnEvent,
 };
 
@@ -1251,10 +1251,7 @@ impl Hooks for Chutes {
             return Flow::Continue;
         }
         let uuid = player.uuid;
-        if host.player_equipment(uuid, EquipmentSlot::MainHand).is_some() {
-            return Flow::Continue;
-        }
-        if player.sneaking && host.player_equipment(uuid, EquipmentSlot::OffHand).is_some() {
+        if !event.empty_hand || (player.sneaking && !util::hands_empty(host)) {
             return Flow::Continue;
         }
         let Some(entity) = host.mod_block_entity(pos) else {

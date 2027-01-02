@@ -12,6 +12,7 @@ use mod_api::{
 use create_kinetics::rules::waterlogging;
 
 use crate::compat::{events, items, world};
+use crate::util::HandTurn;
 
 /// `Fluids.WATER.getTickDelay`.
 const WATER_TICKS: i32 = 5;
@@ -153,7 +154,12 @@ impl BlockPart for CreateBlock {
             .or_else(|| crate::machines::copycat_props::clone_item_stack(host, event))
     }
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
-        events::use_item_on(host, event)
+        let turn = HandTurn::on_server(host, event.click.player, event.click.hand);
+        let result = events::use_item_on(host, event);
+        if result.is_some() {
+            turn.took();
+        }
+        result
     }
 }
 
@@ -231,22 +237,33 @@ impl ItemPart for CreateItem {
         items::tooltip(host, event)
     }
     fn use_item(&self, host: HostSide, event: &mut mod_api::UseItemEvent<'_>) -> Option<InteractionResult> {
-        items::use_item(host, event)
+        let turn = HandTurn::of(&host, event.player, event.hand);
+        let result = items::use_item(host, event);
+        if let (Some(turn), true) = (turn, result.is_some()) {
+            turn.took();
+        }
+        result
     }
     /// The Linked Controller on a lectern (`machines/lectern_controller.rs`).
     fn on_item_use_first(&self, host: &mut dyn ServerHost, event: &mut mod_api::OnItemUseFirstEvent<'_>) -> Option<InteractionResult> {
-        crate::machines::lectern_controller::item_use_first(host, event)
+        let turn = HandTurn::on_server(host, event.click.player, event.click.hand);
+        let result = crate::machines::lectern_controller::item_use_first(host, event);
+        if result.is_some() {
+            turn.took();
+        }
+        result
     }
     fn use_on(&self, mut host: HostSide, event: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
-        // The Press, Mixer, Spout and Deployer go two up over a depot, basin, ejector or flat belt.
-        if let Some(result) = crate::machines::assembly_operator::use_on(&mut host, event) {
-            return Some(result);
+        let turn = HandTurn::of(&host, event.player, event.hand);
+        // The Press, Mixer, Spout and Deployer go two up over a depot, basin, ejector or flat belt; the Roller goes one
+        // up over a full floor.
+        let result = crate::machines::assembly_operator::use_on(&mut host, event)
+            .or_else(|| crate::machines::placement_helpers::use_on(&mut host, event))
+            .or_else(|| items::use_on(host, event));
+        if let (Some(turn), true) = (turn, result.is_some()) {
+            turn.took();
         }
-        // The Roller goes one up over a full floor.
-        if let Some(result) = crate::machines::placement_helpers::use_on(&mut host, event) {
-            return Some(result);
-        }
-        items::use_on(host, event)
+        result
     }
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut mod_api::InventoryTickEvent<'_>) {
         items::inventory_tick(host, event)

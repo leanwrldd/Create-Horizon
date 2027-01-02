@@ -43,7 +43,7 @@ use create_kinetics::{Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId,
-    Compound, ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack,
+    Compound, ContainerAcceptsEvent, DisplayContext, Flow, Hooks, Host, ItemStack,
     LevelHost, ModBlockEntity, ModContainer, RightClickBlockEvent, StandaloneModelsEvent,
     StateForPlacementEvent, Tag, UseItemOnEvent,
 };
@@ -825,11 +825,11 @@ impl Hooks for Saw {
             return Flow::Continue;
         }
         let uuid = player.uuid;
-        if host.player_equipment(uuid, EquipmentSlot::MainHand).is_some() {
+        if !event.empty_hand {
             return Flow::Continue;
         }
         // Sneaking with anything in a hand skips the block's own use.
-        if player.sneaking && host.player_equipment(uuid, EquipmentSlot::OffHand).is_some() {
+        if player.sneaking && !util::hands_empty(host) {
             return Flow::Continue;
         }
         // The client may send the off hand's click for the same use: once is enough.

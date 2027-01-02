@@ -856,7 +856,7 @@ impl Hooks for BlazeBurner {
         if block == ID && heat_of(host, pos) != HeatLevel::None {
             let wearing = host.mod_block_entity(pos).is_some_and(|e| util::boolean(&e.nbt, GOGGLES));
             let put_on = !wearing && main.as_ref().is_some_and(|s| &*s.item == GOGGLES_ITEM);
-            let take_off = wearing && main.is_none();
+            let take_off = wearing && event.empty_hand;
             if put_on || take_off {
                 host.change_mod_block_entity(pos, &mut |e| {
                     if put_on {
@@ -868,7 +868,7 @@ impl Hooks for BlazeBurner {
                 return Flow::Cancel;
             }
         }
-        let Some(stack) = main else {
+        let Some(stack) = main.filter(|_| !event.empty_hand) else {
             return Flow::Continue;
         };
         // The off hand's turn of a click the burner took (a stack of fuel is used up once more).

@@ -285,7 +285,7 @@ impl Hooks for Nixie {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.sneaking || player.game_mode == util::SPECTATOR || !signal::hands_empty(host) {
+        if player.sneaking || player.game_mode == util::SPECTATOR || !event.empty_hand {
             return Flow::Continue;
         }
         let shows_text = host.mod_block_entity(pos).is_some_and(|e| custom_text(&e.nbt).is_some());

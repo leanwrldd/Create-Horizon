@@ -36,7 +36,6 @@ use crate::compat::{
     RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
 
-use super::diodes_signal as signal;
 use crate::{kinetic, util};
 
 pub const ID: &str = "create:display_board";
@@ -531,7 +530,7 @@ impl Hooks for Flaps {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.sneaking || player.game_mode == util::SPECTATOR || !signal::hands_empty(host) {
+        if player.sneaking || player.game_mode == util::SPECTATOR || !event.empty_hand {
             return Flow::Continue;
         }
         let Some(controller) = controller_of(&*host, pos) else {

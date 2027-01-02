@@ -393,6 +393,22 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
   another holds it. Check the listening process' world and build, not that it is offscreen.
 
+### An empty off hand is an empty hand (2027-01-02)
+- Create's "click it with an empty hand" holds for the hand whose turn it is, and the off hand gets its turn when the main hand's item did nothing. So with
+  a sword or an ingot in the main hand and nothing in the off hand, a click still starts a bearing. Here only an empty main hand counted.
+  `RightClickBlockEvent::empty_hand` now says it for the clicking hand. It goes for the Mechanical, Windmill and Clockwork Bearing, Mechanical Piston, Rope
+  and Elevator Pulley, Gantry Carriage, Millstone, Basin, Mechanical Saw, Chute, Nixie Tube, Display Board and the goggles on a Blaze Burner.
+- **The off hand doesn't act when the main hand did something only the server knows of** (the Wrench on a bearing): the client sends the off hand's click
+  all the same. `util::HandTurn` remembers the main hand's turn and `lib.rs` `right_click_block` ends the off hand's (`rules::click::off_hand_is_late`).
+  A new way for a main-hand item to act on a click has to go through those wrappers in `lib.rs` and `parts.rs`.
+- An Elevator Contact opens its screen whatever is held but the Wrench, as Create's.
+- The Millstone was compared with Create's source: nothing else differs but what its header lists.
+- Played on `native-fe2aeab-fd4ba27f6c14`, each with an iron sword in the main hand, first with a stick in the off hand (nothing happens), then with nothing:
+  Millstone, Basin, Saw and Chute give what they hold, both bearings start and stop, the goggles come off a burner; the Wrench on a bearing with blocks
+  round it doesn't start it; a contact opens for a block of stone (not placed) and not for the Wrench. Not tried: the piston, pulleys, gantry, Nixie Tube
+  and Display Board with it, which ask the same, and a dedicated server. A click on a side's middle is the value box's, and a use button held for four
+  ticks clicks again: test with `mouse right click`.
+
 ### Which actors turn on a moving structure (2027-01-02)
 
 - **Clients are told what the Contraption Controls switched off** (`Moving::to_nbt(true)` writes `DisabledActors`, also before any click). A Drill, Saw,

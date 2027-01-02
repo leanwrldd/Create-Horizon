@@ -251,6 +251,51 @@ pub fn first_click(host: &dyn Host, who: u128, pos: Pos) -> bool {
     true
 }
 
+/// Whether the acting player holds nothing in either hand: sneaking with anything skips a block's own use.
+pub fn hands_empty(host: &dyn Host) -> bool {
+    use crate::compat::EquipmentSlot::{MainHand, OffHand};
+    host.acting_player()
+        .is_some_and(|player| [MainHand, OffHand].into_iter().all(|hand| host.player_equipment(player.uuid, hand).is_none()))
+}
+
+/// When each player's main hand last did something on the server with a click or an item, by player.
+static MAIN_HAND: std::sync::Mutex<BTreeMap<u128, i64>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// One hand's turn of a click on the server, which `lib.rs` and `parts.rs` run their part of the click through.
+/// The decision is `rules::click::off_hand_is_late`.
+#[derive(Clone, Copy)]
+pub struct HandTurn {
+    who: u128,
+    off_hand: bool,
+    tick: i64,
+}
+
+impl HandTurn {
+    /// None on a client: what a hand did there ends the click by itself.
+    pub fn of(host: &mod_api::HostSide<'_>, who: u128, hand: mod_api::Hand) -> Option<Self> {
+        let mod_api::HostSide::Server(host) = host else { return None };
+        Some(Self::on_server(&**host, who, hand))
+    }
+
+    pub fn on_server(host: &dyn mod_api::ServerHost, who: u128, hand: mod_api::Hand) -> Self {
+        let tick = host.level(host.dimension()).and_then(|level| level.game_time(host)).unwrap_or(0);
+        Self { who, off_hand: hand == mod_api::Hand::Off, tick }
+    }
+
+    /// Whether this is the off hand's turn of a click the main hand already did something with.
+    pub fn is_late(self) -> bool {
+        let took = MAIN_HAND.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&self.who).copied();
+        self.off_hand && create_kinetics::rules::click::off_hand_is_late(took, self.tick)
+    }
+
+    /// The hand did something.
+    pub fn took(self) {
+        if !self.off_hand {
+            MAIN_HAND.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(self.who, self.tick);
+        }
+    }
+}
+
 /// Every click a block that answers one press once has heard, per player, acted on or not.
 static HEARD_CLICKS: std::sync::Mutex<BTreeMap<u128, create_kinetics::rules::click::Click>> =
     std::sync::Mutex::new(BTreeMap::new());

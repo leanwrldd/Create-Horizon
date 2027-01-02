@@ -485,6 +485,9 @@ pub struct PlaceBlockEvent<'a> {
 pub struct RightClickBlockEvent {
     pub pos: [i32; 3],
     pub face: [i32; 3],
+    /// Whether the hand whose turn of the click this is holds nothing. The off hand gets its turn when the main
+    /// hand's did nothing, so a sword in the main hand and an empty off hand is an empty hand, the second time.
+    pub empty_hand: bool,
 }
 
 pub struct LeftClickBlockEvent {
