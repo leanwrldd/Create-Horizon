@@ -48,8 +48,100 @@ pub enum Act<'a> {
     Boat,
     Minecart,
     ArmorStand,
+    /// A bucket with this creature in it, mostly with `water`; `sound` is its own.
+    Creature { entity: &'static str, water: bool, sound: &'static str },
+    /// A shulker box is set down.
+    ShulkerBox,
+    /// A head or skull goes on whoever stands there, or stays.
+    Skull,
+    /// The same, but it may finish a wither or a golem first.
+    WitherSkull,
+    Pumpkin,
+    /// Glowstone for a respawn anchor.
+    Charge,
+    Wax,
+    Brush,
+    /// A chest for a donkey, a mule or a llama.
+    Chest,
+    /// Something only some animals wear.
+    Outfit(Outfit),
+    /// A bottle of water on dirt (any other potion is thrown out).
+    Mud,
     /// Thrown out.
     Throw,
+}
+
+/// What an animal wears beside armour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outfit {
+    Saddle,
+    HorseArmor,
+    NautilusArmor,
+    Carpet,
+    Harness,
+}
+
+impl Outfit {
+    fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "saddle" => Self::Saddle,
+            _ if name.ends_with("_horse_armor") => Self::HorseArmor,
+            _ if name.ends_with("_nautilus_armor") => Self::NautilusArmor,
+            _ if name.ends_with("_carpet") => Self::Carpet,
+            _ if name.ends_with("_harness") => Self::Harness,
+            _ => return None,
+        })
+    }
+
+    /// Whether an animal of `kind` wears it (`Equippable.allowedEntities`), if it isn't `wild` or, where that counts, a `baby`.
+    pub fn suits(self, kind: &str, wild: bool, baby: bool) -> bool {
+        let Some(kind) = kind.strip_prefix("minecraft:") else { return false };
+        let nautilus = matches!(kind, "nautilus" | "zombie_nautilus");
+        let (kinds, grown) = match self {
+            Self::Saddle => (
+                nautilus
+                    || matches!(
+                        kind,
+                        "horse" | "skeleton_horse" | "zombie_horse" | "donkey" | "mule" | "pig" | "strider" | "camel" | "camel_husk"
+                    ),
+                true,
+            ),
+            Self::HorseArmor => (matches!(kind, "horse" | "zombie_horse"), false),
+            Self::NautilusArmor => (nautilus, true),
+            Self::Carpet => (is_llama(kind), false),
+            Self::Harness => (kind == "happy_ghast", true),
+        };
+        kinds && !wild && !(grown && baby)
+    }
+}
+
+fn is_llama(kind: &str) -> bool {
+    matches!(kind, "llama" | "trader_llama")
+}
+
+/// The sound of a chest put on a mob of `kind` (`AbstractChestedHorse`); none for one that carries none.
+pub fn chest_sound(kind: &str) -> Option<&'static str> {
+    Some(match kind.strip_prefix("minecraft:")? {
+        "donkey" => "minecraft:entity.donkey.chest",
+        "mule" => "minecraft:entity.mule.chest",
+        kind if is_llama(kind) => "minecraft:entity.llama.chest",
+        _ => return None,
+    })
+}
+
+/// The creature in a bucket (`MobBucketItem`).
+fn creature(name: &str) -> Option<Act<'static>> {
+    let (entity, water, sound) = match name {
+        "cod_bucket" => ("minecraft:cod", true, "minecraft:item.bucket.empty_fish"),
+        "salmon_bucket" => ("minecraft:salmon", true, "minecraft:item.bucket.empty_fish"),
+        "pufferfish_bucket" => ("minecraft:pufferfish", true, "minecraft:item.bucket.empty_fish"),
+        "tropical_fish_bucket" => ("minecraft:tropical_fish", true, "minecraft:item.bucket.empty_fish"),
+        "axolotl_bucket" => ("minecraft:axolotl", true, "minecraft:item.bucket.empty_axolotl"),
+        "tadpole_bucket" => ("minecraft:tadpole", true, "minecraft:item.bucket.empty_tadpole"),
+        "sulfur_cube_bucket" => ("minecraft:sulfur_cube", false, "minecraft:item.bucket.empty_sulfur_cube"),
+        _ => return None,
+    };
+    Some(Act::Creature { entity, water, sound })
 }
 
 pub fn act(item: &str) -> Act<'_> {
@@ -77,12 +169,119 @@ pub fn act(item: &str) -> Act<'_> {
         "bone_meal" => Act::BoneMeal,
         "shears" => Act::Shear,
         "armor_stand" => Act::ArmorStand,
+        "glowstone" => Act::Charge,
+        "honeycomb" => Act::Wax,
+        "brush" => Act::Brush,
+        "chest" => Act::Chest,
+        "potion" => Act::Mud,
+        "carved_pumpkin" => Act::Pumpkin,
+        "wither_skeleton_skull" => Act::WitherSkull,
+        "shulker_box" => Act::ShulkerBox,
+        _ if name.ends_with("_shulker_box") => Act::ShulkerBox,
+        _ if name.ends_with("_skull") || name.ends_with("_head") => Act::Skull,
         "minecart" => Act::Minecart,
         _ if name.ends_with("_minecart") => Act::Minecart,
         _ if name.ends_with("_boat") || name.ends_with("_raft") => Act::Boat,
         _ if name.ends_with("_spawn_egg") => Act::SpawnEgg,
-        _ => worn(item).map_or(Act::Throw, Act::Wear),
+        _ => creature(name)
+            .or_else(|| Outfit::of(name).map(Act::Outfit))
+            .unwrap_or_else(|| worn(item).map_or(Act::Throw, Act::Wear)),
     }
+}
+
+/// A figure a pumpkin or a skull finishes, as `BlockPattern` writes them: `^` the heads, `#` its blocks, `~` air, a space anything.
+pub type Figure = &'static [&'static str];
+pub const SNOW_GOLEM: Figure = &["^", "#", "#"];
+pub const IRON_GOLEM: Figure = &["~^~", "###", "~#~"];
+pub const COPPER_GOLEM: Figure = &["^", "#"];
+pub const WITHER: Figure = &["^^^", "###", "~#~"];
+
+/// `canSpawnGolem`, `canSpawnMob`: whether the blocks round the empty cell `head` are the `figure` but for its heads, whichever way
+/// it is turned. `is` says whether a cell is what a `#` or a `~` stands for.
+pub fn waits_for_head(figure: Figure, head: crate::Pos, is: &mut dyn FnMut(crate::Pos, u8) -> bool) -> bool {
+    let heads = figure.first().map_or(&[][..], |row| row.as_bytes());
+    for up in Dir::ALL.map(Dir::normal) {
+        for side in Dir::ALL.map(Dir::normal) {
+            if (0..3).any(|i| up[i] != 0 && side[i] != 0) {
+                continue;
+            }
+            for (own, _) in heads.iter().enumerate().filter(|(_, key)| **key == b'^') {
+                let fits = figure.iter().enumerate().all(|(y, row)| {
+                    row.bytes().enumerate().all(|(x, key)| {
+                        let (x, y) = (x as i32 - own as i32, y as i32);
+                        matches!(key, b'^' | b' ') || is([0, 1, 2].map(|i| head[i] + side[i] * x - up[i] * y), key)
+                    })
+                });
+                if fits {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// A skull's `rotation` for the way the dispenser points (`RotationSegment.convertToSegment`).
+pub fn skull_rotation(facing: Dir) -> u8 {
+    match facing {
+        Dir::West => 4,
+        Dir::North => 8,
+        Dir::East => 12,
+        _ => 0,
+    }
+}
+
+/// `HoneycombItem.getWaxed`, if there is a block called that: a waxed copper block is named so.
+pub fn waxed(block: &str) -> Option<String> {
+    let (space, name) = block.split_once(':')?;
+    (!name.starts_with("waxed_")).then(|| format!("{space}:waxed_{name}"))
+}
+
+/// A charged respawn anchor's next `charges`; none for a full one.
+pub fn charged(charges: u8) -> Option<u8> {
+    (charges < 4).then_some(charges + 1)
+}
+
+const DYES: [&str; 16] = [
+    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown",
+    "green", "red", "black",
+];
+/// `TropicalFish.Pattern`: the small ones, then the large.
+const PATTERNS: [&str; 12] = [
+    "kob", "sunstreak", "snooper", "dasher", "brinely", "spotty", "flopper", "stripey", "glitter", "blockfish", "betty", "clayfish",
+];
+const AXOLOTLS: [&str; 5] = ["lucy", "wild", "gold", "cyan", "blue"];
+
+fn place_in(names: &[&str], name: &str) -> Option<i32> {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    names.iter().position(|n| *n == name).map(|at| at as i32)
+}
+
+/// A tropical fish's saved `Variant` for the pattern and the two colours on its bucket.
+pub fn tropical_fish(pattern: &str, base: &str, colour: &str) -> Option<i32> {
+    let pattern = place_in(&PATTERNS, pattern)?;
+    Some(pattern / 6 | (pattern % 6) << 8 | place_in(&DYES, base)? << 16 | place_in(&DYES, colour)? << 24)
+}
+
+/// An axolotl's saved `Variant`.
+pub fn axolotl(variant: &str) -> Option<i32> {
+    place_in(&AXOLOTLS, variant)
+}
+
+/// Whether bees stay in at this time of day (`BeehiveBlockEntity.releaseOccupant`: at night).
+pub fn bees_sleep(day_time: i64) -> bool {
+    (12542..23460).contains(&day_time.rem_euclid(24000))
+}
+
+/// A bee's `Age` after `ticks` in the hive (`Occupant.setBeeReleaseData`): nearer to 0.
+pub fn bee_age(age: i32, ticks: i32) -> i32 {
+    if age < 0 { (age + ticks).min(0) } else { (age - ticks).max(0) }
+}
+
+/// Where a bee comes out of the hive at `hive` that faces `facing` (`releaseOccupant`; a bee is 0.7 wide and 0.6 high).
+pub fn bee_exit(hive: crate::Pos, facing: Dir) -> Vec3 {
+    let (normal, lift) = (facing.normal(), [0.0, -0.3, 0.0]);
+    [0, 1, 2].map(|i| f64::from(hive[i]) + 0.5 + f64::from(normal[i]) * 0.9 + lift[i])
 }
 
 /// Where armour (`ArmorItem`, Create's own with it), an Elytra or a Shield goes.
@@ -230,9 +429,75 @@ mod tests {
         assert_eq!(act("minecraft:lava_bucket"), Act::Pour("minecraft:lava"));
         assert_eq!(act("minecraft:iron_boots"), Act::Wear(Worn::Feet));
         assert_eq!(act("create:copper_backtank"), Act::Wear(Worn::Chest));
-        for item in ["minecraft:stone", "minecraft:cod_bucket", "create:wrench", "other:arrow", "minecraft:potion"] {
+        for item in ["minecraft:stone", "create:wrench", "other:arrow", "minecraft:trapped_chest", "other:glowstone"] {
             assert_eq!(act(item), Act::Throw, "{item}");
         }
+    }
+
+    #[test]
+    fn rarer_items_have_their_own_use() {
+        assert!(matches!(act("minecraft:cod_bucket"), Act::Creature { entity: "minecraft:cod", water: true, .. }));
+        assert!(matches!(act("minecraft:sulfur_cube_bucket"), Act::Creature { water: false, .. }));
+        assert_eq!(act("minecraft:red_shulker_box"), Act::ShulkerBox);
+        assert_eq!(act("minecraft:player_head"), Act::Skull);
+        assert_eq!(act("minecraft:wither_skeleton_skull"), Act::WitherSkull);
+        assert_eq!(act("minecraft:saddle"), Act::Outfit(Outfit::Saddle));
+        assert_eq!(act("minecraft:iron_horse_armor"), Act::Outfit(Outfit::HorseArmor));
+        assert_eq!(act("minecraft:white_carpet"), Act::Outfit(Outfit::Carpet));
+        assert_eq!(act("minecraft:potion"), Act::Mud);
+    }
+
+    #[test]
+    fn animals_wear_what_suits_them() {
+        assert!(Outfit::Saddle.suits("minecraft:pig", false, false));
+        assert!(!Outfit::Saddle.suits("minecraft:pig", false, true));
+        assert!(!Outfit::Saddle.suits("minecraft:horse", true, false));
+        assert!(!Outfit::Saddle.suits("minecraft:cow", false, false));
+        assert!(Outfit::HorseArmor.suits("minecraft:horse", false, false));
+        assert!(!Outfit::HorseArmor.suits("minecraft:donkey", false, false));
+        assert!(Outfit::Carpet.suits("minecraft:trader_llama", false, false));
+        assert!(chest_sound("minecraft:mule").is_some() && chest_sound("minecraft:horse").is_none());
+    }
+
+    #[test]
+    fn a_head_finishes_a_figure_any_way_round() {
+        // An iron golem on its feet: the arms along z, the head at the origin.
+        let iron = [[0, -1, -1], [0, -1, 0], [0, -1, 1], [0, -2, 0]];
+        let mut is = |at: crate::Pos, key: u8| iron.contains(&at) == (key == b'#');
+        assert!(waits_for_head(IRON_GOLEM, [0, 0, 0], &mut is));
+        assert!(!waits_for_head(IRON_GOLEM, [0, 0, 1], &mut is));
+        assert!(!waits_for_head(SNOW_GOLEM, [0, 1, 0], &mut is));
+        // Any of a wither's three heads, lying on its back.
+        let wither = [[-1, 0, 1], [0, 0, 1], [1, 0, 1], [0, 0, 2]];
+        let mut is = |at: crate::Pos, key: u8| wither.contains(&at) == (key == b'#');
+        for x in -1..=1 {
+            assert!(waits_for_head(WITHER, [x, 0, 0], &mut is), "{x}");
+        }
+        assert!(!waits_for_head(WITHER, [2, 0, 0], &mut is));
+    }
+
+    #[test]
+    fn a_bucket_says_which_fish_it_holds() {
+        assert_eq!(tropical_fish("kob", "white", "white"), Some(0));
+        // Betty is the fifth of the large ones.
+        assert_eq!(tropical_fish("betty", "orange", "minecraft:red"), Some(1 | 4 << 8 | 1 << 16 | 14 << 24));
+        assert_eq!(tropical_fish("trout", "white", "white"), None);
+        assert_eq!(axolotl("blue"), Some(4));
+    }
+
+    #[test]
+    fn bees_come_out_by_day_and_older() {
+        assert!(!bees_sleep(6000) && bees_sleep(24000 + 18000));
+        assert_eq!((bee_age(-500, 600), bee_age(-900, 600), bee_age(300, 100), bee_age(0, 50)), (0, -300, 200, 0));
+        let out = bee_exit([10, 64, 10], Dir::West);
+        assert!((out[0] - 9.6).abs() < 1e-9 && (out[1] - 64.2).abs() < 1e-9 && (out[2] - 10.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn wax_and_charges_go_on_once() {
+        assert_eq!(waxed("minecraft:cut_copper").as_deref(), Some("minecraft:waxed_cut_copper"));
+        assert_eq!(waxed("minecraft:waxed_cut_copper"), None);
+        assert_eq!((charged(0), charged(3), charged(4)), (Some(1), Some(4), None));
     }
 
     #[test]
