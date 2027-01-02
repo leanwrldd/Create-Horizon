@@ -20,12 +20,11 @@ use create_kinetics::rules::cart_assembler::{Heading, Mode};
 use create_kinetics::rules::burner_head::vector_to_local;
 use create_kinetics::rules::collider_obb::Aabb;
 use create_kinetics::rules::contraption::State as BlockState;
-use create_kinetics::rules::solid::Solid;
 use create_kinetics::rules::trains::carriage_pose::Op;
 use create_kinetics::Axis;
 use crate::compat::{Adapter, BlockEntityDraw, Compound, Host, Hooks, Tag};
 use crate::solid::registry::{self, Entry, Side};
-use crate::solid::{self, Sample};
+use crate::solid::{self, Sample, Solids};
 
 use super::contraption::{self as engine, Parsed};
 use super::minecart_contraption::{self as carts, CARRIER};
@@ -42,7 +41,7 @@ const REFRESH: u64 = 5;
 struct Shown {
     data: Compound,
     parsed: Arc<Parsed>,
-    solid: Arc<Solid>,
+    solid: Solids,
     initial_yaw: f32,
     mode: Mode,
     width: f32,
@@ -130,7 +129,16 @@ pub fn client_tick(host: &dyn mod_api::ClientHost) {
             Side::Client,
             dimension,
             carts::key_of(*id),
-            Entry { controller: carts::key_of(*id), solid: shown.solid.clone(), anchor: shown.anchor, sample, seen: now, token: 0 },
+            Entry {
+                controller: carts::key_of(*id),
+                solid: shown.solid.whole.clone(),
+                anchor: shown.anchor,
+                sample,
+                seen: now,
+                token: 0,
+                parts: shown.solid.parts.clone(),
+                part: None,
+            },
         );
         solid::client::note_dimension(dimension);
     }
@@ -179,10 +187,10 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State, now: i64) {
             }
             _ => HashMap::new(),
         };
-        let solid = Arc::new(solid::build_solid(&carried.moving, Some(Axis::Y), &|s: &BlockState| {
+        let solid = solid::build_solid(&carried.moving, Some(Axis::Y), &|s: &BlockState| {
             let boxes: Option<Arc<[Aabb]>> = shapes.get(&solid::shapes::text(s)).cloned();
             boxes.unwrap_or_else(|| solid::shapes::boxes_of(s))
-        }));
+        });
         state.shown.insert(
             id,
             Shown {
@@ -215,7 +223,7 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
     if event.entity.kind != CARRIER {
         return mod_api::Flow::Continue;
     }
-    let (parsed, outer, pitch, initial, along) = {
+    let (parsed, outer, yaw, pitch, initial, along) = {
         let state = lock();
         let Some(shown) = state.shown.get(&event.entity.id) else { return mod_api::Flow::Continue };
         // The pose is turned with the carrier's body (R(-body)); the structure wants, in Create's order, the initial
@@ -225,7 +233,7 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
         // The cart's motion back through those turns (`reverseRotation`).
         let ops = [Op::RotateY(-yaw), Op::RotateZ(pitch), Op::RotateY(shown.initial_yaw)];
         let along = vector_to_local(shown.moved, &ops);
-        (shown.parsed.clone(), event.entity.body_yaw - yaw, pitch, shown.initial_yaw, along)
+        (shown.parsed.clone(), event.entity.body_yaw - yaw, yaw, pitch, shown.initial_yaw, along)
     };
     // SAFETY: `draw` is dropped before this function returns, inside the borrow of `event.draw`.
     let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };
@@ -244,7 +252,9 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
     super::actor_draw::set_motion(super::actor_draw::Motion::Along(along));
     // No block has this place: the doors of this cart's structure.
     let doors = Some([event.entity.id as i32, i32::MIN, 0]);
-    engine::draw_blocks(&adapter, &mut draw, &parsed, [-0.5, 0.0, -0.5], doors);
+    // What hangs on it keeps to the world: these turns undone, the last first.
+    let upright = [(Axis::Y, -initial), (Axis::Z, -pitch), (Axis::Y, yaw)];
+    engine::draw_turned(&adapter, &mut draw, &parsed, [-0.5, 0.0, -0.5], doors, &upright);
     draw.pop();
     mod_api::Flow::Cancel
 }

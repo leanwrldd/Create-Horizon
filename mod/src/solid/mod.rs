@@ -37,7 +37,9 @@ pub(crate) mod shapes;
 use create_kinetics::rules::collider_obb::Aabb;
 use create_kinetics::rules::solid::{Solid, SolidBlock, collide_bounding_box};
 use create_kinetics::rules::burner_head::shortest_angle_diff;
+use create_kinetics::rules::stabilized::Hung;
 use create_kinetics::{Axis, Pos};
+use std::sync::Arc;
 
 /// Where a structure is at a game time and a tick before it, as a controller reports it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,20 +167,32 @@ pub(crate) fn light_copy(id: &str, nbt: &crate::compat::Compound) -> crate::comp
     crate::compat::ModBlockEntity { id: id.to_owned(), nbt: out, items: Vec::new(), data: Vec::new() }
 }
 
-/// The solid of a structure: its blocks' boxes by `shape`, widened round the axis when it turns.
+/// The solid of a structure, and of each thing that hangs on it.
+#[derive(Clone)]
+pub(crate) struct Solids {
+    pub whole: Arc<Solid>,
+    pub parts: Arc<[registry::Part]>,
+}
+
+/// The solid of a structure: its blocks' boxes by `shape`, widened round the axis when it turns. What hangs on it
+/// doesn't.
 pub(crate) fn build_solid(
     moving: &crate::machines::contraption::Moving,
     turn_axis: Option<Axis>,
-    shape: &dyn Fn(&create_kinetics::rules::contraption::State) -> std::sync::Arc<[Aabb]>,
-) -> Solid {
-    let boxes: Vec<std::sync::Arc<[Aabb]>> = moving.blocks.iter().map(|b| shape(&b.state)).collect();
-    let blocks: Vec<SolidBlock<'_>> = moving
-        .blocks
-        .iter()
-        .zip(&boxes)
-        .map(|(b, boxes)| SolidBlock { local: b.local, name: &b.state.name, boxes })
-        .collect();
-    Solid::build(&blocks, turn_axis)
+    shape: &dyn Fn(&create_kinetics::rules::contraption::State) -> Arc<[Aabb]>,
+) -> Solids {
+    let boxes: Vec<Arc<[Aabb]>> = moving.blocks.iter().map(|b| shape(&b.state)).collect();
+    let mut whole: Vec<SolidBlock<'_>> = Vec::new();
+    let mut parts: Vec<Vec<SolidBlock<'_>>> = moving.hung.iter().map(|_| Vec::new()).collect();
+    for ((b, boxes), hung) in moving.blocks.iter().zip(&boxes).zip(moving.hangs()) {
+        hung.map_or(&mut whole, |i| &mut parts[i]).push(SolidBlock { local: b.local, name: &b.state.name, boxes });
+    }
+    let hanging = moving.hung.iter().zip(&parts);
+    let part = |(hung, blocks): (&Hung, &Vec<_>)| registry::Part {
+        bearing: hung.bearing,
+        solid: Arc::new(Solid::build(blocks, None)),
+    };
+    Solids { whole: Arc::new(Solid::build(&whole, turn_axis)), parts: hanging.map(part).collect() }
 }
 
 /// `Entity.collideBoundingBox` against the world's blocks.

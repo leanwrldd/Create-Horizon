@@ -15,9 +15,8 @@
 //!   and Create's blocks turn with (`facing`, `axis`, `rotation`, the four sides, rails,
 //!   `axis_along_first`, `horizontal_axis`); another mod's block with a property of its own that
 //!   needs turning isn't.
-//! - No stabilised sub-contraptions (`canBeStabilized` is `stabiliseStableContraptions`, off by
-//!   default, and the Mechanical Bearing's own check is not ported). A gantry carriage and its shafts
-//!   are (`rules::gantry::targets`); a running controller is not (`World::running`).
+//! - A gantry carriage and its shafts come along (`rules::gantry::targets`); a running controller doesn't
+//!   (`World::running`).
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
@@ -616,6 +615,8 @@ pub fn can_stick_to(a: &State, b: &State) -> bool {
 #[derive(Debug, Default)]
 pub struct Found {
     pub blocks: Vec<(Pos, State)>,
+    /// The bearings that let what is in front of them hang (`pendingSubContraptions`), with their facings.
+    pub bearings: Vec<(Pos, Dir)>,
 }
 
 /// What differs between the contraptions that use [`search`].
@@ -632,6 +633,9 @@ pub struct Config<'a> {
     pub preexisting: usize,
     /// Positions that need no search: they are already in the structure.
     pub known: HashSet<Pos>,
+    /// `canBeStabilized`, for a Mechanical Bearing's facing and place: what it holds isn't a part of this structure but hangs
+    /// from it (`rules::stabilized`). `None` where none does.
+    pub stabilized: Option<&'a dyn Fn(Dir, Pos) -> bool>,
 }
 
 /// `Contraption.searchMovedStructure`. `Err` carries `AssemblyException`s.
@@ -712,10 +716,14 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
                 add(relative(pos, side, 1), &mut frontier, &mut queued);
             }
         }
-        // A bearing takes the block in front of it along (it is not stabilised here).
+        // `moveBearing`: a bearing takes the block in front of it along, or lets it hang.
         if state.name == "create:mechanical_bearing" {
             if let Some(facing) = state.dir("facing") {
-                add(relative(pos, facing, 1), &mut frontier, &mut queued);
+                if config.stabilized.is_some_and(|stabilized| stabilized(facing, pos)) {
+                    found.bearings.push((pos, facing));
+                } else {
+                    add(relative(pos, facing, 1), &mut frontier, &mut queued);
+                }
             }
         }
         // A gantry carries its carriage and shafts (`moveGantryPinion`, `moveGantryShaft`).
@@ -1403,6 +1411,7 @@ mod tests {
             frontier: vec![anchor],
             preexisting: 0,
             known: HashSet::new(),
+            stabilized: None,
         }
     }
 

@@ -20,6 +20,7 @@ use create_kinetics::rules::client_motion::{ClientMotion, RiddenFall, kept_footi
 use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::run_over;
+use create_kinetics::rules::stabilized;
 use create_kinetics::rules::solid::{
     Colliding, SetDownNews, Snap, disassembly_pose, disassembly_snap, moved_by_snap, ray_boxes,
 };
@@ -73,8 +74,8 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
     // revision for each copy; an update tag that brings nothing new keeps it).
     let revision = entity.revision();
     let token = revision.identity().wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ revision.changes();
-    let solid = match registry::token(Side::Client, dimension, key) {
-        Some((known, solid)) if known == token => solid,
+    let solids = match registry::token(Side::Client, dimension, key) {
+        Some((known, solids)) if known == token => solids,
         _ => {
             let Some(moving) = Moving::from_nbt(contraption) else { return };
             let shapes = palette_shapes(contraption, "Shape");
@@ -85,13 +86,13 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
                 // `expandBoundsAroundAxis(Axis.Y)` of an assembled carriage.
                 Sample::Oriented { .. } => Some(create_kinetics::Axis::Y),
             };
-            Arc::new(build_solid(&moving, turn_axis, &|state: &State| match shapes.get(&shapes::text(state)) {
+            build_solid(&moving, turn_axis, &|state: &State| match shapes.get(&shapes::text(state)) {
                 Some(boxes) => boxes.clone(),
                 None => shapes::boxes_of(state),
-            }))
+            })
         }
     };
-    registry::put(Side::Client, dimension, key, Entry { controller: pos, solid, anchor, sample, seen: now, token });
+    registry::put(Side::Client, dimension, key, Entry { controller: pos, solid: solids.whole, anchor, sample, seen: now, token, parts: solids.parts, part: None });
     *DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dimension.to_owned();
 }
 
@@ -131,8 +132,10 @@ pub(crate) fn note_clickable(dimension: &str, key: Pos, moving: &Moving, contrap
     remember_blocks(dimension, key, false, moving, &palette_shapes(contraption, "Outline"));
 }
 
+/// The structure's under its `controller`, and those of what hangs on it each under its own key.
 fn remember_blocks(dimension: &str, controller: Pos, elevator: bool, moving: &Moving, outlines: &HashMap<String, Arc<[Aabb]>>) {
-    let blocks: Vec<_> = moving
+    let mut of: Vec<Vec<_>> = vec![Vec::new(); moving.hung.len() + 1];
+    let blocks = moving
         .blocks
         .iter()
         .map(|block| {
@@ -149,13 +152,16 @@ fn remember_blocks(dimension: &str, controller: Pos, elevator: bool, moving: &Mo
                 }
             };
             (block.local, block.state.name.clone(), boxes)
-        })
-        .collect();
-    CLICK_BLOCKS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get_or_insert_with(HashMap::new)
-        .insert((dimension.to_owned(), controller), (elevator, Arc::new(blocks)));
+        });
+    for (block, hung) in blocks.zip(moving.hangs()) {
+        of[hung.map_or(0, |i| i + 1)].push(block);
+    }
+    let mut known = CLICK_BLOCKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let known = known.get_or_insert_with(HashMap::new);
+    for (i, blocks) in of.into_iter().enumerate() {
+        let key = if i == 0 { controller } else { stabilized::part_key(controller, i - 1) };
+        known.insert((dimension.to_owned(), key), (elevator, Arc::new(blocks)));
+    }
 }
 
 /// The block of a structure a client ray met.
@@ -453,10 +459,24 @@ fn colliding() -> std::sync::MutexGuard<'static, Option<HashMap<(String, Pos), C
 /// The server doesn't move players (`PlayerType.SERVER` is skipped), so this is the player's only
 /// owner: the game's own teleport of the player never happens, and the shift is not made twice.
 fn set_down(dimension: &str, pos: Pos, last: &Entry, windmill: bool, now: i64) {
-    if stood_on(dimension, pos, now) {
-        let last = last.pose(last.seen);
-        let done = SetDown { pose: disassembly_pose(&last, windmill), snap: disassembly_snap(&last, windmill), held: None };
-        SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(done);
+    let pose = last.pose(last.seen);
+    let down = (disassembly_pose(&pose, windmill), disassembly_snap(&pose, windmill));
+    remember_set_down(dimension, pos, last, down, now, None);
+}
+
+/// Remembers the shift for who stood on the structure known by `key`, or on what hangs on it: `down` is the pose the
+/// structure was in and the transform its blocks were set down with, `held` until when its solid stays at most.
+fn remember_set_down(dimension: &str, key: Pos, last: &Entry, down: (StructurePose, Snap), now: i64, held: Option<i64>) {
+    let (pose, snap) = down;
+    let hanging = last.parts.iter().enumerate().map(|(i, part)| {
+        let entry = last.hanging(i, part);
+        (stabilized::part_key(key, i), entry.pose(entry.seen), stabilized::snap(&snap, part.bearing), entry)
+    });
+    for (key, pose, snap, entry) in std::iter::once((key, pose, snap, last.clone())).chain(hanging) {
+        if stood_on(dimension, key, now) {
+            let done = SetDown { pose, snap, held: held.map(|until| (key, entry, until)) };
+            SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(done);
+        }
     }
 }
 
@@ -472,14 +492,8 @@ pub fn set_down_news(host: &dyn ClientHost, data: &[u8]) {
     let dimension = host.dimension();
     let now = registry::client_now();
     let Some(last) = registry::take(Side::Client, dimension, news.structure) else { return };
-    if stood_on(dimension, news.structure, now) {
-        let done = SetDown {
-            pose: last.pose(last.seen),
-            snap: news.snap(),
-            held: Some((news.structure, last, now + BLOCKS_WAIT)),
-        };
-        SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(done);
-    }
+    let down = (last.pose(last.seen), news.snap());
+    remember_set_down(dimension, news.structure, &last, down, now, Some(now + BLOCKS_WAIT));
 }
 
 /// `entity.setPos(transformed.x, transformed.y + 1 / 16f, transformed.z)` for each structure set down.
@@ -666,7 +680,7 @@ mod tests {
 
     fn report(dimension: &str, key: Pos, solid: &Arc<Solid>, sample: Sample, now: i64) {
         let sample = registry::get(Side::Client, dimension, key).map_or(sample, |last| sample.after(&last.sample, now - last.seen));
-        registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: [0; 3], sample, seen: now, token: 0 });
+        registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: [0; 3], sample, seen: now, token: 0, parts: Arc::default(), part: None });
     }
 
     fn sample(motion: &Motion, t: f64) -> Sample {
@@ -767,7 +781,7 @@ mod tests {
             x += step;
             yaw += 12.0 * step as f32;
             let sample = Sample::Oriented { now: [x, 64.0, 0.0], prev: [prev, 64.0, 0.0], initial_yaw: 0.0, yaw, prev_yaw, pitch: 0.0, prev_pitch: 0.0 };
-            registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: [0; 3], sample, seen: now, token: 0 });
+            registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: [0; 3], sample, seen: now, token: 0, parts: Arc::default(), part: None });
             tick(&mut rider, now, &mut |motion, _| motion);
             assert!(rider.standing && (rider.position[1] - 65.0).abs() < 0.01, "off at {now}: {:?}", rider.position);
             let local = registry::get(Side::Client, dimension, key).unwrap().pose(now).to_local_vector(rider.position, 1.0, false);
@@ -795,7 +809,7 @@ mod tests {
                     let prev = angle;
                     angle += 4.8;
                     let sample = Sample::Turn { axis: create_kinetics::Axis::Y, now: angle, prev };
-                    registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: key, sample, seen: now, token: 0 });
+                    registry::put(Side::Client, dimension, key, Entry { controller: key, solid: solid.clone(), anchor: key, sample, seen: now, token: 0, parts: Arc::default(), part: None });
                     // The player's own move, then gravity and drag, as the game leaves the velocity.
                     let v = rider.velocity;
                     for i in 0..3 {

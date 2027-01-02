@@ -326,6 +326,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, cell: i3
     if let Some(live) = engine::live(&dimension, pos, nbt) {
         let transform = Transform::translation(relative(live.moving.anchor, facing, cell));
         engine::place_in_world(host, &live.moving, &transform, &mut |_, _, _| false);
+        crate::solid::server::controller_set_down(host, pos, &transform);
     }
     engine::forget_live(&dimension, pos);
 }

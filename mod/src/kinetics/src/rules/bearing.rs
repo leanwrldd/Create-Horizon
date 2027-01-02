@@ -5,14 +5,11 @@
 //! `ControlledContraptionEntity.makeStructureTransform` and `KineticBlockEntity.convertToAngular`.
 //!
 //! No game types: the glue is `native/api/src/machines/bearing.rs`.
-//!
-//! Known differences from Create:
-//! - A Mechanical Bearing inside a structure turning about its own axis is carried as one rigid
-//!   block with what it holds; Create makes a stabilised sub-contraption that keeps its
-//!   orientation (`StabilizedContraption`).
+//! What hangs from another bearing on the structure is `rules::stabilized`.
 
 use std::collections::HashSet;
 
+use crate::rules::stabilized;
 use crate::rules::contraption::{self as contraption, Config, Fail, Found, State, Transform, World, relative};
 use crate::{Axis, Dir, Pos};
 
@@ -68,6 +65,7 @@ pub fn assemble(world: &dyn World, pos: Pos, facing: Dir) -> Result<(Pos, Found)
         frontier,
         preexisting: 0,
         known: HashSet::new(),
+        stabilized: Some(&|other, at| stabilized::on_bearing(facing, other, contraption::sub(at, anchor))),
     };
     let found = contraption::search(world, &config)?;
     Ok((anchor, found))
@@ -153,6 +151,25 @@ mod tests {
         assert_eq!(assemble(&grid, [0, 0, 0], Dir::Up).unwrap().1.blocks.len(), 1);
         grid.0.clear();
         assert!(assemble(&grid, [0, 0, 0], Dir::Up).unwrap().1.blocks.is_empty());
+    }
+
+    #[test]
+    fn what_a_bearing_on_the_wheel_holds_hangs() {
+        let mut grid = Grid(HashMap::new());
+        for (pos, state) in [
+            ([0, 0, -1], "minecraft:slime_block"),
+            ([1, 0, -1], "create:mechanical_bearing[facing=north]"),
+            ([1, 0, -2], "minecraft:oak_planks"),
+            ([-1, 0, -1], "create:mechanical_bearing[facing=west]"),
+            ([-2, 0, -1], "minecraft:stone"),
+        ] {
+            grid.0.insert(pos, State::parse(state));
+        }
+        let (_, found) = assemble(&grid, [0, 0, 0], Dir::North).expect("assembles");
+        assert_eq!(found.bearings, [([1, 0, -1], Dir::North)]);
+        let has = |pos: Pos| found.blocks.iter().any(|(p, _)| *p == pos);
+        assert!(has([1, 0, -1]) && !has([1, 0, -2]), "its own axis: the cabin isn't the wheel's");
+        assert!(has([-1, 0, -1]) && has([-2, 0, -1]), "another axis: rigid");
     }
 
     #[test]

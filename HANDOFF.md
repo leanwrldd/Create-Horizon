@@ -445,6 +445,23 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   `machines/mounted_dispense.rs`.
 - For a test rig: a Dispenser keeps the last item of a stackable kind unless the structure can refill it, as in Create. Give it more than one.
 
+### Ferris wheels: bearings that keep their load upright (2027-01-02)
+
+- A Mechanical, Windmill or Clockwork Bearing on a turning structure, facing along the axis the structure turns about, holds its load upright
+  (`BearingContraption`'s `StabilizedContraption`, a contraption of its own in Create). Before, its load was part of the wheel and turned over with it.
+- Here the load stays in the structure's `Moving` as a part (`Moving.hung`, `rules/stabilized.rs`): which bearing, which cells. The part's pose is the structure's
+  with the turn undone about the bearing. What asks where a block is goes through that: the drawing (`draw_turned`), the collision (`solid`, one `Part` each, kept in the
+  registry under `stabilized::part_key`), seats, clicks, actors, Portable Interfaces, and setting down (`place_in_world` places each part on its own).
+- Also on a Clockwork Bearing's hands, and on a cart for bearings facing up or down. The bearings' own tops are drawn on a structure now; they were missing.
+- **Setting a structure down left the mobs on it behind**, where its blocks no longer were: `forget_live` dropped the collision entry before the mobs were moved with it.
+  Every `set_down` now calls `solid::server::controller_set_down` with the transform its blocks got, before `forget_live`. Players were moved already (by their client).
+- Played on `native-fe2aeab-9a76c74cad37` and `effcc34009ee`, no panics: a wheel with four cabins both ways; standing in a cabin for a full turn and being set down in it; a seat; a
+  cow and pigs; a chest (contents kept, the drill's cobblestone put in it); a drill under a cabin; a bearing held by a cabin; set down at a quarter turn; a save and
+  relaunch mid-turn; a clock hand's load; a cart's round a bend; a pig on a plain turntable set down at 65 degrees.
+- Not seen: windmills as the wheel, the elevator's, gantry's and pulley's mobs as they are set down (same call), a second player in a cabin.
+- Known differences: the load shares the structure's storage; on a cart a bearing facing sideways doesn't hold its load upright.
+- For a test rig: place the Creative Motor with its speed in the `setblock` (`{GeneratedSpeed:2.0f,ScrollValue:2}`); one set afterwards runs at 16 RPM for a tick or two.
+
 ### How items lie on belts, depots and the like (2027-01-01)
 
 - `rules/lying_item.rs` and `machines/item_look.rs` say how an item is drawn on a belt, depot, ejector, Item Drain and saw, as Create's renderers do:

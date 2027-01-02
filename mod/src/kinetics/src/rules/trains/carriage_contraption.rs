@@ -315,7 +315,7 @@ mod tests {
             }
         }
         let anchoring = |_: Pos| false;
-        let config = Config { forced: None, anchoring: &anchoring, frontier: vec![[0, 0, 0]], preexisting: 0, known: Default::default() };
+        let config = Config { forced: None, anchoring: &anchoring, frontier: vec![[0, 0, 0]], preexisting: 0, known: Default::default(), stabilized: None };
         let found = search(&Row, &config).expect("search");
         let at: Vec<Pos> = found.blocks.iter().map(|(p, _)| *p).collect();
         assert!(at.contains(&[1, 0, 0]) && at.contains(&[-1, 0, 0]), "{at:?}");

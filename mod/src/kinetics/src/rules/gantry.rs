@@ -299,6 +299,7 @@ pub fn assemble(world: &dyn World, pos: Pos, facing: Dir) -> Result<Found, Fail>
         frontier: vec![pos],
         preexisting: 0,
         known: HashSet::new(),
+        stabilized: None,
     };
     search(world, &config)
 }

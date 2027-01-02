@@ -19,16 +19,19 @@ The engine that lifts a group of blocks out of the world, moves or turns it and 
 
 A structure is saved in the controller's block entity in Create's layout (`Anchor`, `Blocks.Palette`,
 `Blocks.BlockList`), is out of the world while it moves, and is drawn by the controller's block entity;
-a reload resumes it. Known differences from Create: nothing collides with a moving structure (no one rides,
-stands on or is pushed by it), blocks in it draw their block entity too and join their textures, no seats with riders or
-movement interactions (actors: see below), only the "move and place" mode, the Cart Assembler is
-in (see below), and a controller destroyed by an explosion loses its structure. A structure can be held still (the `Stalled` flag of the controller, which every controller honours; the Portable Interfaces and the actors use it). Tested in
+a reload resumes it. Players, mobs and items stand on a moving structure and are carried or pushed by it, and go with its
+blocks when it is set down; the hands of a Clockwork Bearing are the exception (nothing stands on them yet). Blocks in it draw their block entity too and join their
+textures. A controller destroyed by an explosion loses its structure. A structure can be held still (the `Stalled` flag of the controller, which every controller honours; the Portable Interfaces and the actors use it). Tested in
 game (build `8d883ba`): extend and retract, sticky pistons and the slime ball, stopping at an obstacle, slime
 structures, the bearing turning and setting down every way, save and reload mid-stroke, and breaking a
 controller while it runs. The gantry, Rope Pulley and Elevator Pulley
 were played on 2026-12-26: each module's header lists its own
 differences. The ones worth knowing:
 
+- **Bearings that hang**: a Mechanical, Windmill or Clockwork Bearing on a turning structure, facing along the axis it
+  turns about, keeps what it holds upright: the cabins of a Ferris wheel (Create's `StabilizedContraption`). Every block of
+  the cabin works as on any structure (seats, chests, actors), and it is set down hanging from its bearing. On a cart only a bearing facing up
+  or down does so. Here such a load shares its structure's storage; in Create it has its own.
 - **Super Glue**: a glue is a box in a level attachment, not an entity, so nothing else can push or kill it; the
   corners come from the block clicked; two clicks wear only the glue in the main hand.
 - **Windmill**: the structure turns at the network's speed, which is its own output unless a faster source drives
@@ -85,8 +88,7 @@ structure; a new block position (or the first movement) calls `visitNewPosition`
 Known differences from Create:
 
 - Setting the structure down (a Wrench click, the pulley or gantry broken, the rotation gone) stops its actors
-  first, but a **reload** of the controller starts every actor afresh. A piston doesn't stop its actors when
-  its rotation reverses (Create's `LinearActuatorBlockEntity.onSpeedChanged` does); the pulley and gantry do.
+  first, but a **reload** of the controller starts every actor afresh.
 - An elevator cabin held while it arrives doesn't ease onto its floor until it is let go. A held gantry isn't
   tested against the world's blocks (Create tests it every tick, with the structure's motion vector, even while
   it stands still).

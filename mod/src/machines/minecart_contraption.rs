@@ -39,7 +39,7 @@ use std::sync::{LazyLock, Mutex};
 
 use create_kinetics::rules::cart_assembler::{self as rules, Mode};
 use create_kinetics::rules::contraption::{self as search, Config, Fail, State, Transform};
-use create_kinetics::rules::seat;
+use create_kinetics::rules::{seat, stabilized};
 use create_kinetics::{Axis, Dir, Pos};
 use super::advancements;
 use crate::compat::TextExt;
@@ -273,6 +273,7 @@ pub fn assemble(
             frontier: vec![util::add(anchor, [0, 1, 0])],
             preexisting: 0,
             known: HashSet::new(),
+            stabilized: Some(&|facing, _| stabilized::on_cart(facing)),
         };
         search::search(&world, &config)?
     };
@@ -322,7 +323,7 @@ pub fn assemble(
             initial = rules::dir_of_yaw(degrees as f32);
         }
     }
-    let carried = Carried {
+    let mut carried = Carried {
         moving,
         initial_yaw: rules::yaw_of(initial) as i32,
         mode,
@@ -340,6 +341,10 @@ pub fn assemble(
     }
     // `removeBlocksFromWorld`: an anchor's cell stays (it is an assembler).
     engine::remove_from_world(host, &carried.moving, &|local| util::add(local, anchor), &mut |_, _, state| state.is(ANCHOR));
+    if !found.bearings.is_empty() {
+        engine::hang(host, &mut carried.moving, &found.bearings);
+        store(host, carrier, &carried);
+    }
     ACTIVE.store(true, Ordering::Relaxed);
     // `AllSoundEvents.CONTRAPTION_ASSEMBLE`.
     util::create_sound_at(host, "contraption_assemble", anchor, 1.0, 1.0);

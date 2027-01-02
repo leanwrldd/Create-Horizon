@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use crate::rules::arm::shortest_angle_diff;
 use crate::rules::contraption::{self, Config, Fail, Found, World, relative};
+use crate::rules::stabilized;
 use crate::{Dir, Pos};
 
 pub const ID: &str = "create:clockwork_bearing";
@@ -175,7 +176,7 @@ pub struct Arms {
     pub minute: Option<(Arm, i32)>,
 }
 
-fn search_arm(world: &dyn World, bearing: Pos, start: Pos, ignore: &HashSet<Pos>) -> Result<Found, Fail> {
+fn search_arm(world: &dyn World, bearing: Pos, own: Dir, start: Pos, ignore: &HashSet<Pos>) -> Result<Found, Fail> {
     let anchoring = move |p: Pos| p == bearing || ignore.contains(&p);
     let mut frontier = Vec::new();
     // `searchMovedStructure`: the first cell starts the search unless it is brittle.
@@ -184,7 +185,9 @@ fn search_arm(world: &dyn World, bearing: Pos, start: Pos, ignore: &HashSet<Pos>
             frontier.push(start);
         }
     }
-    let config = Config { forced: None, anchoring: &anchoring, frontier, preexisting: 0, known: HashSet::new() };
+    let stabilized = |facing, at| stabilized::on_clock(own, facing, contraption::sub(at, start));
+    let config =
+        Config { forced: None, anchoring: &anchoring, frontier, preexisting: 0, known: HashSet::new(), stabilized: Some(&stabilized) };
     contraption::search(world, &config)
 }
 
@@ -192,7 +195,7 @@ fn search_arm(world: &dyn World, bearing: Pos, start: Pos, ignore: &HashSet<Pos>
 /// from the first cell in line beyond the hour hand's line, the hour hand's blocks left out of it.
 pub fn assemble(world: &dyn World, pos: Pos, facing: Dir) -> Result<Arms, Fail> {
     let anchor = relative(pos, facing, 1);
-    let hour = search_arm(world, pos, anchor, &HashSet::new())?;
+    let hour = search_arm(world, pos, facing, anchor, &HashSet::new())?;
     let taken: HashSet<Pos> = hour.blocks.iter().map(|(p, _)| *p).collect();
     let normal = facing.normal();
     let length = hour_arm_length(
@@ -202,7 +205,7 @@ pub fn assemble(world: &dyn World, pos: Pos, facing: Dir) -> Result<Arms, Fail> 
     let mut minute = None;
     if length > 0 {
         let start = relative(pos, facing, length + 1);
-        let found = search_arm(world, pos, start, &taken)?;
+        let found = search_arm(world, pos, facing, start, &taken)?;
         if !found.blocks.is_empty() {
             minute = Some((Arm { anchor: start, found }, length));
         }

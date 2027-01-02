@@ -301,6 +301,7 @@ pub fn assemble(
         frontier,
         preexisting: collected.poles.len(),
         known,
+        stabilized: None,
     };
     let found = contraption::search(world, &config)?;
     Ok((collected, found))

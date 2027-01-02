@@ -608,6 +608,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, offset: f32, initial:
         let anchor = live.moving.anchor;
         let transform = Transform::translation([anchor[0], anchor[1] + initial - grid, anchor[2]]);
         engine::place_in_world(host, &live.moving, &transform, &mut |_, _, _| false);
+        crate::solid::server::controller_set_down(host, pos, &transform);
     }
     engine::forget_live(&dimension, pos);
     let snapshot = {

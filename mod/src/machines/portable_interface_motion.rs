@@ -41,6 +41,8 @@ use crate::compat::{BlockEntityDraw, Compound, Hooks, Host, ModBlockEntity, Tag}
 use create_kinetics::rules::collider::StructurePose;
 use create_kinetics::rules::contraption::State;
 
+use create_kinetics::rules::stabilized::{self, Hung};
+
 use super::contraption::Moving;
 use super::portable_interface as stationary;
 use crate::util;
@@ -192,6 +194,7 @@ pub(super) fn end_reach() {
 }
 
 /// Where a structure is at a game time, for a controller.
+#[derive(Clone, Copy)]
 pub enum Pose<'a> {
     /// A structure that slides: the world position of the anchor cell's minimum corner at game time `t`.
     Translating { origin: &'a dyn Fn(f64) -> [f64; 3] },
@@ -204,9 +207,19 @@ pub enum Pose<'a> {
     Oriented { origin: &'a dyn Fn(f64) -> [f64; 3], angle: &'a dyn Fn(f64) -> f64 },
     /// A train's carriage where it is this tick, whatever the time asked for.
     Carriage(&'a StructurePose),
+    /// What hangs from the structure's bearing at `bearing` (`rules::stabilized`): it goes with that and doesn't turn.
+    Hung { parent: &'a Pose<'a>, bearing: Pos },
 }
 
 impl Pose<'_> {
+    /// The pose of the block at `local`: the structure's own, or that of what hangs on it.
+    pub(crate) fn of(&self, hung: &[Hung], local: Pos) -> Pose<'_> {
+        match stabilized::index_of(hung, local) {
+            Some(part) => Pose::Hung { parent: self, bearing: hung[part].bearing },
+            None => *self,
+        }
+    }
+
     /// The world position of the centre of the structure's block at `local` (relative to the anchor).
     pub(crate) fn centre(&self, t: f64, local: Pos) -> [f64; 3] {
         let l = local.map(f64::from);
@@ -226,13 +239,17 @@ impl Pose<'_> {
                 [o[0] + 0.5 + turned[0], o[1] + 0.5 + turned[1], o[2] + 0.5 + turned[2]]
             }
             Pose::Carriage(at) => at.to_global_vector(l.map(|c| c + 0.5), 1.0, false),
+            Pose::Hung { parent, bearing } => {
+                let at = parent.centre(t, *bearing);
+                [0, 1, 2].map(|i| at[i] + f64::from(local[i] - bearing[i]))
+            }
         }
     }
 
     /// How a vector fixed in the structure is turned at `t`.
     pub(crate) fn rotate(&self, t: f64, v: [f64; 3]) -> [f64; 3] {
         match self {
-            Pose::Translating { .. } => v,
+            Pose::Translating { .. } | Pose::Hung { .. } => v,
             Pose::Turning { axis, angle, .. } => rules::rotate_vec(v, *axis, angle(t)),
             Pose::Oriented { angle, .. } => rules::rotate_vec(v, Axis::Y, angle(t)),
             Pose::Carriage(at) => at.apply_rotation(v, 1.0),
@@ -243,7 +260,7 @@ impl Pose<'_> {
     /// actors (`actor.rs`).
     pub(crate) fn unrotate(&self, t: f64, v: [f64; 3]) -> [f64; 3] {
         match self {
-            Pose::Translating { .. } => v,
+            Pose::Translating { .. } | Pose::Hung { .. } => v,
             Pose::Turning { axis, angle, .. } => rules::rotate_vec(v, *axis, -angle(t)),
             Pose::Oriented { angle, .. } => rules::rotate_vec(v, Axis::Y, -angle(t)),
             Pose::Carriage(at) => at.reverse_rotation(v, 1.0),
@@ -320,7 +337,7 @@ fn tick_each(
         }
         any = true;
         let Some(facing) = block.state.dir("facing") else { continue };
-        stalled |= tick_one(host, dimension, controller, pose, now, block.local, &block.state, facing, train_speed);
+        stalled |= tick_one(host, dimension, controller, &pose.of(&moving.hung, block.local), now, block.local, &block.state, facing, train_speed);
     }
     if any && now.rem_euclid(200) == 0 {
         with_actors(|actors| actors.retain(|_, memory| now - memory.seen < STALE));

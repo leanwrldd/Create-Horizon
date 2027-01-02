@@ -17,6 +17,7 @@
 use std::cell::Cell;
 
 use create_kinetics::rules::actor::{self, Seen};
+use create_kinetics::rules::portable_interface::rotate_vec;
 use super::contraption::MovedBlock;
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{BlockEntityDraw, Hooks, Host};
@@ -48,6 +49,17 @@ impl Motion {
     /// What slides along `facing`, `speed` blocks a tick.
     pub fn along(facing: Dir, speed: f32) -> Motion {
         Motion::Along(facing.normal().map(|n| f64::from(n) * f64::from(speed)))
+    }
+
+    /// How what hangs from the bearing at `bearing` of a structure that moves like this does, in its own frame, which
+    /// `upright` turns back from the structure's.
+    pub fn hung(self, bearing: Pos, upright: &[(Axis, f32)]) -> Motion {
+        let way = match self {
+            Motion::Turn { axis, radians } => actor::turning_motion(axis, radians, bearing),
+            Motion::Along(way) => way,
+            _ => return self,
+        };
+        Motion::Along(upright.iter().fold(way, |way, (axis, degrees)| rotate_vec(way, *axis, -f64::from(*degrees))))
     }
 
     /// How the actor at `local` that faces `facing` moves with it.

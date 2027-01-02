@@ -264,6 +264,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, offset: 
         }
         false
     });
+    crate::solid::server::controller_set_down(host, pos, &transform);
     engine::forget_live(&dimension, pos);
     Some(settled)
 }

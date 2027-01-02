@@ -13,8 +13,6 @@
 //! Known differences from Create:
 //! - A stopped bearing waits half a second of no rotation (`QUIET_TICKS`) before it sets the
 //!   structure down, so that a reload or a network being solved again doesn't drop it.
-//! - A bearing inside a structure is carried as a rigid block, not as a stabilised
-//!   sub-contraption (`StabilizedBearingMovementBehaviour`).
 //! - The assembly exception is shown on the action bar of the players near and in the goggle
 //!   overlay (`goggles.rs`, `IDisplayAssemblyExceptions`), with or without goggles.
 //!
@@ -33,10 +31,10 @@ use create_kinetics::rules::carried_block;
 use create_kinetics::rules::windmill as windmill_rules;
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
-use create_kinetics::{Dir, Kind, Node, Pos};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 use super::advancements;
 use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
     Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StandaloneModelsEvent,
     StateForPlacementEvent, Tag, UseItemOnEvent,
@@ -87,6 +85,30 @@ fn put(entity: &mut ModBlockEntity, key: &str, value: Tag) {
     if util::differs(&entity.nbt, key, &value) {
         entity.nbt.insert(key.into(), value);
     }
+}
+
+/// The top of a bearing that is a block of a structure, under the block's pose. A Mechanical Bearing's
+/// (`StabilizedBearingMovementBehaviour`) keeps still as its structure turns, where `upright` undoes that; the others are
+/// drawn as at rest, with their shaft (`BearingRenderer`).
+pub(super) fn draw_carried(host: &dyn Host, draw: &mut BlockEntityDraw, block: &engine::MovedBlock, upright: &[(Axis, f32)]) {
+    let id = block.state.name.as_str();
+    if !is_bearing(id) && id != create_kinetics::rules::clockwork::ID {
+        return;
+    }
+    let Some(facing) = block.state.dir("facing") else { return };
+    draw.push();
+    if id != MECHANICAL {
+        crate::draw::draw_resting_shaft_half(host, draw, facing.opposite(), block.local);
+    }
+    for (axis, degrees) in upright {
+        draw.rotate_about(axis.unit(), *degrees, CENTRE);
+    }
+    let (up_axis, degrees) = bearing_rules::up_to(facing);
+    if degrees != 0.0 {
+        draw.rotate_about(up_axis.unit(), degrees, CENTRE);
+    }
+    host.draw_model(draw, top_of(id), 0xFF_FFFF);
+    draw.pop();
 }
 
 struct Saved {
@@ -224,6 +246,7 @@ fn assemble(
     }
     advancements::assembled(host, pos, &moving);
     engine::remove_from_world(host, &moving, &|local| add(local, anchor), &mut |_, _, _| false);
+    engine::hang(host, &mut moving, &found.bearings);
     engine::set_live(&dimension, pos, moving.clone());
     entity
         .nbt
@@ -239,7 +262,7 @@ fn assemble(
 }
 
 /// Sets the structure of the bearing at `pos` down turned by `angle`, as
-/// `ControlledContraptionEntity.disassemble` does.
+/// `ControlledContraptionEntity.disassemble` does. A windmill's goes back unturned (`disassemble` zeroes its angle first).
 fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, angle: f32) {
     let dimension = host.dimension().to_owned();
     // `Contraption.stop`: the actors on the structure stop first.
@@ -250,6 +273,7 @@ fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, angle: f
     if let Some(live) = engine::live(&dimension, pos, nbt) {
         let transform: Transform = bearing_rules::disassembly(live.moving.anchor, facing, angle);
         engine::place_in_world(host, &live.moving, &transform, &mut |_, _, _| false);
+        crate::solid::server::controller_set_down(host, pos, &transform);
     }
     engine::forget_live(&dimension, pos);
 }
@@ -360,7 +384,7 @@ impl Hooks for Bearing {
 
         // A click on a running bearing sets it down (`MechanicalBearingBlock.useItemOn`).
         if state.running && state.disassemble {
-            let angle = angle_at(&state, psi_motion::moving_rpm(entity, rpm), now as f64);
+            let angle = if windmill { 0.0 } else { angle_at(&state, psi_motion::moving_rpm(entity, rpm), now as f64) };
             set_down(host, pos, &entity.nbt.clone(), facing, angle);
             stop(entity, now);
             host.block_entity_sync(pos);
@@ -508,7 +532,7 @@ impl Hooks for Bearing {
                 actor_draw::Motion::Turn { axis: facing.axis(), radians: (rate as f32).to_radians() }
             });
             doors = parsed.has_sliding_door();
-            engine::draw_blocks(host, draw, &parsed, base, Some(event.pos));
+            engine::draw_turned(host, draw, &parsed, base, Some(event.pos), &[(facing.axis(), -still_angle)]);
             draw.still();
             draw.pop();
         }
@@ -531,8 +555,7 @@ impl Hooks for Bearing {
         let Some(parsed) = engine::parsed(event.pos, event.entity) else {
             return;
         };
-        let e = parsed.extent;
-        let reach = (0..6).map(|i| e[i].abs()).max().unwrap_or(0) + 2;
+        let reach = parsed.reach() + 2;
         for i in 0..3 {
             let rel = parsed.moving.anchor[i] - event.pos[i];
             event.bounds[i] = event.bounds[i].min((rel - reach) as f32);
@@ -629,7 +652,11 @@ impl Hooks for Bearing {
             return Flow::Continue;
         };
         let now = util::game_time(host);
-        let angle = angle_at(&state, psi_motion::moving_rpm(&entity, kinetic::speed(&entity)), now as f64);
+        let angle = if entity.id == WINDMILL {
+            0.0
+        } else {
+            angle_at(&state, psi_motion::moving_rpm(&entity, kinetic::speed(&entity)), now as f64)
+        };
         set_down(host, pos, &entity.nbt, facing, angle);
         Flow::Continue
     }

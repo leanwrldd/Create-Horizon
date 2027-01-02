@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use super::actor::Vec3;
 use super::collider::{BlockProps, CollideFacts, Rotation, StructurePose, bounce_multiplier, rotate};
 use super::collider_obb::{Aabb, CollisionList, vadd, vsub};
+use super::contraption::Transform;
 use crate::{Axis, Pos};
 
 /// The speed Create uses for `Contraption.bounds` is a union of unit cells; the entity's box in
@@ -389,6 +390,11 @@ impl Snap {
         Snap { offset, axis: Some(Axis::Y), angle: quarters.rem_euclid(4) * 90 }
     }
 
+    /// The transform blocks were set down with.
+    pub fn of(transform: &Transform) -> Snap {
+        Snap { offset: transform.offset, axis: Some(transform.axis), angle: transform.quarters * 90 }
+    }
+
     /// `apply(Vec3 localVec)`: `applyWithoutOffset(localVec).add(offset)`, the turn about the
     /// centre of the cell (`VecHelper.rotateCentered`).
     pub fn apply(&self, local: Vec3) -> Vec3 {
@@ -695,6 +701,20 @@ mod tests {
         assert_eq!((at_90.angle, at_90.axis, at_90.offset), (90, Some(Axis::Y), [4, 5, 6]));
         let moved = moved_on_disassembly(&pose, false, [4.5, 5.5, 4.5]);
         assert!(close(moved, [4.5, 5.5 + SIXTEENTH, 4.5], 1e-3), "{moved:?}");
+    }
+
+    #[test]
+    fn who_stands_on_a_structure_goes_where_its_blocks_go() {
+        // Stopped at 65 degrees and set down at 90: what stood on a block stands on that block.
+        let at = [720, 222, 336];
+        let transform = Transform::from_angle(at, Axis::Y, 65.0);
+        let pose = StructurePose::turning(at.map(f64::from), Axis::Y, 65.0, 65.0);
+        assert_eq!(Snap::of(&transform), disassembly_snap(&pose, false));
+        let block = [-2, 1, 1];
+        let stood = pose.to_global_vector([-1.5, 2.0, 1.5], 1.0, false);
+        let now = moved_by_snap(&pose, &Snap::of(&transform), stood);
+        let placed = transform.apply(block).map(f64::from);
+        assert!(close(now, [placed[0] + 0.5, placed[1] + 1.0 + SIXTEENTH, placed[2] + 0.5], 1e-3), "{now:?} {placed:?}");
     }
 
     #[test]
