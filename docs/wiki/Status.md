@@ -11,7 +11,7 @@ the content build and the native build. An in-game test on 2026-11-15 (MCP-drive
 content mod loading with no errors and every module doing its main job: encasing, clutch and gearshift
 on redstone, chain drives and the adjustable gearshift's ratio, the gauges, milling, crushing, fan pushing,
 pulling and washing, basin and mixer (unheated and heated brass), burner fuel and Blaze Cakes, ore drops and
-the building blocks. Not tested yet: mobs in crushing wheels, the fan on players, the nozzle's air, the
+the building blocks. Not tested yet: the fan on players, the nozzle's air, the
 stressometer under load, food, zinc generation. A second test the same day found wave 2 working: tanks and
 their windows, pipes and the pump, the drill, both saws, the press over a basin, belt and depot, belt hand-off
 and hoppers on a depot, and the Blaze Burner's head in every lit state. Fixed after it, not yet re-tested: a

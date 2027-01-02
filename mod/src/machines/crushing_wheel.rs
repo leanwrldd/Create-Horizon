@@ -8,13 +8,10 @@
 //! Known differences from Create:
 //! - Items lying inside the controller are taken in at once by a scan (every 2 ticks), not pulled
 //!   to the middle first; mobs are found by a scan every 4 ticks (`entityInside` has no host here).
-//! - The controller's collision is Create's fixed floor (`CRUSHING_WHEEL_CONTROLLER_COLLISION`); Create
-//!   makes it empty for the entity being crushed. A mob is pushed along the facing (not a player,
-//!   whom Horizon lets only their own client move) and hurt, and moved to the exit just before the
-//!   killing blow so its drops land there.
+//! - Create makes the controller's collision empty for the entity being crushed. Here a mob is put just past its surface,
+//!   which then no longer stops it, and a player gets a collision exclusion on both sides ([`open_for`]).
 //! - Only living entities are crushed (Create also hits arrows and the like).
 //! - The entity being crushed is forgotten on a reload.
-//! - The wheel's recipe is Create's mechanical crafting one, which needs the Mechanical Crafter.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -29,8 +26,8 @@ use super::advancements;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
-    ContainerAcceptsEvent, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
-    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    ContainerAcceptsEvent, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer, NetFromServerEvent,
+    PlayerTickEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
 
 use crate::{kinetic, recipes, util};
@@ -61,6 +58,11 @@ const MOB_SCAN: i64 = 4;
 const SUPPORT_CHECK: i64 = 20;
 /// Ticks an item the controller threw out is left alone (`BypassCrushingWheel`).
 const BYPASS_TICKS: i64 = 40;
+
+/// Tells a player's client which controller crushes them ([`Grip`], or nothing).
+const CHANNEL: &str = "create:crushed";
+/// Ticks a player is let through for after the last one they were crushed in.
+const OPEN_TICKS: i64 = 3;
 
 struct Crushing;
 
@@ -100,6 +102,112 @@ fn with_runtime<T>(dimension: &'static str, pos: Pos, f: impl FnOnce(&mut Runtim
         .get_or_insert_with(HashMap::new)
         .entry((dimension, pos))
         .or_default())
+}
+
+// --- letting a player through ---------------------------------------------------------------
+
+/// What holds a player: the controller, where it faces and its `crushingspeed`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Grip {
+    pos: Pos,
+    facing: Dir,
+    speed: f32,
+}
+
+impl Grip {
+    fn write(&self) -> Vec<u8> {
+        let facing = Dir::ALL.iter().position(|dir| *dir == self.facing).unwrap_or(0) as u8;
+        let mut data: Vec<u8> = self.pos.into_iter().flat_map(i32::to_le_bytes).collect();
+        data.extend(self.speed.to_le_bytes());
+        data.push(facing);
+        data
+    }
+
+    fn read(data: &[u8]) -> Option<Self> {
+        let data: [u8; 17] = data.try_into().ok()?;
+        let word = |i: usize| std::array::from_fn(|k| data[i * 4 + k]);
+        let speed = f32::from_le_bytes(word(3));
+        Some(Self {
+            pos: std::array::from_fn(|i| i32::from_le_bytes(word(i))),
+            facing: *Dir::ALL.get(usize::from(data[16]))?,
+            speed: speed.is_finite().then_some(speed)?,
+        })
+    }
+
+    /// The velocity of what it holds at `at`.
+    fn velocity(&self, at: [f64; 3], sneaking: bool) -> [f64; 3] {
+        rules::stuck(self.facing, rules::pull(self.facing, self.speed, at, centre(self.pos), !sneaking))
+    }
+}
+
+/// The players being crushed, and the game time to close the controller for them again at.
+static OPEN: Mutex<Option<HashMap<u128, (Grip, i64)>>> = Mutex::new(None);
+
+/// On a client: what holds its player, and whether that is news.
+struct Held {
+    grip: Option<Grip>,
+    news: bool,
+}
+
+static HELD: Mutex<Held> = Mutex::new(Held { grip: None, news: false });
+
+/// The collision of the controller's own cell, as `set_collision_exclusions` wants its boxes.
+fn hole(grip: Option<Grip>) -> Vec<[f64; 6]> {
+    grip.map(|grip| {
+        let [lo, hi] = rules::cell(grip.pos, 0.0);
+        [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]
+    })
+    .into_iter()
+    .collect()
+}
+
+/// Both halves of a player's collision exclusion: the server's, and a message to their client for its own.
+fn set_hole(host: &mut dyn Host, uuid: u128, grip: Option<Grip>) {
+    let server = host.new_server();
+    if let Some(player) = server.player(uuid) {
+        let _ = player.entity().set_collision_exclusions(server, &hole(grip));
+    }
+    let data = grip.as_ref().map(Grip::write).unwrap_or_default();
+    let _ = host.net_send_to_player(uuid, CHANNEL, &data);
+}
+
+/// Lets the player through the controller for now (`getCollisionShape`: empty for `processingEntity`).
+fn open_for(host: &mut dyn Host, uuid: u128, grip: Grip, now: i64) {
+    let before = {
+        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        open.get_or_insert_default().insert(uuid, (grip, now + OPEN_TICKS))
+    };
+    if before.map(|(held, _)| held) != Some(grip) {
+        set_hole(host, uuid, Some(grip));
+    }
+}
+
+/// The client half: a player moves themselves, so this is where they sink (`processingEntity.setDeltaMovement` on the
+/// client). Right before they move, since each hit sends them the server's knockback, which Create slows down too.
+pub(crate) fn player_tick_pre(host: &mut dyn mod_api::ClientHost, player: mod_api::PlayerRef) {
+    if host.local_player() != Some(player) {
+        return;
+    }
+    let (grip, news) = {
+        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        (held.grip, std::mem::take(&mut held.news))
+    };
+    if news {
+        let _ = host.set_collision_exclusions(&hole(grip));
+    }
+    let Some(grip) = grip else { return };
+    let me = player.entity();
+    if let Some(at) = me.position(&*host) {
+        // Somewhere else altogether, another world maybe, whose server knows nothing of this.
+        let centre = centre(grip.pos);
+        if (0..3).any(|i| (at[i] - centre[i]).abs() > 4.0) {
+            HELD.lock().unwrap_or_else(PoisonError::into_inner).grip = None;
+            let _ = host.set_collision_exclusions(&[]);
+            return;
+        }
+        let sneaking = me.is_shift_key_down(&*host) == Some(true);
+        host.set_local_player_velocity(grip.velocity(at, sneaking));
+    }
 }
 
 // --- helpers --------------------------------------------------------------------------------
@@ -469,47 +577,50 @@ fn eject(host: &mut dyn Host, pos: Pos, facing: Dir, slots: &mut [Option<ItemSta
     }
 }
 
-fn float_of(nbt: &Compound, key: &str) -> Option<f32> {
-    util::float(nbt, key)
-}
-
 /// One tick of crushing a mob (`CrushingWheelControllerBlockEntity.tick`, the entity branch).
 /// Answers whether it goes on.
-fn crush_entity(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32, id: u32) -> bool {
+fn crush_entity(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32, id: u32, now: i64) -> bool {
     let dimension = host.dimension();
     let Some(entity) = host.entity(id) else {
         return false;
     };
-    let Some(data) = host.entity_nbt(entity) else {
-        return false;
-    };
-    // `!processingEntity.isAlive()`.
-    if float_of(&data, "Health").is_some_and(|health| health <= 0.0) {
+    if entity.is_alive(host.new_host()) == Some(false) {
         return false;
     }
-    let held = host
-        .entity_bounding_box(entity)
-        .is_some_and(|bounds| rules::boxes_overlap(bounds, rules::cell(pos, rules::HOLD_RANGE)));
-    if !held {
+    let Some(bounds) = host.entity_bounding_box(entity) else {
+        return false;
+    };
+    if !rules::boxes_overlap(bounds, rules::cell(pos, rules::HOLD_RANGE)) {
         return false;
     }
     let centre = centre(pos);
     let at = host.entity_position(entity).unwrap_or(centre);
     let sneaking = host.entity_is_shift_key_down(entity) == Some(true);
-    host.entity_set_velocity(entity, rules::pull(facing, speed, at, centre, !sneaking));
+    let grip = Grip { pos, facing, speed };
+    let living = host.living(entity);
+    let player = living.and_then(|living| living.player(host.new_host()));
+    if let Some(player) = player {
+        // The client owns a player's motion.
+        open_for(host, player.uuid(), grip, now);
+    } else {
+        if let Some(step) = rules::step_in(facing, pos, bounds) {
+            host.entity_teleport_to(entity, std::array::from_fn(|i| at[i] + step[i]), None);
+        }
+    }
 
     let exit = rules::entity_out_pos(centre, facing);
     let damage = rules::CRUSHING_DAMAGE;
-    let health = float_of(&data, "Health").unwrap_or(f32::MAX);
-    let hurt_time = match util::get(&data, "HurtTime") {
-        Some(Tag::Short(t)) => i32::from(*t),
-        _ => 0,
-    };
+    let health = living.and_then(|living| living.health(host.new_host())).unwrap_or(f32::MAX);
+    let hurt_time = entity.hurt_time(host.new_host()).unwrap_or(0);
     // Moved out before it can die, so its drops land at the exit.
     if health - damage <= 0.0 && hurt_time <= 0 {
         host.entity_teleport_to(entity, exit, None);
     }
     host.hurt_entity(dimension, id, damage, CRUSH, None);
+    if player.is_none() {
+        // After the hit, whose knockback would throw it about.
+        host.entity_set_velocity(entity, grip.velocity(at, sneaking));
+    }
     true
 }
 
@@ -569,7 +680,7 @@ fn controller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             }
         }
         if let Some(id) = processing {
-            if !crush_entity(host, pos, facing, speed, id) {
+            if !crush_entity(host, pos, facing, speed, id, now) {
                 with_runtime(dimension, pos, |state| state.entity = None);
             }
         } else if let Some(count) = slots[0].as_ref().map(|stack| stack.count) {
@@ -722,6 +833,34 @@ impl Hooks for Crushing {
         }
     }
 
+    /// Closes the controller again for a player it let go of.
+    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
+        if OPEN.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_none_or(HashMap::is_empty) {
+            return;
+        }
+        let Some(player) = host.acting_player() else { return };
+        let now = util::game_time(host);
+        let over = {
+            let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+            let open = open.get_or_insert_default();
+            let over = open.get(&player.uuid).is_some_and(|(_, until)| *until < now);
+            if over {
+                open.remove(&player.uuid);
+            }
+            over
+        };
+        if over {
+            set_hole(host, player.uuid, None);
+        }
+    }
+
+    fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
+        if event.channel != CHANNEL {
+            return;
+        }
+        *HELD.lock().unwrap_or_else(PoisonError::into_inner) = Held { grip: Grip::read(event.data), news: true };
+    }
+
     /// `RotatedPillarKineticBlock.getStateForPlacement`.
     fn state_for_placement(
         &self,
@@ -745,3 +884,16 @@ impl Hooks for Crushing {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grip_reaches_the_client_whole() {
+        let grip = Grip { pos: [-3, 64, 1_000_000], facing: Dir::West, speed: 1.28 };
+        assert_eq!(Grip::read(&grip.write()), Some(grip));
+        // Nothing: let go. And nothing odd gets through.
+        assert_eq!(Grip::read(&[]), None);
+        assert_eq!(Grip::read(&Grip { speed: f32::NAN, ..grip }.write()), None);
+    }
+}

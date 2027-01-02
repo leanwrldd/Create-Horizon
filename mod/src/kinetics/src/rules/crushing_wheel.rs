@@ -153,6 +153,36 @@ pub fn pull(
     v
 }
 
+/// `CrushingWheelControllerBlock.entityInside`, `makeStuckInBlock`: what is being crushed moves by a twentieth of its
+/// velocity along the facing and by a quarter across it, so it sinks slowly through the wheels.
+pub fn stuck(facing: Dir, mut velocity: [f64; 3]) -> [f64; 3] {
+    for (i, v) in velocity.iter_mut().enumerate() {
+        *v *= if i == facing.axis().index() { f64::from(0.05f32) } else { 0.25 };
+    }
+    velocity
+}
+
+/// How much of the controller's cell its collision fills, from the side things leave by
+/// (`AllShapes.CRUSHING_WHEEL_CONTROLLER_COLLISION`).
+const FILLED: f64 = 13.0 / 16.0;
+
+/// The step that puts something resting on the controller's collision just into it. Create takes the collision away for
+/// what is being crushed; once a box is past a surface the surface stops it no more, which does the same. None while it
+/// isn't there yet or is in already.
+pub fn step_in(facing: Dir, pos: crate::Pos, bounds: [[f64; 3]; 2]) -> Option<[f64; 3]> {
+    let (axis, sign) = (facing.axis().index(), f64::from(facing.sign()));
+    let gap = if sign < 0.0 {
+        bounds[0][axis] - (f64::from(pos[axis]) + FILLED)
+    } else {
+        f64::from(pos[axis]) + 1.0 - FILLED - bounds[1][axis]
+    };
+    (-1e-4..0.03).contains(&gap).then(|| {
+        let mut step = [0.0; 3];
+        step[axis] = (gap + 0.01) * sign;
+        step
+    })
+}
+
 /// Whether the box `a` (min and max corners) meets the box `b` (`AABB.intersects`).
 pub fn boxes_overlap(a: [[f64; 3]; 2], b: [[f64; 3]; 2]) -> bool {
     (0..3).all(|i| a[0][i] < b[1][i] && a[1][i] > b[0][i])
@@ -310,6 +340,23 @@ mod tests {
         // Horizontal: no vertical motion.
         let v = pull(Dir::East, 1.0, [0.2, 0.7, 0.9], [0.5; 3], true);
         assert!((v[0] - 1.0f64.min(0.5)).abs() < 1e-9 && v[1] == 0.0);
+    }
+
+    #[test]
+    fn what_is_crushed_sinks_slowly_through_the_controller() {
+        let v = stuck(Dir::Down, pull(Dir::Down, 1.28, [0.2, 0.7, 0.9], [0.5; 3], true));
+        assert!((v[1] - -0.025).abs() < 1e-6 && (v[0] - 0.0375).abs() < 1e-9);
+        // A pig on the floor of a downward controller, 13 sixteenths up.
+        let pig = |y: f64| [[0.05, y, 0.05], [0.95, y + 0.9, 0.95]];
+        let step = step_in(Dir::Down, [0, 64, 0], pig(64.8125)).unwrap();
+        assert!((step[1] - -0.01).abs() < 1e-9 && step[0] == 0.0);
+        // In the air above it, and in it already.
+        assert_eq!(step_in(Dir::Down, [0, 64, 0], pig(64.95)), None);
+        assert_eq!(step_in(Dir::Down, [0, 64, 0], pig(64.8)), None);
+        // Going east it comes in from the west, 3 sixteenths from that side.
+        let west = [[-0.72, 0.0, 0.1], [0.1775, 0.9, 0.9]];
+        let step = step_in(Dir::East, [0, 0, 0], west).unwrap();
+        assert!((step[0] - 0.02).abs() < 1e-9 && step[1] == 0.0);
     }
 
     #[test]

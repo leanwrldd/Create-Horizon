@@ -856,17 +856,6 @@ fn empty_main_hand(host: &mut dyn Host, player: &NativeServerPlayer, stack: &Ite
     .is_ok()
 }
 
-/// Flywheel's `Translate.nudge`: a tiny offset so overlapping items don't flicker.
-fn nudge(seed: i32) -> [f32; 3] {
-    let mut bits = i64::from(seed).wrapping_mul(31).wrapping_mul(493_286_711);
-    bits = bits
-        .wrapping_mul(bits)
-        .wrapping_mul(4_392_167_121)
-        .wrapping_add(bits.wrapping_mul(98_761));
-    let part = |shift: u32| (((bits >> shift & 7) as f32 + 0.5) / 8.0 - 0.5) * 0.004;
-    [part(16), part(20), part(24)]
-}
-
 /// `Direction.getClockWise` seen from above.
 fn clockwise(dir: Dir) -> Dir {
     match dir {
@@ -918,7 +907,7 @@ pub(crate) fn draw_items(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &M
     let mut at_rest = true;
     if let Some((transport, stack)) = held {
         draw.push();
-        draw.translate(nudge(0));
+        draw.translate(belt::nudge(0));
         let ticked = get(&entity.nbt, HELD).and_then(|held| match held.get(TICKED) {
             Some(Tag::Long(time)) => Some(*time),
             _ => None,
@@ -950,7 +939,7 @@ pub(crate) fn draw_items(host: &dyn Host, draw: &mut BlockEntityDraw, entity: &M
     // The output buffer: a ring of stacks round the middle, each at its own angle.
     for (slot, stack) in outputs {
         draw.push();
-        draw.translate(nudge(slot));
+        draw.translate(belt::nudge(slot));
         draw.rotate_about(UP, 360.0 / 8.0 * slot as f32, ORIGIN);
         draw.translate([0.35, 0.0, 0.0]);
         let mut r = JavaRandom::new(i64::from(slot) + 1);
@@ -1022,7 +1011,7 @@ mod tests {
 
     #[test]
     fn nudge_zero_is_the_same_small_step_on_every_axis() {
-        assert_eq!(nudge(0), [-0.00175; 3]);
+        assert_eq!(belt::nudge(0), [-0.00175; 3]);
     }
 
     #[test]

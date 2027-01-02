@@ -1091,6 +1091,7 @@ impl mod_api::Hooks for Mod {
     fn player_tick_pre(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
         if let mod_api::HostSide::Client(client) = &mut host {
             solid::client::player_tick_pre(&mut **client, event.player);
+            machines::crushing_wheel::player_tick_pre(&mut **client, event.player);
         }
         compat::world::player_tick_pre(host, event)
     }

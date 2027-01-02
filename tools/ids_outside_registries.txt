@@ -20,6 +20,7 @@ create:belt_push
 create:cart_contraption
 create:clipboard_edit
 create:clipboard_open
+create:crushed
 create:curve_break
 create:curve_click
 create:curve_destroy

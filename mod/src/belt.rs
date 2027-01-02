@@ -1749,7 +1749,7 @@ fn draw_stack(host: &dyn Host, draw: &mut BlockEntityDraw, stack: &ItemStack, lo
 }
 
 /// Flywheel's `Translate.nudge`: a tiny offset so overlapping items don't flicker.
-fn nudge(seed: i32) -> [f32; 3] {
+pub(crate) fn nudge(seed: i32) -> [f32; 3] {
     let mut bits = i64::from(seed).wrapping_mul(31).wrapping_mul(493_286_711);
     bits = bits
         .wrapping_mul(bits)
