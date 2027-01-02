@@ -445,6 +445,23 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   `machines/mounted_dispense.rs`.
 - For a test rig: a Dispenser keeps the last item of a stackable kind unless the structure can refill it, as in Create. Give it more than one.
 
+### A Clockwork Bearing's hands are structures like any other (2027-01-02)
+
+- Both hands are solid, carry who stands on them, can be clicked (chests, seats, levers), and run their actors and Portable Interfaces. Before, everybody fell
+  through them and a drill on one did nothing.
+- A controller can have two structures: the minute hand has a key of its own (`clockwork::minute_key`, a place above every world) and is saved as `Minute`.
+  `contraption::saved_as(key)` says which block and which name a key stands for; whatever reads or writes a structure goes through it (`engine::live`,
+  `actor`, `structure_click`, `portable_interface_storage`), and `solid::structures_of` lists a controller's.
+- Each hand is held still on its own (`Clock::held`, `isStalled`): a drill at work on the minute hand doesn't stop the hour hand.
+- The clock knows a day that stands still (`DayFrozen`, `Clock::day_from`): with the daylight cycle off the minute hand swung to and fro, up to 36 degrees every
+  five seconds. `/time set` shows within a second.
+- **Who sits on a structure lands on their own seat** wherever it goes (`seat::landed`, from every set-down). They looked for the nearest within two blocks of
+  where they were, so a windmill or a clock that went back upright from a slant left them sitting nowhere.
+- Played on `native-fe2aeab-294a0b3284ee` and `feb3528a3a53`, no panics: standing on the minute hand up and down, a pig, set down on it from 36 degrees; a chest and a
+  seat by click; a drill through deepslate (that hand waited, the drop went into its chest); an interface at the full hour (20 diamonds through a hopper, then
+  on); a Redstone Contact on the hour hand lighting a lamp at six and not at seven; a save and relaunch sitting on the slanted hand; a windmill's seat.
+- Not seen: a Deployer or a Lever on a hand by click, a second player on one.
+
 ### Ferris wheels: bearings that keep their load upright (2027-01-02)
 
 - A Mechanical, Windmill or Clockwork Bearing on a turning structure, facing along the axis the structure turns about, holds its load upright

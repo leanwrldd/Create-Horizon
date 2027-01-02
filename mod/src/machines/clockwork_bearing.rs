@@ -9,35 +9,39 @@
 //! `MinuteAngle` at game time `SyncTime`, with the day time's offset to the game time) and re-saves
 //! every five seconds and when the speed changes; the server and every client run the same
 //! `Clock::angles_at` and agree without a packet a tick. The second structure is the controller's
-//! `Minute` compound, cached under a position of its own (`minute_key`).
+//! `Minute` compound, known everywhere by a key of its own (`clockwork::minute_key`,
+//! `contraption::saved_as`): it is solid, clicked, sat on and worked by its actors as any structure.
+//!
+//! Each hand is held still on its own (`isStalled`) by its actors and interfaces.
 //!
 //! Known differences from Create:
-//! - The hands are never held still (`isStalled`): actors on a hand (drills, harvesters) aren't run.
-//! - The day time on a client is the game time plus the offset the last snapshot carried: with the
-//!   daylight cycle off, or after `/time set`, the dial drifts until the next snapshot (at most 5 s).
+//! - The day time on a client is the game time plus the offset the last snapshot carried, or stands still: after
+//!   `/time set` or the daylight cycle going off, the dial follows a second late.
 //! - A dimension is natural when it is the Overworld (`dimensionType().natural()`); the Nether and the
 //!   End run their dial 24 times faster.
 //! - A structure whose controller is broken or wrenched sets both hands down unturned
 //!   (`hourAngle = 0; minuteAngle = 0; applyRotations()`).
-//! - A player or a mob passes through the hands: they aren't solid (`crate::solid`).
 
+use create_kinetics::rules::actor::{Carrier, Structure};
 use create_kinetics::rules::advancements::CLOCKWORK_BEARING;
 use create_kinetics::rules::bearing as bearing_rules;
-use create_kinetics::rules::clockwork::{self as rules, Clock, Hands};
+use create_kinetics::rules::clockwork::{self as rules, Clock, Hands, minute_key};
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::{Dir, Kind, Node, Pos};
 use super::actor_draw;
 use super::advancements;
+use super::portable_interface_motion as psi_motion;
+use super::actor;
 use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks,
     Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
 
 use super::contraption::{
-    self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, Moving, RUNNING, SYNC_TIME,
+    self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, MINUTE, RUNNING, SYNC_TIME,
 };
 use crate::line_up::Placing;
 use create_kinetics::rules::line_up;
@@ -51,10 +55,10 @@ const CENTRE: [f32; 3] = [0.5; 3];
 // Saved as `ClockworkBearingBlockEntity.write` names them, and what this port keeps besides.
 const HOUR_ANGLE: &str = "HourAngle";
 const MINUTE_ANGLE: &str = "MinuteAngle";
-const MINUTE: &str = "Minute";
 const OFFSET: &str = "Offset";
 const MODE: &str = "ScrollValue";
 const DAY_OFFSET: &str = "DayOffset";
+const DAY_FROZEN: &str = "DayFrozen";
 const NATURAL: &str = "Natural";
 const DISASSEMBLE: &str = "Disassemble";
 /// How often the snapshot is renewed while the hands run, in ticks.
@@ -76,9 +80,9 @@ fn put(entity: &mut ModBlockEntity, key: &str, value: Tag) {
     }
 }
 
-/// The cache key of the minute hand: a position no block has.
-fn minute_key(pos: Pos) -> Pos {
-    [pos[0], pos[1] + 1_000_000, pos[2]]
+/// What the two hands of the bearing at `pos` are known by, the hour hand first.
+fn keys(pos: Pos) -> [Pos; 2] {
+    [pos, minute_key(pos)]
 }
 
 fn clock_of(nbt: &Compound, facing: Dir, rpm: f32) -> Clock {
@@ -88,7 +92,22 @@ fn clock_of(nbt: &Compound, facing: Dir, rpm: f32) -> Clock {
         step: facing.sign(),
         natural: util::boolean(nbt, NATURAL),
         day_offset: util::long(nbt, DAY_OFFSET),
+        frozen: util::boolean(nbt, DAY_FROZEN),
+        held: keys([0; 3]).map(|key| psi_motion::is_held(nbt, key)),
     }
+}
+
+/// Where the hand known by `at` is at game time `t`, for `solid`; where it was a tick before the caller knows better
+/// (`Sample::following`).
+pub(crate) fn solid_sample(host: &dyn Host, pos: Pos, at: Pos, entity: &ModBlockEntity, t: f64) -> Option<crate::solid::Sample> {
+    if entity.id != ID || !util::boolean(&entity.nbt, RUNNING) {
+        return None;
+    }
+    let facing = util::facing(host, pos, "facing")?;
+    let clock = clock_of(&entity.nbt, facing, kinetic::speed(entity));
+    let (hour, minute) = clock.angles_at(angles_of(&entity.nbt), util::long(&entity.nbt, SYNC_TIME), t as i64);
+    let now = if at == pos { hour } else { minute };
+    Some(crate::solid::Sample::Turn { axis: facing.axis(), now, prev: now })
 }
 
 fn angles_of(nbt: &Compound) -> (f32, f32) {
@@ -178,6 +197,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
     entity.nbt.insert(RUNNING.into(), flag(true));
     entity.nbt.insert(NATURAL.into(), flag(dimension == "minecraft:overworld"));
     entity.nbt.insert(DAY_OFFSET.into(), Tag::Long(host.day_time() - now));
+    entity.nbt.insert(DAY_FROZEN.into(), flag(false));
     store_snapshot(entity, (0.0, 0.0), now);
     engine::store_exception(entity, None);
     host.block_entity_sync(pos);
@@ -187,23 +207,54 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
 /// Sets both hands of the bearing at `pos` down, unturned (`disassemble` zeroes the angles first).
 fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound) {
     let dimension = host.dimension().to_owned();
+    // `Contraption.stop`: the actors on both hands stop first.
+    for at in keys(pos) {
+        actor::stop(host, at, nbt);
+    }
     // `AbstractContraptionEntity.disassemble`, once for each hand.
     util::create_sound_at(host, "contraption_disassemble", pos, 1.0, 1.0);
     util::create_sound_at(host, "contraption_disassemble", pos, 1.0, 1.0);
-    if let Some(live) = engine::live(&dimension, pos, nbt) {
-        let transform = Transform::translation(live.moving.anchor);
-        engine::place_in_world(host, &live.moving, &transform, &mut |_, _, _| false);
+    for at in keys(pos) {
+        if let Some(live) = engine::live(&dimension, at, nbt) {
+            let transform = Transform::translation(live.moving.anchor);
+            engine::place_in_world(host, &live.moving, &transform, &mut |_, _, _| false);
+            crate::solid::server::controller_set_down(host, at, &transform);
+        }
+        engine::forget_live(&dimension, at);
     }
-    engine::forget_live(&dimension, pos);
-    if let Some(live) = engine::live_with(&dimension, minute_key(pos), nbt, MINUTE) {
-        let transform = Transform::translation(live.moving.anchor);
-        engine::place_in_world(host, &live.moving, &transform, &mut |_, _, _| false);
+}
+
+/// `AbstractContraptionEntity.tick` of the two hands: what rides on them, their actors and interfaces, and whether these
+/// hold one still.
+fn tick_hands(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: Dir, rpm: f32, now: i64) {
+    let dimension = host.dimension();
+    let clock = clock_of(&entity.nbt, facing, rpm);
+    let here = clock.angles_at(angles_of(&entity.nbt), util::long(&entity.nbt, SYNC_TIME), now);
+    let next = clock.onward(here, now + 1);
+    let mut held = clock.held;
+    for (at, (here, next), held) in
+        keys(pos).into_iter().zip([(here.0, next.0), (here.1, next.1)]).zip(&mut held).map(|((at, way), held)| (at, way, held))
+    {
+        let Some(live) = engine::live(dimension, at, &entity.nbt) else { continue };
+        let angle = |t: f64| f64::from(here) + f64::from(next - here) * (t - now as f64);
+        let pose = psi_motion::Pose::Turning { anchor: live.moving.anchor, axis: facing.axis(), angle: &angle };
+        let acted = actor::tick(host, at, entity, &pose, now, Carrier::Controlled, Structure::Other);
+        *held = psi_motion::tick(host, at, &live.moving, &pose, now) | acted;
     }
-    engine::forget_live(&dimension, minute_key(pos));
+    if held != clock.held {
+        store_snapshot(entity, here, now);
+        for (at, held) in keys(pos).into_iter().zip(held) {
+            psi_motion::set_stalled(&*host, at, entity, held, now);
+        }
+        host.block_entity_sync(pos);
+    }
 }
 
 fn stop(entity: &mut ModBlockEntity, now: i64) {
     entity.nbt.insert(RUNNING.into(), flag(false));
+    for at in keys([0; 3]) {
+        psi_motion::clear_of(&mut entity.nbt, at);
+    }
     entity.nbt.remove(&CONTRAPTION.into());
     entity.nbt.remove(&MINUTE.into());
     store_snapshot(entity, (0.0, 0.0), now);
@@ -214,16 +265,6 @@ fn stop(entity: &mut ModBlockEntity, now: i64) {
 fn node(facing: Dir) -> Node {
     // `BearingBlock.hasShaftTowards`: the one shaft is out of the back.
     Node { impact: rules::IMPACT, ..Node::passive(Kind::shafts(&[bearing_rules::shaft_face(facing)])) }
-}
-
-/// The update tag's part for the minute hand (see `engine::client_contraption`).
-fn client_minute(entity: &ModBlockEntity) -> Tag {
-    match util::get(&entity.nbt, MINUTE) {
-        Some(Tag::Compound(saved)) if util::boolean(&entity.nbt, RUNNING) => {
-            Moving::from_nbt(saved).map_or_else(|| Tag::Compound(Compound::new()), |m| Tag::Compound(m.to_nbt(true)))
-        }
-        _ => Tag::Compound(Compound::new()),
-    }
 }
 
 impl Hooks for Clockwork {
@@ -301,16 +342,21 @@ impl Hooks for Clockwork {
             }
         }
 
-        // The snapshot is renewed now and then, so a client works only a short way forward.
-        if util::boolean(&entity.nbt, RUNNING) && now.rem_euclid(RESYNC) == 0 {
-            let angles = clock_of(&entity.nbt, facing, rpm).angles_at(
-                angles_of(&entity.nbt),
-                util::long(&entity.nbt, SYNC_TIME),
-                now,
-            );
-            store_snapshot(entity, angles, now);
-            entity.nbt.insert(DAY_OFFSET.into(), Tag::Long(host.day_time() - now));
+        if !util::boolean(&entity.nbt, RUNNING) {
+            return;
+        }
+        // The snapshot is renewed now and then, so a client works only a short way forward, and when the day time
+        // isn't what the clock goes by.
+        let clock = clock_of(&entity.nbt, facing, rpm);
+        let since = util::long(&entity.nbt, SYNC_TIME);
+        if let Some((frozen, offset)) = clock.day_from(since, now, host.day_time(), now.rem_euclid(RESYNC) == 0) {
+            store_snapshot(entity, clock.angles_at(angles_of(&entity.nbt), since, now), now);
+            entity.nbt.insert(DAY_OFFSET.into(), Tag::Long(offset));
+            entity.nbt.insert(DAY_FROZEN.into(), flag(frozen));
             host.block_entity_sync(pos);
+        }
+        if rpm != 0.0 || !util::boolean(&entity.nbt, ASSEMBLE) {
+            tick_hands(host, pos, entity, facing, rpm, now);
         }
     }
 
@@ -326,6 +372,7 @@ impl Hooks for Clockwork {
         util::set_float(&mut tag, MINUTE_ANGLE, minute);
         tag.insert(SYNC_TIME.into(), Tag::Long(util::long(&entity.nbt, SYNC_TIME)));
         tag.insert(DAY_OFFSET.into(), Tag::Long(util::long(&entity.nbt, DAY_OFFSET)));
+        tag.insert(DAY_FROZEN.into(), flag(util::boolean(&entity.nbt, DAY_FROZEN)));
         tag.insert(NATURAL.into(), flag(util::boolean(&entity.nbt, NATURAL)));
         tag.insert(MODE.into(), Tag::Int(util::int(&entity.nbt, MODE)));
         tag.insert(OFFSET.into(), Tag::Int(util::int(&entity.nbt, OFFSET)));
@@ -335,7 +382,10 @@ impl Hooks for Clockwork {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(MINUTE.into(), client_minute(entity));
+        tag.insert(MINUTE.into(), engine::client_structure(entity, MINUTE));
+        for at in keys(event.pos) {
+            psi_motion::add_to_tag_of(&mut tag, &entity.nbt, at);
+        }
         Some(tag)
     }
 
@@ -360,15 +410,17 @@ impl Hooks for Clockwork {
         let here = if running { clock.angles_at(angles_of(&event.entity.nbt), snapshot_time, whole) } else { (0.0, 0.0) };
         // `Mth.lerp(partialTicks, hourAngle, hourAngle + getHourArmSpeed())`.
         let partial = (frame - whole as f64) as f32;
-        let ahead = if running { clock.step_tick(here, whole + 1) } else { here };
+        let ahead = if running { clock.onward(here, whole + 1) } else { here };
         let lerp = |a: f32, b: f32| a + (b - a) * partial;
-        // How far a hand turns in this tick, the short way.
-        let by = |from: f32, to: f32| (to - from + 540.0).rem_euclid(360.0) - 180.0;
-        let hour = lerp(here.0, here.0 + by(here.0, ahead.0));
-        let minute = lerp(here.1, here.1 + by(here.1, ahead.1));
-        // For the actors on a hand.
-        let turns = |degrees: f32| {
-            actor_draw::set_motion(actor_draw::Motion::Turn { axis: facing.axis(), radians: degrees.to_radians() });
+        let (hour, minute) = (lerp(here.0, ahead.0), lerp(here.1, ahead.1));
+        // For the actors and interfaces on a hand.
+        let acts = |draw: &BlockEntityDraw, at: Pos, degrees: f32| {
+            psi_motion::set_reach_of(&event.entity.nbt, at, draw);
+            actor_draw::set_motion(if psi_motion::is_held(&event.entity.nbt, at) {
+                actor_draw::Motion::Stalled
+            } else {
+                actor_draw::Motion::Turn { axis: facing.axis(), radians: degrees.to_radians() }
+            });
         };
 
         let axis = facing.axis().unit();
@@ -393,17 +445,17 @@ impl Hooks for Clockwork {
             draw.push();
             draw.rotate_about(axis, hour, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
-            turns(by(here.0, ahead.0));
+            acts(draw, pos, ahead.0 - here.0);
             engine::draw_turned(host, draw, &parsed, base, Some(pos), &[(facing.axis(), -hour)]);
             draw.pop();
         }
-        if let Some(parsed) = engine::parsed_with(minute_key(pos), event.entity, MINUTE) {
+        if let Some(parsed) = engine::parsed(minute_key(pos), event.entity) {
             let anchor = parsed.moving.anchor;
             let pivot = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32 + 0.5);
             draw.push();
             draw.rotate_about(axis, minute, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
-            turns(by(here.1, ahead.1));
+            acts(draw, minute_key(pos), ahead.1 - here.1);
             engine::draw_turned(host, draw, &parsed, base, Some(minute_key(pos)), &[(facing.axis(), -minute)]);
             draw.pop();
         }
@@ -416,10 +468,7 @@ impl Hooks for Clockwork {
             return;
         }
         let pos = event.pos;
-        for parsed in [engine::parsed(pos, event.entity), engine::parsed_with(minute_key(pos), event.entity, MINUTE)]
-            .into_iter()
-            .flatten()
-        {
+        for parsed in keys(pos).into_iter().filter_map(|at| engine::parsed(at, event.entity)) {
             let reach = parsed.reach() + 2;
             for i in 0..3 {
                 let rel = parsed.moving.anchor[i] - pos[i];

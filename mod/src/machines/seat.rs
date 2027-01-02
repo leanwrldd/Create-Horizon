@@ -99,9 +99,9 @@ enum Carry {
     No,
     /// The seat is part of the structure of this controller, at this local position.
     Moving { controller: Pos, local: Pos },
-    /// The structure was set down at the game time (-1: not stamped yet); the marker looks for the
-    /// seat block it landed on.
-    Released(i64),
+    /// The structure this was `of` (controller and local position) was set down at the game time `since` (-1: not
+    /// stamped yet); the marker looks for the seat block it landed on.
+    Released { since: i64, of: (Pos, Pos) },
 }
 
 /// A seat whose block went (a structure picked it up) keeps its marker this long to be claimed.
@@ -520,7 +520,7 @@ impl Hooks for Seats {
         };
         for seat in seats {
             let mut block_is_seat = rules::colour_of_block(&host.block(seat.pos)).is_some();
-            if matches!(seat.carry, Carry::Moving { .. } | Carry::Released(_)) {
+            if matches!(seat.carry, Carry::Moving { .. } | Carry::Released { .. }) {
                 // On a structure: its block isn't in the world (a released one is judged by
                 // `settle_released`).
                 block_is_seat = true;
@@ -674,8 +674,24 @@ pub(super) fn release(host: &dyn Host, controller: Pos) {
     let dimension = host.dimension();
     if let Ok(mut book) = BOOK.lock() {
         for seat in book.seats.iter_mut().filter(|s| s.dimension == dimension) {
-            if matches!(seat.carry, Carry::Moving { controller: c, .. } if c == controller) {
-                seat.carry = Carry::Released(-1);
+            if let Carry::Moving { controller: c, local } = seat.carry
+                && c == controller
+            {
+                seat.carry = Carry::Released { since: -1, of: (c, local) };
+            }
+        }
+    }
+}
+
+/// The structure of `controller` was set down, its block at a local position in the cell `cell_of` says: its riders look
+/// for their seats there, wherever they were (a clock's hands and a windmill go back unturned).
+pub(crate) fn landed(dimension: &str, controller: Pos, cell_of: &dyn Fn(Pos) -> Pos) {
+    if let Ok(mut book) = BOOK.lock() {
+        for seat in book.seats.iter_mut().filter(|s| s.dimension == dimension) {
+            if let Carry::Released { of: (c, local), .. } = seat.carry
+                && c == controller
+            {
+                seat.last = rules::marker_position(cell_of(local));
             }
         }
     }
@@ -688,15 +704,15 @@ fn settle_released(host: &mut dyn Host, dimension: &str, now: i64) {
         Ok(book) => book
             .seats
             .iter()
-            .filter(|s| s.dimension == dimension && matches!(s.carry, Carry::Released(_)))
+            .filter(|s| s.dimension == dimension && matches!(s.carry, Carry::Released { .. }))
             .map(Seat::copy)
             .collect(),
         Err(_) => return,
     };
     for seat in released {
-        let Carry::Released(since) = seat.carry else { continue };
+        let Carry::Released { since, of } = seat.carry else { continue };
         if since < 0 {
-            update(seat.id, |s| s.carry = Carry::Released(now));
+            update(seat.id, |s| s.carry = Carry::Released { since: now, of });
             continue; // The controller places the blocks in its tick; look from the next tick.
         }
         let taken: Vec<Pos> = BOOK

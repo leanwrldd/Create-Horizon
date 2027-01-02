@@ -21,6 +21,25 @@ pub const IMPACT: f32 = 4.0;
 /// caught up with their targets.
 pub const MAX_CATCH_UP: i64 = 4000;
 
+/// How far above its bearing the minute hand's key is: higher than any world, and halfway between two of
+/// `stabilized::part_key`'s steps, so that nobody else has it.
+const MINUTE_STEP: i32 = 1_005_000;
+/// More than any world reaches up or down.
+const WORLD: i32 = 2_500;
+
+/// What the minute hand of the bearing at `pos` is known by in tables of structures, its hour hand being known by `pos`
+/// itself: a place no block has.
+pub const fn minute_key(pos: Pos) -> Pos {
+    [pos[0], pos[1].wrapping_add(MINUTE_STEP), pos[2]]
+}
+
+/// The bearing whose minute hand `key` is ([`minute_key`]); `None` for the key of any other structure.
+pub fn bearing_of_minute(key: Pos) -> Option<Pos> {
+    let y = key[1].wrapping_sub(MINUTE_STEP);
+    // A carriage's key (`trains::seat_key`) has any number there, and this one before it.
+    (key[0] != i32::MIN && (-WORLD..WORLD).contains(&y)).then_some([key[0], y, key[2]])
+}
+
 /// `ClockworkBearingBlockEntity.ClockHands`, the scroll value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hands {
@@ -58,7 +77,8 @@ impl Hands {
 
 /// What the bearing's clock reads: its speed, the mode, which way along its axis it faces
 /// (`getAxisDirection().getStep()`), whether the dimension is natural (`dimensionType().natural()`:
-/// the day runs 24 times faster elsewhere) and the day time at game time 0.
+/// the day runs 24 times faster elsewhere) and the day time: at game time 0, or while the daylight cycle is off
+/// (`frozen`) what it stands at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clock {
     pub rpm: f32,
@@ -66,7 +86,13 @@ pub struct Clock {
     pub step: i32,
     pub natural: bool,
     pub day_offset: i64,
+    pub frozen: bool,
+    /// Which of the two hands stands still (`hourHand.isStalled()`, `minuteHand.isStalled()`).
+    pub held: [bool; 2],
 }
+
+/// How many ticks the day may be from what the clock goes by before it is told.
+const DAY_SLACK: i64 = 20;
 
 /// `KineticBlockEntity.getAngularSpeed` of the Clockwork: `-abs(speed * 3 / 10)`.
 pub fn angular_speed(rpm: f32) -> f32 {
@@ -74,8 +100,24 @@ pub fn angular_speed(rpm: f32) -> f32 {
 }
 
 impl Clock {
+    /// `level.getDayTime()` at game time `tick`, as the clock has it.
+    fn day(&self, tick: i64) -> i64 {
+        if self.frozen { self.day_offset } else { tick + self.day_offset }
+    }
+
+    /// The day time is `day` at game time `now`: the `(frozen, day_offset)` to go by from here, if it isn't about where the
+    /// clock has it (`/time set`, the daylight cycle switched) or the clock is told anew anyway (`due`). `since` is when it
+    /// last was: a day that stands where it stood then is one that doesn't pass.
+    pub fn day_from(&self, since: i64, now: i64, day: i64, due: bool) -> Option<(bool, i64)> {
+        if !due && (day - self.day(now)).abs() < DAY_SLACK {
+            return None;
+        }
+        let frozen = now > since && day == self.day(since);
+        Some((frozen, if frozen { day } else { day - now }))
+    }
+
     fn day_time(&self, tick: i64) -> i64 {
-        let day = tick + self.day_offset;
+        let day = self.day(tick);
         (day * if self.natural { 1 } else { 24 }).rem_euclid(24_000)
     }
 
@@ -126,11 +168,17 @@ impl Clock {
         Self::chase(speed, minute, target)
     }
 
-    /// One tick of `ClockworkBearingBlockEntity.tick`: both angles advance, `% 360`.
+    /// One tick of `ClockworkBearingBlockEntity.tick`: both angles advance, `% 360`, but for a hand that is held.
     pub fn step_tick(&self, angles: (f32, f32), tick: i64) -> (f32, f32) {
-        let hour = (angles.0 + self.hour_speed(angles.0, tick)) % 360.0;
-        let minute = (angles.1 + self.minute_speed(angles.1, tick)) % 360.0;
+        let hour = if self.held[0] { angles.0 } else { (angles.0 + self.hour_speed(angles.0, tick)) % 360.0 };
+        let minute = if self.held[1] { angles.1 } else { (angles.1 + self.minute_speed(angles.1, tick)) % 360.0 };
         (hour, minute)
+    }
+
+    /// Where the hands are at `tick`, a tick after `here`, counted on from there: not taken back to 0 past a full turn.
+    pub fn onward(&self, here: (f32, f32), tick: i64) -> (f32, f32) {
+        let next = self.step_tick(here, tick);
+        (here.0 + shortest_angle_diff(here.0, next.0), here.1 + shortest_angle_diff(here.1, next.1))
     }
 
     /// The angles at game time `now` from the angles at `time`: a tick at a time, or, when the
@@ -218,7 +266,7 @@ mod tests {
     use super::*;
 
     fn clock(rpm: f32) -> Clock {
-        Clock { rpm, hands: Hands::HourFirst, step: 1, natural: true, day_offset: 0 }
+        Clock { rpm, hands: Hands::HourFirst, step: 1, natural: true, day_offset: 0, frozen: false, held: [false; 2] }
     }
 
     #[test]
@@ -267,6 +315,68 @@ mod tests {
     fn a_stopped_clock_stands_still() {
         let c = clock(0.0);
         assert_eq!(c.angles_at((12.0, 34.0), 0, 100), (12.0, 34.0));
+    }
+
+    #[test]
+    fn a_held_hand_stands_still_and_the_other_goes_on() {
+        let c = Clock { held: [true, false], ..clock(16.0) };
+        let (hour, minute) = c.angles_at((12.0, 34.0), 0, 20);
+        assert_eq!(hour, 12.0);
+        assert_eq!(minute, clock(16.0).angles_at((12.0, 34.0), 0, 20).1);
+        let c = Clock { held: [false, true], ..clock(16.0) };
+        let (hour, minute) = c.angles_at((12.0, 34.0), 0, 20);
+        assert_eq!((hour, minute), (clock(16.0).angles_at((12.0, 34.0), 0, 20).0, 34.0));
+    }
+
+    #[test]
+    fn the_next_tick_is_counted_on_past_a_full_turn() {
+        let c = clock(16.0);
+        // From 359.5 back towards the target at 0 (the top of the hour), 0.5 on: 360, not 0.
+        let (_, minute) = c.onward((0.0, 359.5), 0);
+        assert!((minute - 360.0).abs() < 1e-3, "{minute}");
+    }
+
+    #[test]
+    fn the_clock_hears_of_a_day_that_stops_or_jumps() {
+        let c = Clock { day_offset: 500, ..clock(16.0) };
+        // It passes as the clock has it: nothing to tell until it is due.
+        assert_eq!(c.day_from(100, 150, 650, false), None);
+        assert_eq!(c.day_from(100, 200, 700, true), Some((false, 500)));
+        // The daylight cycle went off at the last telling: 20 ticks on it is known to stand.
+        assert_eq!(c.day_from(100, 119, 600, false), None);
+        assert_eq!(c.day_from(100, 120, 600, false), Some((true, 600)));
+        // It went off in between: told of the new time first, then that it stands.
+        let (frozen, day_offset) = c.day_from(100, 140, 620, false).unwrap();
+        assert_eq!((frozen, day_offset), (false, 480));
+        let c = Clock { frozen, day_offset, ..c };
+        let (frozen, day_offset) = c.day_from(140, 160, 620, false).unwrap();
+        assert_eq!((frozen, day_offset), (true, 620));
+        let c = Clock { frozen, day_offset, ..c };
+        assert_eq!((c.minute_target(160), c.minute_target(9000)), (c.minute_target(0), c.minute_target(0)));
+        // It stays so each time it is due, and goes on with the day.
+        assert_eq!(c.day_from(160, 200, 620, true), Some((true, 620)));
+        assert_eq!(c.day_from(200, 260, 640, false), Some((false, 380)));
+        // `/time set`.
+        assert_eq!(c.day_from(200, 201, 18_000, false), Some((false, 17_799)));
+    }
+
+    #[test]
+    fn the_minute_hand_has_a_key_of_its_own() {
+        use crate::rules::stabilized::part_key;
+        for pos in [[0, 0, 0], [-7, -2032, 9], [30_000_000, 2031, -30_000_000]] {
+            let key = minute_key(pos);
+            assert_eq!(bearing_of_minute(key), Some(pos));
+            assert_eq!(bearing_of_minute(pos), None);
+            // What hangs on either hand isn't a minute hand, however many there are.
+            for part in 0..300 {
+                assert_eq!(bearing_of_minute(part_key(pos, part)), None);
+                assert_ne!(part_key(pos, part), key);
+                assert_eq!(bearing_of_minute(part_key(key, part)), None);
+            }
+        }
+        // A carriage's and a cart's.
+        assert_eq!(bearing_of_minute([i32::MIN, 1_005_000, 0]), None);
+        assert_eq!(bearing_of_minute([5, -536_870_912, 0]), None);
     }
 
     #[test]

@@ -19,7 +19,7 @@ use create_kinetics::rules::toolbox;
 use create_kinetics::rules::trains::train_cargo::items_path;
 use crate::compat::{Compound, Hooks, Host, ItemStack, Tag};
 
-use super::contraption::{self as engine, CONTRAPTION, Moving, RUNNING};
+use super::contraption::{self as engine, Moving, RUNNING};
 use super::minecart_contraption::carrier_of_key;
 use super::{minecart_run, trains};
 use crate::util;
@@ -37,7 +37,8 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 /// The structure of the controller at `controller`, if it is running one: a block's, a cart's
-/// (`minecart_contraption::key_of`) or a train carriage's (`trains::seat_key`).
+/// (`minecart_contraption::key_of`), a train carriage's (`trains::seat_key`) or a clock's minute hand
+/// (`engine::saved_as`).
 pub(crate) fn load(host: &dyn Host, controller: Pos) -> Option<Moving> {
     let dimension = host.dimension();
     if carrier_of_key(controller).is_some() {
@@ -45,7 +46,7 @@ pub(crate) fn load(host: &dyn Host, controller: Pos) -> Option<Moving> {
         return engine::live(dimension, controller, &nbt).map(|live| live.moving.clone());
     }
     let at = if trains::is_carriage_key(controller) { trains::anchor_of(dimension, controller)? } else { controller };
-    let entity = host.mod_block_entity(at)?;
+    let entity = host.mod_block_entity(engine::saved_as(at).0)?;
     if !util::boolean(&entity.nbt, RUNNING) {
         return None;
     }
@@ -68,16 +69,17 @@ pub(crate) fn save(host: &mut dyn Host, controller: Pos, moving: Moving) {
         trains::keep_structure(dimension, anchor, &moving);
         at = anchor;
     }
+    let (block, name) = engine::saved_as(at);
     let now = shown(&moving);
-    let before = if now.is_empty() { None } else { host.mod_block_entity(at) };
+    let before = if now.is_empty() { None } else { host.mod_block_entity(block) };
     let before = before.and_then(|entity| engine::live(dimension, at, &entity.nbt)).map(|live| shown(&live.moving));
     let tag = Tag::Compound(moving.to_nbt(false));
-    host.change_mod_block_entity(at, &mut |entity| {
-        entity.nbt.insert(CONTRAPTION.into(), tag.clone());
+    host.change_mod_block_entity(block, &mut |entity| {
+        entity.nbt.insert(name.into(), tag.clone());
     });
     engine::set_live(dimension, at, moving);
     if before.is_some_and(|before| before != now) {
-        host.block_entity_sync(at);
+        host.block_entity_sync(block);
     }
 }
 
@@ -123,8 +125,9 @@ pub(crate) fn save_in_doubt(host: &mut dyn Host, controller: Pos, moving: &Movin
     let tag = Tag::Compound(moving.to_nbt(false));
     engine::doubt(dimension, at);
     WRITES.fetch_add(1, Ordering::Relaxed);
-    host.change_mod_block_entity(at, &mut |entity| {
-        entity.nbt.insert(CONTRAPTION.into(), tag.clone());
+    let (block, name) = engine::saved_as(at);
+    host.change_mod_block_entity(block, &mut |entity| {
+        entity.nbt.insert(name.into(), tag.clone());
     })
 }
 

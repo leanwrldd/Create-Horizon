@@ -422,7 +422,7 @@ fn set_down(host: &mut dyn Host, carrier: u32, carried: &Carried, transform: Tra
     let moving = minecart_run::forget(host, carrier).unwrap_or_else(|| carried.moving.clone());
     // `customBlockPlacement`: the Minecart Anchor is not placed, its cell is the assembler.
     engine::place_in_world(host, &moving, &transform, &mut |_, _, state| state.is(ANCHOR));
-    crate::solid::server::moved_by_set_down(host, key_of(carrier), last, &transform);
+    crate::solid::server::moved_by_set_down(host, key_of(carrier), last, &moving.hung, &transform);
     host.dismount(carrier);
     host.remove_entity(dimension, carrier);
     lock(&LOOSE).remove(&carrier);

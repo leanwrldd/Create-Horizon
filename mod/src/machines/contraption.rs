@@ -120,6 +120,14 @@ pub const HEAD: &str = "create:mechanical_piston_head";
 // Saved as Create's `LinearActuatorBlockEntity` and `MechanicalBearingBlockEntity` write them.
 pub const RUNNING: &str = "Running";
 pub const CONTRAPTION: &str = "Contraption";
+/// The second structure of a controller that has two: the Clockwork Bearing's minute hand.
+pub const MINUTE: &str = "Minute";
+
+/// The block a structure known by `key` is saved in, and under what name: a controller's own is known by the controller's
+/// position, a minute hand by `clockwork::minute_key` of its bearing's.
+pub fn saved_as(key: Pos) -> (Pos, &'static str) {
+    create_kinetics::rules::clockwork::bearing_of_minute(key).map_or((key, CONTRAPTION), |bearing| (bearing, MINUTE))
+}
 pub const LAST_EXCEPTION: &str = "LastException";
 /// A request to assemble on the next tick, `assembleNextTick`: 1 when the speed changed, 2 when
 /// a hand asked (then a failure is told to the players near). Saved, so it survives a reload.
@@ -931,21 +939,14 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The structure of the controller at `pos`, from the cache or read from its NBT.
+/// The structure known by `pos` ([`saved_as`]), from the cache or read from its controller's `nbt`.
 pub fn live(dimension: &str, pos: Pos, nbt: &Compound) -> Option<Arc<Live>> {
-    live_with(dimension, pos, nbt, CONTRAPTION)
-}
-
-/// [`live`] for a controller with a second structure (the Clockwork Bearing's minute hand): `pos`
-/// is the key it is cached under (any position that is not another controller's) and `key` the
-/// name the structure has in the NBT.
-pub fn live_with(dimension: &str, pos: Pos, nbt: &Compound, key_in_nbt: &str) -> Option<Arc<Live>> {
     let key = (dimension.to_owned(), pos);
     let doubted = lock(&DOUBTED).contains(&key);
     if !doubted && let Some(known) = lock(&LIVE).get(&key) {
         return Some(known.clone());
     }
-    let Some(Tag::Compound(saved)) = util::get(nbt, key_in_nbt) else {
+    let Some(Tag::Compound(saved)) = util::get(nbt, saved_as(pos).1) else {
         return None;
     };
     let live = Arc::new(Live::new(Moving::from_nbt(saved)?));
@@ -1033,7 +1034,12 @@ const ELEVATOR: &str = "create:elevator_pulley";
 /// The update tag's part for the structure: the `Contraption` compound without the blocks' data,
 /// or an empty one when nothing runs (a client keeps what a missing key had).
 pub fn client_contraption(entity: &ModBlockEntity) -> Tag {
-    let Some(Tag::Compound(saved)) = util::get(&entity.nbt, CONTRAPTION) else {
+    client_structure(entity, CONTRAPTION)
+}
+
+/// [`client_contraption`] for the structure saved as `name`.
+pub fn client_structure(entity: &ModBlockEntity, name: &str) -> Tag {
+    let Some(Tag::Compound(saved)) = util::get(&entity.nbt, name) else {
         return Tag::Compound(Compound::new());
     };
     match Moving::from_nbt(saved) {
@@ -1160,21 +1166,17 @@ pub fn draw_carried(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed
 static PARSED: LazyLock<Mutex<HashMap<Pos, (Option<Compound>, Option<Arc<Parsed>>)>>> =
     LazyLock::new(Mutex::default);
 
-/// The structure in a controller's NBT, parsed again whenever the saved structure differs from the one parsed.
-pub fn parsed(pos: Pos, entity: &ModBlockEntity) -> Option<Arc<Parsed>> {
-    parsed_with(pos, entity, CONTRAPTION)
-}
-
-/// [`parsed`] for a second structure of one controller (see [`live_with`]).
+/// The structure known by `pos` ([`saved_as`]) in its controller's NBT, parsed again whenever the saved structure differs
+/// from the one parsed.
 ///
 /// The cache is told apart by the structure's own NBT, not by `ModBlockEntity::revision()`: the compat copy's
 /// revision is always 0, so a revision key kept the first answer for a position for good (a structure that
 /// failed to read once, or an earlier one, hid every later structure of that controller).
-pub fn parsed_with(pos: Pos, entity: &ModBlockEntity, key_in_nbt: &str) -> Option<Arc<Parsed>> {
+pub fn parsed(pos: Pos, entity: &ModBlockEntity) -> Option<Arc<Parsed>> {
     if !util::boolean(&entity.nbt, RUNNING) {
         return None;
     }
-    let saved = match util::get(&entity.nbt, key_in_nbt) {
+    let saved = match util::get(&entity.nbt, saved_as(pos).1) {
         Some(Tag::Compound(saved)) => Some(saved),
         _ => None,
     };

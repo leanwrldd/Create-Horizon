@@ -24,8 +24,8 @@ pub enum Side {
 /// A running structure.
 #[derive(Clone)]
 pub struct Entry {
-    /// The controller's block now. A carriage's changes as it runs, the key it is kept under
-    /// (`super::key_of`) doesn't.
+    /// What the engine knows it by now (`contraption::saved_as`): its controller's block. A carriage's changes as it runs,
+    /// the key it is kept under (`super::key_of`) doesn't.
     pub controller: Pos,
     pub solid: Arc<Solid>,
     /// `Contraption.anchor`.
