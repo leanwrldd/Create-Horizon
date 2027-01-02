@@ -251,7 +251,7 @@ fn draw_structure(
         // The burner's head, in a hat when it conducts a train that has a schedule (`Hats`, written by `trains.rs`).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
         super::burner::draw_in_structure(host, draw, &block.state, block.local, hats.contains(&block.local), goggles, aim);
-        super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
+        super::actor_draw::draw_actor(host, draw, block, motion);
         draw.pop();
     }
     draw.set_light(light);

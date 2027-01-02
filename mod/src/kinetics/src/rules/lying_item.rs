@@ -44,6 +44,27 @@ pub fn more_copies(count: u32) -> u32 {
     count.max(1).ilog2() / 2
 }
 
+/// `ShadowRenderHelper.renderShadow(ms, buffer, .75f, .2f)`: the shadow under an item on a belt, half as wide as this on each side
+/// and this far over the pose its item lies at.
+pub const SHADOW_RADIUS: f32 = 0.2;
+pub const SHADOW_LIFT: f32 = -1.0 / 8.0 + 0.005;
+/// The side of the shadow's picture, in pixels.
+pub const SHADOW_SIDE: u32 = 64;
+
+/// The shadow's picture, four bytes a pixel: a black disc that nearly fills it, as strong as `renderShadow` draws the game's
+/// `misc/shadow.png` (half of .75).
+pub fn shadow_picture() -> Vec<u8> {
+    const STRENGTH: f32 = 0.75 / 2.0;
+    const DISC: f32 = 30.5;
+    let middle = SHADOW_SIDE as f32 / 2.0;
+    let pixel = |i: u32| {
+        let (x, y) = ((i % SHADOW_SIDE) as f32 + 0.5 - middle, (i / SHADOW_SIDE) as f32 + 0.5 - middle);
+        let cover = (DISC - x.hypot(y) + 0.5).clamp(0.0, 1.0);
+        [0, 0, 0, (cover * STRENGTH * 255.0).round() as u8]
+    };
+    (0..SHADOW_SIDE * SHADOW_SIDE).flat_map(pixel).collect()
+}
+
 /// The game's drawing of an item entity `age` ticks old (`ItemEntityRenderer`): how far up it bobs, and its turn in degrees. A
 /// flat item stands a sixteenth over its place, as does a block's small cube.
 pub fn floating(solid: bool, age: f32) -> (f32, f32) {
@@ -82,6 +103,17 @@ impl JavaRandom {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shadow_is_a_faint_black_disc() {
+        let picture = shadow_picture();
+        assert_eq!(picture.len(), 64 * 64 * 4);
+        let at = |x: usize, y: usize| &picture[(y * 64 + x) * 4..][..4];
+        assert_eq!(at(32, 32), [0, 0, 0, 96]);
+        assert_eq!(at(3, 32), [0, 0, 0, 96]);
+        assert_eq!(at(0, 32)[3], 0);
+        assert_eq!(at(8, 8)[3], 0);
+    }
 
     const FLAT: Look = Look { solid: false, upright: false, package: false };
 

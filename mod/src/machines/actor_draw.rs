@@ -1,6 +1,7 @@
 //! What the actors on a structure draw besides their block's model: a Drill's turning head, a
 //! Saw's blade, a Harvester's blade (`DrillRenderer.renderInContraption`,
-//! `SawRenderer.renderInContraption`, `HarvesterRenderer.renderInContraption`, `RollerRenderer.renderInContraption`).
+//! `SawRenderer.renderInContraption`, `HarvesterRenderer.renderInContraption`, `RollerRenderer.renderInContraption`),
+//! and a Deployer's shaft, pole and hand.
 //! A controller says
 //! how its structure moves ([`set_motion`]) just before it draws the blocks, and
 //! `contraption::draw_blocks` asks [`draw_actor`] for each block.
@@ -15,7 +16,7 @@
 use std::cell::Cell;
 
 use create_kinetics::rules::actor;
-use create_kinetics::rules::contraption::State;
+use super::contraption::MovedBlock;
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{BlockEntityDraw, Hooks, Host};
 
@@ -86,8 +87,9 @@ const BLADE: &str = "create:block/mechanical_harvester/blade";
 /// `HarvesterRenderer.PIVOT` in pixels.
 const HARVESTER_PIVOT: [f32; 3] = [0.0, 6.0 / 16.0, 9.0 / 16.0];
 
-/// Draws the moving parts of the block `state` at `local`, under the pose in force.
-pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, state: &State, local: Pos, motion: Motion) {
+/// Draws the moving parts of `block`, under the pose in force.
+pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, block: &MovedBlock, motion: Motion) {
+    let (state, local) = (&block.state, block.local);
     let Some(kind) = actor::kind_of(&state.name) else { return };
     let Some(facing) = state.dir("facing") else { return };
     let speed = animation_speed(motion, local);
@@ -126,6 +128,17 @@ pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, state: &St
             let rate = if matches!(motion, Motion::Stalled) { 0.0 } else { rate };
             super::roller::draw_wheel(host, draw, facing, rate);
             super::roller::draw_frame(host, draw, facing);
+        }
+        actor::Kind::Deployer => {
+            let stalled = matches!(motion, Motion::Stalled);
+            // `context.position`: the cell two in front (`getActiveAreaOffset`). A Ponder scene's has none, and knocks.
+            let point = facing.normal().map(|n| n as f32 * 2.0 + 0.5);
+            let place = draw.place(point).filter(|_| !stalled && !draw.in_scene);
+            let off_centre = place.map(|(at, _)| at.iter().map(|v| (v - v.floor() - 0.5).powi(2)).sum::<f64>().sqrt());
+            let distance = create_kinetics::rules::deployer::moving_hand_offset(off_centre, draw.animation);
+            let turn = turned(draw, if stalled { 0.0 } else { rate });
+            let along_first = state.flag("axis_along_first");
+            super::deployer::draw_on_structure(host, draw, block.data.as_ref(), (facing, along_first), turn, distance);
         }
         _ => {}
     }

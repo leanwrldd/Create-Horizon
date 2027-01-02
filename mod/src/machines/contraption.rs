@@ -1168,7 +1168,7 @@ fn draw_each(
         // `BlazeBurnerMovementBehaviour.renderInContraption`: the burner's head (the block entity doesn't render here).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
         super::burner::draw_in_structure(host, draw, &block.state, block.local, false, goggles, aim.as_ref());
-        super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
+        super::actor_draw::draw_actor(host, draw, block, motion);
         draw.pop();
     }
     draw.set_light(light);

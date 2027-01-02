@@ -1699,13 +1699,20 @@ pub(crate) fn draw_riding(
     let side = side + lying_item::side_shift(angle, shown);
     let side = if along_x { side } else { -side };
     draw.translate(if along_x { [side, 0.0, 0.0] } else { [0.0, 0.0, side] });
+    // The shadow lies along the slope, also where the item stands upright.
+    draw.push();
     if pose.on_slope {
-        if !look.upright {
-            draw.rotate_about(pose.tilt_axis.unit(), pose.tilt, ORIGIN);
-        }
+        draw.rotate_about(pose.tilt_axis.unit(), pose.tilt, ORIGIN);
+        draw.translate([0.0, pose.lift, 0.0]);
+    }
+    item_look::draw_shadow(host, draw);
+    if look.upright || !pose.on_slope {
+        draw.pop();
+        draw.push();
         draw.translate([0.0, pose.lift, 0.0]);
     }
     draw_stack(host, draw, stack, look, shown);
+    draw.pop();
     draw.pop();
 }
 

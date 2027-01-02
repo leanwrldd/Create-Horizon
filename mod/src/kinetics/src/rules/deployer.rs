@@ -209,6 +209,15 @@ impl Pose {
     }
 }
 
+/// `DeployerRenderer.renderInContraption`: how far the hand is out on a moving structure. `off_centre` is how far the cell worked
+/// on (two in front) is from the middle of the block it is in; None while the structure is held still, when it knocks with `time`.
+pub fn moving_hand_offset(off_centre: Option<f64>, time: f64) -> f32 {
+    match off_centre {
+        Some(distance) => 0.5 - distance.clamp(0.0, 1.0) as f32,
+        None => (time * 0.5).sin() as f32 * 0.25 + 0.25,
+    }
+}
+
 /// `getHandOffset` for a hand in `state` with `timer` left (as a client sees it: the saved timer
 /// less the timer speed times the ticks since, partial tick included).
 pub fn hand_offset(state: State, timer: f32, fist_bump: bool, reach: f32, pose: Pose) -> f32 {
@@ -757,6 +766,15 @@ pub fn egg_hop(pos: crate::Pos, mut random: impl FnMut(i32) -> i32) -> crate::Po
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moving_hand_reaches_furthest_over_the_middle_of_a_block() {
+        assert_eq!(moving_hand_offset(Some(0.0), 7.0), 0.5);
+        assert_eq!(moving_hand_offset(Some(0.5), 7.0), 0.0);
+        assert_eq!(moving_hand_offset(Some(3.0), 7.0), -0.5);
+        assert_eq!(moving_hand_offset(None, 0.0), 0.25);
+        assert!((moving_hand_offset(None, std::f64::consts::PI) - 0.5).abs() < 1e-6);
+    }
 
     #[test]
     fn timer_speed_is_twice_the_rpm_between_8_and_512() {
