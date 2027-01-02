@@ -124,14 +124,33 @@ fn controls_of(moving: &Moving) -> Vec<(bool, Option<String>)> {
         .filter(|b| b.state.name == rules::CONTROLS)
         .map(|b| {
             let data = b.data.as_ref();
-            let disabled = data.is_some_and(|d| util::boolean(d, "Disabled"));
-            let filter = data
-                .and_then(|d| util::get(d, "Filter"))
-                .and_then(util::stack_of)
-                .map(|stack| stack.item.to_string());
-            (disabled, filter)
+            (data.is_some_and(|d| util::boolean(d, "Disabled")), filter_of(data))
         })
         .collect()
+}
+
+/// `ContraptionControlsMovement.getFilter`: the item in the Controls' filter.
+fn filter_of(data: Option<&Compound>) -> Option<String> {
+    data.and_then(|d| util::get(d, "Filter")).and_then(util::stack_of).map(|stack| stack.item.to_string())
+}
+
+/// Writes into `out` whether the Controls whose saved data is `saved` are off, with the filters `off` switched off.
+pub(super) fn write_dial(out: &mut Compound, saved: Option<&Compound>, off: &[String]) {
+    let is_off = rules::controls_off(off, filter_of(saved).as_deref().unwrap_or_default());
+    out.insert("Disabled".into(), Tag::Byte(i8::from(is_off)));
+}
+
+/// `ContraptionControlsMovement.stopMoving`: the Controls are set down as they were switched on the way.
+fn keep_dials(store: &mut Store, run: &Run) {
+    if !run.actors.iter().any(|a| a.kind == rules::Kind::Controls) {
+        return;
+    }
+    for block in &mut store.moving_unseen().blocks {
+        if block.state.name == rules::CONTROLS {
+            let saved = block.data.clone();
+            write_dial(block.data.get_or_insert_with(Compound::new), saved.as_ref(), &run.disabled);
+        }
+    }
 }
 
 impl Run {
@@ -587,6 +606,8 @@ fn with_carriage(
     }
     if keep {
         with_runs(|runs| runs.insert(at, run));
+    } else {
+        keep_dials(&mut store, &run);
     }
     store.finish()
 }
@@ -635,6 +656,9 @@ fn stop_moving(host: &mut dyn Host, controller: Pos, nbt: &Compound, keep: bool)
             Cx { host: &mut *host, store: &mut store, pose: &pose, now: 0, carrier: Carrier::Controlled, controller, elevator_arrived: None, ride: None };
         tools::stop(&mut cx, actor);
         actor.ctx.stop();
+    }
+    if !keep {
+        keep_dials(&mut store, &run);
     }
     store.commit_cached(controller, dimension);
     if keep {

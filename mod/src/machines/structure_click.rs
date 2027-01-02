@@ -796,6 +796,11 @@ fn controls(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Found, 
     let Some((disable, list)) = super::actor::toggle_controls(dimension, lasting_key(&Adapter::Server(&mut *host), found.controller), &filter) else { return false };
     // `Contraption.disabledActors` is saved with the structure.
     moving.disabled = Some(list);
+    // `ContraptionControlsBlockEntity.pressButton`.
+    let now = util::game_time(&Adapter::Server(&mut *host));
+    if let Some(block) = moving.blocks.iter_mut().find(|b| b.local == local) {
+        super::contraption_controls::note_press(block.data.get_or_insert_with(Compound::new), now);
+    }
     write(host, dimension, found.controller, moving);
     let mut adapter = Adapter::Server(host);
     let line = super::contraption_controls::status(filter_stack.as_ref(), !disable);

@@ -77,7 +77,8 @@ pub fn entity_is_whole(name: &str) -> bool {
 /// Whether the block has a part that turns while the structure moves (a Drill's head, a Harvester's blade, a Roller's
 /// wheel): its geometry can't be kept from frame to frame.
 pub fn has_turning_part(name: &str) -> bool {
-    matches!(name, "create:deployer" | "create:mechanical_drill" | "create:mechanical_harvester" | "create:mechanical_roller")
+    // The Contraption Controls' button eases back up after a click.
+    matches!(name, "create:contraption_controls" | "create:deployer" | "create:mechanical_drill" | "create:mechanical_harvester" | "create:mechanical_roller")
 }
 
 /// An angle in degrees, `rate` a tick for `ticks` ticks from `start`, within a turn. Worked out in f64: the clocks run

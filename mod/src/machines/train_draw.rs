@@ -251,7 +251,7 @@ fn draw_structure(
         // The burner's head, in a hat when it conducts a train that has a schedule (`Hats`, written by `trains.rs`).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
         super::burner::draw_in_structure(host, draw, &block.state, block.local, hats.contains(&block.local), goggles, aim);
-        super::actor_draw::draw_actor(host, draw, block, motion);
+        super::actor_draw::draw_actor(host, draw, block, motion, parsed.disabled());
         draw.pop();
     }
     draw.set_light(light);
@@ -526,11 +526,10 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     if let Some(carriage) = carriage {
         super::train_controls::drawn(carriage, at.yaw);
     }
-    let speed = motion.velocity.iter().map(|v| v * v).sum::<f64>().sqrt() as f32;
     let actors = if util::boolean(nbt, HELD) {
         super::actor_draw::Motion::Stalled
     } else {
-        super::actor_draw::Motion::Slide(speed)
+        super::actor_draw::Motion::Along(aim_rules::vector_to_local(motion.velocity, &ops))
     };
     super::portable_interface_motion::set_reach(nbt, draw);
     draw_structure(host, draw, &parsed, carriage, &hats_of(nbt), aim.as_ref(), actors);

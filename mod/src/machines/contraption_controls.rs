@@ -215,6 +215,11 @@ fn facing_at(host: &dyn Host, pos: Pos) -> Option<Dir> {
     host.block_property(pos, "facing").as_deref().and_then(Dir::from_name)
 }
 
+/// `pressButton`: the button goes down at the game time `now`.
+pub(super) fn note_press(data: &mut Compound, now: i64) {
+    data.insert(PRESSED_AT.into(), Tag::Long(now));
+}
+
 impl Hooks for ContraptionControls {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         event.models.push(BUTTON_MODEL.to_owned());
@@ -355,7 +360,7 @@ impl Hooks for ContraptionControls {
         host.change_mod_block_entity(pos, &mut |entity| {
             let next = controls_of(&entity.nbt).clicked();
             write_controls(&mut entity.nbt, next);
-            entity.nbt.insert(PRESSED_AT.into(), Tag::Long(now));
+            note_press(&mut entity.nbt, now);
             shown = Some((next.disabled, filter_of(&entity.nbt)));
         });
         if let Some((disabled, filter)) = shown {
