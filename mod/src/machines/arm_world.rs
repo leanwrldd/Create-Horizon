@@ -7,7 +7,6 @@
 //! - What fits into the basin, millstone, deployer and crushing wheel controller is worked out here from their slots
 //!   with the handlers' rules (`insert_into_slots`); the real insertion is left to the game.
 //! - A belt that is stopped can't be taken from (the belt hands its items out while it moves).
-//! - The Mechanical Saw and the Crushing Wheels take items but give none back.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};

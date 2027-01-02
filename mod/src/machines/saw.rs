@@ -21,12 +21,10 @@
 //! - Items are taken from the world by a scan of what lies on the blade every 2 ticks, not when
 //!   they land (`updateEntityAfterFallOn`). Belts hand items to the saw (`belt::handle_insertion`)
 //!   and the saw hands its results to a belt or depot beyond it; with none it drops them.
-//! - One item at a time (`bulkCutting` is off); a package is cut like any other item.
+//! - One item at a time (`bulkCutting` is off).
 //! - Cut items keep Create's `ProcessingTime`, `RecipeTime`, `AppliedRecipe` and `RecipeIndex`
 //!   keys, but at the top of the block entity's data, and the stacks are the block entity's own
 //!   item slots (`Items`: slot 0 is the input) as Horizon saves them, not an `Inventory` compound.
-//! - No Workshop's Most Feared advancement, and a broken saw does
-//!   not drop what it holds.
 //! - Felled trees show a break effect for every block, not by chance (`effectChance`).
 //! - Dynamic Trees and Tinkers' slimy logs are not supported (the tag `create:slimy_logs` is
 //!   empty).
@@ -73,8 +71,8 @@ const BLADES: [&str; 6] = [
 const CENTRE: [f32; 3] = [0.5; 3];
 const ORIGIN: [f32; 3] = [0.0; 3];
 const UP: [f32; 3] = [0.0, 1.0, 0.0];
-/// The slots kept: the input and the results (Create's 32 is far more than any recipe makes).
-const STORED: usize = 9;
+/// The slots kept: the input and the results (a package can hold nine stacks).
+const STORED: usize = SLOTS;
 
 // Saved under the keys Create's `ProcessingInventory` and `SawBlockEntity.write` use.
 pub(super) const PROCESSING_TIME: &str = "ProcessingTime";
@@ -400,12 +398,29 @@ fn start(host: &dyn Host, input: &ItemStack, filter: &super::chute_inv::Filter, 
     cut.begin(rules::start_time(Some(time), input.count));
 }
 
-/// `SawBlockEntity.applyRecipe`: the input is replaced by the recipe's results, one roll for each
-/// item of the stack.
+/// Puts the results in the slots behind the input's, which is used up.
+fn lay_out(slots: &mut [Option<ItemStack>], results: Vec<ItemStack>) {
+    slots.fill(None);
+    for (slot, stack) in slots.iter_mut().skip(1).zip(results) {
+        *slot = Some(stack);
+    }
+}
+
+/// `SawBlockEntity.applyRecipe`: a package is opened; any other input is replaced by the recipe's results, one
+/// roll for each item of the stack. Answers whether a recipe was used (a package is none, and earns no
+/// advancement).
 fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::chute_inv::Filter, index: &mut usize) -> bool {
     let Some(input) = slots[0].clone() else {
         return false;
     };
+    if super::package::is_package(&input) {
+        let mut list = Vec::new();
+        for stack in super::package::contents_of(&input) {
+            util::merge(host, &mut list, stack);
+        }
+        lay_out(slots, list);
+        return false;
+    }
     let found = recipes_for(host, &input, filter);
     if found.is_empty() {
         return false;
@@ -424,14 +439,7 @@ fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::c
             util::merge(host, &mut list, made);
         }
     }
-    for slot in slots.iter_mut() {
-        *slot = None;
-    }
-    for (i, stack) in list.into_iter().enumerate() {
-        if i + 1 < SLOTS && i + 1 < slots.len() {
-            slots[i + 1] = Some(stack);
-        }
-    }
+    lay_out(slots, list);
     true
 }
 
@@ -661,14 +669,14 @@ impl Hooks for Saw {
         })
     }
 
-    /// `ProcessingInventory.isItemValid`: slot 0 when empty, and only for an upright saw.
-    fn container_accepts(&self, host: &dyn Host, event: &mut ContainerAcceptsEvent<'_>) -> Flow {
+    /// `ProcessingInventory.isItemValid`: slot 0 when everything is empty. A sideways saw takes an item too, and
+    /// holds it, as in Create.
+    fn container_accepts(&self, _: &dyn Host, event: &mut ContainerAcceptsEvent<'_>) -> Flow {
         if event.entity.id != ID {
             return Flow::Continue;
         }
-        let upright = util::facing(host, event.pos, "facing") == Some(Dir::Up);
         let empty = event.entity.items.iter().all(Option::is_none);
-        if event.slot != 0 || !upright || !empty {
+        if event.slot != 0 || !empty {
             return Flow::Cancel;
         }
         Flow::Continue
@@ -900,6 +908,7 @@ fn draw_items(
         draw.translate([0.0, if look.solid { 0.925 } else { 13.0 / 16.0 }, 0.0]);
         if i > 0 && outputs > 1 {
             draw.translate([(0.5 / (outputs - 1) as f32) * rendered as f32, 0.0, 0.0]);
+            draw.translate(belt::nudge(i as i32 * 133));
         }
         if look.package {
             draw.translate([0.0, 0.25, 0.0]);
@@ -916,3 +925,21 @@ fn draw_items(
     true
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_package_fits_behind_the_blade() {
+        let stack = |n: u32| ItemStack { item: "minecraft:apple".into(), count: n, damage: 0, extra: None };
+        let mut slots = vec![None; STORED];
+        slots[0] = Some(stack(1));
+        let held: Vec<_> = (1..=create_kinetics::rules::package::SLOTS as u32).map(stack).collect();
+        lay_out(&mut slots, held.clone());
+        assert_eq!(slots[0], None);
+        assert_eq!(slots.iter().flatten().cloned().collect::<Vec<_>>(), held);
+        // Opened and empty: nothing is left, and the cut ends.
+        lay_out(&mut slots, Vec::new());
+        assert!(slots.iter().all(Option::is_none));
+    }
+}

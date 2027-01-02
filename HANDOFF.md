@@ -445,6 +445,22 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   `machines/mounted_dispense.rs`.
 - For a test rig: a Dispenser keeps the last item of a stackable kind unless the structure can refill it, as in Create. Give it more than one.
 
+### Crushing Wheels take mobs and players in, and a saw opens packages (2027-01-02)
+
+- **Crushing Wheels:** what is being crushed sinks through the wheels, a fortieth of a block a tick, and comes out on the other side (`entityInside`'s
+  `makeStuckInBlock`, the empty `getCollisionShape`). Before, a mob stood on the gap and took its hits there, and a player was never moved at all.
+  - A mob is put a hundredth of a block past the controller's surface (`rules::step_in`), which then no longer stops it.
+  - A player gets `set_collision_exclusions` for the controller's cell on both sides, and their client holds the sinking speed (`player_tick_pre`; the server's
+    message is `create:crushed`). It must be set right before they move: every hit sends the server's knockback, which threw them a block down.
+  - The server closes the hole again three ticks after the wheels last held them; the client lets go by itself when it is four blocks away.
+- **Saw:** a package that a hopper, belt or arm puts on the blade is opened and everything in it goes on (`SawBlockEntity.applyRecipe`); it was cut like any item,
+  so it came out as it was. The saw keeps 32 slots now, as Create's: nine held eight results. A sideways saw takes an item from a hopper, as from a belt before.
+- A broken saw does drop what it holds; the header said otherwise.
+- Played on `native-fe2aeab-d99f9f3a88fa` and `463755a4eb61`, no panics: a pig, a zombie and an Iron Golem (too wide, stays on top, as in Create), wheels facing
+  down, up and sideways; a player with 200 health all the way through at Create's speed and hits, one who died in it, the floor solid again after the wheels
+  stopped; a package of nine stacks from a hopper; saws broken with items on them.
+- Not seen: a second player being crushed, a package from a belt or an Arm.
+
 ### A Clockwork Bearing's hands are structures like any other (2027-01-02)
 
 - Both hands are solid, carry who stands on them, can be clicked (chests, seats, levers), and run their actors and Portable Interfaces. Before, everybody fell

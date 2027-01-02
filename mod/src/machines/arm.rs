@@ -26,8 +26,8 @@
 //!   that was under way is as far along as the time says. `lastInputIndex` and `lastOutputIndex`
 //!   are saved (`LastInputIndex`, `LastOutputIndex`); Create forgets them.
 //! - A belt only holds the item the arm reaches for while it moves, and an arm can't take from a
-//!   stopped belt. A funnel's flap doesn't swing for it. The Saw and the Crushing Wheels are
-//!   deposit points here (Create lets an arm take from a saw's slot).
+//!   stopped belt. A funnel's flap doesn't swing for it. The Saw and the Crushing Wheels
+//!   are deposit points, as in Create (nothing can be taken out of a saw's inventory).
 //! - The arm's saved `InteractionPoints` are not sent to clients (nothing client-side uses them),
 //!   no "no targets" hint.
 //! - Campfire, jukebox and composter points work through Horizon's container and fake-player
