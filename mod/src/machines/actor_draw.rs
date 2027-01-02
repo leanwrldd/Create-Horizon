@@ -9,13 +9,14 @@
 //! Create turns each at the actor's `MovementContext.getAnimationSpeed()`: its motion in blocks a
 //! tick (the length in thousandths, rounded to hundreds, negative), `angle = renderTime / 20 *
 //! speed` degrees, 700 while the structure is stalled. The client has no contexts, so the motion
-//! is worked out from the controller's own speed: the structure's blocks a tick for a piston or a
-//! gantry, the angle it turns a tick times the block's distance from the axis for a bearing.
-//! A head sleeps when the structure moves with its back first in Create; here it turns anyway.
+//! is worked out from the controller's own speed: the way a piston, a gantry, a pulley, a cart or a carriage slides, the
+//! angle a bearing turns a tick. `rules::actor::Seen` says from that which parts turn: not with the structure's back
+//! first, nor those the Contraption Controls switched off. An elevator's cabin doesn't say which way it goes, so its
+//! actors turn both ways; a clockwork bearing's hands count as standing still.
 
 use std::cell::Cell;
 
-use create_kinetics::rules::actor;
+use create_kinetics::rules::actor::{self, Seen};
 use super::contraption::MovedBlock;
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{BlockEntityDraw, Hooks, Host};
@@ -33,12 +34,36 @@ pub fn hooks() -> Box<dyn Hooks> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Motion {
     Still,
-    /// Held still by an actor (`contraption.stalled` on the client): 700.
+    /// Held still by an actor (`contraption.stalled` on the client).
     Stalled,
-    /// Slides, this many blocks a tick.
+    /// Slides, this many blocks a tick, its way not known.
     Slide(f32),
-    /// Turns about the axis through its anchor, this many radians a tick.
+    /// Slides by this much a tick, in the structure's own frame (`relativeMotion`).
+    Along([f64; 3]),
+    /// Turns about the axis through its anchor, this many radians a tick, right-handed.
     Turn { axis: Axis, radians: f32 },
+}
+
+impl Motion {
+    /// What slides along `facing`, `speed` blocks a tick.
+    pub fn along(facing: Dir, speed: f32) -> Motion {
+        Motion::Along(facing.normal().map(|n| f64::from(n) * f64::from(speed)))
+    }
+
+    /// How the actor at `local` that faces `facing` moves with it.
+    fn seen(self, local: Pos, facing: Dir, disabled: bool) -> Seen {
+        let by = |v: [f64; 3]| {
+            let speed = v.iter().map(|c| c * c).sum::<f64>().sqrt() as f32;
+            (speed, actor::pointing_towards(v, facing.opposite()))
+        };
+        let (speed, backwards) = match self {
+            Motion::Still | Motion::Stalled => (0.0, false),
+            Motion::Slide(blocks) => (blocks, false),
+            Motion::Along(v) => by(v),
+            Motion::Turn { axis, radians } => by(actor::turning_motion(axis, radians, local)),
+        };
+        Seen { stalled: matches!(self, Motion::Stalled), speed, backwards, disabled }
+    }
 }
 
 thread_local! {
@@ -55,24 +80,6 @@ pub(super) fn take_motion() -> Motion {
     MOTION.with(|m| m.replace(Motion::Still))
 }
 
-/// `MovementContext.getAnimationSpeed` of the block at `local` of a structure that moves so.
-fn animation_speed(motion: Motion, local: Pos) -> f32 {
-    match motion {
-        Motion::Still => 0.0,
-        Motion::Stalled => 700.0,
-        Motion::Slide(blocks) => actor::animation_speed([f64::from(blocks), 0.0, 0.0], false),
-        Motion::Turn { axis, radians } => {
-            let l = local.map(|c| c as f32);
-            let across: f32 = match axis {
-                Axis::X => l[1].hypot(l[2]),
-                Axis::Y => l[0].hypot(l[2]),
-                Axis::Z => l[0].hypot(l[1]),
-            };
-            actor::animation_speed([f64::from(radians * across), 0.0, 0.0], false)
-        }
-    }
-}
-
 /// How far a part that turns `rate` degrees a tick has turned on this frame (`AnimationTickHolder.getRenderTime`).
 ///
 /// Turned by the pose, not by the game's `spin`: that takes one turn at a time, about a point of the *controller's* cell
@@ -87,14 +94,15 @@ const BLADE: &str = "create:block/mechanical_harvester/blade";
 /// `HarvesterRenderer.PIVOT` in pixels.
 const HARVESTER_PIVOT: [f32; 3] = [0.0, 6.0 / 16.0, 9.0 / 16.0];
 
-/// Draws the moving parts of `block`, under the pose in force.
-pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, block: &MovedBlock, motion: Motion) {
-    let (state, local) = (&block.state, block.local);
+/// Draws the moving parts of `block`, under the pose in force. `disabled`: the filters the structure's Contraption Controls
+/// switched off.
+pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, block: &MovedBlock, motion: Motion, disabled: &[String]) {
+    let state = &block.state;
     let Some(kind) = actor::kind_of(&state.name) else { return };
     let Some(facing) = state.dir("facing") else { return };
-    let speed = animation_speed(motion, local);
+    let seen = motion.seen(block.local, facing, actor::is_disabled(disabled, &state.name));
     // Degrees a tick: `angle = renderTime / 20 * speed`.
-    let rate = speed / 20.0;
+    let rate = seen.part_speed(kind) / 20.0;
     match kind {
         actor::Kind::Drill => {
             draw.push();
@@ -103,42 +111,27 @@ pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, block: &Mo
             draw.pop();
         }
         actor::Kind::Saw => {
-            if !create_kinetics::rules::saw::is_horizontal(facing) {
-                return;
-            }
-            // `SawRenderer.renderBlade`: the animated model follows the sign of the speed.
-            let at = if speed > 0.0 { 0 } else if speed < 0.0 { 2 } else { 1 };
-            draw.push();
-            crate::draw::face_south(draw, facing);
-            host.draw_model(draw, super::saw::BLADES[at], 0xFF_FFFF);
-            draw.pop();
+            let horizontal = create_kinetics::rules::saw::is_horizontal(facing);
+            super::saw::draw_blade(host, draw, facing, state.flag("axis_along_first"), i8::from(seen.saw_runs(horizontal)));
         }
-        actor::Kind::Harvester => {
-            if matches!(motion, Motion::Stalled) {
-                draw_blade(host, draw, facing, 0.0);
-            } else {
-                draw_blade(host, draw, facing, rate);
-            }
-        }
+        actor::Kind::Harvester => draw_blade(host, draw, facing, rate),
         actor::Kind::Roller => {
-            // `RollerRenderer.renderInContraption`: the wheel (still while the structure is stalled) and the
-            // frame. Create turns the wheel the other way when the structure moves backwards; the client has
-            // no motion's direction, so it turns one way. Its `translate(0, -.25, 0)` is in world space there,
-            // here along the structure's own down.
-            let rate = if matches!(motion, Motion::Stalled) { 0.0 } else { rate };
+            // `RollerRenderer.renderInContraption`: the wheel and the frame. Its `translate(0, -.25, 0)` is in world
+            // space there, here along the structure's own down.
             super::roller::draw_wheel(host, draw, facing, rate);
             super::roller::draw_frame(host, draw, facing);
         }
         actor::Kind::Deployer => {
-            let stalled = matches!(motion, Motion::Stalled);
             // `context.position`: the cell two in front (`getActiveAreaOffset`). A Ponder scene's has none, and knocks.
             let point = facing.normal().map(|n| n as f32 * 2.0 + 0.5);
-            let place = draw.place(point).filter(|_| !stalled && !draw.in_scene);
+            let place = draw.place(point).filter(|_| !seen.stalled && !draw.in_scene);
             let off_centre = place.map(|(at, _)| at.iter().map(|v| (v - v.floor() - 0.5).powi(2)).sum::<f64>().sqrt());
-            let distance = create_kinetics::rules::deployer::moving_hand_offset(off_centre, draw.animation);
-            let turn = turned(draw, if stalled { 0.0 } else { rate });
+            let distance = match seen.disabled {
+                true => 0.0,
+                false => create_kinetics::rules::deployer::moving_hand_offset(off_centre, draw.animation),
+            };
             let along_first = state.flag("axis_along_first");
-            super::deployer::draw_on_structure(host, draw, block.data.as_ref(), (facing, along_first), turn, distance);
+            super::deployer::draw_on_structure(host, draw, block.data.as_ref(), (facing, along_first), turned(draw, rate), distance);
         }
         _ => {}
     }

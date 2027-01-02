@@ -62,7 +62,7 @@ const RECIPE_TYPE: &str = "create:cutting";
 /// `CreateDamageSources.saw`.
 const DAMAGE_TYPE: &str = "create:mechanical_saw";
 /// `AllPartialModels.SAW_BLADE_*`.
-pub(super) const BLADES: [&str; 6] = [
+const BLADES: [&str; 6] = [
     "create:block/mechanical_saw/blade_horizontal_active",
     "create:block/mechanical_saw/blade_horizontal_inactive",
     "create:block/mechanical_saw/blade_horizontal_reversed",
@@ -609,6 +609,23 @@ fn process(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32,
 
 // --- hooks -----------------------------------------------------------------------------------------
 
+/// `SawRenderer.renderBlade`: the blade standing (0), running (1) or running backwards (-1).
+pub(super) fn draw_blade(host: &dyn Host, draw: &mut BlockEntityDraw, facing: Dir, along_first: bool, way: i8) {
+    let horizontal = rules::is_horizontal(facing);
+    let state = match way {
+        1 => 0,
+        0 => 1,
+        _ => 2,
+    };
+    draw.push();
+    crate::draw::face_south(draw, facing);
+    if !horizontal && along_first {
+        draw.rotate_about(UP, 90.0, CENTRE);
+    }
+    host.draw_model(draw, BLADES[if horizontal { 0 } else { 3 } + state], 0xFF_FFFF);
+    draw.pop();
+}
+
 impl Hooks for Saw {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         event.models.extend(BLADES.map(str::to_owned));
@@ -726,21 +743,8 @@ impl Hooks for Saw {
 
         // `renderBlade`: which model follows the sign of the speed.
         let horizontal = rules::is_horizontal(facing);
-        let state = if rpm > 0.0 {
-            0
-        } else if rpm < 0.0 {
-            2
-        } else {
-            1
-        };
-        let blade = BLADES[if horizontal { 0 } else { 3 } + state];
-        draw.push();
-        crate::draw::face_south(draw, facing);
-        if !horizontal && along_first {
-            draw.rotate_about(UP, 90.0, CENTRE);
-        }
-        host.draw_model(draw, blade, 0xFF_FFFF);
-        draw.pop();
+        let way = if rpm > 0.0 { 1 } else if rpm < 0.0 { -1 } else { 0 };
+        draw_blade(host, draw, facing, along_first, way);
 
         // `renderShaft`: half a shaft out of the back, or a whole one through an upright saw.
         if horizontal {

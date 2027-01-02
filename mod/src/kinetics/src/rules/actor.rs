@@ -7,7 +7,7 @@
 //! The Harvester's, Plough's and Roller's own rules are `harvester.rs`, `plough.rs` and
 //! `roller.rs`.
 
-use crate::{Dir, Pos};
+use crate::{Axis, Dir, Pos};
 
 pub type Vec3 = [f64; 3];
 
@@ -353,6 +353,67 @@ pub fn is_disabled(disabled: &[String], block: &str) -> bool {
     disabled.iter().any(|filter| filter.is_empty() || filter == block)
 }
 
+/// `Contraption.isActorTypeDisabled` of the Controls' own `filter` ("" for none) or of no filter: their dial says off.
+pub fn controls_off(disabled: &[String], filter: &str) -> bool {
+    disabled.iter().any(|f| f.is_empty() || f == filter)
+}
+
+// --- how actors look on a moving structure (`renderInContraption`) ------------------------------------
+
+/// The motion in a tick of a block at `local` of a structure that turns `radians` a tick about `axis` through its anchor.
+pub fn turning_motion(axis: Axis, radians: f32, local: Pos) -> Vec3 {
+    let [x, y, z] = local.map(f64::from);
+    let r = f64::from(radians);
+    match axis {
+        Axis::X => [0.0, -z * r, y * r],
+        Axis::Y => [z * r, 0.0, -x * r],
+        Axis::Z => [-y * r, x * r, 0.0],
+    }
+}
+
+/// What an actor's drawing goes by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    /// The structure is held still (`contraption.stalled`).
+    pub stalled: bool,
+    /// Blocks a tick.
+    pub speed: f32,
+    /// It moves with the actor's back first.
+    pub backwards: bool,
+    /// The Contraption Controls switched it off.
+    pub disabled: bool,
+}
+
+impl Seen {
+    /// `MovementContext.getAnimationSpeed` on a client.
+    fn animation(self) -> f32 {
+        if self.disabled {
+            0.0
+        } else if self.stalled {
+            700.0
+        } else {
+            animation_speed([f64::from(self.speed), 0.0, 0.0], false)
+        }
+    }
+
+    /// The speed the turning part of `kind` is drawn with, in degrees a second.
+    pub fn part_speed(self, kind: Kind) -> f32 {
+        match kind {
+            Kind::Drill if self.backwards && !self.stalled => 0.0,
+            Kind::Drill => self.animation(),
+            _ if self.stalled => 0.0,
+            Kind::Harvester if self.backwards => 0.0,
+            Kind::Roller if self.backwards => -self.animation(),
+            _ => self.animation(),
+        }
+    }
+
+    /// `SawRenderer.renderInContraption`'s `shouldAnimate`: whether the blade runs.
+    pub fn saw_runs(self, horizontal: bool) -> bool {
+        if self.stalled { horizontal } else { !self.backwards && self.animation() != 0.0 }
+    }
+}
+
 // --- block breaking -----------------------------------------------------------------------------------
 
 /// What a breaker asks about the block in front of it.
@@ -493,6 +554,61 @@ pub fn is_falling(block: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GOING: Seen = Seen { stalled: false, speed: 0.25, backwards: false, disabled: false };
+
+    #[test]
+    fn a_switched_off_actor_stands_still() {
+        let off = Seen { disabled: true, ..GOING };
+        for kind in [Kind::Drill, Kind::Harvester, Kind::Roller, Kind::Deployer] {
+            assert!(GOING.part_speed(kind) != 0.0, "{kind:?}");
+            assert_eq!(off.part_speed(kind), 0.0, "{kind:?}");
+            assert_eq!(Seen { stalled: true, ..off }.part_speed(kind), 0.0, "{kind:?}");
+        }
+        assert!(GOING.saw_runs(true) && GOING.saw_runs(false));
+        assert!(!off.saw_runs(true));
+    }
+
+    #[test]
+    fn actors_pushed_backwards_rest_and_a_roller_turns_round() {
+        let back = Seen { backwards: true, ..GOING };
+        assert_eq!(back.part_speed(Kind::Drill), 0.0);
+        assert_eq!(back.part_speed(Kind::Harvester), 0.0);
+        assert_eq!(back.part_speed(Kind::Roller), -GOING.part_speed(Kind::Roller));
+        assert_eq!(back.part_speed(Kind::Deployer), GOING.part_speed(Kind::Deployer));
+        assert!(!back.saw_runs(true));
+    }
+
+    #[test]
+    fn on_a_held_structure_drills_and_level_saws_run() {
+        let held = Seen { stalled: true, speed: 0.0, ..GOING };
+        assert_eq!(held.part_speed(Kind::Drill), 700.0);
+        assert_eq!(held.part_speed(Kind::Harvester), 0.0);
+        assert_eq!(held.part_speed(Kind::Roller), 0.0);
+        assert!(held.saw_runs(true) && !held.saw_runs(false));
+        let resting = Seen { speed: 0.0, ..GOING };
+        assert!(!resting.saw_runs(true));
+    }
+
+    #[test]
+    fn a_block_on_a_bearing_moves_across_its_arm() {
+        // Right-handed about +Y: east goes north.
+        assert!(pointing_towards(turning_motion(Axis::Y, 0.1, [3, 0, 0]), Dir::North));
+        assert!(pointing_towards(turning_motion(Axis::Y, -0.1, [3, 0, 0]), Dir::South));
+        assert!(pointing_towards(turning_motion(Axis::X, 0.1, [0, 3, 0]), Dir::South));
+        assert!(pointing_towards(turning_motion(Axis::Z, 0.1, [3, 0, 0]), Dir::Up));
+        assert!((length(turning_motion(Axis::Y, 0.1, [3, 5, 4])) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_dial_goes_by_its_own_filter_and_by_all() {
+        let drills = vec!["create:mechanical_drill".to_owned()];
+        assert!(controls_off(&drills, "create:mechanical_drill"));
+        assert!(!controls_off(&drills, "create:mechanical_saw"));
+        assert!(!controls_off(&drills, ""));
+        assert!(controls_off(&[String::new()], "create:mechanical_saw"));
+        assert!(!controls_off(&[], ""));
+    }
 
     #[test]
     fn a_vector_within_three_quarters_of_a_direction_points_towards_it() {

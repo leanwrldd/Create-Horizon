@@ -96,6 +96,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use create_kinetics::rules::contraption::{
     self as rules, Fail, State, Transform, World, pack, unpack,
 };
+use create_kinetics::rules::actor as rules_actor;
 use create_kinetics::rules::carried_block;
 use create_kinetics::rules::fluid_tank::CAPACITY;
 use create_kinetics::rules::moved_multiblock as multiblock;
@@ -276,6 +277,8 @@ fn get_str(nbt: &Compound, key: &str) -> Option<String> {
 impl Moving {
     /// `Contraption.writeNBT`: `for_client` leaves the blocks' own data out (`spawnPacket`).
     pub fn to_nbt(&self, for_client: bool) -> Compound {
+        // What is switched off now: what the clicks made it, or the Controls' own switches.
+        let off = for_client.then(|| self.disabled.clone().unwrap_or_else(|| super::actor::disabled_on_start(self)));
         let mut palette: Vec<State> = Vec::new();
         let mut list = Vec::with_capacity(self.blocks.len());
         for block in &self.blocks {
@@ -290,7 +293,11 @@ impl Moving {
             entry.insert("Pos".into(), Tag::Long(pack(block.local)));
             entry.insert("State".into(), Tag::Int(id as i32));
             // For a client the update tag is the data (`writeBlocksCompound`'s `spawnPacket`).
-            let data = if for_client { carried_tag(block) } else { block.data.clone() };
+            let mut data = if for_client { carried_tag(block) } else { block.data.clone() };
+            // `ContraptionControlsMovement.tick`: the dial shows what is off now.
+            if let (Some(off), Some(data)) = (&off, data.as_mut().filter(|_| block.state.is(rules_actor::CONTROLS))) {
+                super::actor::write_dial(data, block.data.as_ref(), off);
+            }
             if let Some(data) = data {
                 entry.insert("Data".into(), Tag::Compound(data));
             }
@@ -342,7 +349,8 @@ impl Moving {
         out.insert("Superglue".into(), Tag::List(glue));
         out.insert("Sails".into(), Tag::Int(self.sails));
         // `Contraption.writeNBT`'s `DisabledActors` (Create saves each filter as an item stack).
-        if let (false, Some(disabled)) = (for_client, &self.disabled) {
+        // A client gets what is off now (`ContraptionDisableActorPacket`), also before any click.
+        if let Some(disabled) = if for_client { off.as_ref().filter(|off| !off.is_empty()) } else { self.disabled.as_ref() } {
             out.insert("DisabledActors".into(), Tag::List(disabled.iter().map(|f| string(f)).collect()));
         }
         out
@@ -926,6 +934,8 @@ pub fn store_exception(entity: &mut ModBlockEntity, fail: Option<&Fail>) -> bool
     true
 }
 
+const ELEVATOR: &str = "create:elevator_pulley";
+
 /// The update tag's part for the structure: the `Contraption` compound without the blocks' data,
 /// or an empty one when nothing runs (a client keeps what a missing key had).
 pub fn client_contraption(entity: &ModBlockEntity) -> Tag {
@@ -933,7 +943,13 @@ pub fn client_contraption(entity: &ModBlockEntity) -> Tag {
         return Tag::Compound(Compound::new());
     };
     match Moving::from_nbt(saved) {
-        Some(moving) if util::boolean(&entity.nbt, RUNNING) => Tag::Compound(moving.to_nbt(true)),
+        Some(mut moving) if util::boolean(&entity.nbt, RUNNING) => {
+            // `ElevatorContraption.disableActorOnStart` does nothing.
+            if entity.id == ELEVATOR {
+                moving.disabled = Some(Vec::new());
+            }
+            Tag::Compound(moving.to_nbt(true))
+        }
         _ => Tag::Compound(Compound::new()),
     }
 }
@@ -957,6 +973,11 @@ pub struct Parsed {
 impl Parsed {
     pub fn new(moving: Moving) -> Self {
         Parsed { extent: moving.extent(), moving, entities: OnceLock::new(), joined: OnceLock::new(), glow: OnceLock::new(), lights: Mutex::default() }
+    }
+
+    /// The filters its Contraption Controls switched off.
+    pub fn disabled(&self) -> &[String] {
+        self.moving.disabled.as_deref().unwrap_or_default()
     }
 
     /// Whether a part of it turns on its own while it moves (a Drill's head).
@@ -1168,7 +1189,7 @@ fn draw_each(
         // `BlazeBurnerMovementBehaviour.renderInContraption`: the burner's head (the block entity doesn't render here).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
         super::burner::draw_in_structure(host, draw, &block.state, block.local, false, goggles, aim.as_ref());
-        super::actor_draw::draw_actor(host, draw, block, motion);
+        super::actor_draw::draw_actor(host, draw, block, motion, parsed.disabled());
         draw.pop();
     }
     draw.set_light(light);
@@ -1271,7 +1292,7 @@ mod tests {
     }
 
     #[test]
-    fn the_disabled_actors_survive_the_nbt_and_never_go_to_a_client() {
+    fn the_disabled_actors_survive_the_nbt() {
         let back = Moving::from_nbt(&sample().to_nbt(false)).expect("reads back");
         assert_eq!(back.disabled, Some(vec!["create:mechanical_saw".to_owned(), String::new()]));
         // Nothing clicked yet: no key, so the Controls' `Disabled` decide.
@@ -1280,7 +1301,29 @@ mod tests {
         // An empty list is a click that switched everything back on.
         let empty = Moving { disabled: Some(Vec::new()), ..sample() };
         assert_eq!(Moving::from_nbt(&empty.to_nbt(false)).expect("reads back").disabled, Some(Vec::new()));
-        assert_eq!(Moving::from_nbt(&sample().to_nbt(true)).expect("reads back").disabled, None);
+        // A client is told what is off, and nothing when all is on.
+        assert_eq!(Moving::from_nbt(&sample().to_nbt(true)).expect("reads back").disabled, sample().disabled);
+        assert_eq!(Moving::from_nbt(&empty.to_nbt(true)).expect("reads back").disabled, None);
+    }
+
+    /// The Controls start by their own switch, and their dial follows the list.
+    #[test]
+    fn a_client_is_told_what_the_controls_switched_off() {
+        let controls = |on: bool| {
+            let mut data = Compound::new();
+            data.insert("Disabled".into(), Tag::Byte(i8::from(!on)));
+            MovedBlock { local: [0; 3], state: State::new("create:contraption_controls"), data: Some(data) }
+        };
+        let moving = |on, disabled| Moving { blocks: vec![controls(on)], disabled, ..Moving::default() };
+        let seen = |moving: Moving| {
+            let client = Moving::from_nbt(&moving.to_nbt(true)).expect("reads back");
+            let dial = client.blocks[0].data.as_ref().is_some_and(|data| util::boolean(data, "Disabled"));
+            (client.disabled.unwrap_or_default(), dial)
+        };
+        assert_eq!(seen(moving(false, None)), (vec![String::new()], true));
+        assert_eq!(seen(moving(true, None)), (Vec::new(), false));
+        assert_eq!(seen(moving(false, Some(Vec::new()))), (Vec::new(), false));
+        assert_eq!(seen(moving(true, Some(vec![String::new()]))), (vec![String::new()], true));
     }
 
     /// `writeBlocksCompound(true)`: a client gets a carried block entity's update tag, at rest; the server keeps it all.

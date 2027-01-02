@@ -623,7 +623,7 @@ impl Hooks for Pulley {
         } else {
             let speed = pulley_rules::speed(moved);
             let arrived = sequence::arrived(state.limit, state.time, speed, draw.game_time);
-            actor_draw::Motion::Slide(if arrived { 0.0 } else { speed.abs() })
+            actor_draw::Motion::along(Dir::Down, if arrived { 0.0 } else { speed })
         });
         engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
     }

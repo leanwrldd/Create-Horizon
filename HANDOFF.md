@@ -393,6 +393,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A test script must know which game it drives: every game started by the launcher uses one `game-control.json`, and a second game quits at once while
   another holds it. Check the listening process' world and build, not that it is offscreen.
 
+### Which actors turn on a moving structure (2027-01-02)
+
+- **Clients are told what the Contraption Controls switched off** (`Moving::to_nbt(true)` writes `DisabledActors`, also before any click). A Drill, Saw,
+  Harvester, Roller or Deployer that is off stands still; before, it kept turning for the player while it did nothing.
+- The Controls' lamps on a structure follow a click, their button goes down, and **they are set down as they were switched** (`actor::keep_dials`): before, a
+  structure that came to rest forgot the click.
+- A Drill, Saw or Harvester pushed backwards rests, and a Roller's wheel turns the other way: pistons, pulleys, gantries, carts, carriages and bearings now say
+  which way they go (`actor_draw::Motion::Along`, `Turn`). `rules::actor::Seen` decides, with the tests.
+- A Saw facing up or down had no blade on a structure, and a level one's ran backwards.
+- Played on `native-fe2aeab-1ca8e6e6b3f5`, no panics: a piston with Drills, Saws, Harvesters, a Deployer and the Controls, on, off, reversed and clicked on the
+  way, then set down; two Drills facing opposite ways on a bearing.
+- Not seen: trains, carts, gantries and pulleys, a Roller, Controls with a filter. Left: an elevator's cabin doesn't say which way it goes, so its actors turn
+  both ways; a clockwork bearing's hands count as standing still; Controls set to doors switch only their own carriage's, where Create does the whole train's.
+
 ### Shadows under items on belts, and the Deployer's moving hand (2027-01-02)
 
 - Items on belts have Create's round shadow (`ShadowRenderHelper`), level and sloped: `rules/lying_item.rs` makes the picture, `item_look::draw_shadow` draws it
@@ -402,8 +416,7 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   while the structure is held still. Its shaft turns at the actor's speed. What it holds isn't drawn there, as in Create.
 - Played on `native-fe2aeab-427dfb51e781` (shadows) and `fa70cd9e78fa`, no panics: Deployers facing up, south and east, both modes, on a piston; on a bearing;
   held still with a wooden pickaxe at obsidian; the Funnel's and the Deployer's first Ponder scenes.
-- Not seen: a Deployer on a train, a cart, a gantry, a pulley or an elevator, and its Ponder scene on a structure. One switched off by Contraption Controls still
-  moves its hand: clients aren't told which actors are off.
+- Not seen: a Deployer on a train, a cart, a gantry, a pulley or an elevator, and its Ponder scene on a structure.
 
 ### Dispensers on moving structures (2027-01-02)
 

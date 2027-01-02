@@ -17,9 +17,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 use mod_api::AttachmentQueries;
 
 use create_kinetics::rules::cart_assembler::{Heading, Mode};
+use create_kinetics::rules::burner_head::vector_to_local;
 use create_kinetics::rules::collider_obb::Aabb;
 use create_kinetics::rules::contraption::State as BlockState;
 use create_kinetics::rules::solid::Solid;
+use create_kinetics::rules::trains::carriage_pose::Op;
 use create_kinetics::Axis;
 use crate::compat::{Adapter, BlockEntityDraw, Compound, Host, Hooks, Tag};
 use crate::solid::registry::{self, Entry, Side};
@@ -49,8 +51,8 @@ struct Shown {
     partner: Option<u32>,
     anchor: create_kinetics::Pos,
     prev: Option<[f64; 3]>,
-    /// Blocks it went in the last tick, for its actors' heads.
-    speed: f32,
+    /// How far it went in the last tick, for its actors' heads.
+    moved: [f64; 3],
 }
 
 #[derive(Default)]
@@ -113,7 +115,7 @@ pub fn client_tick(host: &dyn mod_api::ClientHost) {
         }
         let prev = shown.prev.unwrap_or(at);
         shown.prev = Some(at);
-        shown.speed = (0..3).map(|i| (at[i] - prev[i]).powi(2)).sum::<f64>().sqrt() as f32;
+        shown.moved = [0, 1, 2].map(|i| at[i] - prev[i]);
         let h = shown.heading;
         let sample = Sample::Oriented {
             now: at,
@@ -195,7 +197,7 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State, now: i64) {
                 coupled: carried.coupled,
                 partner,
                 prev,
-                speed: 0.0,
+                moved: [0.0; 3],
             },
         );
     }
@@ -213,14 +215,17 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
     if event.entity.kind != CARRIER {
         return mod_api::Flow::Continue;
     }
-    let (parsed, outer, pitch, initial, speed) = {
+    let (parsed, outer, pitch, initial, along) = {
         let state = lock();
         let Some(shown) = state.shown.get(&event.entity.id) else { return mod_api::Flow::Continue };
         // The pose is turned with the carrier's body (R(-body)); the structure wants, in Create's order, the initial
         // yaw, then the pitch about z, then -yaw: undo the body's turn in the outermost one.
         let yaw = shown.heading.view_yaw(event.entity.partial);
         let pitch = shown.heading.prev_pitch + (shown.heading.pitch - shown.heading.prev_pitch) * event.entity.partial;
-        (shown.parsed.clone(), event.entity.body_yaw - yaw, pitch, shown.initial_yaw, shown.speed)
+        // The cart's motion back through those turns (`reverseRotation`).
+        let ops = [Op::RotateY(-yaw), Op::RotateZ(pitch), Op::RotateY(shown.initial_yaw)];
+        let along = vector_to_local(shown.moved, &ops);
+        (shown.parsed.clone(), event.entity.body_yaw - yaw, pitch, shown.initial_yaw, along)
     };
     // SAFETY: `draw` is dropped before this function returns, inside the borrow of `event.draw`.
     let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };
@@ -236,7 +241,7 @@ pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::Re
         draw.rotate_about([0.0, 0.0, 1.0], pitch, [0.0; 3]);
     }
     draw.rotate_about([0.0, 1.0, 0.0], initial, [0.0; 3]);
-    super::actor_draw::set_motion(super::actor_draw::Motion::Slide(speed));
+    super::actor_draw::set_motion(super::actor_draw::Motion::Along(along));
     // No block has this place: the doors of this cart's structure.
     let doors = Some([event.entity.id as i32, i32::MIN, 0]);
     engine::draw_blocks(&adapter, &mut draw, &parsed, [-0.5, 0.0, -0.5], doors);

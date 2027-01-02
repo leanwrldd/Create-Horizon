@@ -552,7 +552,7 @@ impl Hooks for Piston {
             actor_draw::Motion::Stalled
         } else {
             let arrived = sequence::arrived(state.limit, state.time, speed, draw.game_time);
-            actor_draw::Motion::Slide(if arrived { 0.0 } else { speed.abs() })
+            actor_draw::Motion::along(facing, if arrived { 0.0 } else { speed })
         });
         engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
     }
