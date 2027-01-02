@@ -49,6 +49,7 @@ use create_kinetics::Pos;
 use crate::compat::{Compound, Flow, Hooks, Host, LevelTickPostEvent, RightClickBlockEvent, Tag};
 
 use crate::machines::encased;
+use super::contraption::Moving;
 use super::portable_interface_motion::Pose;
 use crate::util;
 
@@ -623,16 +624,17 @@ fn update(id: u32, f: impl FnOnce(&mut Seat)) {
 
 /// A structure's tick (`AbstractContraptionEntity.positionRider`): the seats among its blocks
 /// (`seats`, local positions) have their riders' markers put where the blocks are at game time `now`.
-pub(super) fn carry(host: &mut dyn Host, controller: Pos, anchor: Pos, seats: &[Pos], pose: &Pose<'_>, now: i64) {
+pub(super) fn carry(host: &mut dyn Host, controller: Pos, moving: &Moving, seats: &[Pos], pose: &Pose<'_>, now: i64) {
     let points: Vec<(Pos, [f64; 3])> = seats
         .iter()
         .map(|local| {
+            let pose = pose.of(&moving.hung, *local);
             let centre = pose.centre(now as f64, *local);
             let lift = pose.rotate(now as f64, rules::carried_lift());
             (*local, [centre[0] + lift[0], centre[1] + lift[1], centre[2] + lift[2]])
         })
         .collect();
-    carry_points(host, controller, Some(anchor), &points);
+    carry_points(host, controller, Some(moving.anchor), &points);
 }
 
 /// Puts the riders' markers of the seats of the structure known as `controller` (`points`: each seat's local position

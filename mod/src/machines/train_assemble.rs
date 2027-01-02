@@ -120,7 +120,7 @@ pub(super) fn finish(
         let mut assemble_contraption = |index: usize, _offset: i32| -> Result<ContraptionResult, AssemblyError> {
             let start = bogey_pos(assembly, index);
             let anchoring = |_: Pos| false;
-            let config = Config { forced: None, anchoring: &anchoring, frontier: vec![start], preexisting: 0, known: HashSet::new() };
+            let config = Config { forced: None, anchoring: &anchoring, frontier: vec![start], preexisting: 0, known: HashSet::new(), stabilized: None };
             let searched = rules::search(&world_view, &config).map_err(|fail| AssemblyError::Structure { message: fail.message() })?;
             let summary = cc::summarize(&searched.blocks, direction);
             let ok = cc::verdict(searched.blocks.len(), &summary)?;

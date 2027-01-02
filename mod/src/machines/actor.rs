@@ -225,6 +225,10 @@ impl Store {
         Store { live, moving: None, items: None, dirty: false, seen: false }
     }
 
+    fn moving(&self) -> &Moving {
+        self.moving.as_ref().unwrap_or(&self.live.moving)
+    }
+
     fn items(&mut self, host: &dyn Host) -> &mut storage::Items {
         let live = &self.live;
         self.items.get_or_insert_with(|| storage::items_of(host, &live.moving))
@@ -457,7 +461,7 @@ pub fn carry_riders(host: &mut dyn Host, controller: Pos, live: &engine::Live, p
         .map(|b| b.local)
         .collect();
     if !seats.is_empty() {
-        super::seat::carry(host, controller, live.moving.anchor, &seats, pose, now);
+        super::seat::carry(host, controller, &live.moving, &seats, pose, now);
     }
 }
 
@@ -545,7 +549,9 @@ fn act(
 ) -> bool {
     let t = now as f64;
     let mut stalled = false;
+    let hung = store.moving().hung.clone();
     for actor in &mut run.actors {
+        let pose = &pose.of(&hung, actor.local);
         let facing = actor.state.dir("facing");
         let offset = rules::active_area_offset(actor.kind, facing, actor.state.flag("extracting"));
         let centre = pose.centre(t, actor.local);

@@ -102,9 +102,10 @@ use create_kinetics::rules::fluid_tank::CAPACITY;
 use create_kinetics::rules::moved_multiblock as multiblock;
 use create_kinetics::rules::trains::train_doors::is_sliding_door;
 use create_kinetics::rules::ct_faces::Drawn;
+use create_kinetics::rules::stabilized::{self, Hung};
 use create_kinetics::rules::super_glue::GlueBox;
 use create_kinetics::rules::drill::hardness;
-use create_kinetics::{Dir, Pos};
+use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DisplayContext,
     Flow, Hooks, Host, ItemStack, LevelDimension, LevelHost, LevelRef, ModBlockEntity,
@@ -261,6 +262,8 @@ pub struct Moving {
     /// `Contraption.disabledActors`: the filters (a block name, "" for all) the Contraption Controls switched
     /// off, saved with the structure. `None` before any click: the Controls' own `Disabled` decide at the start.
     pub disabled: Option<Vec<String>>,
+    /// What hangs from its bearings (`StabilizedContraption`): which of `blocks` go with a bearing and don't turn.
+    pub hung: Vec<Hung>,
 }
 
 fn string(value: &str) -> Tag {
@@ -336,22 +339,15 @@ impl Moving {
         out.insert("Anchor".into(), Tag::IntArray(self.anchor.to_vec()));
         out.insert("Blocks".into(), Tag::Compound(blocks));
         // `Contraption.writeNBT`'s `Superglue`, as boxes of whole blocks.
-        let glue = self
-            .glue
-            .iter()
-            .map(|g| {
-                let mut entry = Compound::new();
-                entry.insert("From".into(), Tag::IntArray(g.min.to_vec()));
-                entry.insert("To".into(), Tag::IntArray(g.max.to_vec()));
-                Tag::Compound(entry)
-            })
-            .collect();
-        out.insert("Superglue".into(), Tag::List(glue));
+        out.insert(GLUE.into(), glue_tag(&self.glue));
         out.insert("Sails".into(), Tag::Int(self.sails));
         // `Contraption.writeNBT`'s `DisabledActors` (Create saves each filter as an item stack).
         // A client gets what is off now (`ContraptionDisableActorPacket`), also before any click.
         if let Some(disabled) = if for_client { off.as_ref().filter(|off| !off.is_empty()) } else { self.disabled.as_ref() } {
             out.insert("DisabledActors".into(), Tag::List(disabled.iter().map(|f| string(f)).collect()));
+        }
+        if !self.hung.is_empty() {
+            out.insert(HUNG.into(), Tag::List(self.hung.iter().map(|hung| Tag::Compound(hung_tag(hung))).collect()));
         }
         out
     }
@@ -399,18 +395,10 @@ impl Moving {
                 data,
             });
         }
-        let mut glue = Vec::new();
-        if let Some(Tag::List(list)) = util::get(nbt, "Superglue") {
-            for entry in list {
-                let corner = |key: &str| match util::get(compound(entry)?, key)? {
-                    Tag::IntArray(v) => <Pos>::try_from(v.as_slice()).ok(),
-                    _ => None,
-                };
-                if let (Some(min), Some(max)) = (corner("From"), corner("To")) {
-                    glue.push(GlueBox { min, max });
-                }
-            }
-        }
+        let hung = match util::get(nbt, HUNG) {
+            Some(Tag::List(list)) => list.iter().filter_map(|tag| hung_of(compound(tag)?)).collect(),
+            _ => Vec::new(),
+        };
         let disabled = match util::get(nbt, "DisabledActors") {
             Some(Tag::List(list)) => Some(
                 list.iter()
@@ -419,7 +407,7 @@ impl Moving {
             ),
             _ => None,
         };
-        Some(Moving { anchor, blocks: out, glue, sails: util::int(nbt, "Sails"), disabled })
+        Some(Moving { anchor, blocks: out, glue: glue_of(nbt), sails: util::int(nbt, "Sails"), disabled, hung })
     }
 
     /// The block states by position, for the collision check.
@@ -430,10 +418,31 @@ impl Moving {
             .collect()
     }
 
-    /// How far out from the anchor the blocks reach along each axis, for the draw bounds.
+    /// The bearing each block hangs from, as its place in `hung`, by the block's place in `blocks`.
+    pub fn hangs(&self) -> Vec<Option<usize>> {
+        if self.hung.is_empty() {
+            return vec![None; self.blocks.len()];
+        }
+        let of: HashMap<Pos, usize> =
+            self.hung.iter().enumerate().flat_map(|(i, hung)| hung.cells.iter().map(move |cell| (*cell, i))).collect();
+        self.blocks.iter().map(|b| of.get(&b.local).copied()).collect()
+    }
+
+    /// The structure without what hangs on it, and each of those as one of its own in the same frame.
+    fn apart(&self) -> (Moving, Vec<Moving>) {
+        let with = |part: Option<usize>, glue: &[GlueBox]| Moving {
+            anchor: self.anchor,
+            blocks: self.blocks.iter().zip(self.hangs()).filter(|(_, of)| *of == part).map(|(b, _)| b.clone()).collect(),
+            glue: glue.to_vec(),
+            ..Moving::default()
+        };
+        (with(None, &self.glue), self.hung.iter().enumerate().map(|(i, hung)| with(Some(i), &hung.glue)).collect())
+    }
+
+    /// How far out from the anchor the blocks reach along each axis, for the draw bounds. What hangs on it isn't in it.
     pub fn extent(&self) -> [i32; 6] {
         let mut e = [0, 0, 0, 0, 0, 0];
-        for b in &self.blocks {
+        for (b, _) in self.blocks.iter().zip(self.hangs()).filter(|(_, hung)| hung.is_none()) {
             for i in 0..3 {
                 e[i] = e[i].min(b.local[i]);
                 e[i + 3] = e[i + 3].max(b.local[i]);
@@ -441,6 +450,55 @@ impl Moving {
         }
         e
     }
+}
+
+/// `Contraption.writeNBT`'s `SubContraptions`, which names entities; here the blocks themselves.
+const HUNG: &str = "Hung";
+const GLUE: &str = "Superglue";
+
+fn glue_tag(glue: &[GlueBox]) -> Tag {
+    let boxes = glue.iter().map(|g| {
+        let mut entry = Compound::new();
+        entry.insert("From".into(), Tag::IntArray(g.min.to_vec()));
+        entry.insert("To".into(), Tag::IntArray(g.max.to_vec()));
+        Tag::Compound(entry)
+    });
+    Tag::List(boxes.collect())
+}
+
+fn glue_of(nbt: &Compound) -> Vec<GlueBox> {
+    let Some(Tag::List(list)) = util::get(nbt, GLUE) else { return Vec::new() };
+    let of = |tag| {
+        let entry = compound(tag)?;
+        Some(GlueBox { min: pos_of(entry, "From")?, max: pos_of(entry, "To")? })
+    };
+    list.iter().filter_map(of).collect()
+}
+
+fn pos_of(nbt: &Compound, key: &str) -> Option<Pos> {
+    match util::get(nbt, key)? {
+        Tag::IntArray(v) => v.as_slice().try_into().ok(),
+        _ => None,
+    }
+}
+
+fn hung_tag(hung: &Hung) -> Compound {
+    let mut out = Compound::new();
+    out.insert("Bearing".into(), Tag::IntArray(hung.bearing.to_vec()));
+    out.insert("Facing".into(), string(hung.facing.name()));
+    out.insert("Cells".into(), Tag::LongArray(hung.cells.iter().map(|cell| pack(*cell)).collect()));
+    out.insert(GLUE.into(), glue_tag(&hung.glue));
+    out
+}
+
+fn hung_of(nbt: &Compound) -> Option<Hung> {
+    let Some(Tag::LongArray(cells)) = util::get(nbt, "Cells") else { return None };
+    Some(Hung {
+        bearing: pos_of(nbt, "Bearing")?,
+        facing: Dir::from_name(&get_str(nbt, "Facing")?)?,
+        cells: cells.iter().map(|cell| unpack(*cell)).collect(),
+        glue: glue_of(nbt),
+    })
 }
 
 fn compound(tag: &Tag) -> Option<&Compound> {
@@ -496,7 +554,25 @@ pub fn capture(
         .into_iter()
         .map(|g| GlueBox::span(local_of(g.min), local_of(g.max)))
         .collect();
-    Moving { anchor, blocks, glue, sails: 0, disabled: None }
+    Moving { anchor, blocks, glue, ..Moving::default() }
+}
+
+/// `Contraption.onEntityCreated`: what the structure's `bearings` (in the world) hold hangs from it now. Its own blocks have
+/// left the world, so nothing of it is taken twice. A bearing that holds nothing, or what can't be moved, hangs empty.
+pub fn hang(host: &mut dyn Host, moving: &mut Moving, bearings: &[(Pos, Dir)]) {
+    let anchor = moving.anchor;
+    for (pos, facing) in bearings {
+        prepare(host);
+        let found = {
+            let Some(world) = HostWorld::new(&*host) else { return };
+            stabilized::search(&world, *pos, *facing).unwrap_or_default()
+        };
+        let part = capture(host, anchor, &found.blocks, &[], &|p| rules::sub(p, anchor));
+        remove_from_world(host, &part, &|local| rules::add(local, anchor), &mut |_, _, _| false);
+        let cells = part.blocks.iter().map(|b| b.local).collect();
+        moving.hung.push(Hung { bearing: rules::sub(*pos, anchor), facing: *facing, cells, glue: part.glue });
+        moving.blocks.extend(part.blocks);
+    }
 }
 
 /// `Contraption.moveBlock`'s handling of a multi-block's controller (a Fluid Tank's, an Item Vault's):
@@ -728,8 +804,26 @@ pub fn place_state(host: &mut dyn Host, pos: Pos, state: &State) -> bool {
 /// `Contraption.addBlocksToWorld`: the structure is set down turned by `transform`, non-brittle
 /// blocks first. `skip` is `customBlockPlacement`: a block it takes is not placed. What stands
 /// in the way breaks and drops; a block that would land on an unbreakable one drops as an item.
-/// Returns how many blocks were placed.
+/// Returns how many blocks were placed. What hangs on it comes after it, each beside its bearing and not turned
+/// (`AbstractContraptionEntity.disassemble`).
 pub fn place_in_world(
+    host: &mut dyn Host,
+    moving: &Moving,
+    transform: &Transform,
+    skip: &mut dyn FnMut(&mut dyn Host, Pos, &State) -> bool,
+) -> usize {
+    if moving.hung.is_empty() {
+        return place_rigid(host, moving, transform, skip);
+    }
+    let (own, parts) = moving.apart();
+    let mut placed = place_rigid(host, &own, transform, skip);
+    for (hung, part) in moving.hung.iter().zip(&parts) {
+        placed += place_rigid(host, part, &stabilized::transform(transform, hung.bearing), skip);
+    }
+    placed
+}
+
+fn place_rigid(
     host: &mut dyn Host,
     moving: &Moving,
     transform: &Transform,
@@ -960,6 +1054,8 @@ pub fn client_contraption(entity: &ModBlockEntity) -> Tag {
 pub struct Parsed {
     pub moving: Moving,
     pub extent: [i32; 6],
+    /// `Moving::hangs`.
+    hangs: Vec<Option<usize>>,
     /// The carried block entities to draw, by the block's index in `moving.blocks`, made at their first draw.
     entities: OnceLock<Vec<Option<(BlockStateId, crate::compat::SceneBlockEntity)>>>,
     /// What the blocks whose textures join draw instead of their model, the same way.
@@ -972,7 +1068,7 @@ pub struct Parsed {
 
 impl Parsed {
     pub fn new(moving: Moving) -> Self {
-        Parsed { extent: moving.extent(), moving, entities: OnceLock::new(), joined: OnceLock::new(), glow: OnceLock::new(), lights: Mutex::default() }
+        Parsed { extent: moving.extent(), hangs: moving.hangs(), moving, entities: OnceLock::new(), joined: OnceLock::new(), glow: OnceLock::new(), lights: Mutex::default() }
     }
 
     /// The filters its Contraption Controls switched off.
@@ -980,9 +1076,15 @@ impl Parsed {
         self.moving.disabled.as_deref().unwrap_or_default()
     }
 
-    /// Whether a part of it turns on its own while it moves (a Drill's head).
+    /// How far from its anchor it reaches along any axis as it turns, with what hangs on it.
+    pub fn reach(&self) -> i32 {
+        let own = self.extent.iter().map(|c| c.abs()).max().unwrap_or(0);
+        own.max(stabilized::reach(&self.moving.hung))
+    }
+
+    /// Whether a part of it turns on its own while it moves (a Drill's head), or hangs and doesn't.
     pub fn has_turning_part(&self) -> bool {
-        self.moving.blocks.iter().any(|block| carried_block::has_turning_part(&block.state.name))
+        !self.moving.hung.is_empty() || self.moving.blocks.iter().any(|block| carried_block::has_turning_part(&block.state.name))
     }
 
     /// Whether it carries one of Create's sliding doors, which move on their own (`sliding_door.rs`).
@@ -1015,9 +1117,13 @@ impl Parsed {
 
     fn joined(&self, index: usize) -> Option<&Vec<Drawn>> {
         let made = self.joined.get_or_init(|| {
-            let blocks: HashMap<Pos, &State> = self.moving.blocks.iter().map(|b| (b.local, &b.state)).collect();
-            let at = |pos: Pos| blocks.get(&pos).copied();
-            self.moving.blocks.iter().map(|b| crate::connected_textures::on_structure(&at, b.local)).collect()
+            let blocks: HashMap<Pos, (&State, Option<usize>)> =
+                self.moving.blocks.iter().zip(&self.hangs).map(|(b, hung)| (b.local, (&b.state, *hung))).collect();
+            let joined = |(b, hung): (&MovedBlock, &Option<usize>)| {
+                let at = |pos: Pos| blocks.get(&pos).filter(|(_, of)| of == hung).map(|(state, _)| *state);
+                crate::connected_textures::on_structure(&at, b.local)
+            };
+            self.moving.blocks.iter().zip(&self.hangs).map(joined).collect()
         });
         made.get(index)?.as_ref()
     }
@@ -1149,13 +1255,25 @@ fn draw_entity_block(host: &dyn Host, draw: &mut BlockEntityDraw, state: &State)
 /// the piston's own cell, which Create draws too: it's the shaft inside). `doors` tells its sliding doors from every other
 /// structure's; without it they are drawn open or shut, not on their way.
 pub fn draw_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, base: [f32; 3], doors: Option<Pos>) {
-    draw_each(host, draw, parsed, base, None, doors);
+    draw_each(host, draw, parsed, base, None, doors, &[]);
+}
+
+/// [`draw_blocks`] for a structure that turns: `upright` are the turns that undo its own, for what hangs on it.
+pub fn draw_turned(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    parsed: &Parsed,
+    base: [f32; 3],
+    doors: Option<Pos>,
+    upright: &[(Axis, f32)],
+) {
+    draw_each(host, draw, parsed, base, None, doors, upright);
 }
 
 /// [`draw_blocks`] for a structure that only slides (a piston's, a pulley's, a gantry's, an elevator's): with the controller's
 /// position `pos` its Blaze Burners' heads can turn to the camera.
 pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, base: [f32; 3], pos: Option<[i32; 3]>) {
-    draw_each(host, draw, parsed, base, pos, pos);
+    draw_each(host, draw, parsed, base, pos, pos, &[]);
 }
 
 fn draw_each(
@@ -1165,6 +1283,7 @@ fn draw_each(
     base: [f32; 3],
     pos: Option<Pos>,
     doors: Option<Pos>,
+    upright: &[(Axis, f32)],
 ) {
     // How the structure moves, for the actors' turning heads (`actor_draw.rs`).
     let motion = super::actor_draw::take_motion();
@@ -1176,7 +1295,14 @@ fn draw_each(
     });
     let light = draw.light();
     for (index, block) in parsed.moving.blocks.iter().enumerate() {
+        let hung = parsed.hangs.get(index).copied().flatten().and_then(|i| parsed.moving.hung.get(i));
         draw.push();
+        if let Some(hung) = hung {
+            let pivot = [0, 1, 2].map(|i| base[i] + hung.bearing[i] as f32 + 0.5);
+            for (axis, degrees) in upright {
+                draw.rotate_about(axis.unit(), *degrees, pivot);
+            }
+        }
         draw.translate([
             base[0] + block.local[0] as f32,
             base[1] + block.local[1] as f32,
@@ -1189,6 +1315,9 @@ fn draw_each(
         // `BlazeBurnerMovementBehaviour.renderInContraption`: the burner's head (the block entity doesn't render here).
         let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
         super::burner::draw_in_structure(host, draw, &block.state, block.local, false, goggles, aim.as_ref());
+        let stabilized = parsed.moving.hung.iter().any(|hung| hung.bearing == block.local);
+        super::bearing::draw_carried(host, draw, block, if stabilized { upright } else { &[] });
+        let motion = hung.map_or(motion, |hung| motion.hung(hung.bearing, upright));
         super::actor_draw::draw_actor(host, draw, block, motion, parsed.disabled());
         draw.pop();
     }
@@ -1288,7 +1417,22 @@ mod tests {
             glue: vec![GlueBox { min: [0, 0, 0], max: [2, 0, 0] }],
             sails: 9,
             disabled: Some(vec!["create:mechanical_saw".to_owned(), String::new()]),
+            hung: Vec::new(),
         }
+    }
+
+    #[test]
+    fn what_hangs_survives_the_nbt_and_comes_apart() {
+        let mut wheel = sample();
+        let glue = vec![GlueBox { min: [2, 0, 0], max: [2, 0, 0] }];
+        wheel.hung = vec![Hung { bearing: [1, 0, 0], facing: Dir::East, cells: vec![[2, 0, 0]], glue: glue.clone() }];
+        assert_eq!(wheel.extent(), [-1, 0, -3, 1, 2, 0], "without the cabin");
+        for for_client in [false, true] {
+            assert_eq!(Moving::from_nbt(&wheel.to_nbt(for_client)).expect("reads back").hung, wheel.hung);
+        }
+        let (own, parts) = wheel.apart();
+        assert_eq!((own.blocks.len(), &own.glue), (3, &wheel.glue));
+        assert_eq!((parts.len(), parts[0].blocks[0].local, &parts[0].glue), (1, [2, 0, 0], &glue));
     }
 
     #[test]
@@ -1432,7 +1576,7 @@ mod tests {
             data.insert("TankContent".into(), Tag::Compound(content));
             MovedBlock { local, state: State::parse("create:fluid_tank"), data: Some(data) }
         });
-        Moving { anchor: [0; 3], blocks: blocks.to_vec(), glue: Vec::new(), sails: 0, disabled: None }
+        Moving { anchor: [0; 3], blocks: blocks.to_vec(), ..Moving::default() }
     }
 
     fn held(data: &Compound) -> i32 {

@@ -29,12 +29,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use create_kinetics::rules::actor::{Carrier, Structure};
 use create_kinetics::rules::cart_assembler::{self as rules, Heading, Hold, Mode, Stall, FurnaceFuel};
-use create_kinetics::rules::solid::Solid;
 use create_kinetics::{Axis, Pos};
 
 use crate::compat::{Compound, Holder, Host, ModBlockEntity, Tag};
 use crate::solid::registry::{self, Entry, Side};
-use crate::solid::{self, Sample};
+use crate::solid::{self, Sample, Solids};
 use crate::util;
 
 use super::actor;
@@ -56,7 +55,7 @@ struct Runtime {
     /// What the carrier's synced attachment holds.
     view: Compound,
     live: Arc<Live>,
-    solid: Option<(usize, Arc<Solid>)>,
+    solid: Option<(usize, Solids)>,
     mode: Mode,
     initial_yaw: f32,
     width: f32,
@@ -319,7 +318,7 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
 
     // The solid.
     let cell = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
-    let solid = solid_of(host, rt, cell);
+    let solids = solid_of(host, rt, cell);
     let prev = rt.prev.unwrap_or(at);
     rt.prev = Some(at);
     let h = rt.heading;
@@ -332,7 +331,16 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
         pitch: h.pitch,
         prev_pitch: h.prev_pitch,
     };
-    registry::put(Side::Server, dimension, key, Entry { controller: key, solid, anchor: rt.live.moving.anchor, sample, seen: now, token: 0 });
+    registry::put(Side::Server, dimension, key, Entry {
+        controller: key,
+        solid: solids.whole,
+        anchor: rt.live.moving.anchor,
+        sample,
+        seen: now,
+        token: 0,
+        parts: solids.parts,
+        part: None,
+    });
 }
 
 /// A furnace cart's own `Fuel`, from its saved data.
@@ -347,7 +355,7 @@ fn own_fuel(host: &mut dyn Host, cart: u32) -> i32 {
 }
 
 /// The structure's solid, built once for each state of the structure.
-fn solid_of(host: &mut dyn Host, rt: &mut Runtime, cell: Pos) -> Arc<Solid> {
+fn solid_of(host: &mut dyn Host, rt: &mut Runtime, cell: Pos) -> Solids {
     let token = Arc::as_ptr(&rt.live) as usize;
     if let Some((known, solid)) = &rt.solid {
         if *known == token {
@@ -355,7 +363,7 @@ fn solid_of(host: &mut dyn Host, rt: &mut Runtime, cell: Pos) -> Arc<Solid> {
         }
     }
     fill_shapes(host, cell, &rt.live.moving);
-    let solid = Arc::new(solid::build_solid(&rt.live.moving, Some(Axis::Y), &solid::shapes::boxes_of));
+    let solid = solid::build_solid(&rt.live.moving, Some(Axis::Y), &solid::shapes::boxes_of);
     rt.solid = Some((token, solid.clone()));
     solid
 }

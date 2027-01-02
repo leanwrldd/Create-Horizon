@@ -11,8 +11,9 @@ use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::run_over;
 use create_kinetics::rules::client_motion::{ClientMotion, REACH, Standing};
 use create_kinetics::rules::contraption::Transform;
+use create_kinetics::rules::stabilized;
 use create_kinetics::rules::solid::{
-    Colliding, SetDownNews, Snap, disassembly_pose, disassembly_snap, entity_facts, moved_by_snap,
+    Colliding, SetDownNews, Snap, entity_facts, moved_by_snap,
 };
 use mod_api::{EntityRef, Host, LevelRef, PlayerRef, ServerHost};
 
@@ -33,12 +34,6 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
     }
     let dimension = host.dimension();
     if !util::boolean(&entity.nbt, engine::RUNNING) {
-        // The structure was set down (the entry is there only if it ran): `disassemble` ends with
-        // `moveCollidedEntitiesOnDisassembly`.
-        if let Some(last) = registry::take(Side::Server, dimension, pos) {
-            let windmill = entity.id == "create:windmill_bearing";
-            move_collided(host, dimension, pos, &last, windmill);
-        }
         colliding().remove(&(dimension.to_owned(), pos));
         return;
     }
@@ -67,8 +62,8 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
     };
     let token_of = |version: u64| (Arc::as_ptr(&live) as usize as u64) ^ version.rotate_left(32);
     let mut token = token_of(shapes::version());
-    let solid = match registry::token(Side::Server, dimension, key) {
-        Some((known, solid)) if known == token => solid,
+    let solids = match registry::token(Side::Server, dimension, key) {
+        Some((known, solids)) if known == token => solids,
         _ => {
             // The game's shapes of the structure's states: asked once for each, put in the update
             // tag (a client can't ask), so it is sent again when any was new.
@@ -79,10 +74,10 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
                 host.block_entity_sync(pos);
             }
             token = token_of(shapes::version());
-            Arc::new(build_solid(&live.moving, turn_axis, &shapes::boxes_of))
+            build_solid(&live.moving, turn_axis, &shapes::boxes_of)
         }
     };
-    registry::put(Side::Server, dimension, key, Entry { controller: pos, solid, anchor, sample, seen: now, token });
+    registry::put(Side::Server, dimension, key, Entry { controller: pos, solid: solids.whole, anchor, sample, seen: now, token, parts: solids.parts, part: None });
 }
 
 /// `level_tick_post` on the server: every structure of the level, against the entities near it.
@@ -114,17 +109,26 @@ fn colliding() -> MutexGuard<'static, HashMap<(String, Pos), Colliding<EntityRef
     COLLIDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// `moveCollidedEntitiesOnDisassembly`: every entity that stood on the structure in the last
-/// three ticks is put where the transform the blocks were set down with takes it, a sixteenth up.
-/// `last` is the structure's pose when it was last reported.
+/// `moveCollidedEntitiesOnDisassembly`, as the structure of the controller at `pos` is set down with `transform`: every
+/// entity that stood on it in the last three ticks is put where that takes it, a sixteenth up.
 ///
 /// Difference from Create: its server entity has already been moved to the grid cell when this
 /// runs (`resetContraptionToOffset`), so a mob there is moved a sixteenth only; the client, whose
 /// copy hasn't, applies the whole snap to the player. Here every entity gets the snap, so a mob
 /// isn't left in the stone that was just placed.
-fn move_collided(host: &mut dyn ServerHost, dimension: &str, pos: Pos, last: &Entry, windmill: bool) {
-    let last = last.pose(last.seen);
-    move_by_snap(host, dimension, pos, &disassembly_pose(&last, windmill), &disassembly_snap(&last, windmill));
+pub fn controller_set_down(host: &mut dyn crate::compat::Host, pos: Pos, transform: &Transform) {
+    let dimension = host.dimension();
+    let Some(last) = registry::take(Side::Server, dimension, pos) else { return };
+    move_by_snaps(host.new_server(), dimension, pos, &last, &last.pose(last.seen), &Snap::of(transform));
+}
+
+/// [`move_by_snap`] for a structure set down with `snap`, and for what hangs on it.
+fn move_by_snaps(host: &mut dyn ServerHost, dimension: &str, pos: Pos, last: &Entry, pose: &StructurePose, snap: &Snap) {
+    move_by_snap(host, dimension, pos, pose, snap);
+    for (i, part) in last.parts.iter().enumerate() {
+        let pose = last.hanging(i, part).pose(last.seen);
+        move_by_snap(host, dimension, stabilized::part_key(pos, i), &pose, &stabilized::snap(snap, part.bearing));
+    }
 }
 
 fn move_by_snap(host: &mut dyn ServerHost, dimension: &str, pos: Pos, pose: &StructurePose, snap: &Snap) {
@@ -180,7 +184,7 @@ pub fn moved_by_set_down(host: &mut dyn crate::compat::Host, key: Pos, last: Opt
     let dimension = host.dimension();
     let news = SetDownNews { structure: key, offset: transform.offset, quarters: transform.quarters };
     if let Some(last) = last {
-        move_by_snap(host.new_server(), dimension, key, &last.pose(last.seen), &news.snap());
+        move_by_snaps(host.new_server(), dimension, key, &last, &last.pose(last.seen), &news.snap());
     }
     let now = util::game_time(&*host);
     let mut downs = set_downs();
@@ -251,7 +255,7 @@ fn pass(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, pos: Pos, e
     let area = broad_phase_area(&entry.solid.world_bounds(&pose));
     let Some(found) = level.entities_in(&*host, area.min, area.max) else { return };
     // A structure on a cart doesn't collide with its own carrier or the cart that carries it.
-    let own = crate::machines::minecart_contraption::own_entities(&*host, pos);
+    let own = crate::machines::minecart_contraption::own_entities(&*host, entry.controller);
     let mounted = !own.is_empty();
     let found = found.into_iter().filter(|e| !own.contains(&e.id())).collect::<Vec<_>>();
     let carriage = crate::machines::trains::is_carriage_key(pos);

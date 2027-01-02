@@ -552,7 +552,9 @@ fn find(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>, game_
         let Some(live) = engine::live(dimension, controller, &nbt) else { continue };
         let shapes: Vec<_> =
             live.moving.blocks.iter().map(|b| shapes::outline_of(&*host, level, controller, &b.state)).collect();
-        let blocks = live.moving.blocks.iter().zip(&shapes).map(|(b, boxes)| ClickBlock { local: b.local, boxes });
+        // What hangs on a structure has an entry of its own.
+        let blocks = live.moving.blocks.iter().zip(&shapes).zip(live.moving.hangs());
+        let blocks = blocks.filter(|(_, hung)| *hung == entry.part).map(|((b, boxes), _)| ClickBlock { local: b.local, boxes });
         let Some(hit) = rules::ray_trace(blocks, from, to) else { continue };
         let world = pose.to_global_vector(hit.point, 1.0, false);
         let d = distance(eye, world);

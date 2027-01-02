@@ -19,7 +19,7 @@
 //!   End run their dial 24 times faster.
 //! - A structure whose controller is broken or wrenched sets both hands down unturned
 //!   (`hourAngle = 0; minuteAngle = 0; applyRotations()`).
-//! - Hands are drawn as their block models only; the block's top turns with the hour hand.
+//! - A player or a mob passes through the hands: they aren't solid (`crate::solid`).
 
 use create_kinetics::rules::advancements::CLOCKWORK_BEARING;
 use create_kinetics::rules::bearing as bearing_rules;
@@ -141,10 +141,10 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
     }
     // Both hands are read before either leaves the world.
     let hour_anchor = arms.hour.anchor;
-    let hour = engine::capture(host, hour_anchor, &arms.hour.found.blocks, &[], &|p| {
+    let mut hour = engine::capture(host, hour_anchor, &arms.hour.found.blocks, &[], &|p| {
         [p[0] - hour_anchor[0], p[1] - hour_anchor[1], p[2] - hour_anchor[2]]
     });
-    let minute = arms.minute.as_ref().map(|(arm, offset)| {
+    let mut minute = arms.minute.as_ref().map(|(arm, offset)| {
         let anchor = arm.anchor;
         let moving = engine::capture(host, anchor, &arm.found.blocks, &[], &|p| {
             [p[0] - anchor[0], p[1] - anchor[1], p[2] - anchor[2]]
@@ -156,11 +156,18 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
         advancements::assembled(host, pos, hand);
     }
     engine::remove_from_world(host, &hour, &|local| add(local, hour_anchor), &mut |_, _, _| false);
+    if let Some((moving, _)) = &minute {
+        let anchor = moving.anchor;
+        engine::remove_from_world(host, moving, &|local| add(local, anchor), &mut |_, _, _| false);
+    }
+    // What hangs on them once both are out of the way.
+    engine::hang(host, &mut hour, &arms.hour.found.bearings);
+    if let (Some((moving, _)), Some((arm, _))) = (&mut minute, &arms.minute) {
+        engine::hang(host, moving, &arm.found.bearings);
+    }
     engine::set_live(&dimension, pos, hour.clone());
     entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(hour.to_nbt(false)));
     if let Some((moving, offset)) = &minute {
-        let anchor = moving.anchor;
-        engine::remove_from_world(host, moving, &|local| add(local, anchor), &mut |_, _, _| false);
         engine::set_live(&dimension, minute_key(pos), moving.clone());
         entity.nbt.insert(MINUTE.into(), Tag::Compound(moving.to_nbt(false)));
         entity.nbt.insert(OFFSET.into(), Tag::Int(*offset));
@@ -387,7 +394,7 @@ impl Hooks for Clockwork {
             draw.rotate_about(axis, hour, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
             turns(by(here.0, ahead.0));
-            engine::draw_blocks(host, draw, &parsed, base, Some(pos));
+            engine::draw_turned(host, draw, &parsed, base, Some(pos), &[(facing.axis(), -hour)]);
             draw.pop();
         }
         if let Some(parsed) = engine::parsed_with(minute_key(pos), event.entity, MINUTE) {
@@ -397,7 +404,7 @@ impl Hooks for Clockwork {
             draw.rotate_about(axis, minute, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
             turns(by(here.1, ahead.1));
-            engine::draw_blocks(host, draw, &parsed, base, Some(minute_key(pos)));
+            engine::draw_turned(host, draw, &parsed, base, Some(minute_key(pos)), &[(facing.axis(), -minute)]);
             draw.pop();
         }
         // The angles change every frame: nothing is kept.
@@ -413,8 +420,7 @@ impl Hooks for Clockwork {
             .into_iter()
             .flatten()
         {
-            let e = parsed.extent;
-            let reach = (0..6).map(|i| e[i].abs()).max().unwrap_or(0) + 2;
+            let reach = parsed.reach() + 2;
             for i in 0..3 {
                 let rel = parsed.moving.anchor[i] - pos[i];
                 event.bounds[i] = event.bounds[i].min((rel - reach) as f32);

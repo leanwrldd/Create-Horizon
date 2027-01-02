@@ -108,6 +108,7 @@ pub fn assemble(world: &dyn World, anchor_cell: Pos, initial: i32) -> Result<Fou
         frontier,
         preexisting: 0,
         known: HashSet::new(),
+        stabilized: None,
     };
     search(world, &config)
 }

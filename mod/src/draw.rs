@@ -78,6 +78,15 @@ pub(crate) fn draw_shaft_half(host: &dyn Host, draw: &mut BlockEntityDraw, face:
     shaft_half(host, draw, face, turn, None, pos);
 }
 
+/// [`draw_shaft_half`] at rest, turned by the pose alone: on a structure, whose own `spin` another would end.
+pub(crate) fn draw_resting_shaft_half(host: &dyn Host, draw: &mut BlockEntityDraw, face: Dir, pos: Pos) {
+    draw.push();
+    draw.rotate_about(face.axis().unit(), tooth_phase(pos, face.axis(), false), CENTRE);
+    face_south(draw, face);
+    host.draw_model(draw, SHAFT_HALF, 0xFF_FFFF);
+    draw.pop();
+}
+
 /// `KineticBlockEntityRenderer.getRotationOffsetForPosition` (and `GearboxRenderer`, which takes it per face):
 /// every shaft drawn by a block entity starts from the same 22.5 degree offset as a plain shaft at that position,
 /// or the two don't line up where they meet.
