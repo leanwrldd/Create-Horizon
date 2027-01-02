@@ -349,6 +349,16 @@ pub fn toggle_controls(disabled: &mut Vec<String>, filter: &str, actors: &[&str]
     disable
 }
 
+/// `Contraption.setActorsActive(filter, !off)` on another carriage of the train: `disabled` changed so that the actors of `filter`
+/// are off or on, the rest as they were. Whether it changed.
+pub fn switch_type(disabled: &mut Vec<String>, filter: &str, off: bool, actors: &[&str]) -> bool {
+    if disabled.iter().any(|d| d.is_empty() || d == filter) == off {
+        return false;
+    }
+    toggle_controls(disabled, filter, actors);
+    true
+}
+
 /// `Contraption.isActorTypeDisabled`.
 fn type_disabled(disabled: &[String], name: &str) -> bool {
     !name.is_empty() && disabled.iter().any(|d| !d.is_empty() && d == name)
@@ -438,6 +448,23 @@ pub fn swap_hand<T: Clone>(held: Option<T>, deployer: Option<T>) -> (Option<T>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_carriage_gets_only_the_doors_switched() {
+        const DOOR: &str = "create:train_door";
+        let actors = [DOOR, "create:mechanical_drill"];
+        let mut list = vec!["create:mechanical_drill".to_owned()];
+        assert!(switch_type(&mut list, DOOR, true, &actors));
+        assert!(!switch_type(&mut list, DOOR, true, &actors));
+        assert_eq!(list, ["create:mechanical_drill", DOOR]);
+        assert!(switch_type(&mut list, DOOR, false, &actors));
+        assert_eq!(list, ["create:mechanical_drill"]);
+        // Everything was off there: the doors come on, the drills stay off.
+        let mut all = vec![String::new()];
+        assert!(!switch_type(&mut all, DOOR, true, &actors));
+        assert!(switch_type(&mut all, DOOR, false, &actors));
+        assert_eq!(all, ["create:mechanical_drill"]);
+    }
 
     fn cube() -> [Aabb; 1] {
         [Aabb::new([0.0; 3], [1.0; 3])]

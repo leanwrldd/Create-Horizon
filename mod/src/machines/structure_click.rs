@@ -794,6 +794,11 @@ fn controls(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Found, 
         .and_then(util::stack_of);
     let filter = filter_stack.as_ref().map_or_else(String::new, |s| s.item.to_string());
     let Some((disable, list)) = super::actor::toggle_controls(dimension, lasting_key(&Adapter::Server(&mut *host), found.controller), &filter) else { return false };
+    // "Special case: Doors are toggled on all carriages of a train".
+    let is_door = |stack| Host::server_item_in_tag(&Adapter::Server(&mut *host), stack, "minecraft:doors").unwrap_or(false);
+    if filter_stack.as_ref().is_some_and(is_door) {
+        super::trains::switch_doors(&mut Adapter::Server(&mut *host), dimension, found.controller, &filter, disable);
+    }
     // `Contraption.disabledActors` is saved with the structure.
     moving.disabled = Some(list);
     // `ContraptionControlsBlockEntity.pressButton`.
