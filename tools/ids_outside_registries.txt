@@ -16,7 +16,6 @@ create:modern                # TrainIconType
 # The port's own names, which Create doesn't have: network channels between the client and the server, where Create
 # sends its own packets; data components and entity/block data ids the port carries itself.
 create:net
-create:belt_push
 create:cart_contraption
 create:clipboard_edit
 create:clipboard_open

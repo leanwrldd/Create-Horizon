@@ -40,10 +40,9 @@ tunnels still work on flat belts only, as in Create. A vertical or a sideways be
 are carried along it and up and down slopes (below); sneaking or flying players stay put. The belt's outline and
 collision follow Create's `BeltShapes`, a staircase on a slope, so a person walks up one.
 
-Entities are pushed, not moved: Horizon gives a server mod velocity (`entity_push` for a mob, a message that makes a
-player's client push them, as the Fan does) and no `Entity.move`, so an entity eases up to the belt's speed over a
-few ticks. Not carried: the pull towards the belt's line, Slowness on mobs, and the cardboard and diving boots
-exceptions.
+Entities are moved as Create moves them (`BeltMovementHandler.transportEntity`): at exactly the belt's speed, pulled to
+its middle unless they walk, stopping behind whatever stands in the way. A player's own client moves them, the server
+everything else. Not carried: a boat or minecart with a player in it, and experience orbs.
 
 A belt that lies already can be changed (`BeltSlicer`). The Wrench on the outer half of an end takes that block off;
 further in it cuts the belt in two, for the shafts the new ends need and a Belt Connector from the inventory. A Belt
@@ -60,7 +59,7 @@ How far each module has been tried in game is on [Status](Status.md). Filter ite
 | Module | What it adds |
 |---|---|
 | Belts II | Compacting with the press over a basin; the press over a belt and a depot; belt hand-off; depot output slots and hoppers; belt casings and dye |
-| Belts III | Sloped, vertical and sideways belts with their models, scroll, shapes and casings; items riding slopes; players, mobs and minecarts carried by a turning belt (pushed, not moved) |
+| Belts III | Sloped, vertical and sideways belts with their models, scroll, shapes and casings; items riding slopes; players, mobs, boats and minecarts carried by a turning belt |
 | Chutes, Funnels | Chute and Smart Chute (items fall, fans push them up, hoppers and belts feed them); Andesite and Brass Funnels taking from and putting into the block behind, and on belts and depots as belt funnels; filters in Create's filter slot (a value box) |
 | Andesite and Brass Tunnels | A casing over a belt block (it puts a casing on the belt if there is none) that takes the shape of what is beside the belt: straight, T, cross, or a window between tunnels and funnels (the Wrench closes and opens a window). Flaps swing as items pass. The Andesite Tunnel splits one item off a stack to each side output (belts, depots, funnels). The Brass Tunnel takes whole stacks and gives them out by its mode (split, forced split, round robin, forced round robin, prefer nearest, randomize, synchronize inputs) across the group of tunnels side by side, with a filter on each side; an empty hand takes back what the group holds, and goggles list it. The distribution mode is the value box on top, each open side has a filter slot. Played: the Andesite Tunnel and the Brass Tunnel's split |
 | Mechanical Arm | Picks up from inputs and puts down into outputs selected by clicking blocks with the arm in hand (within 5 blocks): belts, depots, ejectors, funnels, chutes, basins, Blaze Burners, deployers, millstones, crushing wheels, the upright saw, campfires, Mechanical Crafters, Packagers and Re-Packagers, composter, jukebox and respawn anchor; round robin, forced round robin or prefer-first (its value box); redstone locks it; a record in a jukebox point makes it dance. As in Create, chests and vaults are reached through a funnel. The chosen blocks are outlined, blue to take from and yellow to deposit to, and again for a placed arm looked at with the Wrench. Played with depots and Packagers |

@@ -6,11 +6,8 @@
 //! controller's tick keeps (`BeltBlockEntity.tick`).
 //!
 //! Create moves the entity itself each tick (`Entity.move(MoverType.SELF, movement)`), on the
-//! client for the player too. Horizon lets a server mod do that for no one: a player's own game
-//! moves them and a mob moves itself. What a mod can add is velocity (`Entity.push`, and a message
-//! to a player's client that pushes it), so this works out the move Create makes this tick
-//! ([`carry`]) and the push that makes the entity travel that far each tick through ground friction
-//! ([`push`]).
+//! client for the player. [`carry`] is that move and [`steps`] the calls it is made with. What is ridden
+//! can't be moved so here: it gets the velocity that takes it as far through ground friction ([`push`]).
 
 use crate::belt::{Part, Slope};
 use crate::{Axis, Dir, Pos};
@@ -24,9 +21,6 @@ pub const REACH_ACROSS: f64 = 48.0 / 64.0;
 pub const MIN_HEIGHT: f64 = 0.25;
 /// `top`: where the belt's flat part ends in the block, 13 pixels.
 const TOP: f64 = 13.0 / 16.0;
-/// How far above its base block an entity may be and still count as standing on a belt (the
-/// belt's collision mask, 19 pixels, and a little more for a step).
-pub const MAX_HEIGHT: f64 = 1.3125;
 /// The horizontal drag of an entity on the ground in a tick: block friction 0.6 times 0.91
 /// (`LivingEntity.travel`).
 pub const GROUND_FRICTION: f64 = 0.6 * 0.91;
@@ -48,41 +42,58 @@ pub fn can_ride(sneaking: bool, flying: bool) -> bool {
     !sneaking && !flying
 }
 
-/// The blocks an entity with its feet at `feet` may be riding: the one its feet are in
-/// (`BeltBlock.entityInside`) and the one below (`updateEntityAfterFallOn`), in that order.
-pub fn cells_under(feet: [f64; 3]) -> [Pos; 2] {
-    let at = feet.map(|v| v.floor() as i32);
-    [at, [at[0], at[1] - 1, at[2]]]
+/// The block the entity's feet are in (`Entity.blockPosition`).
+pub fn feet_cell(feet: [f64; 3]) -> Pos {
+    feet.map(|v| v.floor() as i32)
 }
 
-/// Half the width of a player's box (`EntityDimensions` 0.6): how far from its middle it reaches.
-pub const HALF_WIDTH: f64 = 0.3;
-
-/// Every block whose cell the entity's feet touch, for `BeltBlock.entityInside`, which the game runs for each
-/// block cell the entity's box overlaps (the feet's own cell and the one below first, then the cells beside
-/// them that the box reaches). Standing on a slope the belt block that carries the entity is often the next
-/// one along, one up or down, which only this finds.
-pub fn cells_touched(feet: [f64; 3]) -> Vec<Pos> {
-    let mut cells = Vec::with_capacity(10);
-    let mut push = |cell: Pos| {
-        if !cells.contains(&cell) {
-            cells.push(cell);
-        }
-    };
-    for cell in cells_under(feet) {
-        push(cell);
+/// The blocks an entity may be riding, the one Create would remember first (`TransportedEntityInfo.refresh`): the
+/// one its feet are in, the one below for an entity that came down on it (`updateEntityAfterFallOn`), and the others
+/// its box reaches into at its feet (`entityInside`). Higher ones carry nothing: it isn't on top of them.
+pub fn cells_touched(feet: [f64; 3], min: [f64; 3], max: [f64; 3], on_ground: bool) -> Vec<Pos> {
+    /// `Entity.checkInsideBlocks` shrinks the box by this.
+    const INSIDE: f64 = 1.0e-7;
+    let own = feet_cell(feet);
+    let mut cells = vec![own];
+    if on_ground {
+        cells.push([own[0], own[1] - 1, own[2]]);
     }
-    let low = [feet[0] - HALF_WIDTH, feet[2] - HALF_WIDTH].map(|v| v.floor() as i32);
-    let high = [feet[0] + HALF_WIDTH, feet[2] + HALF_WIDTH].map(|v| v.floor() as i32);
-    let y = feet[1].floor() as i32;
-    for dy in [0, -1] {
-        for x in low[0]..=high[0] {
-            for z in low[1]..=high[1] {
-                push([x, y + dy, z]);
+    let low = |i: usize| (min[i] + INSIDE).floor() as i32;
+    let high = |i: usize| (max[i] - INSIDE).floor() as i32;
+    for z in low(2)..=high(2) {
+        for x in low(0)..=high(0) {
+            if [x, own[1], z] != own {
+                cells.push([x, own[1], z]);
             }
         }
     }
     cells
+}
+
+/// `TransportedEntityInfo`: the belt block an entity last touched, and how many ticks ago.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Riding {
+    pub pos: Pos,
+    pub ticks: i32,
+}
+
+impl Riding {
+    /// One tick: `touched` is the belt block the entity touches now, if any, `slope` how the belt at a block slopes.
+    /// The block to be carried by, or none once the entity has left the belt (`leftTheBelt`): a flat one holds on for
+    /// one tick more, a slope for three.
+    pub fn tick(now: Option<Riding>, touched: Option<Pos>, slope: impl Fn(Pos) -> Option<Slope>) -> Option<Riding> {
+        let riding = match touched {
+            Some(pos) => Riding { pos, ticks: 0 },
+            None => now?,
+        };
+        let limit = if slope(riding.pos)? == Slope::Horizontal { 1 } else { 3 };
+        (riding.ticks <= limit).then_some(Riding { ticks: riding.ticks + 1, ..riding })
+    }
+
+    /// `info.ticksSinceLastCollision--`: something stands in the way, which the belt waits for.
+    pub fn held(self) -> Riding {
+        Riding { ticks: self.ticks - 1, ..self }
+    }
 }
 
 /// One tick's carry, in blocks (`transportEntity`'s `movement`).
@@ -95,6 +106,8 @@ pub struct Carry {
     pub moving_down: bool,
     /// The entity is on the sloped part of the block (`onSlope`).
     pub on_slope: bool,
+    /// `getBeltMovementSpeed`, blocks a tick, unsigned.
+    pub speed: f64,
 }
 
 /// `BeltMovementHandler.transportEntity` for an entity with its feet at `feet` on `belt`: what it
@@ -102,8 +115,7 @@ pub struct Carry {
 /// to the side, a belt that only turns).
 ///
 /// `centered` adds the pull towards the belt's line, which Create adds only for an entity that isn't
-/// walking (`livingEntity.zza == 0 && livingEntity.xxa == 0`), something a mod can't read: the glue
-/// passes false.
+/// walking (`livingEntity.zza == 0 && livingEntity.xxa == 0`).
 pub fn carry(belt: &Belt, feet: [f64; 3], centered: bool) -> Option<Carry> {
     if !belt.slope.transports() || belt.rpm.abs() < MIN_RPM {
         return None;
@@ -155,7 +167,7 @@ pub fn carry(belt: &Belt, feet: [f64; 3], centered: bool) -> Option<Carry> {
         let across = crate::belt::rotation_axis(belt.facing).index();
         movement[across] += diff_center * speed.abs().min(0.1) * 4.0;
     }
-    Some(Carry { movement, moving_up, moving_down, on_slope })
+    Some(Carry { movement, moving_up, moving_down, on_slope, speed: speed.abs() })
 }
 
 /// The velocity to add to an entity that stands on ground so that, with the drag of `friction`
@@ -167,11 +179,55 @@ pub fn push(carry: &Carry, friction: f64) -> [f64; 3] {
     [carry.movement[0] * share, 0.0, carry.movement[2] * share]
 }
 
-/// `TransportedEntityInfo.getTicksSinceLastCollision` against `BeltBlockEntity.tick`'s
-/// `leftTheBelt`: whether an entity last touched a belt `ticks` ago is still carried. Kept for a
-/// caller that remembers its passengers; one that checks each tick doesn't need it.
-pub fn still_riding(ticks_since_contact: i32, slope: Slope) -> bool {
-    ticks_since_contact <= if slope != Slope::Horizontal { 3 } else { 1 }
+/// The moves `transportEntity` makes one after another: up a slope it first presses the entity down, so that it stands
+/// and steps up as it goes along; down one it goes along and then down.
+pub fn steps(carry: &Carry) -> Vec<[f64; 3]> {
+    /// `minVelocity`.
+    const PRESS: f64 = 0.13;
+    let [x, y, z] = carry.movement;
+    if carry.moving_up {
+        vec![[0.0, -y.abs().max(PRESS), 0.0], [x, 0.0, z]]
+    } else if carry.moving_down {
+        vec![[x, 0.0, z], [0.0, y, 0.0]]
+    } else {
+        vec![[x, y, z]]
+    }
+}
+
+/// How far an entity still over a belt is lifted after [`steps`] (`movedPastEndingSlope`'s `setPos`).
+pub fn lift(carry: &Carry) -> f64 {
+    if carry.on_slope && !carry.moving_down { carry.movement[1] } else { 0.0 }
+}
+
+/// The box right ahead of an entity where another one stops it (`transportEntity`'s "Entity Collisions"), or none for a
+/// belt fast enough to go through.
+pub fn ahead(carry: &Carry, min: [f64; 3], max: [f64; 3]) -> Option<[[f64; 3]; 2]> {
+    let length = carry.movement.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if carry.speed >= 0.5 || length < 1.0e-4 {
+        return None;
+    }
+    let check = carry.movement.map(|v| v / length * 0.5);
+    let a = [0, 1, 2].map(|i| min[i] + check[i] + check[i].abs());
+    let b = [0, 1, 2].map(|i| max[i] + check[i] - check[i].abs());
+    // A narrow entity's box is turned inside out by that, and the game's box sorts its corners.
+    Some([[0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i]))])
+}
+
+/// `shouldIgnoreBlocking`: what hangs on a wall and what pistons pass through (`PushReaction.IGNORE`) doesn't stop a rider.
+pub fn in_the_way(kind: &str) -> bool {
+    !matches!(
+        kind,
+        "minecraft:item_frame"
+            | "minecraft:glow_item_frame"
+            | "minecraft:painting"
+            | "minecraft:leash_knot"
+            | "minecraft:area_effect_cloud"
+            | "minecraft:marker"
+            | "minecraft:interaction"
+            | "minecraft:block_display"
+            | "minecraft:item_display"
+            | "minecraft:text_display"
+    )
 }
 
 #[cfg(test)]
@@ -314,30 +370,76 @@ mod tests {
         assert_eq!(push(&c, GROUND_FRICTION)[1], 0.0);
     }
 
-    #[test]
-    fn the_feet_look_in_their_own_block_and_the_one_below() {
-        assert_eq!(cells_under([3.4, 5.8, -1.2]), [[3, 5, -2], [3, 4, -2]]);
-        assert_eq!(cells_under([3.4, 5.0, 0.0]), [[3, 5, 0], [3, 4, 0]]);
+    /// A player's box with its feet at `feet`.
+    fn bounds(feet: [f64; 3]) -> [[f64; 3]; 2] {
+        [[feet[0] - 0.3, feet[1], feet[2] - 0.3], [feet[0] + 0.3, feet[1] + 1.8, feet[2] + 0.3]]
+    }
+
+    fn touched(feet: [f64; 3], on_ground: bool) -> Vec<Pos> {
+        let [min, max] = bounds(feet);
+        cells_touched(feet, min, max, on_ground)
     }
 
     #[test]
-    fn the_cells_the_box_reaches_follow_the_feet_ones() {
-        // In the middle of a block: only its own and the one below.
-        assert_eq!(cells_touched([3.5, 5.8, 3.5]), vec![[3, 5, 3], [3, 4, 3]]);
-        // Near the edge the box reaches the next block along, at the feet's height and the one below
-        // (a belt running down a slope, or the next flat one).
-        let cells = cells_touched([3.9, 5.8, 3.5]);
-        assert_eq!(&cells[..2], &[[3, 5, 3], [3, 4, 3]]);
-        assert!(cells.contains(&[4, 5, 3]) && cells.contains(&[4, 4, 3]));
-        assert_eq!(cells.len(), 4);
+    fn the_feet_look_in_their_own_block_first_and_the_one_below_only_when_they_stand() {
+        assert_eq!(touched([3.4, 5.8, -1.4], true), vec![[3, 5, -2], [3, 4, -2]]);
+        assert_eq!(touched([3.4, 5.8, -1.4], false), vec![[3, 5, -2]]);
+        // Over an edge the box reaches the next block at the same height.
+        assert_eq!(touched([3.9, 5.8, 3.5], true), vec![[3, 5, 3], [3, 4, 3], [4, 5, 3]]);
+        // Exactly up against it isn't in it.
+        assert_eq!(touched([3.7, 5.8, 3.5], false), vec![[3, 5, 3]]);
     }
 
     #[test]
-    fn an_entity_off_the_belt_is_let_go_after_a_moment() {
-        // `leftTheBelt`: more than 1 tick without touching a flat belt, 3 on a slope.
-        assert!(still_riding(1, Slope::Horizontal));
-        assert!(!still_riding(2, Slope::Horizontal));
-        assert!(still_riding(3, Slope::Upward));
-        assert!(!still_riding(4, Slope::Downward));
+    fn a_belt_holds_on_to_what_left_it_for_a_moment() {
+        for (slope, extra) in [(Slope::Horizontal, 1), (Slope::Upward, 3)] {
+            let of = |_| Some(slope);
+            let mut now = Riding::tick(None, Some([1, 2, 3]), of);
+            assert_eq!(now, Some(Riding { pos: [1, 2, 3], ticks: 1 }));
+            for _ in 0..extra {
+                now = Riding::tick(now, None, of);
+                assert!(now.is_some(), "{slope:?}");
+            }
+            assert_eq!(Riding::tick(now, None, of), None, "{slope:?}");
+        }
+        // Nothing ridden, and a belt that is gone.
+        assert_eq!(Riding::tick(None, None, |_| Some(Slope::Horizontal)), None);
+        assert_eq!(Riding::tick(None, Some([0, 0, 0]), |_| None), None);
+        // Waiting for what is in the way doesn't count.
+        assert_eq!(Riding { pos: [0, 0, 0], ticks: 1 }.held().ticks, 0);
+    }
+
+    #[test]
+    fn a_slope_presses_down_before_it_climbs_and_lifts_after() {
+        let up = belt(Dir::South, Slope::Upward, Part::Middle, 48.0);
+        let c = carry(&up, on(&up, 0.8), false).unwrap();
+        let moves = steps(&c);
+        assert_eq!(moves[0], [0.0, -0.13, 0.0]);
+        assert!((moves[1][2] - 0.1).abs() < 1e-6 && moves[1][1] == 0.0);
+        assert!((lift(&c) - 0.1).abs() < 1e-6);
+        let down = belt(Dir::South, Slope::Downward, Part::Middle, 48.0);
+        let c = carry(&down, on(&down, 0.8), false).unwrap();
+        let moves = steps(&c);
+        assert!((moves[0][2] - 0.1).abs() < 1e-6 && (moves[1][1] + 0.1).abs() < 1e-6);
+        assert_eq!(lift(&c), 0.0);
+        let flat = belt(Dir::South, Slope::Horizontal, Part::Middle, 48.0);
+        let c = carry(&flat, on(&flat, 0.8125), false).unwrap();
+        assert_eq!(steps(&c), vec![c.movement]);
+        assert_eq!(lift(&c), 0.0);
+    }
+
+    #[test]
+    fn a_rider_looks_right_ahead_for_others() {
+        let b = belt(Dir::South, Slope::Horizontal, Part::Middle, 48.0);
+        let feet = on(&b, 0.8125);
+        let [min, max] = bounds(feet);
+        let [low, high] = ahead(&carry(&b, feet, false).unwrap(), min, max).unwrap();
+        // From its own edge (0.3) to 0.7 ahead, as wide and high as it is.
+        assert!((low[2] - feet[2] - 0.3).abs() < 1e-6 && (high[2] - feet[2] - 0.7).abs() < 1e-6, "{low:?} {high:?}");
+        assert!((low[0] - min[0]).abs() < 1e-6 && (high[1] - max[1]).abs() < 1e-6);
+        // Half a block a tick is too fast to stop for anyone.
+        let fast = belt(Dir::South, Slope::Horizontal, Part::Middle, 240.0);
+        assert!(ahead(&carry(&fast, feet, false).unwrap(), min, max).is_none());
+        assert!(in_the_way("minecraft:pig") && !in_the_way("minecraft:painting"));
     }
 }

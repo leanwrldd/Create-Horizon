@@ -1099,7 +1099,10 @@ impl mod_api::Hooks for Mod {
     fn player_tick_post(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPostEvent) {
         // Create's `ContraptionHandler.tick` for the client's own player, after its move and its report of it.
         if let mod_api::HostSide::Client(client) = host {
+            // Belts after the structures, whose pass wants to know how the player's own move ended.
+            let on_ground = event.player.collision_flags(&*client).is_some_and(|flags| flags.below);
             solid::client::player_tick_post(client, event.player);
+            machines::belt_carry::client_tick(client, event.player, on_ground);
         }
     }
 
