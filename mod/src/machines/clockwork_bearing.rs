@@ -27,6 +27,7 @@ use create_kinetics::rules::clockwork::{self as rules, Clock, Hands};
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::{Dir, Kind, Node, Pos};
+use super::actor_draw;
 use super::advancements;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
@@ -354,8 +355,14 @@ impl Hooks for Clockwork {
         let partial = (frame - whole as f64) as f32;
         let ahead = if running { clock.step_tick(here, whole + 1) } else { here };
         let lerp = |a: f32, b: f32| a + (b - a) * partial;
-        let hour = lerp(here.0, here.0 + (ahead.0 - here.0 + 540.0).rem_euclid(360.0) - 180.0);
-        let minute = lerp(here.1, here.1 + (ahead.1 - here.1 + 540.0).rem_euclid(360.0) - 180.0);
+        // How far a hand turns in this tick, the short way.
+        let by = |from: f32, to: f32| (to - from + 540.0).rem_euclid(360.0) - 180.0;
+        let hour = lerp(here.0, here.0 + by(here.0, ahead.0));
+        let minute = lerp(here.1, here.1 + by(here.1, ahead.1));
+        // For the actors on a hand.
+        let turns = |degrees: f32| {
+            actor_draw::set_motion(actor_draw::Motion::Turn { axis: facing.axis(), radians: degrees.to_radians() });
+        };
 
         let axis = facing.axis().unit();
         draw.push();
@@ -379,6 +386,7 @@ impl Hooks for Clockwork {
             draw.push();
             draw.rotate_about(axis, hour, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
+            turns(by(here.0, ahead.0));
             engine::draw_blocks(host, draw, &parsed, base, Some(pos));
             draw.pop();
         }
@@ -388,6 +396,7 @@ impl Hooks for Clockwork {
             draw.push();
             draw.rotate_about(axis, minute, pivot);
             let base = [0, 1, 2].map(|i| (anchor[i] - pos[i]) as f32);
+            turns(by(here.1, ahead.1));
             engine::draw_blocks(host, draw, &parsed, base, Some(minute_key(pos)));
             draw.pop();
         }

@@ -119,7 +119,7 @@ as in Java.
   `renderInContraption`), so there is still no hat to put on it. `TrainHat` in a burner's data isn't read either.
 - **Doors**: `SlidingDoorBlockEntity`'s animation and `VISIBLE` (the doors here swing), the elevator contact's door control
   (`ElevatorContactBlockEntity.doorControls`) and `getElevatorDoorControl`, the double-door neighbour of a platform's sliding door,
-  the station screen's door widget (`DoorControl.createWidget`: `/station doors` stands in), `ContraptionDisableActorPacket`.
+  the station screen's door widget (`DoorControl.createWidget`: `/station doors` stands in).
 
 ## Left out of part 1
 

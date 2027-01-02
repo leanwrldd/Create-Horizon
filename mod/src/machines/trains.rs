@@ -833,14 +833,39 @@ pub fn push_structure(host: &mut dyn Host, dimension: &str, rt: &CarriageRt) {
 /// [`push_structure`], sent to the clients only if they can see what changed (`seen`).
 fn write_structure(host: &mut dyn Host, dimension: &str, rt: &CarriageRt, seen: bool) {
     let Some(anchor) = rt.anchor else { return };
-    let tag = Tag::Compound(rt.structure.to_nbt(false));
+    write_anchor(host, dimension, anchor, &rt.structure, seen);
+}
+
+fn write_anchor(host: &mut dyn Host, dimension: &str, anchor: Pos, structure: &Moving, seen: bool) {
+    let tag = Tag::Compound(structure.to_nbt(false));
     host.change_mod_block_entity(anchor, &mut |e| {
         e.nbt.insert(super::contraption::CONTRAPTION.into(), tag.clone());
     });
     if seen {
         host.block_entity_sync(anchor);
     }
-    super::contraption::set_live(dimension, anchor, rt.structure.clone());
+    super::contraption::set_live(dimension, anchor, structure.clone());
+}
+
+/// The Controls in the carriage drawn by the block at `anchor` switched the doors called `filter`: so do the train's other carriages
+/// (`ContraptionControlsMovingInteraction`'s special case).
+pub fn switch_doors(host: &mut dyn Host, dimension: &str, anchor: Pos, filter: &str, off: bool) {
+    let mut changed = Vec::new();
+    {
+        let mut dims = lock(&DIMS);
+        let Some(dim) = dims.get_mut(dimension) else { return };
+        let Some(&(train, clicked)) = dim.carriages.iter().find(|(_, rt)| rt.anchor == Some(anchor)).map(|(key, _)| key) else { return };
+        for (&(other, id), rt) in &mut dim.carriages {
+            if other == train && id != clicked && actor::switch_type(dimension, seat_key(train, id), &mut rt.structure, filter, off) {
+                rt.cargo_dirty = true;
+                changed.extend(rt.anchor.map(|anchor| (anchor, rt.structure.clone())));
+            }
+        }
+        dim.touched = true;
+    }
+    for (anchor, structure) in changed {
+        write_anchor(host, dimension, anchor, &structure, true);
+    }
 }
 
 /// The block that draws the carriage known by `key` ([`seat_key`]) now.

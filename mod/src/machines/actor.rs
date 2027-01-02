@@ -153,7 +153,21 @@ fn keep_dials(store: &mut Store, run: &Run) {
     }
 }
 
+/// What the Controls switch besides the actors that run here: interfaces and sliding doors.
+fn is_other(name: &str) -> bool {
+    create_kinetics::rules::portable_interface::is_interface(name)
+        || create_kinetics::rules::trains::train_doors::is_sliding_door(name)
+}
+
 impl Run {
+    /// `Contraption.setActorsActive`.
+    fn set_disabled(&mut self, list: Vec<String>) {
+        for actor in &mut self.actors {
+            actor.ctx.disabled = rules::is_disabled(&list, &actor.state.name);
+        }
+        self.disabled = list;
+    }
+
     /// `Contraption.startMoving`: a context for each actor, and the actors the Controls start
     /// disabled (`disableActorOnStart`, `setActorsActive(filter, false)`).
     fn start(moving: &Moving, now: i64, controller: Pos, structure: Structure) -> Run {
@@ -188,10 +202,6 @@ impl Run {
                 let_go: false,
             });
         }
-        let is_other = |name: &str| {
-            create_kinetics::rules::portable_interface::is_interface(name)
-                || create_kinetics::rules::trains::train_doors::is_sliding_door(name)
-        };
         let others = moving.blocks.iter().map(|b| b.state.name.clone()).filter(|name| is_other(name)).collect();
         Run { actors, disabled, others, blocks: moving.blocks.len(), seen: now }
     }
@@ -689,6 +699,30 @@ pub(super) fn with_actor<R>(dimension: &str, controller: Pos, local: Pos, f: imp
     })
 }
 
+/// [`toggle_controls`]'s change for another carriage of the train, known by `key`, whose structure is `moving`: the actors of
+/// `filter` switched `off` or on. Whether the structure changed.
+pub(super) fn switch_type(dimension: &str, key: Pos, moving: &mut Moving, filter: &str, off: bool) -> bool {
+    let names: Vec<String> = moving
+        .blocks
+        .iter()
+        .map(|b| &b.state.name)
+        .filter(|name| *name != rules::CONTROLS && (rules::kind_of(name).is_some() || is_other(name)))
+        .cloned()
+        .collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut list = moving.disabled.clone().unwrap_or_else(|| disabled_on_start(moving));
+    if !create_kinetics::rules::contraption_click::switch_type(&mut list, filter, off, &refs) {
+        return false;
+    }
+    with_runs(|runs| {
+        if let Some(run) = runs.get_mut(&(dimension.to_owned(), key)) {
+            run.set_disabled(list.clone());
+        }
+    });
+    moving.disabled = Some(list);
+    true
+}
+
 /// `ContraptionControlsMovingInteraction`'s change of `Contraption.disabledActors` and
 /// `setActorsActive`: the Controls' `filter` (a block name, "" for none) clicked. Returns whether the
 /// click disabled the filter; `None` when no actor runs (the structure has no actors).
@@ -703,10 +737,9 @@ pub(super) fn toggle_controls(dimension: &str, controller: Pos, filter: &str) ->
             .chain(run.others.iter().cloned())
             .collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        let disable = create_kinetics::rules::contraption_click::toggle_controls(&mut run.disabled, filter, &refs);
-        for actor in &mut run.actors {
-            actor.ctx.disabled = actor.state.name != rules::CONTROLS && rules::is_disabled(&run.disabled, &actor.state.name);
-        }
-        Some((disable, run.disabled.clone()))
+        let mut list = run.disabled.clone();
+        let disable = create_kinetics::rules::contraption_click::toggle_controls(&mut list, filter, &refs);
+        run.set_disabled(list.clone());
+        Some((disable, list))
     })
 }

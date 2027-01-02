@@ -404,8 +404,12 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
 - A Saw facing up or down had no blade on a structure, and a level one's ran backwards.
 - Played on `native-fe2aeab-1ca8e6e6b3f5`, no panics: a piston with Drills, Saws, Harvesters, a Deployer and the Controls, on, off, reversed and clicked on the
   way, then set down; two Drills facing opposite ways on a bearing.
-- Not seen: trains, carts, gantries and pulleys, a Roller, Controls with a filter. Left: an elevator's cabin doesn't say which way it goes, so its actors turn
-  both ways; a clockwork bearing's hands count as standing still; Controls set to doors switch only their own carriage's, where Create does the whole train's.
+- **Controls set to a door switch it on every carriage of the train** (`trains::switch_doors`, Create's special case); another filter only on their own. A
+  carriage that is in another dimension at that moment (a train halfway through a portal) isn't switched here, where Create switches it.
+- A clockwork bearing's hands tell their actors how they turn.
+- Played on `14a58002f1f8`, no panics: a train of two carriages at a station, the doors shut by the first carriage's Controls and opened by the second's; two
+  Drills on a clock hand.
+- Not seen: actors on a moving train, carts, gantries and pulleys, a Roller. Left: an elevator's cabin doesn't say which way it goes, so its actors turn both ways.
 
 ### Shadows under items on belts, and the Deployer's moving hand (2027-01-02)
 

@@ -12,7 +12,7 @@
 //! is worked out from the controller's own speed: the way a piston, a gantry, a pulley, a cart or a carriage slides, the
 //! angle a bearing turns a tick. `rules::actor::Seen` says from that which parts turn: not with the structure's back
 //! first, nor those the Contraption Controls switched off. An elevator's cabin doesn't say which way it goes, so its
-//! actors turn both ways; a clockwork bearing's hands count as standing still.
+//! actors turn both ways.
 
 use std::cell::Cell;
 
