@@ -29,7 +29,7 @@ use mod_api::{BlockEntityClientTickEvent, ClientHost, Compound, PlayerRef, Tag};
 use super::registry::{self, Entry, Side};
 use super::{Sample, build_solid, shapes, world_collide};
 use crate::compat::Adapter;
-use crate::machines::contraption::Moving;
+use crate::machines::contraption::{self as engine, Moving};
 use crate::util;
 
 /// A controller's client tick: report where its structure is (at the game time the client draws
@@ -40,20 +40,26 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
     if !super::is_controller(id) {
         return;
     }
-    let pos = event.pos;
+    for (at, key) in super::structures_of(id, &entity.nbt, event.pos) {
+        observe_one(host, event, at, key);
+    }
+}
+
+/// [`observe`] for the structure the engine knows by `at`, kept here under `key`.
+fn observe_one(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>, at: Pos, key: Pos) {
+    let (entity, pos) = (event.entity, event.pos);
+    let id = entity.id();
     let dimension = host.dimension();
     let nbt = &entity.nbt;
     if !util::boolean(nbt, "Running") {
         // The structure was set down (the entry is there only if it ran): the packet
         // `ContraptionDisassemblyPacket` makes the client run `moveCollidedEntitiesOnDisassembly`.
-        if let Some(last) = registry::take(Side::Client, dimension, pos)
-        {
-            set_down(dimension, pos, &last, id == "create:windmill_bearing", registry::client_now());
+        if let Some(last) = registry::take(Side::Client, dimension, at) {
+            set_down(dimension, at, &last, super::lands_unturned(id), registry::client_now());
         }
         return;
     }
-    let key = super::key_of(id, nbt, pos);
-    let Some(contraption) = contraption_of(nbt) else {
+    let Some(contraption) = contraption_of(nbt, at) else {
         registry::forget(Side::Client, dimension, key);
         return;
     };
@@ -63,13 +69,13 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
     let light = super::light_copy(id, nbt);
     let sample = {
         let adapter = Adapter::Client(&*host);
-        super::sample_of(&adapter, pos, &light, anchor, time as f64, Side::Client)
+        super::sample_of(&adapter, pos, at, &light, anchor, time as f64, Side::Client)
     };
     let Some(sample) = sample else {
         registry::forget(Side::Client, dimension, key);
         return;
     };
-    let sample = registry::get(Side::Client, dimension, key).map_or(sample, |last| sample.after(&last.sample, now - last.seen));
+    let sample = registry::get(Side::Client, dimension, key).map_or(sample, |last| sample.following(id, &last.sample, now - last.seen));
     // The structure is read again when the block entity's data changed (the client keeps a
     // revision for each copy; an update tag that brings nothing new keeps it).
     let revision = entity.revision();
@@ -92,7 +98,7 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
             })
         }
     };
-    registry::put(Side::Client, dimension, key, Entry { controller: pos, solid: solids.whole, anchor, sample, seen: now, token, parts: solids.parts, part: None });
+    registry::put(Side::Client, dimension, key, Entry { controller: at, solid: solids.whole, anchor, sample, seen: now, token, parts: solids.parts, part: None });
     *DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dimension.to_owned();
 }
 
@@ -107,8 +113,8 @@ pub(crate) fn note_dimension(dimension: &str) {
     }
 }
 
-fn contraption_of(nbt: &Compound) -> Option<&Compound> {
-    match util::get(nbt, "Contraption")? {
+fn contraption_of(nbt: &Compound, at: Pos) -> Option<&Compound> {
+    match util::get(nbt, engine::saved_as(at).1)? {
         Tag::Compound(c) if !c.is_empty() => Some(c),
         _ => None,
     }
@@ -169,6 +175,7 @@ fn remember_blocks(dimension: &str, controller: Pos, elevator: bool, moving: &Mo
 pub struct ClientHit {
     /// How far from the eye, in blocks.
     pub distance: f64,
+    /// What the engine knows the structure by.
     pub controller: Pos,
     pub local: Pos,
     pub name: String,
@@ -458,9 +465,10 @@ fn colliding() -> std::sync::MutexGuard<'static, Option<HashMap<(String, Pos), C
 /// stood on it in the last three ticks, remember the shift for [`local_player_pass`] to make once.
 /// The server doesn't move players (`PlayerType.SERVER` is skipped), so this is the player's only
 /// owner: the game's own teleport of the player never happens, and the shift is not made twice.
-fn set_down(dimension: &str, pos: Pos, last: &Entry, windmill: bool, now: i64) {
+/// `unturned`: `solid::lands_unturned`.
+fn set_down(dimension: &str, pos: Pos, last: &Entry, unturned: bool, now: i64) {
     let pose = last.pose(last.seen);
-    let down = (disassembly_pose(&pose, windmill), disassembly_snap(&pose, windmill));
+    let down = (disassembly_pose(&pose, unturned), disassembly_snap(&pose, unturned));
     remember_set_down(dimension, pos, last, down, now, None);
 }
 

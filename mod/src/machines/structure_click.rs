@@ -60,7 +60,7 @@ use create_kinetics::rules::nixie_tube::look_vector;
 use create_kinetics::rules::elevator_panel::{Choice, selected};
 
 use crate::compat::{Adapter, Compound, Hooks, Host, ItemStack, MenuInputClosedEvent, NetFromClientEvent, Tag, Text};
-use crate::machines::contraption::{self as engine, CONTRAPTION, Moving};
+use crate::machines::contraption::{self as engine, Moving};
 use crate::solid::registry::{self, Entry, Side};
 use crate::solid::shapes;
 use crate::util;
@@ -151,11 +151,12 @@ impl Hooks for Shared {
                 *slot = back.next();
             }
         }
+        let block = engine::saved_as(controller).0;
         for rest in back {
-            util::spawn_item(host, util::centre(controller), &rest, [0.0; 3], 10);
+            util::spawn_item(host, util::centre(block), &rest, [0.0; 3], 10);
         }
         write_host(host, &open.dimension, controller, moving);
-        host.play_sound("minecraft:block.chest.close", util::centre(controller), BLOCKS, 0.5, 1.0);
+        host.play_sound("minecraft:block.chest.close", util::centre(block), BLOCKS, 0.5, 1.0);
     }
 }
 
@@ -512,7 +513,7 @@ fn saved_structure(host: &dyn Host, controller: Pos) -> Option<(String, Compound
     if super::minecart_contraption::carrier_of_key(controller).is_some() {
         return super::minecart_run::saved(controller).map(|nbt| (String::new(), nbt));
     }
-    host.mod_block_entity(controller).map(|entity| (entity.id, entity.nbt))
+    host.mod_block_entity(engine::saved_as(controller).0).map(|entity| (entity.id, entity.nbt))
 }
 
 struct Found {
@@ -551,7 +552,7 @@ fn find(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>, game_
         let Some((id, nbt)) = saved_structure(&Adapter::Server(&mut *host), controller) else { continue };
         let Some(live) = engine::live(dimension, controller, &nbt) else { continue };
         let shapes: Vec<_> =
-            live.moving.blocks.iter().map(|b| shapes::outline_of(&*host, level, controller, &b.state)).collect();
+            live.moving.blocks.iter().map(|b| shapes::outline_of(&*host, level, engine::saved_as(controller).0, &b.state)).collect();
         // What hangs on a structure has an entry of its own.
         let blocks = live.moving.blocks.iter().zip(&shapes).zip(live.moving.hangs());
         let blocks = blocks.filter(|(_, hung)| *hung == entry.part).map(|((b, boxes), _)| ClickBlock { local: b.local, boxes });
@@ -739,10 +740,11 @@ fn write_host(host: &mut dyn Host, dimension: &str, controller: Pos, moving: Mov
         return;
     }
     let saved = moving.to_nbt(false);
-    host.change_mod_block_entity(controller, &mut |entity| {
-        entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(saved.clone()));
+    let (block, name) = engine::saved_as(controller);
+    host.change_mod_block_entity(block, &mut |entity| {
+        entity.nbt.insert(name.into(), Tag::Compound(saved.clone()));
     });
-    host.block_entity_sync(controller);
+    host.block_entity_sync(block);
     super::trains::keep_structure(dimension, controller, &moving);
     engine::set_live(dimension, controller, moving);
 }

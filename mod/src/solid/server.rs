@@ -11,7 +11,7 @@ use create_kinetics::rules::collider_obb::{Aabb, CollisionList};
 use create_kinetics::rules::run_over;
 use create_kinetics::rules::client_motion::{ClientMotion, REACH, Standing};
 use create_kinetics::rules::contraption::Transform;
-use create_kinetics::rules::stabilized;
+use create_kinetics::rules::stabilized::{self, Hung};
 use create_kinetics::rules::solid::{
     Colliding, SetDownNews, Snap, entity_facts, moved_by_snap,
 };
@@ -21,6 +21,7 @@ use super::registry::{self, Entry, Side};
 use super::{Sample, build_solid, shapes, world_collide};
 use crate::compat::{Adapter, ModBlockEntity};
 use crate::machines::contraption as engine;
+use crate::machines::seat;
 use crate::util;
 
 /// The most entities one structure collides in a tick.
@@ -32,13 +33,19 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
     if !super::is_controller(&entity.id) {
         return;
     }
+    for (at, key) in super::structures_of(&entity.id, &entity.nbt, pos) {
+        observe_one(host, pos, entity, at, key);
+    }
+}
+
+/// [`observe`] for the structure the engine knows by `at`, kept here under `key`.
+fn observe_one(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity, at: Pos, key: Pos) {
     let dimension = host.dimension();
     if !util::boolean(&entity.nbt, engine::RUNNING) {
-        colliding().remove(&(dimension.to_owned(), pos));
+        colliding().remove(&(dimension.to_owned(), at));
         return;
     }
-    let key = super::key_of(&entity.id, &entity.nbt, pos);
-    let Some(live) = engine::live(dimension, pos, &entity.nbt) else {
+    let Some(live) = engine::live(dimension, at, &entity.nbt) else {
         registry::forget(Side::Server, dimension, key);
         return;
     };
@@ -47,13 +54,13 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
     let anchor = live.moving.anchor;
     let sample = {
         let adapter = Adapter::Server(&mut *host);
-        super::sample_of(&adapter, pos, entity, anchor, now as f64, Side::Server)
+        super::sample_of(&adapter, pos, at, entity, anchor, now as f64, Side::Server)
     };
     let Some(sample) = sample else {
         registry::forget(Side::Server, dimension, key);
         return;
     };
-    let sample = registry::get(Side::Server, dimension, key).map_or(sample, |last| sample.after(&last.sample, now - last.seen));
+    let sample = registry::get(Side::Server, dimension, key).map_or(sample, |last| sample.following(&entity.id, &last.sample, now - last.seen));
     let turn_axis = match sample {
         Sample::Turn { axis, .. } => Some(axis),
         Sample::Slide { .. } => None,
@@ -77,7 +84,7 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
             build_solid(&live.moving, turn_axis, &shapes::boxes_of)
         }
     };
-    registry::put(Side::Server, dimension, key, Entry { controller: pos, solid: solids.whole, anchor, sample, seen: now, token, parts: solids.parts, part: None });
+    registry::put(Side::Server, dimension, key, Entry { controller: at, solid: solids.whole, anchor, sample, seen: now, token, parts: solids.parts, part: None });
 }
 
 /// `level_tick_post` on the server: every structure of the level, against the entities near it.
@@ -118,6 +125,10 @@ fn colliding() -> MutexGuard<'static, HashMap<(String, Pos), Colliding<EntityRef
 /// isn't left in the stone that was just placed.
 pub fn controller_set_down(host: &mut dyn crate::compat::Host, pos: Pos, transform: &Transform) {
     let dimension = host.dimension();
+    // What was placed is still at hand (`engine::forget_live` comes after).
+    if let Some(live) = engine::live(dimension, pos, &crate::compat::Compound::new()) {
+        seat::landed(dimension, pos, &|local| stabilized::landed(&live.moving.hung, transform, local));
+    }
     let Some(last) = registry::take(Side::Server, dimension, pos) else { return };
     move_by_snaps(host.new_server(), dimension, pos, &last, &last.pose(last.seen), &Snap::of(transform));
 }
@@ -173,15 +184,17 @@ fn set_downs() -> MutexGuard<'static, SetDowns> {
 }
 
 /// The structure kept under `key`, a carriage's, was set down with `transform`: no block entity is left to say so.
-pub fn set_down(host: &mut dyn crate::compat::Host, key: Pos, transform: &Transform) {
+pub fn set_down(host: &mut dyn crate::compat::Host, key: Pos, hung: &[Hung], transform: &Transform) {
     let last = registry::take(Side::Server, host.dimension(), key);
-    moved_by_set_down(host, key, last, transform);
+    moved_by_set_down(host, key, last, hung, transform);
 }
 
 /// `moveCollidedEntitiesOnDisassembly` and `ContraptionDisassemblyPacket` for a structure last at `last` whose blocks
-/// `transform` has put into the world: the entities on it go with them, and the clients take their own player.
-pub fn moved_by_set_down(host: &mut dyn crate::compat::Host, key: Pos, last: Option<Entry>, transform: &Transform) {
+/// `transform` has put into the world: the entities on it go with them, and the clients take their own player. `hung` is
+/// what hung on it.
+pub fn moved_by_set_down(host: &mut dyn crate::compat::Host, key: Pos, last: Option<Entry>, hung: &[Hung], transform: &Transform) {
     let dimension = host.dimension();
+    seat::landed(dimension, key, &|local| stabilized::landed(hung, transform, local));
     let news = SetDownNews { structure: key, offset: transform.offset, quarters: transform.quarters };
     if let Some(last) = last {
         move_by_snaps(host.new_server(), dimension, key, &last, &last.pose(last.seen), &news.snap());

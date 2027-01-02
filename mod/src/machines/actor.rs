@@ -6,7 +6,7 @@
 //!
 //! # The hook
 //!
-//! A controller (`piston.rs`, `bearing.rs`, `gantry.rs`, `pulley.rs`, `elevator.rs`) calls [`tick`]
+//! A controller (`piston.rs`, `bearing.rs`, `clockwork_bearing.rs` for each hand, `gantry.rs`, `pulley.rs`, `elevator.rs`) calls [`tick`]
 //! each tick its structure runs, with the [`Pose`] it already has for the Portable Interfaces (where
 //! the structure is at any game time) and the [`Structure`] it carries (a pulley's and an elevator's
 //! differ in `isActive` and `disableActorOnStart`), and [`stop`] just before it sets the structure
@@ -42,7 +42,7 @@ use create_kinetics::{Dir, Pos};
 use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, RandomSource, Tag};
 
 use super::actor_tools as tools;
-use super::contraption::{self as engine, CONTRAPTION, Live, Moving};
+use super::contraption::{self as engine, Live, Moving};
 use super::portable_interface_motion::Pose;
 use super::portable_interface_storage as storage;
 use crate::util;
@@ -378,11 +378,12 @@ impl Store {
     /// places from.
     fn commit(self, host: &mut dyn Host, controller: Pos, dimension: &str, entity: &mut ModBlockEntity) {
         let Some(Changed { moving, seen }) = self.finish() else { return };
-        entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
+        let (block, name) = engine::saved_as(controller);
+        entity.nbt.insert(name.into(), Tag::Compound(moving.to_nbt(false)));
         engine::set_live(dimension, controller, moving);
         // A structure on a cart is sent by its cart's tick (`minecart_run`).
         if seen && super::minecart_contraption::carrier_of_key(controller).is_none() {
-            host.block_entity_sync(controller);
+            host.block_entity_sync(block);
         }
     }
 }
@@ -465,8 +466,8 @@ pub fn carry_riders(host: &mut dyn Host, controller: Pos, live: &engine::Live, p
     }
 }
 
-/// One server tick of every actor on the structure of the controller at `controller`, `now` being
-/// the game time. Answers whether the structure is to be held still (an actor stalls it).
+/// One server tick of every actor on the structure known by `controller` (its controller's position, or the key of a
+/// clock's minute hand: `engine::saved_as`), whose controller's block entity is `entity`, `now` being the game time. Answers whether the structure is to be held still (an actor stalls it).
 pub fn tick(
     host: &mut dyn Host,
     controller: Pos,

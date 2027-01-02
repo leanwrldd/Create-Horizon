@@ -6,7 +6,8 @@
 //! entities against it each tick:
 //!
 //! - **where the structure is** is a function of game time that each controller already knows for
-//!   drawing (`solid_sample` in `piston.rs`, `pulley.rs`, `gantry.rs`, `bearing.rs`, `elevator.rs`);
+//!   drawing (`solid_sample` in `piston.rs`, `pulley.rs`, `gantry.rs`, `bearing.rs`, `clockwork_bearing.rs`,
+//!   `elevator.rs`);
 //!   this module asks it for now and a tick ago ([`Sample`]) and keeps the answer in a table
 //!   ([`registry`]). The server asks after each controller's tick ([`server::observe`], called by the
 //!   block entity part), a client from its own copy of the block entity's tick ([`client::observe`]):
@@ -37,9 +38,12 @@ pub(crate) mod shapes;
 use create_kinetics::rules::collider_obb::Aabb;
 use create_kinetics::rules::solid::{Solid, SolidBlock, collide_bounding_box};
 use create_kinetics::rules::burner_head::shortest_angle_diff;
+use create_kinetics::rules::clockwork;
 use create_kinetics::rules::stabilized::Hung;
 use create_kinetics::{Axis, Pos};
 use std::sync::Arc;
+
+use crate::machines::contraption as engine;
 
 /// Where a structure is at a game time and a tick before it, as a controller reports it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +108,35 @@ impl Sample {
         };
         Sample::Oriented { now, prev, initial_yaw, yaw, prev_yaw, pitch, prev_pitch }
     }
+
+    /// [`Self::after`] for the structure of a controller whose block entity is `id`. A clock's hand chases the time from
+    /// where the last news put it, so it too was a tick ago where it was last reported.
+    pub(crate) fn following(self, id: &str, last: &Sample, ticks: i64) -> Sample {
+        let (Sample::Turn { axis, now, .. }, Sample::Turn { now: at, prev, .. }, true) = (self, *last, id == clockwork::ID)
+        else {
+            return self.after(last, ticks);
+        };
+        let prev = match ticks {
+            0 => prev,
+            1..=STAY => at,
+            _ => now,
+        };
+        // The angle goes back to 0 past a full turn.
+        Sample::Turn { axis, now, prev: now - shortest_angle_diff(prev, now) }
+    }
+}
+
+/// The structures of the controller at `pos`, each by what the engine knows it by and what it is kept under here
+/// ([`key_of`]). A Clockwork Bearing has two, its hands.
+pub(crate) fn structures_of(id: &str, nbt: &crate::compat::Compound, pos: Pos) -> impl Iterator<Item = (Pos, Pos)> {
+    let minute = (id == clockwork::ID).then(|| clockwork::minute_key(pos));
+    std::iter::once((pos, key_of(id, nbt, pos))).chain(minute.map(|key| (key, key)))
+}
+
+/// Whether the structure of the controller `id` is set down as it was assembled, however it had turned (`disassemble`
+/// zeroes the angle first).
+pub(crate) fn lands_unturned(id: &str) -> bool {
+    id == "create:windmill_bearing" || id == clockwork::ID
 }
 
 /// What a controller's structure is kept under: its block, or for a carriage its train and number, because the block a
@@ -126,6 +159,7 @@ pub fn is_controller(id: &str) -> bool {
             | "create:gantry_shaft"
             | "create:mechanical_bearing"
             | "create:windmill_bearing"
+            | clockwork::ID
             | "create:carriage_anchor"
     )
 }
@@ -137,17 +171,19 @@ pub(crate) const STAY: i64 = 12;
 
 /// Where the structure of the controller at `pos` is at game time `t` and a tick before, asked of
 /// the machine whose block entity it is. `entity` holds the saved scalars (the structure itself is
-/// not read), `anchor` is `Contraption.anchor`.
+/// not read), `anchor` is `Contraption.anchor` and `at` says which of its structures ([`structures_of`]).
 pub(crate) fn sample_of(
     host: &dyn crate::compat::Host,
     pos: Pos,
+    at: Pos,
     entity: &crate::compat::ModBlockEntity,
     anchor: Pos,
     t: f64,
     side: registry::Side,
 ) -> Option<Sample> {
-    use crate::machines::{bearing, elevator, gantry, piston, pulley};
+    use crate::machines::{bearing, clockwork_bearing, elevator, gantry, piston, pulley};
     piston::solid_sample(host, pos, entity, anchor, t)
+        .or_else(|| clockwork_bearing::solid_sample(host, pos, at, entity, t))
         .or_else(|| pulley::solid_sample(host, pos, entity, anchor, t))
         .or_else(|| gantry::solid_sample(host, pos, entity, anchor, t))
         .or_else(|| bearing::solid_sample(host, pos, entity, anchor, t))
@@ -155,11 +191,12 @@ pub(crate) fn sample_of(
         .or_else(|| crate::machines::train_draw::solid_sample(entity, t, side))
 }
 
-/// The entity's data without the structure (`Contraption`, the blocks): what a `solid_sample` reads.
+/// The entity's data without the structures (`Contraption`, `Minute`, the blocks): what a `solid_sample` reads.
 pub(crate) fn light_copy(id: &str, nbt: &crate::compat::Compound) -> crate::compat::ModBlockEntity {
     let mut out = crate::compat::Compound::new();
     for (key, value) in nbt {
-        if matches!(value, crate::compat::Tag::Compound(_)) && key.to_string_lossy().starts_with("Contraption") {
+        let name = key.to_string_lossy();
+        if matches!(value, crate::compat::Tag::Compound(_)) && (name.starts_with("Contraption") || name == engine::MINUTE) {
             continue;
         }
         out.insert(key.clone(), value.clone());
@@ -250,11 +287,38 @@ mod tests {
             "create:gantry_shaft",
             "create:mechanical_bearing",
             "create:windmill_bearing",
+            "create:clockwork_bearing",
         ] {
             assert!(is_controller(id), "{id}");
         }
         assert!(is_controller("create:carriage_anchor"));
         assert!(!is_controller("create:shaft"));
-        assert!(!is_controller("create:clockwork_bearing"));
+    }
+
+    #[test]
+    fn a_clocks_hand_moves_from_where_it_was_last_reported() {
+        let turn = |now: f32, prev: f32| Sample::Turn { axis: Axis::Z, now, prev };
+        let clock = clockwork::ID;
+        assert_eq!(turn(12.0, 12.0).following(clock, &turn(10.0, 7.0), 1), turn(12.0, 10.0));
+        assert_eq!(turn(12.0, 12.0).following(clock, &turn(12.0, 10.0), 0), turn(12.0, 10.0));
+        assert_eq!(turn(12.0, 12.0).following(clock, &turn(3.0, 2.0), STAY + 1), turn(12.0, 12.0));
+        // Past a full turn, either way.
+        assert_eq!(turn(1.0, 1.0).following(clock, &turn(358.0, 356.0), 1), turn(1.0, -2.0));
+        assert_eq!(turn(-359.0, -359.0).following(clock, &turn(-358.0, -357.0), 1), turn(-359.0, -358.0));
+        assert_eq!(turn(-1.0, -1.0).following(clock, &turn(-359.0, -358.0), 1), turn(-1.0, 1.0));
+        // A bearing knows its last tick itself.
+        assert_eq!(turn(12.0, 9.0).following("create:mechanical_bearing", &turn(3.0, 2.0), 1), turn(12.0, 9.0));
+    }
+
+    #[test]
+    fn a_clock_has_two_structures() {
+        let nbt = crate::compat::Compound::new();
+        let of = |id: &str| structures_of(id, &nbt, [1, 2, 3]).collect::<Vec<_>>();
+        assert_eq!(of("create:mechanical_bearing"), [([1, 2, 3], [1, 2, 3])]);
+        let minute = clockwork::minute_key([1, 2, 3]);
+        assert_eq!(of(clockwork::ID), [([1, 2, 3], [1, 2, 3]), (minute, minute)]);
+        assert_eq!(engine::saved_as([1, 2, 3]), ([1, 2, 3], "Contraption"));
+        assert_eq!(engine::saved_as(minute), ([1, 2, 3], "Minute"));
+        assert!(lands_unturned(clockwork::ID) && !lands_unturned("create:mechanical_bearing"));
     }
 }

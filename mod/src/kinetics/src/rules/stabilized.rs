@@ -70,6 +70,14 @@ pub fn transform(parent: &Transform, bearing: Pos) -> Transform {
     Transform::translation(sub(parent.apply(bearing), bearing))
 }
 
+/// The cell the block at `local` of a structure lands in as `parent` sets it down with what hangs on it.
+pub fn landed(hung: &[Hung], parent: &Transform, local: Pos) -> Pos {
+    match index_of(hung, local) {
+        Some(part) => transform(parent, hung[part].bearing).apply(local),
+        None => parent.apply(local),
+    }
+}
+
 /// [`transform`] for who stands on it.
 pub fn snap(parent: &Snap, bearing: Pos) -> Snap {
     let cell = parent.apply(centre(bearing)).map(|c| c.floor() as i32);
@@ -108,6 +116,17 @@ const PART_STEP: i32 = 10_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seat_lands_with_the_part_it_is_in() {
+        let hung = [cabin([6, 0, 0])];
+        let quarter = Transform::from_angle([10, 20, 30], Axis::Z, 90.0);
+        let seat = hung[0].cells[0];
+        let bearing = quarter.apply([6, 0, 0]);
+        // The cabin's as far from its bearing as it was; the arm's turned with the arm.
+        assert_eq!(landed(&hung, &quarter, seat), add(bearing, sub(seat, [6, 0, 0])));
+        assert_eq!(landed(&hung, &quarter, [-3, 1, 0]), quarter.apply([-3, 1, 0]));
+    }
 
     fn cabin(bearing: Pos) -> Hung {
         let cell = |by: Pos| add(bearing, by);

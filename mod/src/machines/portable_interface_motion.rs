@@ -24,7 +24,7 @@
 //! timeout), and goes on. The decisions are `rules::portable_interface`.
 //!
 //! Every controller stalls its structure this way (the piston, the bearing and so the windmill, the
-//! gantry, the rope pulley and the elevator), and so does a cart (`minecart_run.rs`). Known difference from Create: the moving
+//! gantry, the rope pulley and the elevator; the Clockwork Bearing each of its hands), and so does a cart (`minecart_run.rs`). Known difference from Create: the moving
 //! interface goes back in as soon as the structure goes on, not once it has left the block it linked in.
 //!
 //! A train's carriage ([`tick_on_carriage`]) isn't stalled: its interfaces link while the train is slow enough, for as long
@@ -43,7 +43,7 @@ use create_kinetics::rules::contraption::State;
 
 use create_kinetics::rules::stabilized::{self, Hung};
 
-use super::contraption::Moving;
+use super::contraption::{self as engine, Moving};
 use super::portable_interface as stationary;
 use crate::util;
 
@@ -63,6 +63,20 @@ pub const STALLED: &str = "Stalled";
 /// Whether the controller's structure is held still.
 pub fn is_stalled(nbt: &Compound) -> bool {
     util::boolean(nbt, STALLED)
+}
+
+/// [`is_stalled`] for the structure known by `key`: a clock's two hands are held each on their own.
+pub fn is_held(nbt: &Compound, key: Pos) -> bool {
+    util::boolean(nbt, names_of(key)[0])
+}
+
+/// What [`STALLED`], [`REACH`] and [`REACH_SINCE`] are called for the structure known by `key`.
+fn names_of(key: Pos) -> [&'static str; 3] {
+    if engine::saved_as(key).1 == engine::MINUTE {
+        ["MinuteStalled", "MinuteReach", "MinuteReachSince"]
+    } else {
+        [STALLED, REACH, REACH_SINCE]
+    }
 }
 
 /// `LinearActuatorBlockEntity.waitingForSpeedChange`: a structure that stopped without being set down.
@@ -85,11 +99,12 @@ const REACH_SINCE: &str = "ReachSince";
 /// Holds the structure of the controller at `controller` still, or lets it go (only a write when that changes
 /// anything).
 pub fn set_stalled(host: &dyn Host, controller: Pos, entity: &mut ModBlockEntity, on: bool, now: i64) {
-    if is_stalled(&entity.nbt) == on {
+    if is_held(&entity.nbt, controller) == on {
         return;
     }
-    entity.nbt.insert(STALLED.into(), Tag::Byte(i8::from(on)));
-    entity.nbt.insert(REACH_SINCE.into(), Tag::Long(now));
+    let [stalled, reach, since] = names_of(controller);
+    entity.nbt.insert(stalled.into(), Tag::Byte(i8::from(on)));
+    entity.nbt.insert(since.into(), Tag::Long(now));
     if on {
         let reaching = with_actors(|actors| {
             let dimension = host.dimension();
@@ -102,7 +117,7 @@ pub fn set_stalled(host: &dyn Host, controller: Pos, entity: &mut ModBlockEntity
             }
             out
         });
-        entity.nbt.insert(REACH.into(), Tag::IntArray(reaching));
+        entity.nbt.insert(reach.into(), Tag::IntArray(reaching));
     }
 }
 
@@ -141,16 +156,27 @@ pub fn look_again(dimension: &str, pos: Pos) {
 
 /// Forgets that the structure was held (it was set down).
 pub fn clear(nbt: &mut Compound) {
-    for key in [STALLED, REACH, REACH_SINCE] {
-        nbt.remove(&key.into());
+    clear_of(nbt, [0; 3]);
+}
+
+/// [`clear`] for the structure known by `key`.
+pub fn clear_of(nbt: &mut Compound, key: Pos) {
+    for name in names_of(key) {
+        nbt.remove(&name.into());
     }
 }
 
 /// What the controller's update tag carries (always sent, so a client drops it when it goes).
 pub fn add_to_tag(tag: &mut Compound, nbt: &Compound) {
-    tag.insert(STALLED.into(), Tag::Byte(i8::from(is_stalled(nbt))));
-    tag.insert(REACH.into(), util::get(nbt, REACH).cloned().unwrap_or_else(|| Tag::IntArray(Vec::new())));
-    tag.insert(REACH_SINCE.into(), Tag::Long(util::long(nbt, REACH_SINCE)));
+    add_to_tag_of(tag, nbt, [0; 3]);
+}
+
+/// [`add_to_tag`] for the structure known by `key`.
+pub fn add_to_tag_of(tag: &mut Compound, nbt: &Compound, key: Pos) {
+    let [stalled, reach, since] = names_of(key);
+    tag.insert(stalled.into(), Tag::Byte(i8::from(util::boolean(nbt, stalled))));
+    tag.insert(reach.into(), util::get(nbt, reach).cloned().unwrap_or_else(|| Tag::IntArray(Vec::new())));
+    tag.insert(since.into(), Tag::Long(util::long(nbt, since)));
 }
 
 /// How the interfaces of the structure being drawn reach out (client).
@@ -171,15 +197,21 @@ thread_local! {
 /// Reads from a controller's data how its structure's interfaces reach out, for the next `draw_blocks`. Whether
 /// they move on this frame: what is drawn then isn't kept.
 pub fn set_reach(nbt: &Compound, draw: &BlockEntityDraw) -> bool {
-    let of: Vec<(Pos, f32)> = match util::get(nbt, REACH) {
+    set_reach_of(nbt, [0; 3], draw)
+}
+
+/// [`set_reach`] for the structure known by `key`.
+pub fn set_reach_of(nbt: &Compound, key: Pos, draw: &BlockEntityDraw) -> bool {
+    let [stalled, reach, since] = names_of(key);
+    let of: Vec<(Pos, f32)> = match util::get(nbt, reach) {
         Some(Tag::IntArray(all)) => {
             all.chunks_exact(4).map(|c| ([c[0], c[1], c[2]], f32::from_bits(c[3] as u32))).collect()
         }
         _ => Vec::new(),
     };
-    let ticks = (draw.game_time - util::long(nbt, REACH_SINCE)) as f32 + draw.partial;
+    let ticks = (draw.game_time - util::long(nbt, since)) as f32 + draw.partial;
     let moves = of.iter().any(|(_, distance)| !rules::reach_settled(*distance, ticks));
-    REACHING.with(|r| *r.borrow_mut() = Reaching { of, out: is_stalled(nbt), ticks, at: [0; 3] });
+    REACHING.with(|r| *r.borrow_mut() = Reaching { of, out: util::boolean(nbt, stalled), ticks, at: [0; 3] });
     moves
 }
 
