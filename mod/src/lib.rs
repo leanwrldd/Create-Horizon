@@ -824,34 +824,15 @@ impl mod_api::Hooks for Mod {
         compat::events::client_tick_post(host)
     }
 
-    fn right_click_block(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
-        machines::track_preview::right_click_block(&mut host, event);
-        if let mod_api::Flow::Cancel = machines::cog_placement::right_click_block(&mut host, event) {
-            return mod_api::Flow::Cancel;
-        }
-        if let mod_api::Flow::Cancel = machines::placement_helpers::right_click_block(&mut host, event) {
-            return mod_api::Flow::Cancel;
-        }
-        if let mod_api::Flow::Cancel = machines::palettes::right_click_block(&mut host, event) {
-            return mod_api::Flow::Cancel;
-        }
-        if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
-            return mod_api::Flow::Cancel;
-        }
-        if let mod_api::Flow::Cancel = machines::click_client::right_click_block(&host, event) {
-            return mod_api::Flow::Cancel;
-        }
-        let flow = match machines::click_client::skips_block(&mut host, event) {
-            Some(flow) => flow,
-            None => compat::events::right_click_block(host, event),
-        };
-        if let mod_api::Flow::Cancel = flow
-            && matches!(*event.cancellation_result, mod_api::InteractionResult::Pass)
-        {
-            // A cancel that answers PASS goes on to the held item's own use (Horizon: "its PASS goes on to Item.use"):
-            // a lava bucket clicked on a value box's filter slot placed its lava. Create's modules took the click, so
-            // it is consumed.
+    fn right_click_block(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
+        let turn = util::HandTurn::of(&host, event.click.player, event.click.hand);
+        if turn.is_some_and(util::HandTurn::is_late) {
             *event.cancellation_result = mod_api::InteractionResult::Consume;
+            return mod_api::Flow::Cancel;
+        }
+        let flow = hand_clicks_block(host, event);
+        if let (Some(turn), mod_api::Flow::Cancel) = (turn, flow) {
+            turn.took();
         }
         flow
     }
@@ -1307,6 +1288,39 @@ mod old_id {
         assert!(!renamed_from_old_id(&[mismatch("create", Some("1.0.0"))]));
         assert!(!renamed_from_old_id(&[]));
     }
+}
+
+/// One hand's turn of a click on a block, on both sides (`right_click_block`).
+fn hand_clicks_block(mut host: mod_api::HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
+    machines::track_preview::right_click_block(&mut host, event);
+    if let mod_api::Flow::Cancel = machines::cog_placement::right_click_block(&mut host, event) {
+        return mod_api::Flow::Cancel;
+    }
+    if let mod_api::Flow::Cancel = machines::placement_helpers::right_click_block(&mut host, event) {
+        return mod_api::Flow::Cancel;
+    }
+    if let mod_api::Flow::Cancel = machines::palettes::right_click_block(&mut host, event) {
+        return mod_api::Flow::Cancel;
+    }
+    if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
+        return mod_api::Flow::Cancel;
+    }
+    if let mod_api::Flow::Cancel = machines::click_client::right_click_block(&host, event) {
+        return mod_api::Flow::Cancel;
+    }
+    let flow = match machines::click_client::skips_block(&mut host, event) {
+        Some(flow) => flow,
+        None => compat::events::right_click_block(host, event),
+    };
+    if let mod_api::Flow::Cancel = flow
+        && matches!(*event.cancellation_result, mod_api::InteractionResult::Pass)
+    {
+        // A cancel that answers PASS goes on to the held item's own use (Horizon: "its PASS goes on to Item.use"):
+        // a lava bucket clicked on a value box's filter slot placed its lava. Create's modules took the click, so
+        // it is consumed.
+        *event.cancellation_result = mod_api::InteractionResult::Consume;
+    }
+    flow
 }
 
 #[cfg(test)]

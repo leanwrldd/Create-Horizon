@@ -616,7 +616,7 @@ impl Hooks for Bearing {
         if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if !event.empty_hand {
             return Flow::Continue;
         }
         // Once a click: the off hand's turn would ask for the opposite (a bearing just set down

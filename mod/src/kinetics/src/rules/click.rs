@@ -37,6 +37,14 @@ pub fn is_repeat_anywhere(last: Option<Click>, tick: i64) -> bool {
     last.is_some_and(|last| within(last.tick, tick))
 }
 
+/// Whether the off hand's turn of a click at `tick` comes to nothing, because the main hand's turn did something at `took`
+/// (none if this player's main hand hasn't done anything). The client gives the off hand its turn when it saw the main
+/// hand's do nothing, and it doesn't see what only the server decides: a bearing turned with the Wrench would also be
+/// started by the empty off hand.
+pub fn off_hand_is_late(took: Option<i64>, tick: i64) -> bool {
+    took.is_some_and(|took| within(took, tick))
+}
+
 fn within(taken: i64, now: i64) -> bool {
     (0..=WINDOW).contains(&(now - taken))
 }
@@ -80,6 +88,8 @@ pub fn block_takes(block: &str, item: &str, face: Option<Dir>) -> bool {
     match block {
         // `DepotBlock` and `EjectorBlock`: `SharedDepotBlockMethods.onUse`. The Arm picks them as its targets.
         "create:depot" | "create:weighted_ejector" => face == Some(Dir::Up) && item != "create:mechanical_arm",
+        // `ElevatorContactBlock.useItemOn`: it opens, whatever is held.
+        "create:elevator_contact" => item != "create:wrench",
         // `PlacardBlock.useItemOn` and `PackagerBlock.useItemOn` let nothing through but what goes on a packager.
         "create:placard" => true,
         // `ToolboxBlock.useItemOn`: it opens, whatever is held.
@@ -173,6 +183,20 @@ pub fn block_goes_first(block: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_off_hand_acts_only_when_the_main_hand_did_nothing() {
+        assert!(!off_hand_is_late(None, 100));
+        assert!(off_hand_is_late(Some(100), 100) && off_hand_is_late(Some(100), 101));
+        // The next click, or another world's clock.
+        assert!(!off_hand_is_late(Some(100), 104) && !off_hand_is_late(Some(100), 5));
+    }
+
+    #[test]
+    fn an_elevator_contact_opens_for_anything_but_the_wrench() {
+        assert!(block_takes("create:elevator_contact", "minecraft:stone", None));
+        assert!(!block_takes("create:elevator_contact", "create:wrench", None));
+    }
 
     #[test]
     fn a_funnel_glue_and_a_display_link_never_use_the_block() {

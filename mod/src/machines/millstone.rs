@@ -6,6 +6,8 @@
 //! Known differences from Create:
 //! - Items lying on top are pulled in by a scan every few ticks, not when they land
 //!   (`updateEntityAfterFallOn`).
+//! - It stops when an output slot holds a full stack. Create waits for 99 of an item (NeoForge's slot limit), which a
+//!   slot never reaches, and so grinds on and loses what no longer fits.
 //! - The slots are the block entity's own item slots (`Items`: 0 is the input, 1 to 9 the
 //!   outputs), saved as Horizon saves them, not Create's `InputInventory` / `OutputInventory`
 //!   compounds. `Timer` is Create's key.
@@ -19,7 +21,7 @@ use create_kinetics::{Axis, Kind, Node};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
-    EquipmentSlot, Flow, Hooks, Host, ItemStack, ModBlockEntity, ModContainer,
+    Flow, Hooks, Host, ItemStack, ModBlockEntity, ModContainer,
     RightClickBlockEvent, StandaloneModelsEvent, Tag, UseItemOnEvent,
 };
 
@@ -346,18 +348,9 @@ impl Hooks for Millstone {
             return Flow::Continue;
         }
         let uuid = player.uuid;
-        let main = host.player_equipment(uuid, EquipmentSlot::MainHand);
-        // Sneaking with anything in a hand skips the block's own use.
-        if player.sneaking
-            && (main.is_some()
-                || host
-                    .player_equipment(uuid, EquipmentSlot::OffHand)
-                    .is_some())
-        {
-            return Flow::Continue;
-        }
-        // `PASS_TO_DEFAULT_BLOCK_INTERACTION` for anything in the hand.
-        if main.is_some() {
+        // `PASS_TO_DEFAULT_BLOCK_INTERACTION` for anything in the hand; sneaking with anything in either skips the
+        // block's own use.
+        if !event.empty_hand || (player.sneaking && !util::hands_empty(host)) {
             return Flow::Continue;
         }
         // The client may send the off hand's click for the same use: once is enough.

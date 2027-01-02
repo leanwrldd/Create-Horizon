@@ -56,7 +56,7 @@ pub(crate) fn skips_block(host: &mut mod_api::HostSide<'_>, event: &mut mod_api:
     }
     *event.use_block = mod_api::TriState::False;
     let mod_api::HostSide::Server(host) = host else { return Some(mod_api::Flow::Continue) };
-    let mut click = crate::compat::RightClickBlockEvent { pos: event.click.pos, face: event.click.hit.face };
+    let mut click = crate::compat::RightClickBlockEvent { pos: event.click.pos, face: event.click.hit.face, empty_hand: false };
     let mut host = Adapter::Server(&mut **host);
     if let Flow::Cancel = super::value_box::right_click(&mut host, &mut click) {
         return Some(mod_api::Flow::Cancel);

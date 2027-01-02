@@ -568,7 +568,7 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
         Message::Overhang { pos, side } => {
             let side = Dir::ALL.get(usize::from(side)).copied().unwrap_or(Dir::Up);
             if in_reach(player, pos) && player.game_mode != util::SPECTATOR && cloth_rules::is_cloth(&host.block(pos)) {
-                let click = RightClickBlockEvent { pos, face: side.normal() };
+                let click = RightClickBlockEvent { pos, face: side.normal(), empty_hand: false };
                 if let Flow::Continue = right_click(host, &click) {
                     super::table_cloth::use_overhang(host, pos, side.normal());
                 }

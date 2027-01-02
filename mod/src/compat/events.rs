@@ -498,7 +498,7 @@ pub fn component_types(event: &mut mod_api::ComponentTypesEvent<'_>) {
 /// would act on the client's copy (a Depot "took" the stack there) and their `Cancel` would stop the use packet, so
 /// the server never saw the click. The client lets the click through and the server decides, as before.
 pub fn right_click_block(host: HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
-    let mut old = RightClickBlockEvent { pos: event.click.pos, face: event.click.hit.face };
+    let mut old = RightClickBlockEvent { pos: event.click.pos, face: event.click.hit.face, empty_hand: event.click.stack.is_none() };
     match host {
         HostSide::Server(host) => create().right_click_block(&mut Adapter::Server(host), &mut old),
         HostSide::Client(_) => mod_api::Flow::Continue,

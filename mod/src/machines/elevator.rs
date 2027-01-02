@@ -1085,7 +1085,8 @@ impl Hooks for Elevators {
             if player.sneaking || player.game_mode == util::SPECTATOR {
                 return Flow::Continue;
             }
-            if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+            // `ElevatorContactBlock.useItemOn`: whatever is held opens it, but the Wrench.
+            if host.held_stack(player.uuid).is_some_and(|stack| &*stack.item == util::WRENCH) {
                 return Flow::Continue;
             }
             if !util::first_click(&*host, player.uuid, pos) {
@@ -1105,7 +1106,7 @@ impl Hooks for Elevators {
         if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if !event.empty_hand {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {

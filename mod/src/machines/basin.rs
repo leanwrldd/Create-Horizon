@@ -1694,7 +1694,8 @@ impl Hooks for Basin {
         if util::click_repeated(host, uuid, pos) {
             return Flow::Cancel;
         }
-        if let Some(stack) = main {
+        // An empty hand takes everything out, the off hand too (a sword in the main hand does nothing here).
+        if let Some(stack) = main.filter(|_| !event.empty_hand) {
             let creative = player.game_mode == util::CREATIVE;
             if use_bucket(host, pos, &stack, creative) {
                 util::click_taken(host, uuid, pos);
