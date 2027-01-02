@@ -660,8 +660,13 @@ static LAST_MOVING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// The server's tick counter, advanced once a tick (`machines/belt_carry.rs`).
-pub(crate) fn next_tick() {
-    NOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+pub(crate) fn next_tick() -> u64 {
+    NOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+
+/// That counter.
+pub(crate) fn tick_now() -> u64 {
+    NOW.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Whether a belt that carries things has turned in the last few seconds.

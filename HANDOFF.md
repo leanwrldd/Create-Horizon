@@ -445,6 +445,20 @@ five blocks only, belts were skipped, and Create's own blocks weren't turned rig
   `machines/mounted_dispense.rs`.
 - For a test rig: a Dispenser keeps the last item of a stackable kind unless the structure can refill it, as in Create. Give it more than one.
 
+### Belts move what stands on them (2027-01-02)
+
+- `BeltMovementHandler.transportEntity` is ported whole. Before, a belt pushed: an entity eased up to speed, drifted off to the side, and a player's push came
+  by message from the server (`create:belt_push`, gone). Now it moves them, so 48 RPM is a tenth of a block a tick from the first tick on.
+  - A player is moved by their own client after their own move (`belt_carry::client_tick`, `move_local_player_by`), everything else by the server after its
+    tick (`EntityRef::displace`), with the pull to the middle, the stop behind what is in the way, Slowness for mobs and a step height of a block.
+  - A belt holds on for a tick after the last touch, a slope for three (`rules::Riding`).
+  - On the server a belt makes a player forget their fall only from the second tick on it: the game hurts them for the landing after `player_tick`.
+- Differences: a boat or cart with a player in it isn't moved (their client drives it, and a client mod can't move a vehicle); what another rider sits in is
+  pushed as before; experience orbs stay (the game doesn't tell of their ticks); a mob that moves by itself counts as walking.
+- Played on `native-fe2aeab-74f08ff949c7` and `cdcb35d21dcf`, no panics: player, zombie, pig, armour stand, boat and cart on a flat belt at 48 RPM, the player at
+  256; a slope up and down; a queue of three zombies at a wall; sneaking, walking against the belt; falls onto a moving, a stopped belt and stone.
+- Not seen: a second player on a belt, a dedicated server, diving boots and the cardboard set on the new code.
+
 ### Crushing Wheels take mobs and players in, and a saw opens packages (2027-01-02)
 
 - **Crushing Wheels:** what is being crushed sinks through the wheels, a fortieth of a block a tick, and comes out on the other side (`entityInside`'s
